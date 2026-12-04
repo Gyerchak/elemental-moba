@@ -258,6 +258,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "colourblind") colourblind = b;
         else if (k == "minimap") minimap = b;
         else if (k == "show_chat") show_chat = b;
+        else if (k == "chat_system") chat_system = b;  // [U-737]
         else if (k == "tree_models") tree_models = b;
         else if (k == "render_quality") render_quality = std::clamp(to_int(v, 3), 0, 3);  // [U-502]
         else if (k == "fx_preset") fx_preset = std::clamp(to_int(v, 3), 0, 4);
@@ -526,7 +527,7 @@ void Settings::save(const std::string& path) const {
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
         << "\ndamage_numbers=" << damage_numbers << "\nmix_labels=" << mix_labels << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind
-        << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
+        << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\nchat_system=" << chat_system << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
         << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
         << "\nfx_sharpen=" << fx_sharpen << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << '\n';
     out << "# ---- skins / resource packs\nresource_pack=" << resource_pack << "\nshow_other_skins=" << show_other_skins

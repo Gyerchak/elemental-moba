@@ -194,6 +194,7 @@ struct Settings {
     bool colourblind = false;
     bool minimap = true;
     bool show_chat = true;
+    bool chat_system = false;              // [U-737] the lobby chat shows the server's system messages (its switch; a server's own view shows them)
     bool tree_models = true;               // [U-202]
     // [U-502] QUALITY = resolution only: Highest = the originals, the others are scaled-down versions (world image + model textures)
     int render_quality = 3;                // 0 Low 33 %, 1 Medium 50 %, 2 High 75 %, 3 Highest 100 %

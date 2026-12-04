@@ -143,15 +143,27 @@ void App::send_pick() {
 void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
     fill_rect(ren_, x, y, w, h, {10, 10, 16, 220});
     rect(ren_, x, y, w, h, {80, 80, 100});
-    float ly = y + h - 46;
-    for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && ly > y + 4; ++it) {
-        if (it->channel != channel && it->channel != net::Chat::Whisper && it->channel != net::Chat::System) continue;
-        const Rgba col = it->channel == net::Chat::Whisper ? Rgba{230, 140, 255} : it->channel == net::Chat::System ? Rgba{255, 220, 120} : Rgba{220, 230, 255};
-        // [fin-net][U-182] the server's own lines (and "to Bob" of my whisper) in my language; players' words as they are
-        const bool sys = it->channel == net::Chat::System, echo = it->channel == net::Chat::Whisper && it->from.starts_with("to ");
-        text(ren_, x + 6, ly, std::format("{}: {}", sys || echo ? tr_server(it->from) : it->from, sys ? tr_server(it->text) : it->text), col);
-        ly -= 13;
+    // [U-737] the server's system messages: shown or muted (muted by default in the game; the server app shows them), kept in settings
+    // (a thin row: at 1280 × 720 the box is small)
+    if (button(ren_, ui_, x + 3, y + 3, w - 6, 17, set_.chat_system ? tr("System messages: shown") : tr("System messages: muted"), set_.chat_system))
+        set_.chat_system = !set_.chat_system, chat_log_.scroll = 0, set_.save();
+    // [U-737] the lines wrapped to the box, never outside it, scrolled back with the wheel (they ran out of the box over the screen)
+    const std::uint64_t key = std::hash<std::string>{}(loc::current()) ^ (std::uint64_t(net_.chat.size()) << 8) ^ (std::uint64_t(channel) << 1) ^
+                              std::uint64_t(set_.chat_system) ^ (net_.chat.empty() ? 0 : std::hash<double>{}(net_.chat.back().born) << 3);
+    const float log_w = w - 14;  // (the bar on the right)
+    if (chat_log_.stale(key, log_w)) {
+        std::vector<LogBox::Line> lines;
+        for (const ChatLine& c : net_.chat) {
+            const bool sys = c.channel == net::Chat::System;
+            if ((c.channel != channel && c.channel != net::Chat::Whisper && !sys) || (sys && !set_.chat_system)) continue;
+            const Rgba col = c.channel == net::Chat::Whisper ? Rgba{230, 140, 255} : sys ? Rgba{255, 220, 120} : Rgba{220, 230, 255};
+            // [fin-net][U-182] the server's own lines (and "to Bob" of my whisper) in my language; players' words as they are
+            const bool echo = c.channel == net::Chat::Whisper && c.from.starts_with("to ");
+            lines.emplace_back(std::format("{}: {}", sys || echo ? tr_server(c.from) : c.from, sys ? tr_server(c.text) : c.text), col);
+        }
+        chat_log_.set(key, log_w, lines);
     }
+    chat_log_.draw(ren_, ui_, x + 2, y + 22, w - 4, h - 56);
     if (text_field(ren_, ui_, 60, x + 4, y + h - 32, w - 8, chat_text_, "") && !chat_text_.empty()) {
         if (chat_text_.starts_with("/w ")) {
             const std::string rest = chat_text_.substr(3);
@@ -673,8 +685,8 @@ void App::champ_select() {
 
     // ---- chat (team = champion-select chat; lobby = server chat) [U-182]
     const float chat_y = 86 + 58.f * 6;
-    if (button(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team;
-    if (button(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby;
+    if (button(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team, chat_log_.scroll = 0;
+    if (button(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby, chat_log_.scroll = 0;
     // (room for the companion button [U-429]; [cmp-lol] and for the League position picker: the chat box covered it, so nobody saw it)
     draw_chat_box(16, chat_y, 250, H - chat_y - (positions_allowed() && !net_.spectator ? 202 : 92), chat_channel_);
 

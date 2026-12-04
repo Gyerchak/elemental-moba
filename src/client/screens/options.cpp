@@ -12,7 +12,7 @@ using namespace gfx;
 void reset_options_page(Settings& s, int page) {
     const Settings d;
     switch (page) {
-        case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
+        case 0: s.attack_move_cursor = d.attack_move_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
         case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.mix_labels = d.mix_labels; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
@@ -95,6 +95,7 @@ void App::options(bool in_game) {
             toggle(tr("Show gold / XP gains on kills"), set_.show_rewards);
             toggle(tr("Show nicknames"), set_.show_names);
             toggle(tr("Chat"), set_.show_chat);
+            toggle(tr("Lobby chat: show the system messages"), set_.chat_system);  // [U-737] (the switch in the chat box too)
             toggle(tr("Minimap"), set_.minimap);
             // [fin-ui][U-98] skins: by group (allies / enemies / listed nicknames), per champion (champion select), per server
             toggle(tr("Show other players' own skins"), set_.show_other_skins);

@@ -409,6 +409,18 @@ std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
     auto flush_word = [&] {
         if (word.empty()) return;
         if (!cur.empty() && text_w(cur + " " + word) > max_w) out.push_back(cur), cur.clear();
+        // [U-737] a word wider than the whole line (a long name, a link) is cut over rows, whole UTF-8 letters only
+        while (cur.empty() && word.size() > 1 && text_w(word) > max_w) {
+            std::size_t n = 1, cut = 0;
+            for (;; ++n) {
+                const std::string head = utf8_cut(word, n);
+                if (head.size() == word.size() || (cut && text_w(head) > max_w)) break;
+                cut = head.size();
+            }
+            if (!cut) break;
+            out.push_back(word.substr(0, cut));
+            word.erase(0, cut);
+        }
         cur += (cur.empty() ? "" : " ") + word;
         word.clear();
     };
@@ -419,6 +431,47 @@ std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
     flush_word();
     if (!cur.empty()) out.push_back(cur);
     return out;
+}
+
+// [U-737] the chat log box (draw.hpp)
+namespace {
+constexpr float kLogRow = 13;  // one row of text (scale 1)
+}
+
+void LogBox::set(std::uint64_t key, float w, const std::vector<Line>& lines) {
+    const std::size_t before = rows_.size();
+    const bool more = key != key_ && w == width_;  // (new lines came: the view back in the log keeps its rows)
+    key_ = key, width_ = w;
+    rows_.clear();
+    for (const auto& [s, col] : lines)
+        for (std::string& row : wrap_lines(s, w)) rows_.emplace_back(std::move(row), col);
+    if (more && scroll > 0 && rows_.size() > before) scroll += float(rows_.size() - before);
+}
+
+void LogBox::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h) {
+    const int shown = std::max(1, int((h - 4) / kLogRow));
+    const float most = float(std::max(0, int(rows_.size()) - shown));
+    if (ui.wheel != 0 && hover(ui, x, y, w, h)) scroll += ui.wheel * 3, ui.wheel = 0;  // (taken: nothing under it scrolls too)
+    scroll = std::clamp(std::round(scroll), 0.f, most);
+    // drawn only inside the box (and inside a clip already set: a scrolled panel)
+    SDL_Rect old{};
+    const bool had = SDL_RenderClipEnabled(r) && SDL_GetRenderClipRect(r, &old);
+    SDL_Rect box{int(x), int(y), int(w), int(h)};
+    if (had) {
+        SDL_Rect both{};
+        if (!SDL_GetRectIntersection(&box, &old, &both)) both = {int(x), int(y), 0, 0};
+        box = both;
+    }
+    SDL_SetRenderClipRect(r, &box);
+    float ly = y + h - kLogRow - 2;
+    for (int i = int(rows_.size()) - 1 - int(scroll); i >= 0 && ly > y - kLogRow; --i, ly -= kLogRow) text(r, x + 4, ly, rows_[std::size_t(i)].first, rows_[std::size_t(i)].second);
+    if (most > 0) {  // the scroll bar: where the rows in view are in the whole log
+        const float bar = std::max(12.f, h * float(shown) / float(rows_.size()));
+        const float at = (h - bar) * (1 - scroll / most);
+        fill_rect(r, x + w - 4, y, 3, h, {40, 40, 55, 255});
+        fill_rect(r, x + w - 4, y + at, 3, bar, {200, 180, 120, 255});
+    }
+    SDL_SetRenderClipRect(r, had ? &old : nullptr);
 }
 
 namespace {

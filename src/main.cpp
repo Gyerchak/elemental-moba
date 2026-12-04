@@ -117,10 +117,14 @@ int main(int argc, char** argv) {
         std::signal(SIGTERM, on_signal);
         std::println("elemental-moba server {} on UDP {} at {} Hz (Ctrl+C to stop)", em::net::kVersion, scfg.port, scfg.tick_hz);
         std::jthread status([&](std::stop_token st) {
-            while (!st.stop_requested() && !g_stop.stop_requested()) {
-                std::this_thread::sleep_for(std::chrono::seconds(5));
-                std::println("players {}  {}  time {} s  tick load {:.1f}%", s.players.load(), s.in_match ? "in match" : "lobby",
-                             s.match_ms.load() / 1000, s.tick_load.load() * 100);
+            std::uint64_t said = 0;  // [U-737] the lobby chat as it comes (system messages as server.cfg chat_system says)
+            for (int beat = 1; !st.stop_requested() && !g_stop.stop_requested(); ++beat) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(500));
+                for (const em::net::Server::LogLine& l : s.chat_since(said))
+                    if (l.channel != em::net::Chat::System || scfg.chat_system) std::println("{}: {}", l.from, l.text);
+                if (beat % 10 == 0)
+                    std::println("players {}  {}  time {} s  tick load {:.1f}%", s.players.load(), s.in_match ? "in match" : "lobby",
+                                 s.match_ms.load() / 1000, s.tick_load.load() * 100);
             }
         });
         s.run(g_stop.get_token());

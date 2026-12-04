@@ -59,6 +59,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("pauses", c.pauses);  // [U-722]
     f("pause_cooldown_s", c.pause_cooldown_s);
     f("pause_team_s", c.pause_team_s);
+    f("chat_system", c.chat_system);  // [U-737]
 }
 void read_into(std::string& dst, const std::string& v) { dst = v; }
 void read_into(bool& dst, const std::string& v) { dst = v == "1" || v == "yes" || v == "true"; }

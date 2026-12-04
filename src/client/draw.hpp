@@ -154,4 +154,21 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
     return ui.mx >= x && ui.mx < x + w && ui.my >= y && ui.my < y + h;
 }
 
+// [U-737] a chat log in a box (the lobby chat, the server app's chat): every line wrapped to the box (a word longer than the box is
+// cut), nothing drawn outside it, the newest at the bottom; the wheel over it scrolls back (with a bar on its right), and while
+// scrolled back the rows in view stay put when new lines come
+struct LogBox {
+    using Line = std::pair<std::string, Rgba>;
+    float scroll = 0;  // rows back from the newest
+    // the lines again, only when they (`key`) or the width changed: wrapping every frame would measure every word every frame
+    [[nodiscard]] bool stale(std::uint64_t key, float w) const { return key != key_ || w != width_; }
+    void set(std::uint64_t key, float w, const std::vector<Line>& lines);
+    void draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h);
+
+private:
+    std::uint64_t key_ = ~0ull;
+    float width_ = -1;
+    std::vector<Line> rows_;
+};
+
 }  // namespace em::gfx

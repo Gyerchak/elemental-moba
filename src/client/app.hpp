@@ -257,6 +257,7 @@ private:
     int ban_pick_ = -1;
     std::string chat_text_;
     net::Chat chat_channel_ = net::Chat::Team;
+    gfx::LogBox chat_log_;  // [U-737] the lobby chat's lines: wrapped, clipped, scrolled
     bool ready_ = false;
     // ---- collection
     int build_selected_ = -1, setup_selected_ = 0;
