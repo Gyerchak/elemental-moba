@@ -933,6 +933,7 @@ enum class ScaleBy : std::uint8_t {
 enum class SkyIs : std::uint8_t { Day, Night, FullMoon, NewMoon, Eclipse, Comet, Alignment, Count };
 inline constexpr std::int32_t kRecentHitMs = 4'000;  // [U-602] how long a hit counts for HitBy / Hits / ScaleBy::Hits
 inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present" = this close to me
+inline constexpr std::int32_t kPassengerReach = 250;  // [avl-b6] [U-719] E5: how near an ally boards when passenger_range is 0
 // names in the .champ file (and the champion maker), index = the enum value
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",

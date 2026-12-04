@@ -361,13 +361,12 @@ bool World::squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k) {
 namespace em {
 
 namespace {
-constexpr std::int32_t kBoardReach = 250;   // passenger_range 0
 constexpr std::int32_t kRideAbove = 40;     // a passenger flies this much above its carrier
 constexpr std::int64_t kRideJump = 600;     // the carrier moved farther than this in one tick (a teleport): its passengers stay
 }  // namespace
 
 void World::board_passengers(Unit& u, const SkillDef& d, std::int32_t ms) {
-    const std::int64_t reach = std::int64_t(d.passenger_range > 0 ? d.passenger_range : kBoardReach) + reach_of(u);
+    const std::int64_t reach = std::int64_t(d.passenger_range > 0 ? d.passenger_range : kPassengerReach) + reach_of(u);
     std::vector<std::pair<std::int64_t, Unit*>> near;
     for (Unit& a : units) {
         if (&a == &u || !a.alive || a.team != u.team || a.kind != UnitKind::Champion || a.master || a.ride_on || a.riding || a.carried_by ||

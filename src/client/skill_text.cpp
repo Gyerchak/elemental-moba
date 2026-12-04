@@ -239,6 +239,11 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
         if (std::string ln = c.what ? cond_line(c) : std::string(); !ln.empty()) L.push_back(ln);
     if (std::string ln = scale_line(s); !ln.empty()) L.push_back(ln);  // [U-607]
     if (s.ground_mark && s.ground_ms) L.push_back(trf("Marks the ground for {} s (mark {})", std::format("{:.1f}", s.ground_ms / 1000.0), s.ground_mark));  // [U-603]
+    if (s.passengers)  // [avl-b6] [U-719] E5
+        L.push_back(trf("Takes up to {} ally champions within {} along: {}", s.passengers, s.passenger_range > 0 ? s.passenger_range : kPassengerReach,
+                        tr(s.passenger_cast == 2 ? "they cast and attack" : s.passenger_cast == 1 ? "they cast" : "they only ride")));
+    if (s.momentum_ms > 0)  // [avl-b6] [U-719]
+        L.push_back(trf("Momentum: up to +{}% speed after {} s of running straight", s.momentum_pct, std::format("{:g}", s.momentum_ms / 1000.0)));
     L.push_back(std::format("{}: {}", tr("moving while casting"),
                             s.move == CastMove::Free ? tr("free") : s.move == CastMove::Slowed ? tr("slowed") : tr("rooted")));
     return L;
