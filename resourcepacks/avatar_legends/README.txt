@@ -46,32 +46,17 @@ BATCH 1 (12 champions): Aang, Korra, Toph Beifong, Zuko, Katara, Azula, Iroh, So
 The pack's rules (data/avatar_legends.txt) switch on the section mechanics these kits use (style, grit, seeking, bailout,
 multicast, random rolls, autoattack evasion) while the pack is one of the lobby's packs.
 
-FAN MODELS THAT COULD REPLACE OURS (not downloaded: Sketchfab needs a login). Our models are made by the game's pipeline from
-our own pictures. If you download one of these (check its licence on its page; CC-BY needs the author's name in CREDITS.txt,
--NC means non-commercial only), make it a game model with
-    python3 tools/art/model_from_file.py <the downloaded .glb / .fbx / .obj> resourcepacks/avatar_legends/models3d/<id>.glb
-(it keeps the file's own skeleton and animations; the game needs at least an "idle" clip — docs/champion-file.md section 10).
-  aang   Daniel Cardona, CC-BY, 37k faces, "made for a friend", Mixamo-ready (the best candidate)
-           https://sketchfab.com/3d-models/none-f0868095cc704fd1bfb729effdc724a1
-         usd95, CC-BY, 122k faces  https://sketchfab.com/3d-models/none-3bd2c4b511ef4ba5821c8ff80fada09a
-         Sebastian Nebaeus, CC-BY, 986 faces (pixel-art style)  https://sketchfab.com/3d-models/none-61e2dcbcf7dc4eb39bc1192ec1674e34
-         Friendl-e-Duck, 1.3k faces, PSX style (provenance not stated)  https://sketchfab.com/3d-models/none-dee9fa49a65d46d0bc3223fd8560ddf5
-  korra  the_regressor, CC-BY, 498 faces  https://sketchfab.com/3d-models/none-dcf9e981df2d48759fd14d9fb3cc77f8
-         SpoiledCheese, CC-BY, 1k faces (PSX style)  https://sketchfab.com/3d-models/none-89dced4d68524777ba91892fcbb94078
-         Galvanicplane, CC-BY, 4.2k faces (may be reworked from another model)  https://sketchfab.com/3d-models/none-cbfa9012eee344f0b291b715ff8e017e
-  toph_beifong  hanjisung, CC-BY, 6,956 faces ("for my sister"; isabel.quispe has the same model — provenance unclear)
-           https://sketchfab.com/3d-models/none-db7e5723685949e5b49f80e9cdb7e8be
-         Skodvirr, CC-BY, a 583k-face bust (no body)  https://sketchfab.com/3d-models/none-6e784c6936c94292aa66a2d5fd69dace
-  zuko   Eyuiiii, CC-BY, 6k faces (provenance unclear)  https://sketchfab.com/3d-models/none-374418679d224d948d8165c0539c11c5
-         C-List, CC-BY, a 361k-face Sculptris sculpt (not game-ready)  https://sketchfab.com/3d-models/none-0500308e40e34c769561d82d39d9ae13
-  azula  sarazamoramx, CC-BY-NC, 82k faces (a class project)  https://sketchfab.com/3d-models/none-30102ef5a54f4619a91e4ebe69d4afc3
-  iroh   scoobyhax, CC-BY, 49k faces, a T-pose made in Blender (a good candidate)
-           https://sketchfab.com/3d-models/none-7bce598ebe8e4745a32be68dbe971983
-  suki   Acalli Twiss, CC-BY, 60k faces, a Maya model (a good candidate)
-           https://sketchfab.com/3d-models/none-abcb4c29ebe740b5a9bef640c72cccbe
-  katara, sokka, bumi, ty_lee, mai: no full-body fan model with a good licence was found (only game rips, which are excluded).
-  Props: Sokka's meteor sword (EmClear, CC-BY) https://sketchfab.com/3d-models/none-ff27a400c44143fba04a924c1a0ad7c0 ,
-         an airbender glider (Popcorn WorkShop) https://sketchfab.com/3d-models/none-51e59cfced4c4cc8acffd2d1862af9bf
+FAN MODELS IN USE (credits: CREDITS.txt, FAN-MADE 3D MODELS IN USE; the downloaded files: art/fan_models/ of the repository).
+Free fan-made models (CC-BY, Azula's CC-BY-NC) made game models by tools/art/adopt_fan_model.py: on our skeleton, playing our clips.
+  default model, ours kept as the skin "classic": aang (with a glider in his hand), toph_beifong, korra, bolin, suki, azula
+  skins: iroh "dragon_of_the_west" (the fan Iroh: one flat robe, no texture, so ours stays his default), unavaatu "vaatu" (the
+         spirit itself, hovering), mecha_tank "fire_nation_tank" (four rolling wheels)
+  appa: his model (six legs, a flying clip; Yip Yip and Evacuation Flight take off)
+  props on our models: the glider (aang, jinora), Sokka's meteor sword on his back, Kyoshi's and Roku's crowns
+  kept, not used: momo (no companion or summon slot shows a winged lemur yet)
+  Far away the game shows <champion>_lod.glb for every skin: a "classic" skin looks like the fan model in the far view.
+FAN MODELS NOT FOUND for katara, sokka, bumi, ty_lee, mai (only game rips, which are excluded). Zuko: a candidate not downloaded,
+Eyuiiii, CC-BY, 6k faces (provenance unclear) https://sketchfab.com/3d-models/none-374418679d224d948d8165c0539c11c5
 
 SOUNDS: voice-less and synthesised (CREDITS.txt also lists the Freesound recordings that could be layered in; they need a login).
 BATCH 2, THE LEGEND OF KORRA (12 champions): Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal,
@@ -84,8 +69,7 @@ FAN MODELS FOR BATCH 2 THAT COULD REPLACE OURS (not downloaded: Sketchfab needs 
   lin_beifong  FreddieSign, CC-BY, a 778k-face Sculptris sculpt of Lin (fan-made, not game-ready: it needs a retopology)
            https://sketchfab.com/3d-models/none-fab643f60fe9491fafe1955da1d651ca
          (a second "Lin beifong" by joaquinpimentel2010 has exactly the face count of a known game rip: excluded)
-  bolin  Galvanicplane, CC-BY, 3.6k faces, and its Pro-bender version (the description says the UVs were unwrapped by hand, so the
-           base may be another model: unverified)  https://sketchfab.com/3d-models/none-dc87d5b9a58845869f8d80327776ecf8
+  bolin  Galvanicplane, CC-BY, 3.6k faces: IN USE (his default model); its Pro-bender version
            https://sketchfab.com/3d-models/none-8e79e761873a4b80a03ec9910e44c698
          Thiago_Areias, CC-BY, 89k faces, a retopology (provenance not stated)  https://sketchfab.com/3d-models/none-7dd51e839fec44daa561b887aa0a8c6b
   asami_sato, mako, suyin_beifong, kuvira, tenzin, jinora, opal, zaheer, noatak (Amon), tarrlok: no fan model with a good licence

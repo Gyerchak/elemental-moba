@@ -82,6 +82,7 @@ author's name here). The synthesised layers stand in for them; the champions who
       Breviceps "Hot Bubbling Mud" https://freesound.org/people/Breviceps/sounds/456806/
 
 FAN MODELS (not downloaded: Sketchfab needs a login; noted for a later look, licence read from its public API by the design)
+  (Vaatu and both crowns are in use now: credited in CREDITS.txt, FAN-MADE 3D MODELS IN USE)
   Unavaatu: "Vaatu: The Legend Of Korra" by benee (CC-BY, 7.5k faces, a clear fan model)
       https://sketchfab.com/3d-models/none-02b61d2a47aa4939b190ad4d4c876e5e
   Roku (a prop): "Avatar Roku Prince Crown" by jaxamme (CC-BY, a printable crown)

@@ -1,0 +1,10 @@
+Title:        Momo - The last Airbender
+Author:       NoaDP (@NoaDP) - https://sketchfab.com/NoaDP
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/momo-the-last-airbender-adfe51b5060f43e3afe99bb0ad4a07ee
+Sketchfab uid: adfe51b5060f43e3afe99bb0ad4a07ee
+Used as:      momo
+File:         momo-adfe51b5.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+
