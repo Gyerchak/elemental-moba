@@ -85,6 +85,7 @@ r.pierce = 1
 r.dmg = 60
 r.dmg_rank = 35
 r.ep = 70
+r.ad = 0
 r.cc = Burn
 r.cc_ms = 2000
 r.cc_val = 800
