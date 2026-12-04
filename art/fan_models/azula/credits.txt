@@ -1,0 +1,10 @@
+Title:        Modelado Azula de Avatar
+Author:       sarazamoramx (@sarazamoramx) - https://sketchfab.com/sarazamoramx
+Licence:      CC Attribution-NonCommercial - http://creativecommons.org/licenses/by-nc/4.0/
+URL:          https://sketchfab.com/3d-models/modelado-azula-de-avatar-30102ef5a54f4619a91e4ebe69d4afc3
+Sketchfab uid: 30102ef5a54f4619a91e4ebe69d4afc3
+Used as:      azula
+File:         azula-30102ef5.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED (author, link, licence); NON-COMMERCIAL use only (elemental-moba is non-commercial).
+

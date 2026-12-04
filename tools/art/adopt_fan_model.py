@@ -55,10 +55,18 @@ GLIDER = {"src": "prop_airbender_glider", "axis": "+y", "fold": (0.07, 1.0, 1.0)
           "dir": (0.0, 0.0, 1.0), "roll": 0.0, "length": 1.45, "grip": 0.38}
 # per model (its output id): turn (degrees about the up axis to face −y), drop (material or object names), paint (material name →
 # colour hex; "*" every one), height (metres; else the champion's model.height), rig ("quad", "spirit", "vehicle"; else by the
-# champion's body), props (above), robe (True / False: a robe or a long skirt over the legs; else found in the mesh)
+# champion's body), props (above), robe (True / False: a robe or a long skirt over the legs; else found in the mesh), arm_down
+# (degrees: the arms' rest; else ARM_DOWN)
 FIT = {
     "aang": {"props": [GLIDER]},
     "toph_beifong": {"paint": {"body_skin": "f0c8a0", "skin": "f0c8a0", "ponpon": "eee4b8", "iris": "d6dbd2", "hair": "1d1c22"}},
+    # (the file: one robe, the hair and beard light grey, the skin, the shoes; no picture)
+    "iroh": {"paint": {"Material_94.009": "7d2a1f", "Material_94.007": "e4e2da"}, "arm_down": 26.0},
+    # (the file: every material white; its names are Spanish: piel skin, cabello hair, hombreras shoulder pads, cinturon belt …)
+    "azula": {"paint": {"piel": "f2d3b8", "cabello": "141216", "pestanas1": "141216", "detalle_cabello": "d6a93a", "ojos": "c9a24a",
+                        "cuello": "3b1110", "hombreras": "2c2a30", "cinturon": "b88f2e", "detalle_cinturon": "d6a93a", "mangas": "6e1a14",
+                        "playera1": "7a1c16", "torso1": "3a1718", "falda1": "4c1512", "pantalon": "2a1515", "botas": "1d1a1b",
+                        "rodilleras2": "2c2a30"}},
 }
 
 # the file's own rig → ours: (pattern on the bone name → our bone; {s} = the side) and where its joints are (landmark → pattern, the
@@ -587,7 +595,12 @@ def mesh_weights(ob, J, H, robe):
         own = (t > 0.3) & (t < 0.9) & (near < 0.09 * H)
         rad = float(np.clip(np.percentile(near[own], 85) if own.sum() > 8 else 0.04 * H, 0.025 * H, 0.06 * H))
         hand = (t > 0.8) & (near < 2.5 * rad) & (t < 1.25) & (-np.sign(sh3[0]) * (v[:, 0] - sh3[0]) < 0)  # (spread fingers)
-        piece[(((near < 1.3 * rad) & (t > amb.ARM_CUT) & (t < 1.08)) | hand) & (piece == 0)] = k
+        sleeve = np.zeros(len(v), bool)
+        if math.degrees(math.atan2(abs(ab[0]), -ab[2])) > 70:  # (held out: a wide sleeve hangs under the arm, outside the shoulder)
+            q = v - (sh3 + np.outer(np.clip(t, 0, 1), ab))
+            sleeve = ((t > 0.25) & (t < 1.05) & (q[:, 2] < 0) & (q[:, 2] > -0.25 * H) & (np.abs(q[:, 1]) < 0.15 * H)
+                      & (np.sign(sh3[0]) * (v[:, 0] - sh3[0]) > 0.03 * H))
+        piece[(((near < 1.3 * rad) & (t > amb.ARM_CUT) & (t < 1.08)) | hand | sleeve) & (piece == 0)] = k
         arms[s] = (sh, el, wr, tip, rad, 1.0)
         tw += abs(sh[0]) / 2
     return amb.skin_weights(v, piece, J, arms, 0.9 * tw, robe, H)
@@ -623,9 +636,9 @@ def skirt(ob, W, J, H):
     return W
 
 
-def arms_down(ob, W, J):
-    """arms held out wider than ARM_DOWN (a T- or A-pose) turned down to it about the shoulder, the mesh by its weights: the rest pose
-    of our clips"""
+def arms_down(ob, W, J, down=ARM_DOWN):
+    """arms held out wider than `down` degrees (a T- or A-pose) turned down to it about the shoulder, the mesh by its weights: the rest
+    pose of our clips (FIT "arm_down": wide sleeves rest a little wider)"""
     import numpy as np
     from mathutils import Matrix, Vector
     v = verts(ob)
@@ -633,9 +646,9 @@ def arms_down(ob, W, J):
         p, w_ = J[f"upperarm_{s}"][0], J[f"forearm_{s}"][1]
         d = w_ - p
         out = math.degrees(math.atan2(sg * d.x, -d.z))
-        if out <= ARM_DOWN + 3:
+        if out <= down + 3:
             continue
-        R = Matrix.Rotation(math.radians(sg * (out - ARM_DOWN)), 3, "Y")
+        R = Matrix.Rotation(math.radians(sg * (out - down)), 3, "Y")
         Rn = np.array(R)
         w = sum(W.get(f"{b}_{s}", 0) for b in ("upperarm", "forearm", "hand"))
         pn = np.array(p)
@@ -643,7 +656,7 @@ def arms_down(ob, W, J):
         v = v + np.asarray(w)[:, None] * (moved - v)
         for b in (f"upperarm_{s}", f"forearm_{s}", f"hand_{s}", "arm" + s):
             J[b] = tuple(R @ (q - p) + p for q in J[b])
-        say(f"ARM {s} {out:.0f} degrees out → {ARM_DOWN:.0f}")
+        say(f"ARM {s} {out:.0f} degrees out → {down:.0f}")
     set_verts(ob, v)
     return J
 
@@ -736,6 +749,95 @@ def add_props(ob, W, J, job, img):
     return ob, W, out
 
 
+# ---- a skin's pictures (--pictures)
+GLOW = {"Fire": (1.0, 0.42, 0.12), "Water": (0.2, 0.5, 1.0), "Earth": (0.35, 0.72, 0.25), "Air": (1.0, 0.78, 0.3),
+        "Lightning": (0.5, 0.65, 1.0), "None": (0.55, 0.5, 0.75)}
+
+
+def pictures(job, ob, arm):
+    """step 7 (--pictures): the skin's icon.png (256 × 256: the head, or the whole of a body that has no face to show — FIT "icon"
+    "body") and splash.png (640 × 935: the whole body in a pose of its clip FIT "splash", else cast_y / cast) rendered from the new
+    model before a glow of its element's colour: other players see a skin by its splash"""
+    import numpy as np
+    from mathutils import Vector
+    import glb_export
+    sc, fit = bpy.context.scene, job["fit"]
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples, sc.cycles.use_denoising = 48, True
+    glb_export.gpu(sc)
+    sc.render.film_transparent = True
+    sc.view_settings.view_transform = "Standard"
+    sc.world = sc.world or bpy.data.worlds.new("w")
+    sc.world.color = (0.08, 0.08, 0.09)
+    glow = GLOW.get(job.get("style", "None"), GLOW["None"])
+    for name, kind, energy, colour, rot in (("key", "SUN", 3.2, (1.0, 0.97, 0.92), (0.75, 0.0, -0.55)),
+                                            ("fill", "SUN", 1.0, (0.85, 0.9, 1.0), (1.2, 0.0, 0.9)),
+                                            ("rim", "SUN", 4.0, glow, (-1.1, 0.0, 2.8))):
+        lt = bpy.data.objects.new(name, bpy.data.lights.new(name, kind))
+        lt.data.energy, lt.data.color = energy, colour
+        lt.rotation_euler = rot
+        sc.collection.objects.link(lt)
+    ad = arm.animation_data
+    for tr in ad.nla_tracks:
+        tr.mute = True
+    clip = next((c for c in (fit.get("splash"), "cast_y", "cast") if c and c in bpy.data.actions), None)
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    dg = bpy.context.evaluated_depsgraph_get()
+
+    def shoot(path, w, h, frame_of, aim, size, turn):
+        ad.action = bpy.data.actions[frame_of[0]] if frame_of[0] else None
+        sc.frame_set(frame_of[1])
+        dg.update()
+        sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 2 * w, 2 * h, 100
+        c, half = aim()
+        fov = cam.data.angle  # (the sensor fits the longer side)
+        d = half * size / math.tan(fov / 2)
+        way = Vector((math.sin(math.radians(turn)), -math.cos(math.radians(turn)), 0.1)).normalized()
+        cam.location = c + way * d
+        cam.rotation_euler = (-way).to_track_quat("-Z", "Y").to_euler()
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(path)
+        img.scale(w, h)
+        px = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(px)
+        px = px.reshape(h, w, 4)
+        yy, xx = np.mgrid[0:h, 0:w]
+        r = np.hypot((xx - w / 2) / (0.62 * w), (yy - 0.55 * h) / (0.62 * h))
+        bg = np.clip(1.05 - r, 0, 1)[..., None] ** 1.6 * np.array(glow) * 0.75 + 0.04
+        a = px[..., 3:4]
+        px[..., :3] = px[..., :3] * a + bg * (1 - a)
+        px[..., 3] = 1.0
+        img.pixels.foreach_set(px.ravel())
+        img.filepath_raw, img.file_format = path, "PNG"
+        img.save()
+        say("PICTURE", path, f"{w}x{h}")
+
+    def body_box():
+        me = ob.evaluated_get(dg).to_mesh()
+        v = np.array([ob.matrix_world @ x.co for x in me.vertices])
+        ob.evaluated_get(dg).to_mesh_clear()
+        lo, hi = v.min(axis=0), v.max(axis=0)
+        return v, lo, hi
+
+    def whole():
+        _, lo, hi = body_box()
+        return Vector((lo + hi) / 2), max(hi[2] - lo[2], (hi[0] - lo[0]) * 935 / 640) / 2
+
+    def head():
+        if fit.get("icon") == "body" or "head" not in arm.pose.bones:
+            _, lo, hi = body_box()
+            return Vector((lo + hi) / 2), max(hi - lo) / 2
+        pb = arm.pose.bones["head"]
+        h0, h1 = arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail
+        return (h0 + h1) / 2 - Vector((0, 0, 0.12 * (h1 - h0).length)), 0.95 * max((h1 - h0).length, 0.12 * job["height"])
+    n = int(bpy.data.actions[clip].frame_range[1]) if clip else 0
+    shoot(os.path.join(job["pictures"], "splash.png"), 640, 935, (clip, int(0.5 * n)), whole, 1.12, 24)
+    shoot(os.path.join(job["pictures"], "icon.png"), 256, 256, ("idle" if "idle" in bpy.data.actions else None, 0), head, 1.1, 14)
+
+
 # ---- the whole job
 def adopt(job):
     import numpy as np
@@ -784,7 +886,7 @@ def adopt(job):
         say("RIG", kind or "found in the mesh", "robe" if robe else "")
         if robe:
             W = skirt(ob, W, J, H)
-        J = arms_down(ob, W, J)
+        J = arms_down(ob, W, J, fit.get("arm_down", ARM_DOWN))
         clips, bone_list = amb.body_clips(job, robe), amb.BONES
     else:
         raise SystemExit(f"rig {job['rig']} not made yet")
@@ -793,6 +895,8 @@ def adopt(job):
     total = sum(W.values())
     W = {b: np.where(total > 0, w / np.maximum(total, 1e-9), 0) for b, w in W.items()}
     amb.rig_export(job, ob, bone_list, {k: (tuple(a), tuple(b)) for k, (a, b) in J.items()}, lambda vv, pc: W, clips, amb.LOD_TRIS)
+    if job.get("pictures"):
+        pictures(job, ob, bpy.data.objects["rig"])
 
 
 if __name__ == "__main__":
