@@ -285,7 +285,7 @@ void World::buy(Unit& u, int item) {
 // again. (One order, one undo step: command() runs it in shop_step.)
 void World::buy_parts(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
-    if (u.gold >= plan_buy(u.items, item).price) return buy(u, item);
+    if (!has_parts(kItems[std::size_t(item)]) || u.gold >= plan_buy(u.items, item).price) return buy(u, item);  // (no parts: buy() says why not)
     bool tried = false;
     std::array<bool, kItemSlots> mine{};  // bag places already counted as parts of the item
     const auto have = [&](int it) {

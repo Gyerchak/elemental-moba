@@ -1016,9 +1016,36 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     {  // [U-747] my gold on a plate over the items (like LoL): beside the stats it covered the loadout's rune lines and long champion names
         const std::string g = stat_icon(StatIcon::Gold) + " " + std::to_string(me.gold);
         const float gs = compact ? 1.f : 1.4f, gw = text_w(g, gs) + 12, gh = compact ? 14.f : 20.f, gx = ix + itemsw - gw, gy = y0 - gh - 2;
-        fill_rect(r_, gx, gy, gw, gh, {10, 10, 18, 225});
-        rect(r_, gx, gy, gw, gh, {70, 60, 45});
+        // [U-745] League: the gold lights up where I can buy, and a click on it opens the shop
+        const bool lit = (me.shop_at & (kShopAtMain | kShopAtDead | kShopAtSecret | kShopAtSide | kShopAtAnywhere | kShopAtForge)) && !(me.shop_at & kShopAtClosed);
+        fill_rect(r_, gx, gy, gw, gh, lit ? Rgba{48, 40, 14, 235} : Rgba{10, 10, 18, 225});
+        rect(r_, gx, gy, gw, gh, lit ? Rgba{255, 215, 80} : Rgba{70, 60, 45});
         text(r_, gx + 6, gy + (gh - 8 * gs) / 2, g, {255, 215, 80}, gs);
+        if (ui.clicked && hover(ui, gx, gy, gw, gh)) show_shop_ = !show_shop_, ui.clicked = false;
+        Bag bag{};
+        for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
+        shop_.step_queue(bag);
+        if (const int q = shop_.queued; q >= 0) {  // [U-745] League's Item Queue beside the gold: what it still costs fills its bar (bright: I can pay)
+            const ItemDef& qd = kItems[std::size_t(q)];
+            const int left = dota_item_price(qd, plan_buy(bag, q).price), full = std::max(1, dota_item_price(qd, qd.cost));
+            const float qs = compact ? 22.f : 30.f, qx = gx - qs - 6, qy = gy + gh - qs;
+            fill_rect(r_, qx - 1, qy - 1, qs + 2, qs + 2, {10, 10, 18, 225});
+            draw_item_icon(r_, q, qx, qy, qs);
+            const float k = std::clamp(float(me.gold + full - left) / float(full), 0.f, 1.f);
+            fill_rect(r_, qx, qy + qs - 4, qs, 4, {0, 0, 0, 200});
+            fill_rect(r_, qx, qy + qs - 4, qs * k, 4, me.gold >= left ? Rgba{255, 230, 90, 255} : Rgba{90, 160, 255, 255});
+            rect(r_, qx - 1, qy - 1, qs + 2, qs + 2, me.gold >= left ? Rgba{255, 230, 90} : Rgba{90, 160, 255});
+            if (hover(ui, qx, qy, qs, qs)) {
+                mouse_on_hud_ = true;
+                if (ui.clicked) show_shop_ = true, shop_.selected = shop_.tree_root = q, ui.clicked = false;  // (League: a click opens it there)
+                if (ui.rclicked) shop_.queued = -1, ui.rclicked = false;                                         // (a right-click drops it)
+                const TipLayer on_top(*this);
+                const std::string t = trf("Queued: {} ({} gold to go)", tr(qd.name), std::max(0, left - me.gold));
+                const float tx = std::min(qx, W - text_w(t) - 12);
+                fill_rect(r_, tx, qy - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
+                text(r_, tx + 4, qy - 15, t, {255, 255, 255});
+            }
+        }
     }
     for (int i = 0; i < kItemSlots; ++i) {
         // [U-322] a 3 × 3 box (slot 0 = special, key 1 … slot 8, key 9) and the boots slot left of its bottom row
@@ -1076,6 +1103,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 if (to < 0) to = in_bag ? 1 : me.backpack_from;
                 net.send_cmd({.kind = CmdKind::MoveItem, .slot = std::uint8_t(i), .x = to});
                 ui.clicked = false;
+            }
+            if (show_shop_ && hover(ui, sx, sy, isz, isz)) {  // [U-745] League, the shop open: a click shows it in the shop, a right-click sells it
+                if (ui.clicked) shop_.selected = shop_.tree_root = me.items[i], shop_.bag_sel = i, ui.clicked = false;
+                if (ui.rclicked) {
+                    ui.rclicked = false;
+                    if (me.sell_gold[i] >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(i)});
+                }
             }
             if (hover(ui, sx, sy, isz, isz)) {
                 const TipLayer on_top(*this);  // [U-747]
