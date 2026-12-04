@@ -1566,10 +1566,11 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 fx.group(foot);
                 fx.sprite({.at = foot + r3d::Vec3{0, h * 0.45f, 0}, .size = h * 0.55f, .col = {255, 130, 40, 60}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
                 fx.sprite({.at = foot + r3d::Vec3{0, 1.5f, 0}, .size = h * 0.8f, .col = {255, 120, 30, 70}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add, .flat = true});
-                for (int i = 0; i < 3; ++i) {  // [U-741] smoke: dark puffs rising from the crown, growing and thinning
-                    const float ph = float(std::fmod(now_s * 0.35 + i / 3.0 + seed, 1.0));
-                    fx.sprite({.at = foot + r3d::Vec3{std::sin(ph * 3.f + seed * 6.f) * k * 0.4f, h * (0.9f + 1.4f * ph), 0}, .size = k * (0.6f + 1.2f * ph),
-                               .col = {52, 48, 46, std::uint8_t(150 * (1 - ph) * std::min(1.f, ph * 5))}, .shape = r3d::FxShape::Puff});
+                for (int i = 0; i < 2; ++i) {  // [U-741] smoke: thin grey puffs rising from the crown and drifting off (a forest's smoke adds up:
+                                               // thick ones stacked over the flames hid them)
+                    const float ph = float(std::fmod(now_s * 0.35 + i / 2.0 + seed, 1.0)), drift = k * 1.6f * ph, a = seed * 6.2832f;
+                    fx.sprite({.at = foot + r3d::Vec3{std::cos(a) * drift, h * (0.9f + 1.4f * ph), std::sin(a) * drift}, .size = k * (0.5f + 1.1f * ph),
+                               .col = {112, 106, 100, std::uint8_t(80 * (1 - ph) * std::min(1.f, ph * 5))}, .shape = r3d::FxShape::Puff});
                 }
                 for (int i = 0; i < 6; ++i) {  // (a forest burns together: the flames of many trees add up, so each one is modest)
                     const float ph = float(std::fmod(now_s * 1.1 + i * 0.167 + seed, 1.0)), a = float(i) * 2.4f + seed * 6.f;
@@ -1601,10 +1602,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 fx.sprite({.at = crown + r3d::Vec3{std::cos(a) * k * (0.5f + 0.4f * ph), k * 1.6f * ph, std::sin(a) * k * (0.5f + 0.4f * ph)}, .size = 2.5f,
                            .col = {255, std::uint8_t(200 - 120 * ph), 60, std::uint8_t(255 * (1 - ph))}, .shape = r3d::FxShape::Spark, .blend = r3d::FxBlend::Add});
             }
-            for (int i = 0; i < 2; ++i) {  // the first, pale smoke
-                const float ph = float(std::fmod(now_s * 0.5 + i * 0.5 + seed, 1.0));
-                fx.sprite({.at = crown + r3d::Vec3{0, k * (0.8f + 1.4f * ph), 0}, .size = k * (0.5f + 0.8f * ph),
-                           .col = {120, 116, 110, std::uint8_t(120 * (1 - ph) * std::min(1.f, ph * 5))}, .shape = r3d::FxShape::Puff});
+            {  // the first, pale smoke, drifting off
+                const float ph = float(std::fmod(now_s * 0.5 + seed, 1.0)), drift = k * 1.2f * ph, a = seed * 6.2832f;
+                fx.sprite({.at = crown + r3d::Vec3{std::cos(a) * drift, k * (0.8f + 1.4f * ph), std::sin(a) * drift}, .size = k * (0.5f + 0.8f * ph),
+                           .col = {150, 146, 140, std::uint8_t(70 * (1 - ph) * std::min(1.f, ph * 5))}, .shape = r3d::FxShape::Puff});
             }
         }
         for (const net::NetTether& t : net.cur.tethers) {  // [U-456][U-524] tethers (chain links) and grapples (a line of water, ice, a cable)
