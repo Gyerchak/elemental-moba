@@ -12,6 +12,7 @@ elemental-moba is a free, noncommercial fan project. Nobody may sell it or use i
 - `hand_models/`: MediaPipe models (Apache 2.0; `hand_models/MediaPipe-LICENSE.txt`, `MediaPipe-NOTICE.txt`).
 - `face_models/`: OpenSeeFace models (`face_models/OpenSeeFace-LICENSE.txt`).
 - `resourcepacks/default/fonts/`: the fonts (`resourcepacks/default/fonts/LICENSE`).
+- Fan-made 3D models (CC-BY 4.0; Azula's CC-BY-NC 4.0): the game models made from them (rigged, rescaled, repainted) are in `resourcepacks/avatar_legends/models3d/` and credited in `resourcepacks/avatar_legends/CREDITS.txt` with the original pages; the unchanged originals are not in the repository (`tools/art/adopt_fan_model.py` reads them from a local `art/fan_models/`).
 - Any picture, model or sound credited in a pack's `CREDITS*.txt` keeps the licence named there. A CC-BY file needs its author's name. A CC-BY-NC file is also noncommercial only.
 
 ## The Avatar Legends pack

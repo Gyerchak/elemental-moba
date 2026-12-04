@@ -10,15 +10,15 @@
    "id": "CREDITS",
    "kind": "text",
    "path": "CREDITS.txt",
-   "size": 13228,
-   "hash": "793c7db87ee81883"
+   "size": 19680,
+   "hash": "13c1ff89b3103f50"
   },
   {
    "id": "CREDITS-batch3",
    "kind": "text",
    "path": "CREDITS-batch3.txt",
-   "size": 7939,
-   "hash": "cc4a4006cb419c8a"
+   "size": 8032,
+   "hash": "e6cd12183cf4acad"
   },
   {
    "id": "champions/aang/base/icon",
@@ -31,6 +31,20 @@
    "id": "champions/aang/base/splash",
    "kind": "picture",
    "path": "champions/aang/base/splash.png",
+   "size": 898470,
+   "hash": "6495a6aaddf1ef03"
+  },
+  {
+   "id": "champions/aang/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/aang/skins/classic/icon.png",
+   "size": 102406,
+   "hash": "f41aa3f40174b37e"
+  },
+  {
+   "id": "champions/aang/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/aang/skins/classic/splash.png",
    "size": 898470,
    "hash": "6495a6aaddf1ef03"
   },
@@ -77,6 +91,20 @@
    "hash": "683bdfca2eddd7fa"
   },
   {
+   "id": "champions/azula/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/azula/skins/classic/icon.png",
+   "size": 110126,
+   "hash": "2e7169a2e583e3a3"
+  },
+  {
+   "id": "champions/azula/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/azula/skins/classic/splash.png",
+   "size": 910449,
+   "hash": "683bdfca2eddd7fa"
+  },
+  {
    "id": "champions/bolin/base/icon",
    "kind": "picture",
    "path": "champions/bolin/base/icon.png",
@@ -87,6 +115,20 @@
    "id": "champions/bolin/base/splash",
    "kind": "picture",
    "path": "champions/bolin/base/splash.png",
+   "size": 922476,
+   "hash": "4db39ff1a97d6aec"
+  },
+  {
+   "id": "champions/bolin/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/bolin/skins/classic/icon.png",
+   "size": 115529,
+   "hash": "c5e29fcc1f491aed"
+  },
+  {
+   "id": "champions/bolin/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/bolin/skins/classic/splash.png",
    "size": 922476,
    "hash": "4db39ff1a97d6aec"
   },
@@ -273,6 +315,20 @@
    "hash": "82166d313b128968"
   },
   {
+   "id": "champions/iroh/skins/dragon_of_the_west/icon",
+   "kind": "picture",
+   "path": "champions/iroh/skins/dragon_of_the_west/icon.png",
+   "size": 105423,
+   "hash": "ec85fd71f7c5e509"
+  },
+  {
+   "id": "champions/iroh/skins/dragon_of_the_west/splash",
+   "kind": "picture",
+   "path": "champions/iroh/skins/dragon_of_the_west/splash.png",
+   "size": 619058,
+   "hash": "650f72cc00c0355b"
+  },
+  {
    "id": "champions/iroh_ii/base/icon",
    "kind": "picture",
    "path": "champions/iroh_ii/base/icon.png",
@@ -385,6 +441,20 @@
    "hash": "f0f894320d5823b2"
   },
   {
+   "id": "champions/korra/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/korra/skins/classic/icon.png",
+   "size": 103836,
+   "hash": "d00f77450545c25d"
+  },
+  {
+   "id": "champions/korra/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/korra/skins/classic/splash.png",
+   "size": 969947,
+   "hash": "f0f894320d5823b2"
+  },
+  {
    "id": "champions/kuruk/base/icon",
    "kind": "picture",
    "path": "champions/kuruk/base/icon.png",
@@ -467,6 +537,20 @@
    "path": "champions/mako/base/splash.png",
    "size": 944803,
    "hash": "68ec1158248ed989"
+  },
+  {
+   "id": "champions/mecha_tank/skins/fire_nation_tank/icon",
+   "kind": "picture",
+   "path": "champions/mecha_tank/skins/fire_nation_tank/icon.png",
+   "size": 91533,
+   "hash": "874baec915b0ee36"
+  },
+  {
+   "id": "champions/mecha_tank/skins/fire_nation_tank/splash",
+   "kind": "picture",
+   "path": "champions/mecha_tank/skins/fire_nation_tank/splash.png",
+   "size": 562774,
+   "hash": "d1a978ac678397e5"
   },
   {
    "id": "champions/ming_hua/base/icon",
@@ -665,6 +749,20 @@
    "hash": "2bdc65b89a691784"
   },
   {
+   "id": "champions/suki/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/suki/skins/classic/icon.png",
+   "size": 101665,
+   "hash": "fe707b6487ba42a4"
+  },
+  {
+   "id": "champions/suki/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/suki/skins/classic/splash.png",
+   "size": 985452,
+   "hash": "2bdc65b89a691784"
+  },
+  {
    "id": "champions/suyin_beifong/base/icon",
    "kind": "picture",
    "path": "champions/suyin_beifong/base/icon.png",
@@ -763,6 +861,20 @@
    "hash": "e10d33a81f2df0f3"
   },
   {
+   "id": "champions/toph_beifong/skins/classic/icon",
+   "kind": "picture",
+   "path": "champions/toph_beifong/skins/classic/icon.png",
+   "size": 114061,
+   "hash": "523078a1fbb94b96"
+  },
+  {
+   "id": "champions/toph_beifong/skins/classic/splash",
+   "kind": "picture",
+   "path": "champions/toph_beifong/skins/classic/splash.png",
+   "size": 959991,
+   "hash": "e10d33a81f2df0f3"
+  },
+  {
    "id": "champions/ty_lee/base/icon",
    "kind": "picture",
    "path": "champions/ty_lee/base/icon.png",
@@ -803,6 +915,20 @@
    "path": "champions/unavaatu/skins/unalaq/splash.png",
    "size": 83199,
    "hash": "b02fd0327ecb9037"
+  },
+  {
+   "id": "champions/unavaatu/skins/vaatu/icon",
+   "kind": "picture",
+   "path": "champions/unavaatu/skins/vaatu/icon.png",
+   "size": 94657,
+   "hash": "58e586b8a4475cb0"
+  },
+  {
+   "id": "champions/unavaatu/skins/vaatu/splash",
+   "kind": "picture",
+   "path": "champions/unavaatu/skins/vaatu/splash.png",
+   "size": 559111,
+   "hash": "ac74937a7a938e40"
   },
   {
    "id": "champions/wan/base/icon",
@@ -3825,6 +3951,13 @@
    "id": "models3d/aang",
    "kind": "model",
    "path": "models3d/aang.glb",
+   "size": 2910736,
+   "hash": "826586e1cde9f4ca"
+  },
+  {
+   "id": "models3d/aang__classic",
+   "kind": "model",
+   "path": "models3d/aang__classic.glb",
    "size": 4637688,
    "hash": "e616c00e4129902f"
   },
@@ -3832,8 +3965,8 @@
    "id": "models3d/aang_lod",
    "kind": "model",
    "path": "models3d/aang_lod.glb",
-   "size": 1692896,
-   "hash": "c920a4ccb92d82f5"
+   "size": 1131552,
+   "hash": "2cc418b208840e2c"
   },
   {
    "id": "models3d/agam",
@@ -3848,6 +3981,20 @@
    "path": "models3d/agam_lod.glb",
    "size": 1672820,
    "hash": "77556be77df1930a"
+  },
+  {
+   "id": "models3d/appa",
+   "kind": "model",
+   "path": "models3d/appa.glb",
+   "size": 1129280,
+   "hash": "cbfb2417d42878e7"
+  },
+  {
+   "id": "models3d/appa_lod",
+   "kind": "model",
+   "path": "models3d/appa_lod.glb",
+   "size": 756124,
+   "hash": "cafd56ed33dc6353"
   },
   {
    "id": "models3d/asami_sato",
@@ -3867,6 +4014,13 @@
    "id": "models3d/azula",
    "kind": "model",
    "path": "models3d/azula.glb",
+   "size": 3007284,
+   "hash": "51e2ae3dbd7a18f3"
+  },
+  {
+   "id": "models3d/azula__classic",
+   "kind": "model",
+   "path": "models3d/azula__classic.glb",
    "size": 4813088,
    "hash": "493fff5be12594f1"
   },
@@ -3874,13 +4028,20 @@
    "id": "models3d/azula_lod",
    "kind": "model",
    "path": "models3d/azula_lod.glb",
-   "size": 1743040,
-   "hash": "110f62fcc682b713"
+   "size": 1463212,
+   "hash": "ef68931a83c5e08d"
   },
   {
    "id": "models3d/bolin",
    "kind": "model",
    "path": "models3d/bolin.glb",
+   "size": 598460,
+   "hash": "e1f50355a64e6e00"
+  },
+  {
+   "id": "models3d/bolin__classic",
+   "kind": "model",
+   "path": "models3d/bolin__classic.glb",
    "size": 4876808,
    "hash": "d05fd7708de8dbe9"
   },
@@ -3888,8 +4049,8 @@
    "id": "models3d/bolin_lod",
    "kind": "model",
    "path": "models3d/bolin_lod.glb",
-   "size": 1749668,
-   "hash": "8408964d9883a828"
+   "size": 555192,
+   "hash": "6ade3fd051ca24b5"
   },
   {
    "id": "models3d/bumi",
@@ -4067,6 +4228,13 @@
    "hash": "dd615c3472e61b84"
   },
   {
+   "id": "models3d/iroh__dragon_of_the_west",
+   "kind": "model",
+   "path": "models3d/iroh__dragon_of_the_west.glb",
+   "size": 2596616,
+   "hash": "39a7be2d2ec6ecab"
+  },
+  {
    "id": "models3d/iroh_ii",
    "kind": "model",
    "path": "models3d/iroh_ii.glb",
@@ -4119,15 +4287,15 @@
    "id": "models3d/jinora",
    "kind": "model",
    "path": "models3d/jinora.glb",
-   "size": 4474204,
-   "hash": "808c738550aec0ac"
+   "size": 4988904,
+   "hash": "6ec81b638b7b385a"
   },
   {
    "id": "models3d/jinora_lod",
    "kind": "model",
    "path": "models3d/jinora_lod.glb",
-   "size": 1624668,
-   "hash": "c294d5b1cf2c66c7"
+   "size": 1841440,
+   "hash": "04eda3d0bc5516b4"
   },
   {
    "id": "models3d/june",
@@ -4175,6 +4343,13 @@
    "id": "models3d/korra",
    "kind": "model",
    "path": "models3d/korra.glb",
+   "size": 762872,
+   "hash": "7758d76792316edc"
+  },
+  {
+   "id": "models3d/korra__classic",
+   "kind": "model",
+   "path": "models3d/korra__classic.glb",
    "size": 5119672,
    "hash": "13f01597334ac242"
   },
@@ -4182,8 +4357,8 @@
    "id": "models3d/korra_lod",
    "kind": "model",
    "path": "models3d/korra_lod.glb",
-   "size": 1842812,
-   "hash": "580865e15a8d0b03"
+   "size": 615916,
+   "hash": "2a7ad5ee058684ba"
   },
   {
    "id": "models3d/kuruk",
@@ -4217,15 +4392,15 @@
    "id": "models3d/kyoshi",
    "kind": "model",
    "path": "models3d/kyoshi.glb",
-   "size": 5175588,
-   "hash": "211a3e689cce5906"
+   "size": 5251236,
+   "hash": "f5ba33ed84879988"
   },
   {
    "id": "models3d/kyoshi_lod",
    "kind": "model",
    "path": "models3d/kyoshi_lod.glb",
-   "size": 1780316,
-   "hash": "e7b577a35354ce2e"
+   "size": 1848372,
+   "hash": "7a4b736f4f032134"
   },
   {
    "id": "models3d/lin_beifong",
@@ -4268,6 +4443,13 @@
    "path": "models3d/mako_lod.glb",
    "size": 1502052,
    "hash": "45e9f5549d8566cd"
+  },
+  {
+   "id": "models3d/mecha_tank__fire_nation_tank",
+   "kind": "model",
+   "path": "models3d/mecha_tank__fire_nation_tank.glb",
+   "size": 5394696,
+   "hash": "4eeaf9d746426e31"
   },
   {
    "id": "models3d/metal_monument",
@@ -4406,15 +4588,15 @@
    "id": "models3d/roku",
    "kind": "model",
    "path": "models3d/roku.glb",
-   "size": 4941400,
-   "hash": "cde562a91de3d676"
+   "size": 5058964,
+   "hash": "6b5a99cea22d43d8"
   },
   {
    "id": "models3d/roku_lod",
    "kind": "model",
    "path": "models3d/roku_lod.glb",
-   "size": 1744380,
-   "hash": "d9ee205956d70c02"
+   "size": 1832664,
+   "hash": "7d9279c6a00c22a2"
   },
   {
    "id": "models3d/ruhi",
@@ -4448,15 +4630,15 @@
    "id": "models3d/sokka",
    "kind": "model",
    "path": "models3d/sokka.glb",
-   "size": 5184448,
-   "hash": "dd253eef253d9164"
+   "size": 5391620,
+   "hash": "3dc37f9c03ec6759"
   },
   {
    "id": "models3d/sokka_lod",
    "kind": "model",
    "path": "models3d/sokka_lod.glb",
-   "size": 1833172,
-   "hash": "7a6e7ad227f28930"
+   "size": 1945300,
+   "hash": "470dd8662ae56c31"
   },
   {
    "id": "models3d/sozin",
@@ -4476,6 +4658,13 @@
    "id": "models3d/suki",
    "kind": "model",
    "path": "models3d/suki.glb",
+   "size": 2874408,
+   "hash": "82a88f2ed6663ee0"
+  },
+  {
+   "id": "models3d/suki__classic",
+   "kind": "model",
+   "path": "models3d/suki__classic.glb",
    "size": 4761696,
    "hash": "c2f1e6b17441a6e7"
   },
@@ -4483,8 +4672,8 @@
    "id": "models3d/suki_lod",
    "kind": "model",
    "path": "models3d/suki_lod.glb",
-   "size": 1695796,
-   "hash": "8e8fe77c56c37bf3"
+   "size": 1350928,
+   "hash": "56b5daa129c042d7"
   },
   {
    "id": "models3d/suyin_beifong",
@@ -4574,6 +4763,13 @@
    "id": "models3d/toph_beifong",
    "kind": "model",
    "path": "models3d/toph_beifong.glb",
+   "size": 2001756,
+   "hash": "f12f2f4818b10dce"
+  },
+  {
+   "id": "models3d/toph_beifong__classic",
+   "kind": "model",
+   "path": "models3d/toph_beifong__classic.glb",
    "size": 4873184,
    "hash": "2494c76b31c25065"
   },
@@ -4581,8 +4777,8 @@
    "id": "models3d/toph_beifong_lod",
    "kind": "model",
    "path": "models3d/toph_beifong_lod.glb",
-   "size": 1739468,
-   "hash": "be5b44f70f48308e"
+   "size": 1079556,
+   "hash": "54ae1b6c584fc894"
   },
   {
    "id": "models3d/ty_lee",
@@ -4618,6 +4814,13 @@
    "path": "models3d/unavaatu__unalaq_lod.glb",
    "size": 1850736,
    "hash": "873e1ce0c3a9f1dd"
+  },
+  {
+   "id": "models3d/unavaatu__vaatu",
+   "kind": "model",
+   "path": "models3d/unavaatu__vaatu.glb",
+   "size": 1004976,
+   "hash": "abfe3bf6262081e0"
   },
   {
    "id": "models3d/unavaatu_lod",

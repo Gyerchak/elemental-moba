@@ -146,3 +146,79 @@ search (confirm the licence on each page before use; a CC-BY one needs its autho
   S-ICE      noatak tarrlok            getwecked "ice cracking" https://freesound.org/people/getwecked/sounds/764657/
                                        humanoide9000 "Ice break" https://freesound.org/people/humanoide9000/sounds/329744/
   S-WATER    noatak tarrlok            PPWEISS "waterFLOSH" https://freesound.org/people/PPWEISS/sounds/161717/
+
+FAN-MADE 3D MODELS IN USE (fanmodels; made game models by tools/art/adopt_fan_model.py — docs/avatar-legends.md "Adopting a fan
+model"). The downloaded files are kept unchanged in art/fan_models/<name>/ of the repository, each with its credits.txt. Every one is
+CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/) except Azula's, CC-BY-NC 4.0 (non-commercial only:
+https://creativecommons.org/licenses/by-nc/4.0/), which matches this pack's non-commercial terms (NOTICE.md). No share-alike file is
+used. Common changes in every one: imported in Blender, cleaned (helper meshes, lights, the file's own animations dropped), one mesh,
+stood up in metres at the champion's model.height facing the game's front, decimated to the game's triangle budget (16k; animals 9k)
+with a far model (4k, half texture), its colours in one texture atlas, rigged on OUR skeleton and given OUR animation clips.
+
+  aang (default model; our old model: skin "classic")
+      "Aang from Avatar the Last Airbender" by Daniel Cardona (@DanielCardonaArt), CC-BY 4.0
+      https://sketchfab.com/3d-models/aang-from-avatar-the-last-airbender-f0868095cc704fd1bfb729effdc724a1
+      changes: rigged (its Mixamo weights mapped onto our bones), arms turned down from the T-pose, rescaled, decimated, its texture
+      kept, the airbender glider below folded and set in his right hand.
+  airbender glider (a prop on Aang and Jinora)
+      "Airbender glider from Avatar series" by dollardrow (@dollardrow), CC-BY 4.0
+      https://sketchfab.com/3d-models/airbender-glider-from-avatar-series-d8266a521f9041839febb9384952e606
+      changes: the wings folded to a staff, rescaled, decimated, its colours baked into a strip of the champion's atlas.
+  toph_beifong (default; ours: skin "classic")
+      "free Toph Beifong Rigged only for blender" by dseker910 (@dseker910), CC-BY 4.0
+      https://sketchfab.com/3d-models/free-toph-beifong-rigged-only-for-blender-ab5407d19daf4cb0b4ec7b865cfe5ec1
+      changes: rigged (its Rigify weights mapped), arms turned down, rescaled, decimated, the white skin / hair / eyes / pom-poms
+      painted, the flat colours baked into one atlas.
+  korra (default; ours: skin "classic")
+      "Avatar Korra" by Galvanicplane (@Galvanicplane), CC-BY 4.0
+      https://sketchfab.com/3d-models/avatar-korra-cbfa9012eee344f0b291b715ff8e017e
+      changes: rigged (no rig in the file: the skeleton found in its T-pose), arms turned down, rescaled, texture kept.
+  bolin (default; ours: skin "classic")
+      "Avatar Korra Bolin" by Galvanicplane (@Galvanicplane), CC-BY 4.0
+      https://sketchfab.com/3d-models/avatar-korra-bolin-dc87d5b9a58845869f8d80327776ecf8
+      changes: rigged (the skeleton found in its T-pose), arms turned down, rescaled, texture kept.
+  suki (default; ours: skin "classic")
+      "Suki, Kyoshi Warrior" by Acalli Twiss (@AcalliTwissLART), CC-BY 4.0
+      https://sketchfab.com/3d-models/suki-kyoshi-warrior-abcb4c29ebe740b5a9bef640c72cccbe
+      changes: rigged (its Advanced Skeleton weights mapped; the skirt hangs from the hips), face-rig helper meshes dropped, arms
+      turned down, rescaled, decimated, its textures baked into one atlas.
+  azula (default; ours: skin "classic")
+      "Modelado Azula de Avatar" by sarazamoramx (@sarazamoramx), CC-BY-NC 4.0 (NON-COMMERCIAL)
+      https://sketchfab.com/3d-models/modelado-azula-de-avatar-30102ef5a54f4619a91e4ebe69d4afc3
+      changes: rigged (the skeleton found in its A-pose), arms turned down, rescaled, decimated, painted (every material of the file
+      is white: Fire Nation colours by its material names) and baked into one atlas.
+  iroh (skin "dragon_of_the_west"; ours stays his default model)
+      "Iroh" by scoobyhax (@scoobyhax), CC-BY 4.0
+      https://sketchfab.com/3d-models/iroh-7bce598ebe8e4745a32be68dbe971983
+      changes: rigged (the skeleton found in its T-pose; the wide sleeves follow the arms, the robe hangs from the hips), arms turned
+      down, rescaled, decimated, the robe painted Fire Nation red and the hair white; the skin's icon and splash rendered from it.
+  appa (his model)
+      "Appa Bison 4" by NarutoUzumaki05 (@NarutoUzumaki05), CC-BY 4.0
+      https://sketchfab.com/3d-models/appa-bison-4-e9e04611de5e4fa78bf445b19ea01ea3
+      changes: rigged on our four-legged skeleton with a middle pair of legs (six legs), rescaled, its flat colours baked into one
+      atlas, our animal clips plus a flying clip and take-off clips.
+  unavaatu: skin "vaatu"
+      "Vaatu: The Legend Of Korra" by benee (@benee), CC-BY 4.0
+      https://sketchfab.com/3d-models/vaatu-the-legend-of-korra-02b61d2a47aa4939b190ad4d4c876e5e
+      changes: rigged on our body's bones laid on the kite (horn-wings as arms, tentacles as legs), leaned back and lifted to hover,
+      rescaled, texture kept; the skin's icon and splash rendered from it.
+  mecha_tank: skin "fire_nation_tank"
+      "Avatar the last air bender Fire Nation Tank" by vslite (@vslite), CC-BY 4.0
+      https://sketchfab.com/3d-models/avatar-the-last-air-bender-fire-nation-tank-6f50131b516444f089673cc14d7672fd
+      changes: rigged as a vehicle on our bones (the four wheels roll), rescaled, decimated, its textures baked into one atlas, its own
+      clips (rolling, lurching, rearing); the skin's icon and splash rendered from it.
+  Sokka's meteor sword (a prop on our Sokka model)
+      "Sokka's Meteor Sword" by EmClear (@EmClear), CC-BY 4.0
+      https://sketchfab.com/3d-models/sokkas-meteor-sword-ff27a400c44143fba04a924c1a0ad7c0
+      changes: rescaled, decimated, set on his back, its texture in a strip of his atlas.
+  Kyoshi's crown (a prop on our Kyoshi model)
+      "Avatar Kyoshi Crown" by Sirencall333 (@Sirencall333), CC-BY 4.0
+      https://sketchfab.com/3d-models/avatar-kyoshi-crown-7c1d65b2dfe74d9b965fdfabfc0425e6
+      changes: rescaled, painted gold, set on her head.
+  Roku's crown (a prop on our Roku model)
+      "Avatar Roku Prince Crown" by jaxamme (@jaxamme), CC-BY 4.0
+      https://sketchfab.com/3d-models/avatar-roku-prince-crown-8613675e83a34dbea7b0c3ac2922809b
+      changes: the hairpin left out, rescaled, painted gold, set on his topknot.
+  Kept but not used: "Momo - The last Airbender" by NoaDP (@NoaDP), CC-BY 4.0
+      https://sketchfab.com/3d-models/momo-the-last-airbender-adfe51b5060f43e3afe99bb0ad4a07ee
+      (art/fan_models/momo/: no companion or summon slot shows a winged lemur yet, and the model sits on a branch: it needs reposing)

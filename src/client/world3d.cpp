@@ -234,8 +234,10 @@ const GameView::Lod3D& GameView::lod3d(int model) {
     if (const auto it = lod3d_.find(model); it != lod3d_.end()) return it->second;
     const auto id = m3d_id_.find(model);
     if (id == m3d_id_.end()) return kNone;
-    const std::string base = id->second.substr(0, id->second.find("__"));  // (a skin: its champion's far model)
-    const int lod = base.ends_with("_lod") ? -1 : model3d(base + "_lod");
+    // [fanmodels] a skin: ITS OWN far model (<champion>__<skin>_lod), else none (the full model far away too): the champion's far model
+    // would show the other look (a fan-made default vs our "classic" skin)
+    const std::string& full = id->second;
+    const int lod = full.ends_with("_lod") ? -1 : model3d(full + "_lod");
     const r3d::ModelData* md = r3d_->model(model);
     const r3d::ModelData* ld = r3d_->model(lod);
     if (!md || (lod >= 0 && !ld)) return kNone;  // ([U-669] one of them still on the way: asked again next frame)

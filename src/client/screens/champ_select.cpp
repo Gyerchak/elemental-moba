@@ -618,7 +618,19 @@ void App::champ_select() {
         if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
-            if (button(ren_, ui_, at, py, 120, 22, tr(sk), pr.skin == sk)) pr.skin = sk, set_.save();
+            // [fanmodels] a skin folder's name as words: "dragon_of_the_west" → "Dragon of the West"
+            std::string nice;
+            bool start = true;
+            for (std::size_t i = 0; i < sk.size(); ++i) {
+                const char ch = sk[i] == '_' || sk[i] == '-' ? ' ' : sk[i];
+                if (ch == ' ') { nice += ' ', start = true; continue; }
+                const std::size_t end = sk.find_first_of("_-", i);
+                const std::string_view word = std::string_view(sk).substr(i, (end == std::string::npos ? sk.size() : end) - i);
+                const bool small = !nice.empty() && (word == "of" || word == "the" || word == "and" || word == "in" || word == "a");
+                nice += start && !small && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+                start = false;
+            }
+            if (button(ren_, ui_, at, py, 120, 22, fit_text(tr(nice), 116), pr.skin == sk)) pr.skin = sk, set_.save();
         }
         {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};

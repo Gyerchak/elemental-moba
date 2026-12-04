@@ -1884,4 +1884,5 @@ def main():
     glb_main(json.load(open(sys.argv[sys.argv.index("--") + 1])))  # [U-667]
 
 
-main()
+if __name__ == "__main__":  # [fanmodels] (tools/art/adopt_fan_model.py imports it)
+    main()
