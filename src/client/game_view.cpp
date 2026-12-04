@@ -585,6 +585,22 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, float(t.pitch_lo) * 0.0174533f, float(t.pitch_hi) * 0.0174533f);
         return;
     }
+    // [U-743] the director's own 3D camera (watching, replays, the practice tool's director): a drag with the middle button (watching:
+    // the right one too) turns it round and up / down within its limits; the wheel brings it closer. It glides there (director_camera).
+    if (e.type == SDL_EVENT_MOUSE_MOTION && dir_.cam >= 1 && !mouse_on_hud_ &&
+        ((e.motion.state & SDL_BUTTON_MMASK) || (net.spectator && (e.motion.state & SDL_BUTTON_RMASK)))) {
+        dir_.drag_x += e.motion.xrel * 0.3f, dir_.drag_y += e.motion.yrel * 0.3f;
+        const int dx = int(dir_.drag_x), dy = int(dir_.drag_y);  // (whole degrees; the rest waits for the next move)
+        dir_.drag_x -= float(dx), dir_.drag_y -= float(dy);
+        dir_.tune.yaw = int(std::lround(std::remainder(float(dir_.tune.yaw - dx), 360.f))), dir_.tune.pitch += dy;
+        clamp_cam_tune(dir_.tune, cam_bit(dir_.cam, true));
+        return;
+    }
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && dir_.cam >= 1 && !mouse_on_hud_) {
+        dir_.tune.dist = int(std::lround(float(dir_.tune.dist) * (e.wheel.y > 0 ? 0.89f : 1.12f)));
+        clamp_cam_tune(dir_.tune, cam_bit(dir_.cam, true));
+        return;
+    }
     if (e.type == SDL_EVENT_MOUSE_WHEEL && show_shop_ && mouse_on_hud_) return;  // [U-619] the shop list scrolls
     if (e.type == SDL_EVENT_MOUSE_WHEEL && cam_mode() >= 1 && !set_.dev_mode) {  // [U-552] closer or farther ([U-706] within the Options' range)
         const CamTune& t = dir_.cam >= 1 ? set_.cam_tune[1] : cam_tune();  // (the director's cameras: the turning camera's range)

@@ -61,9 +61,10 @@ public:
     // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
     SavedSetup match_setup;
     int match_setup_champ = -1;
-    // [U-548][U-647] a champion on the lobby's stage (its 3D model, big, animated, loaded in the background); returns its box on the screen
+    // [U-548][U-647] a champion on the lobby's stage (its 3D model, big, animated, loaded in the background); returns its box on the screen.
+    // [U-743] turn: the model turned about its up axis (radians, 0 = facing the camera); tilt: how far the camera looks down (radians)
     SDL_FRect draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
-                               std::string_view anim = {}, double anim_at = 0);
+                               std::string_view anim = {}, double anim_at = 0, float turn = 0, float tilt = 0.2f);
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
     void preload_lobby_model(int champ, const std::string& skin, double now_s);  // [U-669] the stage model read in the background (a hovered champion)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
@@ -208,6 +209,9 @@ private:
         CamTune tune{.pitch = 50, .dist = 130, .smooth = 30};
         float spun = 0, yaw_seen = 0;      // the orbit's turn so far; the followed champion's look, smoothed (radians)
         struct Angles { float yaw = 0, pitch = 50, dist = 130, fov = 51; } shown;  // what is drawn: tune's, or a sequence gliding between keys
+        // [U-743] shown glides to tune (a preset, a slider, a drag); a drag's turn left over under a degree
+        bool shown_set = false;
+        float drag_x = 0, drag_y = 0;
         std::uint32_t follow = 0;
         bool hud = true, bars = true, names = true, fog = true, champions = true, minions = true, monsters = true, structures = true,
              effects = true, clouds = true, particles = true, post = true;
@@ -478,7 +482,7 @@ private:
     std::unordered_map<std::string, int> lobby_m3d_;
     std::map<std::pair<long, long>, r3d::AnimState> lobby_anim_;
     SDL_FRect lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
-                            std::string_view anim, double anim_at);
+                            std::string_view anim, double anim_at, float turn, float tilt);
     float pick_sx_ = 0, pick_sy_ = 0;   // [U-667] the screen point the player points at (the cursor, or the cross)
     [[nodiscard]] bool ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const;  // where a ray meets the terrain (within reach units)
     std::unordered_map<std::uint32_t, Unit3D> u3d_;

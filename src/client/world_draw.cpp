@@ -320,10 +320,10 @@ void GameView::draw_ghosts(NetClient& net) {
 // before stays meanwhile; the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle.
 // Returns its box.
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
-                                     std::string_view anim, double anim_at) {
+                                     std::string_view anim, double anim_at, float turn, float tilt) {
     if (champ < 0) return {};
     const std::string id = Resources::champion_id(champ);
-    const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at);
+    const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at, turn, tilt);
     if (box.w > 0 || !res_.file("models3d/" + id + ".glb").empty() || !res_.file("champions/" + id + "/" + id + ".glb").empty()) return box;
     const float s = std::min(max_w * 0.5f, px_per_m);
     draw_icon(champ, x - s / 2, feet_y - s * 1.3f, s, false);

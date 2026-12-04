@@ -23,6 +23,7 @@
 #include "client/audio.hpp"
 #include "client/custom_champions.hpp"
 #include "client/locale.hpp"
+#include "client/orbit_view.hpp"  // [U-733]
 #include "client/resources.hpp"
 #include "client/skill_text.hpp"
 #include "apps/makers.hpp"
@@ -925,9 +926,10 @@ private:
     int speed_ = 100;
     float aim_x_ = 4400, aim_y_ = 3900;
     bool edit_corners_ = false;
-    int tilt_ = 72;                 // [U-531] how the camera looks at it: 100 = from above
-    int turn_from_ = 0;             // [U-531] dragging on the preview turns the model
-    float turn_mx_ = -1;
+    // [U-531][U-733] how the model faces and how the camera looks at it (sin of the look down: 0.72 the game camera, 1 from above):
+    // a drag turns it to any side and tilts the view, the numbers below glide to a side; the zoom glides too
+    OrbitView orbit_ = OrbitView::at(1.5707963f, 0.8038f, 0.4115f);
+    float zoom_shown_ = 0.9f;
     bool model_special_ = false;  // [U-536] changing the model's size: only when asked for
     int draw_mode_ = 0;             // [U-536] 1: draw the body's hitbox with the mouse, 2: draw the skill's shape
     std::vector<std::pair<float, float>> stroke_;
@@ -935,7 +937,6 @@ private:
     void finish_body_drawing(Dir facing, float cx, float cy, int scale_pct);
     void finish_skill_drawing(Dir facing, float cx, float cy);
     float zooms_[3] = {0.9f, 0.5f, 0.9f};  // each tab keeps its own (a model close, a skill from afar); [U-629] for champions ×3
-    int dir_ = 2;
     double last_t_ = 0;
     std::string anim_key_ = "idle";
     // resources
@@ -2766,9 +2767,13 @@ void Maker::preview(float x, float y, float w, float h) {
     const float cwx = 4000, cwy = 4000;
     View v;
     float& zoom_ = zooms_[std::clamp(tab_, 0, 2)];
-    v.cx = cwx, v.cy = cwy, v.zoom = zoom_;
+    const double dt = std::clamp(win.now_s - last_t_, 0.0, 0.1);
+    last_t_ = win.now_s;
+    orbit_.step(dt);  // [U-733] the view glides to where it was turned / zoomed
+    zoom_shown_ += (zoom_ - zoom_shown_) * (1.f - std::exp(-float(dt) * 14.f));
+    v.cx = cwx, v.cy = cwy, v.zoom = zoom_shown_;
     v.sw = (x + w / 2) * 2, v.sh = (y + h * 0.55f) * 2;
-    v.gy = float(tilt_) / 100.f, v.hz = tilt_ >= 100 ? 0.f : 0.7f;  // [U-531]
+    v.gy = std::sin(orbit_.pitch), v.hz = std::min(0.7f, (1.f - v.gy) * 14.f);  // [U-531] (from straight above: no height)
     for (int i = -40; i <= 40; ++i) {  // the ground: a cell grid
         const float a = cwx + float(i) * 96;
         line(r, v.sx(a), v.sy(cwy - 3840), v.sx(a), v.sy(cwy + 3840), {60, 68, 60, 255});
@@ -2776,8 +2781,6 @@ void Maker::preview(float x, float y, float w, float h) {
     }
     const bool over = hover(ui, x, y, w, h) && pick_done_ == nullptr;
     if (over) zoom_ = std::clamp(zoom_ * (1.f + ui.wheel * 0.08f), 0.15f, 4.f);
-    const double dt = std::clamp(win.now_s - last_t_, 0.0, 0.1);
-    last_t_ = win.now_s;
     const SkillDef& d = sk();
     const SkillDef::Visual lv = look_stage_ ? stage_look(d, std::size_t(look_stage_ - 1)) : d.vis;  // [U-763] the look the Look page edits
     const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
@@ -2785,7 +2788,7 @@ void Maker::preview(float x, float y, float w, float h) {
     if (over && show_skill && (ui.down || ui.clicked) && !edit_corners_ && !draw_mode_) aim_x_ = v.wx(ui.mx), aim_y_ = v.wy(ui.my);
     const std::int32_t ux = std::int32_t(cwx), uy = std::int32_t(cwy);
     // [U-531] away from the skills the model faces where you turned it, and the hitbox turns with it
-    const double dir_a = double(dir_) * 3.14159265358979 / 4;
+    const double dir_a = orbit_.yaw;  // [U-733] any side
     const Dir aim = show_skill ? dir_of(std::int64_t(aim_x_) - ux, std::int64_t(aim_y_) - uy)
                                : dir_of(std::int64_t(std::lround(std::cos(dir_a) * 1000)), std::int64_t(std::lround(std::sin(dir_a) * 1000)));
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
@@ -2794,11 +2797,8 @@ void Maker::preview(float x, float y, float w, float h) {
     const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
     const int hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
-    if (!show_skill && !draw_mode_ && over && pick_done_ == nullptr) {  // [U-531] drag sideways: the model turns
-        if (ui.clicked && ui.my > y + 64) turn_mx_ = ui.mx, turn_from_ = dir_, ui.clicked = false;
-        if (turn_mx_ >= 0 && ui.down) dir_ = ((turn_from_ + int((ui.mx - turn_mx_) / 36)) % 8 + 8) % 8;
-    }
-    if (!ui.down) turn_mx_ = -1;
+    if (!show_skill && !draw_mode_)  // [U-531][U-733] a drag turns the model to any side, up / down tilts the view (not on the bars)
+        orbit_.input(ui, over && ui.my > y + 64 && ui.my < y + h - 46, false);
     if (draw_mode_ == 1) {  // [U-536] draw the outline of the body
         if (over && ui.clicked && ui.my > y + 64) stroking_ = true, stroke_.clear(), ui.clicked = false;
         if (stroking_) {
@@ -3043,8 +3043,9 @@ void Maker::preview(float x, float y, float w, float h) {
         const float ty = y + h - 40;
         fill_rect(r, x, ty - 6, w, 46, {22, 24, 32, 240});
         text(r, x + 8, ty + 8, tr("Direction"), {230, 230, 235});
-        for (int i = 0; i < 8; ++i)
-            if (button(r, ui, x + 90 + float(i) * 34, ty, 30, 28, std::to_string(i), dir_ == i)) dir_ = i;
+        if (hover(ui, x + 90, ty, 8 * 34, 28)) tip_ = tr("Glides to face that way: 0 right, 2 towards you, 4 left, 6 away (drag the model for any side)");
+        for (int i = 0; i < 8; ++i)  // [U-733] preset sides: it glides there
+            if (button(r, ui, x + 90 + float(i) * 34, ty, 30, 28, std::to_string(i), orbit_.nearest(8) == i)) orbit_.preset(float(i) * 0.78539816f, orbit_.pitch_goal);
         text(r, x + 380, ty + 8, trf("Playing: {}", anim_key_), {230, 230, 235});
         SDL_SetRenderClipRect(r, &clip);
     }
@@ -3052,9 +3053,12 @@ void Maker::preview(float x, float y, float w, float h) {
     rect(r, x, y, w, h, {90, 90, 110, 255});
     for (std::size_t i = 1; i < stroke_.size() && (stroking_ || draw_mode_); ++i)
         line(r, v.sx(stroke_[i - 1].first), v.sy(stroke_[i - 1].second), v.sx(stroke_[i].first), v.sy(stroke_[i].second), {255, 240, 120, 255});
-    if (button(r, ui, x + w - 130, y + 8, 122, 24, tilt_ >= 100 ? tr("From above") : tr("Game camera"), false)) tilt_ = tilt_ >= 100 ? 72 : 100;
-    slider(r, ui, 9101, x + w - 460, y + 36, 450, tilt_, 40, 100, tr("Angle of the camera"));  // [U-531]
-    text(r, x + 10, y + 10, show_skill ? tr("Click to aim. Wheel = zoom. Yellow = the body's hitbox, pink = the sweet spot.") : (draw_mode_ == 1 ? tr("Hold and draw the outline of the body: it becomes the hitbox.") : tr("Wheel = zoom. Drag = turn the model. Yellow = the hitbox of the body.")), {200, 200, 210});
+    const bool above = orbit_.pitch_goal > 1.56f;  // [U-733] the camera's presets glide too
+    if (button(r, ui, x + w - 130, y + 8, 122, 24, above ? tr("From above") : tr("Game camera"), false)) orbit_.preset(orbit_.yaw_goal, above ? 0.8038f : 1.5707963f);
+    int tilt = int(std::lround(std::sin(orbit_.pitch_goal) * 100));
+    if (slider(r, ui, 9101, x + w - 460, y + 36, 450, tilt, 40, 100, tr("Angle of the camera")))  // [U-531]
+        orbit_.pitch = orbit_.pitch_goal = std::asin(float(tilt) / 100.f);
+    text(r, x + 10, y + 10, show_skill ? tr("Click to aim. Wheel = zoom. Yellow = the body's hitbox, pink = the sweet spot.") : (draw_mode_ == 1 ? tr("Hold and draw the outline of the body: it becomes the hitbox.") : tr("Wheel = zoom. Drag = turn the model to any side, up / down = the camera's angle. Yellow = the hitbox of the body.")), {200, 200, 210});
 }
 
 // ---------------------------------------------------------------- the bar on top
