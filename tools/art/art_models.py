@@ -9,6 +9,9 @@ its back / side pictures (tools/art/views_art.py) and its element's casting styl
 paint from the pictures, a skeleton with hands and feet, the animations as actions); every companion (an animal) from its side
 picture (quad_main). EM_ART=<folder> = where art/ lies (a worktree without the raw pictures reads the main copy's); EM_LOCK=<file> =
 each Blender run waits for the shared test lock.
+[avl-art6] model.rig = serpent / koi: a long body from its side picture alone (long_main: model.length, model.hover, model.extras
+wings); model.rig = rigid: a machine whose parts move whole; art/raw/companion_side/<id>_form.png: an animal's second look in its
+form (form_ clips, Hei Bai's rage); tools/art/avatar_b6.NO_MODEL_B6: pictures only, never a model of ours (Appa: the fan model).
 """
 import json
 import os

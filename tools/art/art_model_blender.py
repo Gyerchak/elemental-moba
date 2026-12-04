@@ -10,6 +10,17 @@ baked into one atlas; a skeleton found in the silhouette (root, hips, spine, che
 shin / foot on each side: _R = the body's right; armR / armL = the fists, no skin); skin weights; every animation of GLB_SECONDS as an
 action (the [U-558] casting style of job "style" as cast / attack) → job "glb"; job "lod": the same body on about LOD_TRIS triangles
 (the far model). Job "kind" quad: an animal from its side picture (quad_main).
+
+[avl-art6] The rigs beside the two-legged one and the animal's:
+  long_main (job "kind" long, "rig" serpent / koi): a long body (a dragon, a koi spirit) from its SIDE picture alone: round slices
+      along a line traced from the snout to the tail, a spine chain of LONG_JOINTS bones (b0 … to the tail, f0 … neck, head to the
+      snout; armR at the snout), wings (job "wings") as two thin copies on bones of their own; it hovers (job "hover", metres).
+      Clips LONG_SECONDS (long_pose): a koi waves side to side, a serpent up and down; swim / fly = walk, run; death rolls it onto
+      its side about its own line.
+  rigid parts (job "rigid": a machine, model.rig = rigid): the same skeleton as a person's, but every part moves whole on ONE bone
+      (rigid_weights) and the body is boxier (RIGID_EXP); clips MECH_CLIPS (mech_pose): a stomping walk, an aimed arm's recoil.
+  quad_main with job "form": a second animal in the same model (Hei Bai's rage): the first look's clips and the second's as
+      form_<clip>, the look not shown made tiny (HIDDEN) on its own bone; one atlas painted from both looks' pictures.
 """
 import json
 import math
@@ -1174,18 +1185,18 @@ def mech_pose(anim, t):
     if anim in ("attack", "attack2", "crit"):  # the arm (both for a crit) points, the shot at STRIKE throws the hull back, it settles
         aim = smooth(0.0, 0.3, t) * (1 - smooth(0.75, 1.0, t))
         kick = math.exp(-((t - STRIKE) / 0.06) ** 2) if t > STRIKE - 0.02 else 0.0
-        P = {"floor": True, "chest": [("X", -9 * kick)], "spine": [("X", -4 * kick)], "head": [("X", 5 * kick)]}
+        P = {"dz": 0.0, "floor": True, "chest": [("X", -9 * kick)], "spine": [("X", -4 * kick)], "head": [("X", 5 * kick)]}
         for side in (("R", "L") if anim == "crit" else ("L",) if anim == "attack2" else ("R",)):
             P["upperarm_" + side] = [("X", -80 * aim + 12 * kick)]
             P["forearm_" + side] = [("X", -8 * aim)]
         return P
     if anim == "dash":  # leaning into the rush, the arms back
-        return {"floor": True, "spine": [("X", 14)], "chest": [("X", 6)], "upperarm_R": [("X", 35)], "upperarm_L": [("X", 35)],
+        return {"dz": 0.0, "floor": True, "spine": [("X", 14)], "chest": [("X", 6)], "upperarm_R": [("X", 35)], "upperarm_L": [("X", 35)],
                 "thigh_R": [("X", -25)], "thigh_L": [("X", 15)], "shin_R": [("X", 25)]}
     if anim == "death":  # the knees give, the hull tips forward onto the ground, the head droops
         q = smooth(0.0, 0.6, t)
         f = smooth(0.35, 1.0, t)
-        return {"floor": True, "thigh_R": [("X", -35 * q)], "thigh_L": [("X", -30 * q)], "shin_R": [("X", 60 * q)],
+        return {"dz": 0.0, "floor": True, "thigh_R": [("X", -35 * q)], "thigh_L": [("X", -30 * q)], "shin_R": [("X", 60 * q)],
                 "shin_L": [("X", 55 * q)], "spine": [("X", 20 * q)], "root": [("X", 70 * f)], "head": [("X", 25 * f)],
                 "upperarm_R": [("X", -40 * f), ("Y", 20 * f)], "upperarm_L": [("X", -40 * f), ("Y", -20 * f)]}
     return body_pose(anim, t)
