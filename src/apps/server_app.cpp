@@ -46,10 +46,15 @@ int run_console(net::ServerConfig cfg) {
     std::signal(SIGTERM, on_signal);
     std::println("{}", trf("Elemental MOBA server on UDP {} at {} Hz (Ctrl+C stops it)", cfg.port, cfg.tick_hz));
     std::jthread status([&](std::stop_token st) {
-        while (!st.stop_requested() && !g_stop.stop_requested()) {
-            std::this_thread::sleep_for(std::chrono::seconds(5));
-            std::println("{}", trf("players {}  {}  time {} s  tick load {:.1f}%", s.players.load(), s.in_match ? tr("in a match") : tr("lobby"),
-                                   s.match_ms.load() / 1000, s.tick_load.load() * 100));
+        std::uint64_t said = 0;  // [U-737] the chat lines printed so far (system messages as server.cfg chat_system says)
+        for (int beat = 1; !st.stop_requested() && !g_stop.stop_requested(); ++beat) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            for (const net::Server::LogLine& l : s.chat_since(said))
+                if (l.channel != net::Chat::System) std::println("{}: {}", l.from, l.text);
+                else if (cfg.chat_system) std::println("{}: {}", tr_server(l.from), tr_server(l.text));
+            if (beat % 10 == 0)
+                std::println("{}", trf("players {}  {}  time {} s  tick load {:.1f}%", s.players.load(), s.in_match ? tr("in a match") : tr("lobby"),
+                                       s.match_ms.load() / 1000, s.tick_load.load() * 100));
         }
     });
     s.run(g_stop.get_token());
@@ -63,8 +68,9 @@ struct Panel {
     std::unique_ptr<net::Server> server;
     std::jthread thread;
     std::string status;
-    float scroll = 0;
+    float scroll = 0, settings_h = 0;  // ([U-737] how tall the settings were last frame: how far they scroll)
     std::vector<std::string> versions;
+    LogBox chat;  // [U-737] the lobby chat as this server passes it on
 
     void load_text() {
         port_s = std::to_string(cfg.port), tick_s = std::to_string(cfg.tick_hz), snap_s = std::to_string(cfg.snap_div);
@@ -104,6 +110,40 @@ struct Panel {
         thread = std::jthread([this](std::stop_token st) { server->run(st); });
     }
 };
+
+// [U-737] the lobby chat the server passes on (lobby, all and team lines; whispers stay private), its system messages shown or muted
+// (shown by default here; kept in server.cfg)
+void draw_chat(SDL_Renderer* r, Ui& ui, Panel& p, float x, float y, float w, float h) {
+    text(r, x, y + 3, tr("Lobby chat"), {255, 220, 140}, 2);
+    if (button(r, ui, x + w - 240, y, 240, 22, p.cfg.chat_system ? tr("System messages: shown") : tr("System messages: muted"), p.cfg.chat_system)) {
+        p.cfg.chat_system = !p.cfg.chat_system, p.chat.scroll = 0;
+        p.apply_text();
+        save_server_cfg(p.cfg, p.language);
+    }
+    y += 28, h -= 28;
+    fill_rect(r, x, y, w, h, {10, 10, 16, 220});
+    rect(r, x, y, w, h, {80, 80, 100});
+    if (!p.server) {
+        text(r, x + 8, y + 8, tr("The chat shows here while the server runs."), {150, 150, 170});
+        return;
+    }
+    const std::uint64_t key = p.server->chat_lines.load() ^ (std::uint64_t(p.cfg.chat_system) << 63) ^ std::hash<std::string>{}(p.language) ^
+                              std::uint64_t(reinterpret_cast<std::uintptr_t>(p.server.get()));
+    if (p.chat.stale(key, w - 14)) {
+        std::vector<LogBox::Line> lines;
+        for (const net::Server::LogLine& l : p.server->chat_log()) {
+            if (l.channel == net::Chat::System && !p.cfg.chat_system) continue;
+            switch (l.channel) {
+                case net::Chat::System: lines.emplace_back(std::format("{}: {}", tr_server(l.from), tr_server(l.text)), Rgba{255, 220, 120}); break;
+                case net::Chat::Team: lines.emplace_back(trf("(team {}) {}: {}", l.team + 1, l.from, l.text), Rgba{140, 200, 255}); break;
+                case net::Chat::All: lines.emplace_back(trf("(all) {}: {}", l.from, l.text), Rgba{255, 255, 255}); break;
+                default: lines.emplace_back(std::format("{}: {}", l.from, l.text), Rgba{220, 230, 255}); break;
+            }
+        }
+        p.chat.set(key, w - 14, lines);
+    }
+    p.chat.draw(r, ui, x + 2, y + 2, w - 4, h - 4);
+}
 
 void draw_panel(tool::Window& win, Panel& p) {
     SDL_Renderer* r = win.ren();
@@ -155,11 +195,18 @@ void draw_panel(tool::Window& win, Panel& p) {
     }
     y += 88;
     if (!p.status.empty()) text(r, x, y, fit_text(p.status, colw), {255, 170, 130}), y += 16;
+    // ---- [U-737] the lobby chat at the bottom (first: the wheel over it scrolls the chat, not the settings)
+    const float chat_h = std::clamp(H * 0.3f, 150.f, 320.f), bottom = H - chat_h - 12;
+    draw_chat(r, ui, p, x, bottom + 6, colw, chat_h);
     // ---- settings (they count from the next start)
     const float top = y;
-    const SDL_Rect clip{0, int(top), int(W), int(H - top)};
+    const SDL_Rect clip{0, int(top), int(W), int(bottom - top)};
     SDL_SetRenderClipRect(r, &clip);
-    p.scroll = std::clamp(p.scroll - ui.wheel * 36, 0.f, 760.f);
+    const bool over = hover(ui, 0, top, W, bottom - top);
+    if (over) p.scroll -= ui.wheel * 36;
+    p.scroll = std::clamp(p.scroll, 0.f, std::max(0.f, p.settings_h - (bottom - top)));
+    const bool saved_click = ui.clicked;  // (rows scrolled out of view take no clicks: under them is the chat)
+    if (!over) ui.clicked = false;
     y += 14 - p.scroll;
     auto head = [&](std::string_view t) {
         text(r, x, y + 4, t, {255, 220, 140}, 2);
@@ -251,6 +298,8 @@ void draw_panel(tool::Window& win, Panel& p) {
     text_field(r, ui, 13, x + 150, y, 130, p.accept_s, tr("Time to accept (s)"));  // [U-623]
     y += 42;
     text(r, x, y, tr("Settings count from the next start. They are kept in server.cfg (also used by elemental_moba --server)."), {150, 150, 170});
+    p.settings_h = y + 24 + p.scroll - top;  // [U-737]
+    if (!over) ui.clicked = saved_click;
     SDL_SetRenderClipRect(r, nullptr);
     if (ui.enter) ui.focus = -1;
 }

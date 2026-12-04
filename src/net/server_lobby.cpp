@@ -639,6 +639,12 @@ void Server::on_ban(Player& p, Reader& r) {
 // ---------------------------------------------------------------- chat channels [U-182]
 void Server::send_chat(Chat ch, std::string_view from, std::string_view text, const Player* team_of, const Player* to) {
     if (ch == Chat::System && SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] %.*s\n", static_cast<long long>(wall_ms() % 1'000'000), int(text.size()), text.data());  // (a test: what the server says)
+    if (ch != Chat::Whisper) {  // [U-737] the server's own view (chat_log)
+        const std::scoped_lock lock(log_mx_);
+        log_.push_back({ch, team_of ? std::uint8_t(team_of->slot.team) : std::uint8_t(0), std::string(from), std::string(text)});
+        if (log_.size() > 300) log_.erase(log_.begin(), log_.begin() + 100);
+        ++chat_lines;
+    }
     Writer w;
     w.put(Msg::ChatLine);
     w.put(ch);
@@ -650,6 +656,18 @@ void Server::send_chat(Chat ch, std::string_view from, std::string_view text, co
         if (to && &o != to) continue;
         send(o.peer, w, true);
     }
+}
+
+std::vector<Server::LogLine> Server::chat_log() const {  // [U-737]
+    const std::scoped_lock lock(log_mx_);
+    return log_;
+}
+std::vector<Server::LogLine> Server::chat_since(std::uint64_t& seen) const {
+    const std::scoped_lock lock(log_mx_);
+    const std::uint64_t n = chat_lines.load();
+    const std::size_t fresh = std::size_t(std::min<std::uint64_t>(log_.size(), n - std::min(n, seen)));
+    seen = n;
+    return {log_.end() - std::ptrdiff_t(fresh), log_.end()};
 }
 
 void Server::on_chat(Player& p, Reader& r) {

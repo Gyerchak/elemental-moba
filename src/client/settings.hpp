@@ -173,6 +173,7 @@ struct Settings {
     bool show_other_emotes = true;         // [U-414] show other players' own emotes (pictures + sounds)
     std::vector<std::string> own_emotes;   // [U-414] my own emotes in the wheel (folders in custom_emotes/), max 4                     // [U-407] CompanionKind of my travel animal (recall)
     bool attack_move_cursor = false;       // [U-303] attack-move picks the enemy nearest the CURSOR (false = nearest me)
+    bool system_cursor = false;            // [U-727] the system's mouse cursor instead of ours (the Equalist glove, client/cursor.hpp)
     bool both_buttons_center = true;       // [U-164] left + right click together = camera on me
     std::array<SDL_Scancode, kActions> keys{};
     // ---- window [U-207]
@@ -194,6 +195,7 @@ struct Settings {
     bool colourblind = false;
     bool minimap = true;
     bool show_chat = true;
+    bool chat_system = false;              // [U-737] the lobby chat shows the server's system messages (its switch; a server's own view shows them)
     bool tree_models = true;               // [U-202]
     // [U-502] QUALITY = resolution only: Highest = the originals, the others are scaled-down versions (world image + model textures)
     int render_quality = 3;                // 0 Low 33 %, 1 Medium 50 %, 2 High 75 %, 3 Highest 100 %

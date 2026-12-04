@@ -29,6 +29,7 @@ writes it):
 | `textures/` | the ground: one picture per surface (grass, sand, lava, bush …) |
 | `icons/skills/`, `icons/items/`, `icons/stats/` … | icons (`"Fire Lord's Mantle"` → `fire_lords_mantle.png`) |
 | `screens/` | menu, loading, victory, defeat pictures |
+| `cursors/` | [U-727] the mouse cursor: `<look>_<px>.png` (normal, attack, ally, aim, unavailable; 32, 48, 64, 96 px), `click_0` … `click_3.png` (a click's spark), `cursors.txt` (each look's hotspot: `<look> <x> <y>` as fractions of the picture) |
 | `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (`.wav`, `.ogg`) |
 | `music/` | `menu.wav`, `match.wav` |
 | `data/` | rules and numbers (section 5) |

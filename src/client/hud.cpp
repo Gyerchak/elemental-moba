@@ -41,6 +41,19 @@ const SkillDef* next_evolution(const ChampionDef& c, std::size_t k, const SkillD
 }
 }  // namespace
 
+// ------------------------------------------------------------------ [U-747] the tooltip layer (game_view.hpp)
+GameView::TipLayer::TipLayer(GameView& g) : g_(g), old_(SDL_GetRenderTarget(g.r_)) {
+    if (!g.tip_used_) g.tip_used_ = g.layer_target(g.tip_rt_, g.tip_w_, g.tip_h_, int(g.view_.sw), int(g.view_.sh)) != nullptr;  // (cleared)
+    else SDL_SetRenderTarget(g.r_, g.tip_rt_);
+}
+
+void GameView::flush_tips() {  // the frame's tooltips over all of it
+    if (!tip_used_) return;
+    tip_used_ = false;
+    const SDL_FRect full{0, 0, float(tip_w_), float(tip_h_)};
+    SDL_RenderTexture(r_, tip_rt_, nullptr, &full);
+}
+
 // ------------------------------------------------------------------ health bar [U-155][U-166]
 void GameView::draw_health_bar(float x, float y, float w, float h, std::int32_t hp, std::int32_t hp_max, std::int32_t shield,
                                std::uint8_t shield_sub, Rgba colour, bool ticks) {
@@ -125,6 +138,7 @@ bool GameView::icon_button(Ui& ui, float x, float y, float size, std::string_vie
     if (h <= 0) {
         text(r_, x + 2, y + 2, key, {255, 220, 120});  // the key only on the icon [U-169]
     } else if (hv && !key.empty()) {
+        const TipLayer on_top(*this);  // [U-747]
         const std::string t = std::format("{} [{}]", shown, key);
         const float tx = std::min(x, view_.sw - text_w(t) - 12);
         fill_rect(r_, tx, y - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
@@ -211,6 +225,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
         bx += s + 3;
     }
     if (hovered) {  // tooltip: name, what it does, time left; [U-498] Alt = every sky number for each element of my kit
+        const TipLayer on_top(*this);  // [U-747]
         std::vector<std::string> L{tr(hovered->name) + (hovered->left_ms >= 0 ? std::format("  {} s", sec1(hovered->left_ms)) : ""), tr(hovered->detail)};
         if (hovered->environment) {
             if (SDL_GetModState() & SDL_KMOD_ALT) {
@@ -238,6 +253,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
 void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool alt, bool plus) {
     const SkillDef* d = skill_of(net, i);
     if (!d) return;
+    const TipLayer on_top(*this);  // [U-747] (a kill banner came over it in a fight)
     const auto& me = net.cur.me;
     const int rank = std::max<int>(1, me.rank[i]);
     std::vector<std::string> L;
@@ -742,8 +758,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, x0 + 4, y0 + 59, 40 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 4, {190, 120, 255});
         if (me.skill_points > 0) text(r_, x0 + 4, y0 + 65, std::format("+{} pts", me.skill_points), {255, 220, 120});
     } else {
-        text(r_, x0 + 8, y0 + 84, tr(cd.name), hex(cd.colour));
-        text(r_, x0 + 8, y0 + 96, utf8_cut(it->second.name, 11), {200, 200, 210});
+        // [U-747] both names stay left of the stats column (a long champion name ran under the gold beside it)
+        text_fit(r_, x0 + 8, y0 + 84, tr(cd.name), 78, hex(cd.colour));
+        text(r_, x0 + 8, y0 + 96, fit_text(it->second.name, 78), {200, 200, 210});
         fill_rect(r_, x0 + 8, y0 + 110, 72, 5, {30, 30, 30, 255});
         fill_rect(r_, x0 + 8, y0 + 110, 72 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 5, {190, 120, 255});
         if (me.skill_points > 0) text(r_, x0 + 8, y0 + 117, std::format("+{} pts", me.skill_points), {255, 220, 120});
@@ -838,6 +855,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             }
         }
         if (hovered_stat) {  // [U-626] the name of the stat under the mouse
+            const TipLayer on_top(*this);  // [U-747]
             const std::string t = tr(hovered_stat);
             const float tx = std::min(ui.mx + 12, W - text_w(t) - 12);
             fill_rect(r_, tx, ui.my - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
@@ -848,7 +866,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const Loadout& lo = me.loadout;
         float ly = y0 + 8;
         auto put = [&](const std::string& t2, Rgba c) {
-            text(r_, sx0, ly, t2, c);
+            text(r_, sx0, ly, fit_text(t2, x0 + lw - sx0 - 6), c);  // [U-747] (never under the skills)
             ly += 12;
         };
         if (lo.keystone >= 0) {
@@ -866,13 +884,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         for (std::size_t r2 = 0; r2 < 3; ++r2)
             if (lo.runes[r2] >= 0 && ly < y0 + 118) put(tr(shards()[r2][std::size_t(lo.runes[r2])].name), {190, 190, 205});
     }
-    if (compact) {
-        text(r_, sx0, y0 + 80, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80});
-        if (cd.stance) text(r_, x0 + 4, y0 + 86, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
-    } else {
-        text(r_, sx0, y0 + 88, std::format("{} {}", tr("gold"), me.gold), {255, 215, 80}, 1.5f);
-        if (cd.stance) text(r_, sx0, y0 + 106, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
-    }
+    // [U-747] the stance under the stats (on the Loadout page its lines fill that place); the gold went over the items (below)
+    if (cd.stance && (compact || panel_page_ == 0))
+        text(r_, compact ? x0 + 4 : sx0, compact ? y0 + 86 : y0 + 90, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
 
     // middle: skills, then HP + resource UNDER the skills [U-170]
     const float kx = x0 + lw, ky = y0 + (compact ? 6.f : 10.f);
@@ -999,6 +1013,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
 
     // right: items (key on the slot), icon buttons (key only on the icon) [U-169]
     const float ix = kx + skills_w + 4;
+    {  // [U-747] my gold on a plate over the items (like LoL): beside the stats it covered the loadout's rune lines and long champion names
+        const std::string g = stat_icon(StatIcon::Gold) + " " + std::to_string(me.gold);
+        const float gs = compact ? 1.f : 1.4f, gw = text_w(g, gs) + 12, gh = compact ? 14.f : 20.f, gx = ix + itemsw - gw, gy = y0 - gh - 2;
+        fill_rect(r_, gx, gy, gw, gh, {10, 10, 18, 225});
+        rect(r_, gx, gy, gw, gh, {70, 60, 45});
+        text(r_, gx + 6, gy + (gh - 8 * gs) / 2, g, {255, 215, 80}, gs);
+    }
     for (int i = 0; i < kItemSlots; ++i) {
         // [U-322] a 3 × 3 box (slot 0 = special, key 1 … slot 8, key 9) and the boots slot left of its bottom row
         const bool boots = i == kBootsSlot, role = i == kRoleSlot;
@@ -1057,6 +1078,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 ui.clicked = false;
             }
             if (hover(ui, sx, sy, isz, isz)) {
+                const TipLayer on_top(*this);  // [U-747]
                 // [U-209] what this item's effect did this game
                 std::string impact;
                 if (me.item_impact[i] > 0) {
@@ -1117,6 +1139,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                                                                  : "Out of range: cast at the farthest point in that direction"}}) {
         const auto [tbx, tby] = bpos(3, row);
         if (hover(ui, tbx, tby, bw_, bh_)) {
+            const TipLayer on_top(*this);  // [U-747]
             const std::string t = tr(tip);
             const float tx = std::min(tbx, W - text_w(t) - 12), ty = compact ? tby + bh_ + 4 : tby - 18;  // (compact: under it, the key's tooltip is above)
             fill_rect(r_, tx, ty, text_w(t) + 8, 14, {0, 0, 0, 230});

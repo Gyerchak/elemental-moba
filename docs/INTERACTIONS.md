@@ -153,6 +153,22 @@
 - Blue 3333    damage 210 %   speed 136 %   burn 270 %   light 220 %   melts ice 460 %
 - White fire and hotter turns water on the ground into steam and melts ice patches; the sweet spot of a skill may burn at its own heat
 
+## Trees and fire (every tree goes through the same stages)
+
+- 1. Catching (1.0 s): fire touching a tree (a fire or lava skill's path or area) sets embers in its crown
+-    Its leaves stay on: it still blocks paths and sight. Water, ice or mud on it now: no fire at all
+- 2. Burning (6.0 s): its leaves are gone (seen through); the bare trunk stands in flames, smoke and light
+-    It still blocks walkers and skills; firebenders can draw fire from it; more fire on it changes nothing
+-    Put out by water, ice or mud: the bare trunk keeps standing and its leaves grow back after 15 s
+- 3. Burnt (90 s): not put out, it falls into a charred stump, walked and seen through
+- 4. Regrowing (30 s): a young tree, walked and seen through; then the whole tree stands again
+-    The whole tree is back 120 s after it fell; whoever stands there is moved aside
+- Spreading: a standing tree between two burning trees (in a row or a column) catches; fire never jumps by chance
+- Lava burns a tree down at once (no catching or burning); a skill that breaks trees breaks a standing or burning one at once
+-    Both then regrow as in 3 and 4
+- A bush burns or is cut at once and grows back after 20 s
+- Custom games can change the times (rules tree_burn_ms, tree_leaves_ms, tree_regrow_ms); the catching time is fixed
+
 ## Jungle
 
 - Wandering Spirit     1400 HP    70 gold   140 XP  respawn 120 s  spirit (passes through units)

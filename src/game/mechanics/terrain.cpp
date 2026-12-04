@@ -107,6 +107,13 @@ void tree_timer(std::vector<CellTimer>& timers, int x, int y, std::uint32_t raw,
     timers.push_back({std::int16_t(x), std::int16_t(y), raw, at, k, false, 0});
 }
 std::int64_t tree_ms(RuleKey k) { return rule_value(k) / 100; }  // [U-679] (the rule values are in hundredths: ms × 100)
+// [U-741] of tree_regrow_ms: the young tree's part (the end of it)
+std::int64_t young_ms() { return tree_ms(RuleKey::TreeRegrowMs) * elements::kTreeYoungPct / 100; }
+const CellTimer* timer_at(const std::vector<CellTimer>& timers, int x, int y) {
+    for (const CellTimer& t : timers)
+        if (t.x == x && t.y == y) return &t;
+    return nullptr;
+}
 }  // namespace
 
 void World::raise_wall(std::int32_t x, std::int32_t y, Dir along, std::int32_t length, Wall kind, std::int32_t life_ms,
@@ -342,38 +349,78 @@ void World::freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, st
         }
 }
 
-// [U-14] burns now, regrows later (bushes fast). [U-679] a tree in stages: its leaves burn away at once and the bare trunk keeps
-// burning (it still stands: walkers and skills stop at it; water puts it out: World::douse_trees) for tree_burn_ms, then it falls into
-// a burnt tree (walked through, no source) that grows back after tree_regrow_ms. down: burnt at once (lava)
+// [U-14] burns now, regrows later (bushes fast). [U-679][U-741] a tree in stages, the same every time (the Interactions page, "Trees
+// and fire"): fire touching it, it CATCHES (its leaves still on, embers in its crown) for kTreeCatchMs — water then saves it —, then it
+// burns (ignite_tree). Fire on a tree that already catches or burns changes nothing. down: burnt at once (lava). A bush burns at once.
 void World::burn_cell(int cx, int cy, bool down) {
     Cell c = grid.at(cx, cy);
     const std::uint32_t orig = c.raw();
-    std::int64_t regrow = 0;
-    const bool tree = c.tree() == Tree::Alive || (down && c.tree_burning());  // (with its leaves, or bare after a fire was put out: it burns again)
-    if (tree) {
+    const std::int32_t x = cx * kCellUnits + kCellUnits / 2, y = cy * kCellUnits + kCellUnits / 2;
+    const bool bush = c.bush() == Bush::Alive;
+    if (bush) {
+        c.set_bush(Bush::Burned);
+        if (c.tree() != Tree::Alive) c.set_vision_fog(SenseBlock::None);  // (a tree with its leaves still hides it)
+    }
+    if (down && (c.tree() == Tree::Alive || c.tree_burning())) {  // (with its leaves, or bare after a fire was put out, or burning)
         c.set_tree(Tree::Burned);
-        c.set_tree_bare(!down);  // [U-679] burning (bare) / burnt
+        c.set_tree_bare(false);
         c.set_vision_fog(SenseBlock::None);  // (no leaves: it is seen through)
         c.set_skill_fog(SenseBlock::None);
-        add_cloud(CloudKind::Smoke, cx * kCellUnits + 16, cy * kCellUnits + 16, 40, elements::kSmokeMs);  // [U-241]
-        add_glow(cx * kCellUnits + 16, cy * kCellUnits + 16, 140, 95, down ? elements::kTreeFireMs : tree_ms(RuleKey::TreeBurnMs));  // [U-256] it burns a while
+        fire_out(cx, cy);
+        add_cloud(CloudKind::Smoke, x, y, 40, elements::kSmokeMs);  // [U-241]
+        add_glow(x, y, 140, 95, elements::kTreeFireMs);             // [U-256]
+        tree_timer(cell_timers, cx, cy, orig, now_ms + tree_ms(RuleKey::TreeRegrowMs) - young_ms(), CellTimerKind::Sapling);  // (a bush there comes back with the tree)
+        set_cell(cx, cy, c);
+        return;
     }
-    if (c.bush() == Bush::Alive) {
-        c.set_bush(Bush::Burned);
-        c.set_vision_fog(SenseBlock::None);
-        regrow = elements::kBushRegrowMs;
+    if (!down && c.tree() == Tree::Alive) {
+        const CellTimer* t = timer_at(cell_timers, cx, cy);
+        if (!t || t->kind != CellTimerKind::Catch) {  // [U-741] it catches
+            tree_timer(cell_timers, cx, cy, orig, now_ms + elements::kTreeCatchMs, CellTimerKind::Catch);
+            add_cloud(CloudKind::Embers, x, y, kCellUnits / 2, elements::kTreeCatchMs);
+        }
+        if (bush) set_cell(cx, cy, c);
+        return;
     }
-    if (!tree && !regrow) return;
-    if (tree)  // (a bush there comes back with the tree)
-        tree_timer(cell_timers, cx, cy, orig, now_ms + tree_ms(down ? RuleKey::TreeRegrowMs : RuleKey::TreeBurnMs), down ? CellTimerKind::Regrow : CellTimerKind::BurnDown);
-    else
-        remember(cell_timers, cx, cy, orig, now_ms + regrow, CellTimerKind::Regrow);
+    if (!bush) return;
+    remember(cell_timers, cx, cy, orig, now_ms + elements::kBushRegrowMs, CellTimerKind::Regrow);
     set_cell(cx, cy, c);
-    // fire spreads to a neighbouring tree sometimes
-    if (random() % 100 < 12) {
-        const int nx = cx + int(random() % 3) - 1, ny = cy + int(random() % 3) - 1;
-        if (Grid::in_bounds(nx, ny) && grid.at(nx, ny).tree() == Tree::Alive) burn_cell(nx, ny);
+}
+
+// [U-741] the catching ended (or a test): the leaves are gone (it is seen through), the trunk stands and burns tree_burn_ms — flames,
+// smoke and a light all that time; water puts it out —, then it falls (BurnDown). The spread: a standing tree between two burning ones
+// (in a row or a column) catches; no other spreading (it used to jump to a random neighbour 12 % of the time)
+void World::ignite_tree(int cx, int cy) {
+    Cell c = grid.at(cx, cy);
+    if (c.tree() != Tree::Alive) {  // (broken, burnt or changed meanwhile: a catching that never burns gives the cell back)
+        for (CellTimer& t : cell_timers)
+            if (t.x == cx && t.y == cy && t.kind == CellTimerKind::Catch) t.kind = CellTimerKind::Regrow, t.at_ms = now_ms;
+        return;
     }
+    const std::uint32_t orig = c.raw();
+    const std::int32_t x = cx * kCellUnits + kCellUnits / 2, y = cy * kCellUnits + kCellUnits / 2;
+    const std::int64_t burn = tree_ms(RuleKey::TreeBurnMs);
+    c.set_tree(Tree::Burned);
+    c.set_tree_bare(true);  // [U-679] burning: bare, standing
+    c.set_vision_fog(SenseBlock::None);
+    c.set_skill_fog(SenseBlock::None);
+    if (c.bush() == Bush::Alive) c.set_bush(Bush::Burned);
+    fire_out(cx, cy);  // (its embers)
+    add_cloud(CloudKind::Smoke, x, y, 40, burn);  // [U-241]
+    add_glow(x, y, 140, 95, burn);                // [U-256] it lights its area while it burns
+    tree_timer(cell_timers, cx, cy, orig, now_ms + burn, CellTimerKind::BurnDown);
+    set_cell(cx, cy, c);
+    for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        const int nx = cx + dx, ny = cy + dy, fx = cx + 2 * dx, fy = cy + 2 * dy;
+        if (Grid::in_bounds(fx, fy) && grid.at(nx, ny).tree() == Tree::Alive && grid.at(fx, fy).tree_burning()) burn_cell(nx, ny);
+    }
+}
+
+// [U-741] a fire on that cell ended (put out, broken, burnt down at once): its light, smoke and embers go with it
+void World::fire_out(int cx, int cy) {
+    const std::int32_t x = cx * kCellUnits + kCellUnits / 2, y = cy * kCellUnits + kCellUnits / 2;
+    std::erase_if(glows, [&](const TimedLight& g) { return g.l.x == x && g.l.y == y; });
+    std::erase_if(clouds, [&](const Cloud& cl) { return (cl.kind == CloudKind::Smoke || cl.kind == CloudKind::Embers) && cl.x == x && cl.y == y; });
 }
 
 // a tree / bush broken, not burned: the same regrow time, no smoke ([U-657] also cut or eaten by items; [U-679] a burning trunk too)
@@ -386,30 +433,43 @@ void World::break_cell(int cx, int cy) {
     broken.set_bush(cell.bush() == Bush::Alive ? Bush::Burned : cell.bush());
     broken.set_vision_fog(SenseBlock::None);
     broken.set_skill_fog(SenseBlock::None);
-    if (cell.tree_stands()) tree_timer(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs), CellTimerKind::Regrow);  // [U-679]
-    else remember(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs), CellTimerKind::Regrow);
+    if (cell.tree_stands()) {  // [U-679] ([U-741] a young tree first; a fire on it is out)
+        tree_timer(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs) - young_ms(), CellTimerKind::Sapling);
+        fire_out(cx, cy);
+    } else {
+        remember(cell_timers, cx, cy, cell.raw(), now_ms + tree_ms(RuleKey::TreeRegrowMs), CellTimerKind::Regrow);
+    }
     set_cell(cx, cy, broken);
 }
 
 // [U-679] water (water, ice, mud) on a burning tree puts the fire out: the bare trunk keeps standing and its leaves grow back after
-// tree_leaves_ms (much sooner than a whole tree); a little steam where it hissed out
+// tree_leaves_ms (much sooner than a whole tree); a little steam where it hissed out. [U-741] on a catching tree: no fire at all (it
+// keeps its leaves; one put out before stays bare as it was)
 void World::douse_trees(const Effect& e) {
     if (e.sub != SubElement::Water && e.sub != SubElement::Ice && e.sub != SubElement::Mud) return;
     Shape sh;
-    bool have = false;
+    bool have = false, saved = false;
     for (CellTimer& t : cell_timers) {
-        if (t.kind != CellTimerKind::BurnDown) continue;
+        if (t.kind != CellTimerKind::BurnDown && t.kind != CellTimerKind::Catch) continue;
         if (!have) sh = shape_of(e), have = true;
         const std::int32_t x = t.x * kCellUnits + kCellUnits / 2, y = t.y * kCellUnits + kCellUnits / 2;
         if (!touches(sh, Circle{x, y, kCellUnits / 2})) continue;
         Cell c = grid.at(t.x, t.y);
-        c.set_tree(Tree::Alive);  // (still bare)
-        set_cell(t.x, t.y, c);
-        t.kind = CellTimerKind::Regrow;
-        t.at_ms = now_ms + tree_ms(RuleKey::TreeLeavesMs);
-        std::erase_if(glows, [&](const TimedLight& g) { return g.l.x == x && g.l.y == y; });  // (its fire's light)
+        if (t.kind == CellTimerKind::Catch && c.raw() == t.raw) {
+            t.at_ms = -1, saved = true;  // (the cell is as it was: its timer goes, below)
+        } else if (t.kind == CellTimerKind::Catch) {
+            t.kind = CellTimerKind::Regrow;  // (a bush it burnt, or leaves burnt before, grow back as usual)
+            t.at_ms = now_ms + (c.tree_bare() ? tree_ms(RuleKey::TreeLeavesMs) : elements::kBushRegrowMs);
+        } else {
+            c.set_tree(Tree::Alive);  // (still bare)
+            set_cell(t.x, t.y, c);
+            t.kind = CellTimerKind::Regrow;
+            t.at_ms = now_ms + tree_ms(RuleKey::TreeLeavesMs);
+        }
+        fire_out(t.x, t.y);
         add_cloud(CloudKind::Steam, x, y, 32, 1'200);
     }
+    if (saved) std::erase_if(cell_timers, [](const CellTimer& t) { return t.at_ms < 0; });
 }
 
 // [U-227][U-244] trees under the skill burn (fire) or break (other destroyers); fire on the ground keeps burning
@@ -586,9 +646,27 @@ void World::step_terrain() {
             cell_public_ = true;  // (by time, like regrowth)
             set_cell(t.x, t.y, c);
             cell_public_ = false;
-            t.kind = CellTimerKind::Regrow;
-            t.at_ms = now_ms + tree_ms(RuleKey::TreeRegrowMs);
+            t.kind = CellTimerKind::Sapling;  // [U-741] (a young tree first)
+            t.at_ms = now_ms + tree_ms(RuleKey::TreeRegrowMs) - young_ms();
             ++i;
+            continue;
+        }
+        if (t.kind == CellTimerKind::Sapling) {  // [U-741] regrowing: a young tree (walked and seen through), then the whole tree
+            Cell c = grid.at(t.x, t.y);
+            c.set_tree(Tree::Destroyed);
+            c.set_tree_bare(true);
+            cell_public_ = true;
+            set_cell(t.x, t.y, c);
+            cell_public_ = false;
+            t.kind = CellTimerKind::Regrow;
+            t.at_ms = now_ms + young_ms();
+            ++i;
+            continue;
+        }
+        if (t.kind == CellTimerKind::Catch) {  // [U-741] it caught: it burns
+            const int x = t.x, y = t.y;
+            ++i;
+            ignite_tree(x, y);  // (it may add timers: t is not used after it)
             continue;
         }
         if (t.kind == CellTimerKind::LavaToStone) {  // [X-56] cooled lava = a small stone rock for 4 s

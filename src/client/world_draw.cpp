@@ -279,6 +279,14 @@ void GameView::draw_clouds(NetClient& net) {
             continue;
         }
         if (c.kind == std::uint8_t(CloudKind::Marked)) continue;  // [U-603] ([U-667] marked ground: effects3d)
+        if (c.kind == std::uint8_t(CloudKind::Embers)) {  // [U-741] a tree catching fire: a warm glow (its embers: effects3d)
+            ground_fill(r_, view_, float(c.x), float(c.y), float(c.radius), {255, 130, 40, 90}, 16);
+            continue;
+        }
+        // [U-741] a burning tree's own smoke rises over it (world3d: puffs over its flames); as a dark patch on the ground it hid the fire
+        if (const int cx = c.x / kCellUnits, cy = c.y / kCellUnits; c.kind == std::uint8_t(CloudKind::Smoke) && c.x % kCellUnits == kCellUnits / 2 &&
+                                                                     c.y % kCellUnits == kCellUnits / 2 && Grid::in_bounds(cx, cy) && net.seen.at(cx, cy).tree_burning())
+            continue;
         if (c.kind == 5) {  // [U-293] an ice patch: white-blue, with cracks of light
             ground_fill(r_, view_, float(c.x), float(c.y), float(c.radius), {200, 235, 255, 150}, 28);
             ground_ring(r_, view_, float(c.x), float(c.y), float(c.radius), {240, 250, 255, 200}, 28);

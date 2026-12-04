@@ -1,7 +1,8 @@
 // [U-713] Deaths of minions and monsters (GameView). The server drops a minion or a monster from the snapshot the moment it dies; the
 // client keeps its body as a corpse for its death and draws it in the 3D pass after the units (no change to the game or the wire):
-//   - who died: a minion / monster of the last snapshot that is missing from this one while a killing hit on it came with it (the hits'
-//     sum reached its health) — one that only left my sight has no such hit and simply goes;
+//   - who died: a minion / monster of the last snapshot that is missing from this one while its killing hit came with it ([U-738] the
+//     server marks it, kHitKill, and sends it to every team that saw the death — a dead one is not "visible", so before only my own
+//     last hits came and the others' kills just vanished) — one that only left my sight has no such hit and simply goes;
 //   - lane minions (~0.75 s): knocked back a little along the killing blow, the death clip played fast, a fade and a small sink, a small
 //     burst in the colour of what killed them (League-like: quick and light, the lane stays readable);
 //   - small jungle monsters (~1.1 s) a little slower, big ones (~1.7 s) slower still, with a thud of dust and their spirit leaving;
@@ -119,12 +120,10 @@ void GameView::track_corpses(NetClient& net, double now_s) {
                 continue;
             }
             const MobSeen& m = it->second;
-            std::int64_t dmg = 0;
-            const LocalHit* last = nullptr;  // the killing blow (the last hit on it)
-            for (const LocalHit& h : net.hits)
-                if (h.h.dst == it->first && h.born > m.at) dmg += h.h.amount, last = &h;
-            const std::int64_t hp = m.du.u.hp, slack = std::max<std::int64_t>(100, std::int64_t(m.du.u.hp_max) / 50);  // (hundredths)
-            if (last && dmg * 100 + slack >= hp && dir_.shows(UnitKind(m.du.u.kind)) && corpses_.size() < 160) {
+            const LocalHit* last = nullptr;  // [U-738] the killing blow, as the server marks it (kHitKill)
+            for (const LocalHit& h : net.kills)
+                if (h.h.dst == it->first && h.born > m.at) last = &h;
+            if (last && dir_.shows(UnitKind(m.du.u.kind)) && corpses_.size() < 160) {
                 Corpse c{.du = m.du, .died = now_s};
                 c.du.u.alive = 0;
                 c.look = death_look_of(m.du.u);

@@ -627,7 +627,7 @@ struct Unit {
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
     bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
-    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers
+    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers ([U-738] a minion's too: its killing hit)
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
@@ -1029,6 +1029,9 @@ struct HitEvent {
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)
+// [U-738] the hit that killed a minion / monster (the client plays its death on it); a death without damage (an execute, a drained health)
+// gets a hit of 0 HP with only this flag
+inline constexpr std::uint8_t kHitKill = 64;
 // [U-640] skills met (a combination, a unique outcome, an enemy clash): a short label at the spot on the client
 struct MixEvent {
     std::int32_t x = 0, y = 0;  // game units
@@ -1199,7 +1202,8 @@ enum class FountainKind : std::uint8_t { None, Spirit, League, Dota, Smite };
 
 // The terrain timers: walls collapse [U-24], trees regrow [U-14], lava cools [X-56], fog clears [X-57].
 // [U-679] BurnDown: a burning tree (bare, standing) falls into a burnt tree, then regrows
-enum class CellTimerKind : std::uint8_t { Restore, LavaToStone, Regrow, BurnDown };
+// [U-741] Catch: a tree touched by fire catches (it burns when this ends); Sapling: a burnt / broken tree becomes a young tree (then Regrow)
+enum class CellTimerKind : std::uint8_t { Restore, LavaToStone, Regrow, BurnDown, Catch, Sapling };
 struct CellTimer {
     std::int16_t x = 0, y = 0;
     std::uint32_t raw = 0;
@@ -1233,6 +1237,7 @@ public:
     [[nodiscard]] const Unit* find(std::uint32_t id) const;
     [[nodiscard]] bool visible_to(Team t, const Unit& u) const;
     [[nodiscard]] bool visible_to(Team t, const Effect& e) const;
+    [[nodiscard]] bool hit_seen(Team t, const HitEvent& h) const;  // [U-738] a team sees this hit (its target, or the death it dealt)
     [[nodiscard]] Shape hitbox(const Unit& u) const;
     [[nodiscard]] std::int32_t kind_size_pct(const Unit& u) const;  // [U-629] the base size of its kind (rule values), in %
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
@@ -2020,8 +2025,10 @@ public:
     [[nodiscard]] LavaCell lava_cell(const Unit& u, int cx, int cy) const;  // [U-658]
     void steam_cloud(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);
     void freeze_water(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t life_ms);  // [U-188] water → ice floor
-    void burn_cell(int cx, int cy, bool down = false);  // [U-679] down: burnt at once (lava), else it burns in stages
-    void douse_trees(const Effect& e);                   // [U-679] water on burning trees puts them out
+    void burn_cell(int cx, int cy, bool down = false);  // [U-679] down: burnt at once (lava), else it burns in stages ([U-741] it catches first)
+    void ignite_tree(int cx, int cy);                    // [U-741] a standing tree burns now (its catching ended)
+    void fire_out(int cx, int cy);                       // [U-741] the smoke, light and embers of the fire on that cell are gone
+    void douse_trees(const Effect& e);                   // [U-679] water on burning trees puts them out ([U-741] and on catching ones)
     void follow_drawn(Effect& e, Unit& by);  // [U-686] a drawn skill's head this tick (effects.cpp)
     void step_terrain();
     std::vector<std::pair<int, int>> earth_events;  // [U-142] where earth was bent this tick (cells)

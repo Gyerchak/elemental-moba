@@ -56,6 +56,7 @@ Rgba cell_colour(Cell c) {
     if (const int down = c.elevation() - c.effective_elevation(); down > 0) col = mixc(col, {18, 14, 10}, 28 * down);  // [U-352] a dent is dark, a raised rock is not
     if (c.tree() == Tree::Alive) col = {34, 90, 40};
     else if (c.tree() == Tree::Burned) col = {58, 46, 38};
+    else if (c.tree() == Tree::Destroyed && c.tree_bare()) col = {70, 112, 58};  // [U-741] a young tree
     if (c.bush() == Bush::Alive) col = mixc(col, {158, 178, 70}, 75);  // [U-634] light yellow-green long grass (trees: dark)
     else if (c.bush() == Bush::Burned) col = mixc(col, {80, 70, 50}, 60);
     if (c.wall() == Wall::Stone) col = {96, 88, 80};
@@ -94,6 +95,7 @@ GameView::~GameView() {
     SDL_DestroyTexture(map_tex_);
     SDL_DestroyTexture(fog_tex_);
     SDL_DestroyTexture(layer_rt_), SDL_DestroyTexture(top_rt_);  // [U-667]
+    SDL_DestroyTexture(tip_rt_);  // [U-747]
 }
 
 // [U-669] a cell of the minimap's ground: its colour mixed with the mean colour of the texture the 3D ground draws it with (render3d
@@ -1023,6 +1025,7 @@ float GameView::preload(NetClient& net, double now_s) {
 // ------------------------------------------------------------------ frame
 void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     ui_ = &ui;
+    tip_used_ = false;  // [U-747] (a frame that ended early never showed its tooltips: they are not this frame's)
     frame_ms_ = (now_s - last_frame_) * 1000;
     last_frame_ = now_s;
     int w = 0, h = 0;
@@ -1403,6 +1406,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
+    flush_tips();  // [U-747] the hover info over everything drawn this frame
     if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
     else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
     cam3d_was_ = cam3d_.on;
@@ -1768,6 +1772,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             cx += cw + 4;
         }
         if (hov) {
+            const TipLayer on_top(*this);  // [U-747] (the kill feed right under it hid it)
             const float tw = text_w(hov->detail) + 12;
             const float tx = std::min(hov_x, W - tw - 4);
             fill_rect(r_, tx, 62, tw, 18, {0, 0, 0, 235});
@@ -2243,6 +2248,23 @@ const GameView::DrawUnit* GameView::me_unit() const {
     for (const DrawUnit& d : draw_)
         if (d.u.id == me_id_) return &d;
     return nullptr;
+}
+
+// [U-727] the cursor's look: unavailable (I am dead or held: stunned, frozen, asleep …), aiming a skill, attack (attack-move, or an
+// enemy / a monster under it), ally (one of my team under it), else normal; over the HUD, in the shop or a captured camera: normal
+CursorLook GameView::cursor_look(const NetClient& net) const {
+    if (!ui_ || mouse_on_hud_ || show_shop_ || cam_captured_ || net.my_unit == 0) return CursorLook::Normal;
+    const DrawUnit* me = me_unit();
+    constexpr StatusKind kHeld[] = {StatusKind::Stun, StatusKind::Airborne, StatusKind::Frozen, StatusKind::Bloodbound, StatusKind::Fear,
+                                    StatusKind::Sleep, StatusKind::Charm, StatusKind::Terrify, StatusKind::Stasis};  // (StatusSet::locked)
+    if (!me || !me->u.alive || std::ranges::any_of(kHeld, [&](StatusKind k) { return (net::status_mask(me->u) >> int(k)) & 1; }))
+        return CursorLook::Unavailable;
+    if (pending_ >= 0) return CursorLook::Aim;
+    if (attack_move_) return CursorLook::Attack;
+    const float wx = view_.wx(ui_->mx), wy = view_.wy(ui_->my);
+    if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.alive && t->u.team != net.my_team) return CursorLook::Attack;
+    if (const DrawUnit* t = unit_at(wx, wy, false); t && t->u.alive && t->u.team == net.my_team && t->u.id != net.my_unit) return CursorLook::Ally;
+    return CursorLook::Normal;
 }
 
 void GameView::play_sounds(NetClient& net) {

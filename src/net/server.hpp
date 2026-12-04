@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -94,6 +95,7 @@ struct ServerConfig {
     // pauses at most pause_team_s in all (0 = no limit); practice: no limits, no countdowns
     bool pauses = true;
     int pause_cooldown_s = 300, pause_team_s = 600;
+    bool chat_system = true;  // [U-737] the server's own chat view (em_server, the console) shows the system messages (the game client: hidden by default)
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -126,6 +128,16 @@ public:
     std::atomic<std::int64_t> match_ms{0};
     std::atomic<double> tick_load{0};  // fraction of the tick budget used
     std::atomic<int> tick_cs{0};       // [U-330] the server's own work per tick, average of the last second, in 0.01 ms (sent in snapshots)
+    // [U-737] the server's own view of its chat (em_server's window, the console): the last lines it passed on, newest last (whispers
+    // stay private: not kept); chat_lines counts every line kept so far (a view asks for the lines again only when it grew)
+    struct LogLine {
+        Chat channel = Chat::Lobby;
+        std::uint8_t team = 0;  // a team line: whose
+        std::string from, text;
+    };
+    [[nodiscard]] std::vector<LogLine> chat_log() const;
+    [[nodiscard]] std::vector<LogLine> chat_since(std::uint64_t& seen) const;  // the lines after `seen` of them (a console prints them); seen = all now
+    std::atomic<std::uint64_t> chat_lines{0};
     struct ReplayChampion {
         std::uint8_t team = 0, bot = 0;
         std::int32_t champ = 0, q = -1, f = -1, g = -1, slot_id = -1;
@@ -274,6 +286,8 @@ private:
     };
     std::vector<LeftPick> left_picks_;
     void send_chat(Chat ch, std::string_view from, std::string_view text, const Player* team_of, const Player* to);
+    mutable std::mutex log_mx_;  // [U-737] chat_log(): read from the window's thread
+    std::vector<LogLine> log_;
     [[nodiscard]] bool champion_banned(int champ) const;
     void end_bans();  // [U-636]
     // server_match.cpp

@@ -9,6 +9,7 @@
 #include "core/elements.hpp"
 #include "core/sky_effects.hpp"
 #include "core/wall_rules.hpp"
+#include "game/match/game_rules.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
@@ -142,6 +143,24 @@ std::vector<std::string> interaction_lines() {
     for (const HeatLevel& hl : kHeat)
         l(std::format("{:<12} damage {:>3} %   speed {:>3} %   burn {:>3} %   light {:>3} %   melts ice {:>3} %", hl.name, hl.dmg_pct, hl.speed_pct, hl.burn_pct, hl.light_pct, hl.melt_pct));
     l("White fire and hotter turns water on the ground into steam and melts ice patches; the sweet spot of a skill may burn at its own heat");
+
+    // [U-741] the stages of a tree on fire, from the numbers the game uses (game/mechanics/terrain.cpp: burn_cell, ignite_tree)
+    h("Trees and fire (every tree goes through the same stages)");
+    const auto sec = [](RuleKey k) { return double(rule_value(k)) / 100'000.0; };  // (rule values: ms x 100)
+    const double regrow = sec(RuleKey::TreeRegrowMs), young = regrow * elements::kTreeYoungPct / 100.0;
+    l(std::format("1. Catching ({:.1f} s): fire touching a tree (a fire or lava skill's path or area) sets embers in its crown", elements::kTreeCatchMs / 1000.0));
+    l("   Its leaves stay on: it still blocks paths and sight. Water, ice or mud on it now: no fire at all");
+    l(std::format("2. Burning ({:.1f} s): its leaves are gone (seen through); the bare trunk stands in flames, smoke and light", sec(RuleKey::TreeBurnMs)));
+    l("   It still blocks walkers and skills; firebenders can draw fire from it; more fire on it changes nothing");
+    l(std::format("   Put out by water, ice or mud: the bare trunk keeps standing and its leaves grow back after {:.0f} s", sec(RuleKey::TreeLeavesMs)));
+    l(std::format("3. Burnt ({:.0f} s): not put out, it falls into a charred stump, walked and seen through", regrow - young));
+    l(std::format("4. Regrowing ({:.0f} s): a young tree, walked and seen through; then the whole tree stands again", young));
+    l(std::format("   The whole tree is back {:.0f} s after it fell; whoever stands there is moved aside", regrow));
+    l("Spreading: a standing tree between two burning trees (in a row or a column) catches; fire never jumps by chance");
+    l("Lava burns a tree down at once (no catching or burning); a skill that breaks trees breaks a standing or burning one at once");
+    l("   Both then regrow as in 3 and 4");
+    l(std::format("A bush burns or is cut at once and grows back after {} s", elements::kBushRegrowMs / 1000));
+    l("Custom games can change the times (rules tree_burn_ms, tree_leaves_ms, tree_regrow_ms); the catching time is fixed");
 
     h("Jungle");
     for (const MonsterDef& m : kMonsters)

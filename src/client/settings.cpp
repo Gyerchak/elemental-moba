@@ -234,6 +234,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "pick_by_picture") pick_by_picture = b;  // [U-616]
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
+        else if (k == "system_cursor") system_cursor = b;  // [U-727]
         else if (k == "companion") companion = std::clamp(to_int(v, 0), 0, int(CompanionKind::Count) - 1);  // [U-560] (was 0..5)
         else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, int(RuleSet::Count) - 1);
         else if (k == "map") map = std::max(0, to_int(v, 0));
@@ -258,6 +259,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "colourblind") colourblind = b;
         else if (k == "minimap") minimap = b;
         else if (k == "show_chat") show_chat = b;
+        else if (k == "chat_system") chat_system = b;  // [U-737]
         else if (k == "tree_models") tree_models = b;
         else if (k == "render_quality") render_quality = std::clamp(to_int(v, 3), 0, 3);  // [U-502]
         else if (k == "fx_preset") fx_preset = std::clamp(to_int(v, 3), 0, 4);
@@ -499,7 +501,7 @@ void Settings::save(const std::string& path) const {
     for (int s = 0; s < kSkillSlots; ++s) out << "cast_range_" << s << '=' << cast_range[std::size_t(s)] << '\n';  // [U-654]
     out << "cast_range_items=" << cast_range_items << '\n';
     out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
-        << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
+        << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\nsystem_cursor=" << system_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
         << "\nsmite_click_attack=" << smite_click_attack << "\nsmite_aim_assist=" << smite_aim_assist << "\nsmite_hold_attack=" << smite_hold_attack  // [U-690]
         << "\nsmite_flat_aim=" << smite_flat_aim
@@ -526,7 +528,7 @@ void Settings::save(const std::string& path) const {
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
         << "\ndamage_numbers=" << damage_numbers << "\nmix_labels=" << mix_labels << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind
-        << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
+        << "\nminimap=" << minimap << "\nshow_chat=" << show_chat << "\nchat_system=" << chat_system << "\ntree_models=" << tree_models << "\nrender_quality=" << render_quality << "\nfx_preset=" << fx_preset << "\nfx_shadows=" << fx_shadows
         << "\nfx_glow=" << fx_glow << "\nfx_bloom=" << fx_bloom << "\nfx_grade=" << fx_grade << "\nfx_vignette=" << fx_vignette
         << "\nfx_sharpen=" << fx_sharpen << "\nfx_particles=" << fx_particles << "\nfx_skills=" << fx_skills << "\nfx_style=" << fx_style << "\nfx_own_pictures=" << (fx_own_pictures ? 1 : 0) << '\n';
     out << "# ---- skins / resource packs\nresource_pack=" << resource_pack << "\nshow_other_skins=" << show_other_skins

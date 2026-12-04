@@ -468,6 +468,15 @@ bool World::visible_to(Team t, const Effect& e) const {
     return false;
 }
 
+// [U-738] a hit a team is told of: on a unit it sees, or the killing one of a minion / monster it saw die (a dead one is never
+// "visible": its killing hit was dropped, so the client knew of no death and the body just vanished — unless I struck it myself)
+bool World::hit_seen(Team t, const HitEvent& h) const {
+    const Unit* d = find(h.dst);
+    if (!d) return false;
+    if (visible_to(t, *d)) return true;
+    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> (std::size_t(t) & 1)) & 1);
+}
+
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d) return {};
@@ -1471,8 +1480,9 @@ void World::step() {
             }
         }
     }
-    // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y: the left ones catch fire,
-    // the middle ones burn down at once, the right ones burn and are put out (leafless) — every stage in one picture (everybody's map)
+    // [fin-world] [U-679] test hook: EM_BURN_TREES=<x>,<y>,<ms> at that time the trees within 10 cells of cell x, y show every stage in one
+    // picture (everybody's map). [U-741] By columns from the left: catching (x < x0 - 5), burning, burnt down (|x - x0| <= 1), put out
+    // (leafless), young (x > x0 + 5)
     static const char* burn = std::getenv("EM_BURN_TREES");
     if (int bx = 0, by = 0, bms = 0; burn && !(test_hooks_done & 4) && std::sscanf(burn, "%d,%d,%d", &bx, &by, &bms) == 3 && now_ms >= bms) {
         test_hooks_done |= 4;
@@ -1482,11 +1492,18 @@ void World::step() {
             for (int x = bx - 10; x <= bx + 10; ++x) {
                 if (!Grid::in_bounds(x, y) || grid.at(x, y).tree() != Tree::Alive) continue;
                 ++n;
-                burn_cell(x, y, std::abs(x - bx) <= 3);
-                if (x > bx + 3) {
+                const int dx = x - bx;
+                if (dx < -5) burn_cell(x, y);
+                else if (dx < -1 || (dx > 1 && dx <= 5)) ignite_tree(x, y);
+                else if (dx <= 1) burn_cell(x, y, true);
+                if (dx > 1 && dx <= 5) {
                     Effect water;
                     water.kind = FxKind::Burst, water.sub = SubElement::Water, water.x = (x * kCellUnits + 16) * kSub, water.y = (y * kCellUnits + 16) * kSub, water.radius = 8;
                     douse_trees(water);
+                } else if (dx > 5) {
+                    break_cell(x, y);
+                    for (CellTimer& t : cell_timers)
+                        if (t.x == x && t.y == y) t.at_ms = now_ms;  // (the young tree at once)
                 }
             }
         cell_public_ = false;
