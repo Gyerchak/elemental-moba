@@ -347,6 +347,7 @@ void Server::send_snapshot(Player& p) {
         return u;
     }();
     if (!me && !p.spectator) return;
+    const auto build_t0 = std::chrono::steady_clock::now();  // [U-748] (EM_NET_STATS: the time one snapshot takes to build)
     const Team team = me ? me->team : Team(p.spec_team);
     if (!me) me = &kNobody;
     Writer w;
@@ -1142,15 +1143,22 @@ void Server::send_snapshot(Player& p) {
     w.put<std::uint16_t>(std::uint16_t(std::clamp(tick_cs.load(), 0, 65'535)));  // [U-330] the server's own time per tick (0.01 ms)
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();
+    const double build_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - build_t0).count();
     send(p.peer, w, false);
     if (SDL_getenv("EM_NET_STATS")) {  // [U-572] (a test: how big the snapshots are as the match goes on)
         static std::size_t n = 0, sum = 0, big = 0;
         static std::int64_t next = 10'000;
-        ++n, sum += w.buf.size(), big = std::max(big, w.buf.size());
+        static double build_sum = 0;  // [U-748] the time to build them; the bytes enet really sent (compressed, every packet) per second
+        static std::uint32_t wire0 = 0;
+        static auto wire_t0 = std::chrono::steady_clock::now();
+        ++n, sum += w.buf.size(), big = std::max(big, w.buf.size()), build_sum += build_us;
         if (W.now_ms + 10'000 < next) next = W.now_ms + 10'000;  // (the next match: its clock starts at 0 again)
         if (W.now_ms >= next) {
-            std::fprintf(stderr, "net %llds snapshots %zu avg %zu B max %zu B rtt %u ms fx %zu units %zu\n", (long long)(W.now_ms / 1000), n, sum / std::max<std::size_t>(1, n), big,
-                         p.peer ? p.peer->roundTripTime : 0u, W.fx.size(), W.units.size());
+            const double secs = std::max(1e-3, std::chrono::duration<double>(std::chrono::steady_clock::now() - wire_t0).count());
+            std::fprintf(stderr, "net %llds snapshots %zu avg %zu B max %zu B rtt %u ms fx %zu units %zu build %.1f us wire %.1f KB/s\n", (long long)(W.now_ms / 1000), n,
+                         sum / std::max<std::size_t>(1, n), big, p.peer ? p.peer->roundTripTime : 0u, W.fx.size(), W.units.size(), build_sum / double(std::max<std::size_t>(1, n)),
+                         double(host_->totalSentData - wire0) / 1024.0 / secs);
+            wire0 = host_->totalSentData, wire_t0 = std::chrono::steady_clock::now(), build_sum = 0;
             static constexpr const char* kSec[] = {"head+units", "fx+chains", "lights", "waves", "hits", "paths+falcons", "clouds", "walls", "pings", "score", "comp+camps", "me", "rewards+end"};  // (one name per sec())
             for (int i = 0; i < 13; ++i) std::fprintf(stderr, "   %s %zu", kSec[i], sec_sum[std::size_t(i)] / std::max<std::size_t>(1, n));
             std::fprintf(stderr, "\n");
