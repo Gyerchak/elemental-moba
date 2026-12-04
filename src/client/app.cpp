@@ -332,12 +332,14 @@ int App::run() {
         else status_ = err;
     }
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
+    bool menu_was = false;
     while (!quit_) {
         if (open_maker_) run_maker();  // [U-529]
         ui_.clicked = ui_.rclicked = ui_.backspace = ui_.enter = false;
         ui_.wheel = 0;
         ui_.typed.clear();
         ui_.copy = false;
+        if (ingame_menu_ != menu_was) ui_.focus = -1, menu_was = ingame_menu_;  // [U-745] (a field of the in-game menu keeps no keys in the match)
         // [U-654] (a test without a person: EM_KEYS="<s>:<key>[@x,y];…" presses each key that many seconds into the match, the
         // mouse moved to x,y (window pixels) first; key = an SDL key name after "Ctrl+" / "Shift+" if wanted, or "click" / "rclick")
         if (const char* keys = SDL_getenv("EM_KEYS"); keys && screen_ == Screen::Game && match_start_s_ >= 0) {
