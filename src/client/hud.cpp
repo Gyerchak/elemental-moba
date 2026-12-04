@@ -532,6 +532,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->proc == 7) L.push_back(tr(allows(Mech::OnAttack) ? "On-attack: works the moment your autoattack leaves, even if it misses" : "Works on every autoattack hit of yours"));
         if (d->proc == 7 && d->attack_bolts) L.push_back(trf("A companion fires {} bolts at what you attack: {} + {}% ability power each", d->attack_bolts, d->proc_dmg, d->ap));
         if (d->proc == 1 && d->kind == SkillKind::Passive) L.push_back(tr("On-hit: works when your autoattack lands"));
+        if (d->proc && d->proc_ready_range > 0)  // [U-763]
+            L.push_back(stat_icon(StatIcon::AttackRange) + trf("+{} autoattack range while it is ready", d->proc_ready_range));
         if (d->applies_on_attack && allows(Mech::OnAttack))
             L.push_back(d->on_attack_pct >= 100 ? tr("Its hits set off your on-attack effects") : trf("Its hits set off your on-attack effects at {}%", d->on_attack_pct));
         if (d->execute_pct && allows(Mech::Execution))
@@ -790,6 +792,10 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         put("evasion", StatKey::Evasion, "Evasion", std::format("{}%", me.eva / 100), me.eva != 0);
         put("hp_regen", StatKey::HpRegen, "Health regeneration", std::format("{:.1f}/s", me.hp_regen / 100.0), me.hp_regen != 0);  // [U-613] base + bonuses
         put("elemental_strength", StatKey::ElementalStrength, "Elemental strength", std::format("{:.2f}", me.elem_strength / 100.0), me.elem_strength != 0);  // [fin-bending] [U-314]
+        // [U-764] post-mitigation damage: dealt / taken % and the flat block (only when present)
+        put("post_mitigation_pct", StatKey::PostMitigationPct, "Damage dealt after mitigation", std::format("{:+}%", me.pm_dealt / 100), me.pm_dealt != 0);
+        put("post_mitigation_taken_pct", StatKey::PostMitigationTakenPct, "Damage taken after mitigation", std::format("{:+}%", me.pm_taken / 100), me.pm_taken != 0);
+        put("post_mitigation_block", StatKey::PostMitigationBlock, "Damage blocked from every hit (after mitigation)", std::format("{}", me.pm_block / 100), me.pm_block != 0);
         // [U-612] healing cut / regen cut / shield breaking: the % and the HP it took away this game
         put("grievous_on_hit", StatKey::GrievousOnHit, "Healing cut on hit (HP it took away)", std::format("{}% {}", me.heal_cut / 100, me.cut_total[0]), me.heal_cut || me.cut_total[0]);
         put("regen_cut_on_hit", StatKey::RegenCutOnHit, "Regeneration cut on hit (HP it took away)", std::format("{}% {}", me.regen_cut / 100, me.cut_total[1]),

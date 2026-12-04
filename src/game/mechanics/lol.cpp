@@ -255,6 +255,24 @@ std::int32_t World::lol_buff(const Unit* from, std::int32_t value) const {
     return std::int32_t(std::int64_t(value) * std::max(0, 10'000 + from->stats.buff_power) / 10'000);
 }
 
+constexpr std::int64_t kLolBlockCapPct = 20;  // [U-764] (Warden's Mail, V13.8: 20 % of the hit)
+// [U-764] League's rules for damage modifiers (Mech::LolDamageModifiers; League wiki "Damage modifier", read 2026-12-04): damage-dealt
+// modifiers ADD UP (since V26.09) and change the raw value before it is applied; damage-received modifiers multiply with each other and
+// with armour / magic resistance; flat damage reduction does not work against true damage, and a post-mitigation one (Warden's Mail:
+// "reduced by 15, with a maximum of 20% reduction each") takes at most kLolBlockCapPct % of the hit.
+// The damage-dealt modifier of src's hits (100 = 1 %), on the raw damage: damage_dealt (an Exhaust-like weakness, [U-614]) and, with
+// League's rules, its post_mitigation_pct (World::post_mitigation leaves it out then)
+std::int32_t World::lol_damage_dealt(const Unit& src) const {
+    std::int32_t pct = allows(StatKey::DamageDealt) ? src.stats.damage_dealt : 0;
+    if (allows(Mech::LolDamageModifiers)) pct += src.stats.post_mit_dealt;
+    return pct;
+}
+// what a flat post-mitigation block (hundredths) takes of a hit (hundredths): all of it in the core rules, at most kLolBlockCapPct % of
+// the hit with League's
+std::int64_t World::lol_post_block(std::int64_t hund, std::int64_t block) const {
+    return allows(Mech::LolDamageModifiers) ? std::min(block, hund * kLolBlockCapPct / 100) : block;
+}
+
 // Silence: no abilities at all (bending or not); autoattacks still work.
 bool World::lol_silenced(const Unit& u) const { return u.st.has(StatusKind::Silence); }
 

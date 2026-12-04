@@ -219,7 +219,8 @@ std::string default_key(GK k) {
             else if (a.section[std::size_t(Section::Dota)]) s += ", strength, agility, intelligence";
             if (a.section[std::size_t(Section::Dota)]) s += ", magic_resist";
             if (a.section[std::size_t(Section::Dota)] || a.section[std::size_t(Section::Margonem)]) s += ", evasion";
-            return s + ", hp_regen, elemental_strength, grievous_on_hit, regen_cut_on_hit, shield_break, shield_break_on_hit";
+            return s + ", hp_regen, elemental_strength, grievous_on_hit, regen_cut_on_hit, shield_break, shield_break_on_hit, "
+                       "post_mitigation_pct, post_mitigation_taken_pct, post_mitigation_block";  // ([U-764] core: every system)
         }
         case GK::Count: break;
     }

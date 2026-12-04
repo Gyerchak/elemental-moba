@@ -340,6 +340,7 @@ struct NetPath {
 };
 
 // Unit as the client sees it. Positions in game units.
+inline constexpr std::uint8_t kCastMulti = 0x80;  // [U-763] NetUnit::cast_stage: the skill being cast has more casts (its stage's clip and look)
 struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
@@ -359,7 +360,7 @@ struct NetUnit {
     std::int16_t atk, def, edef, range;  // for the info panel [U-161]
     std::uint8_t cc_kind, emote;         // strongest crowd control now [U-193] (255 = none); emote [U-246]
     std::uint16_t cc_left_cs;            // … time left in 1/100 s
-    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing; [U-396] 64 a magic stance is on; [avl-b2] 128 a projected spirit
+    std::uint8_t cast_stage, anim_flags;  // [U-486] multicast cast now (0 = first; [U-763] + kCastMulti: the skill being cast has more casts); bit 1 transformed (or a second form), 2 dashing, 4 hasted; [U-614] 8 empowered autoattacks wait, 16 the next skill is empowered, 32 holds a thing; [U-396] 64 a magic stance is on; [avl-b2] 128 a projected spirit
     std::uint16_t status_hi;              // [U-612] bits for StatusKind 32 … 47 (`status` holds 0 … 31)
     std::uint16_t status_top;             // [fin-bending] bits for StatusKind 48 … 63 ([U-59] cold and roots, [U-614] bleeding)
     std::uint32_t target;                 // [U-232] minions: the unit they attack now (0 = none) — the developer view's lines
@@ -419,7 +420,9 @@ struct NetFx {
     std::uint8_t life, pad4;                    // life 0 … 255 of the skill; pad4 = heat level [U-523]
     std::int16_t vchamp;                        // [U-510] whose skill (−1 none): its picture and sound come from that champion's slot
     std::uint8_t vslot, pad3;                   // pad3 = heat of the sweet spot [U-523]
+    std::uint8_t vstage, pad5;                  // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
 };
+static_assert(sizeof(NetFx) == 64);  // [U-763] vstage took the 2 padding bytes at the end: the size (and every other offset) stays
 
 // [U-510] the corners of a Geo::Custom skill (few skills: sent apart, so every other effect stays small)
 struct NetFxPoly {
@@ -593,6 +596,7 @@ struct NetMe {
     // (Domination-like), moon shards, siege points; the moon phase, the era in use (smite::Era), the fire giant's state
     std::int16_t smite_tickets[2], smite_points[2], smite_shards[2], smite_siege[2];
     std::uint8_t moon_phase, smite_era, smite_pad[2];
+    std::int32_t pm_dealt, pm_taken, pm_block;  // [U-764] my post-mitigation damage stats (Stats post_mit_*: %, 100 = 1 %; the block in hundredths)
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

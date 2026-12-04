@@ -71,6 +71,9 @@ void World::apply_unit_tweak(Unit& u) {
     pct(u.sight, t->sight);                                // [U-698] behaviour (map data, the version over it)
     if (t->aggressive >= 0) u.aggressive = t->aggressive != 0;
     if (t->collision > 0) u.collision_pct = std::uint8_t(t->collision), u.size_tick = ~0ull;  // [U-761] (its sizes again)
+    if (t->post_mit_dealt) u.stats.post_mit_dealt = t->post_mit_dealt * 100;  // [U-764] (% → 100 = 1 %)
+    if (t->post_mit_taken) u.stats.post_mit_taken = t->post_mit_taken * 100;
+    if (t->post_mit_block) u.stats.post_mit_block = t->post_mit_block * 100;  // (points → hundredths)
     u.stats.resource = ResourceKind::None;  // (its skills cost nothing)
     static constexpr Slot kSlots[] = {Slot::W, Slot::E, Slot::R};
     for (std::size_t i = 0; i < t->skills.size(); ++i)

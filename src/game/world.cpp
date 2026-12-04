@@ -920,7 +920,8 @@ void World::recompute_stats(Unit& u) {
     }
     {  // [U-614] the autoattack mode's range: + flat, + %
         const AutoAttackDef& am = auto_def(u);
-        const std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
+        std::int32_t emp = u.emp_hits && u.emp_def ? u.emp_def->empower_range : 0;  // and the empowered autoattacks' reach
+        if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; u.proc_reach && p) emp += p->proc_ready_range;  // [U-763] a charged one's (proc ready)
         u.attack_range = std::max(0, b.attack_range + am.range_add + emp) * (100 + am.range_pct) / 100;  // ([U-698] the stat system's)
     }
     u.attack_range = u.attack_range * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // [U-370] water autos at full moon

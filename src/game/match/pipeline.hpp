@@ -78,7 +78,8 @@ inline constexpr const char* kHudStatKeys[] = {
     "attack", "elemental_power", "defence", "elemental_defence", "attack_speed", "move_speed", "attack_range", "haste", "tenacity",
     "model_size", "cast_speed", "crit_chance", "crit_damage", "arcane_power", "martial_power", "skill_amp", "omnivamp", "heal_amp",
     "self_heal", "heal_shield_power", "buff_power", "ability_power", "magic_pen", "strength", "agility", "intelligence", "magic_resist",
-    "evasion", "hp_regen", "elemental_strength", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit"};
+    "evasion", "hp_regen", "elemental_strength", "grievous_on_hit", "regen_cut_on_hit", "shield_break", "shield_break_on_hit",
+    "post_mitigation_pct", "post_mitigation_taken_pct", "post_mitigation_block"};  // ([U-764])
 inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", "bonus_attack", "ability_power", "health"};
 
 // ---- what is active now (the current map, version, mode preset, rules and patches; cached per rules change)

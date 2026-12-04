@@ -193,6 +193,20 @@ private:
                 if (slider(r, ui, id++, x, y, w, n, 10, 100, tr("Collision box % of the hitbox")) && n != was) put("collision", std::to_string(n));
                 y += 28;
             }
+            {  // [U-764] its post-mitigation damage: after every defence and damage reduction (docs/champion-file.md 5c)
+                struct Pm { const char* key; int UnitTweak::*field; int lo, hi; const char* label; const char* tip; };
+                static constexpr Pm kPm[] = {
+                    {"post_mitigation_pct", &UnitTweak::post_mit_dealt, -100, 300, "Damage it deals after mitigation %", "Minus = less"},
+                    {"post_mitigation_taken_pct", &UnitTweak::post_mit_taken, -90, 300, "Damage it takes after mitigation %", "Minus = less (at most 90 % less)"},
+                    {"post_mitigation_block", &UnitTweak::post_mit_block, 0, 500, "Damage blocked from every hit it takes", "Points off every hit after mitigation (not true damage, not damage over time)"}};
+                for (const Pm& pm : kPm) {
+                    int n = v.*pm.field;
+                    const int was = n;
+                    if (hover(ui, x, y, w, 26)) tip_ = tr(pm.tip);
+                    if (slider(r, ui, id++, x, y, w, n, pm.lo, pm.hi, tr(pm.label)) && n != was) put(pm.key, std::to_string(n));
+                    y += 28;
+                }
+            }
             y += 6;
             const std::string body = !v.body ? "Usual" : v.body == &kHumanoidBody ? "Humanoid" : v.body == &kSlimBody ? "Slim" : v.body == &kBroadBody ? "Broad" : "Beast";
             if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Hitbox of the body"), tr(body)))) {

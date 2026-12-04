@@ -509,6 +509,11 @@ void World::step_units() {
             u.transform_until = 0;
             recompute_stats(u);
         }
+        if (u.kind == UnitKind::Champion) {  // [U-763] a passive's proc_ready_range: on while its proc is ready (its cooldown passed, not broken)
+            const SkillDef* p = u.skill[std::size_t(Slot::P)];
+            if (const bool reach = p && p->proc && p->proc_ready_range > 0 && now_ms >= u.proc_ready_ms && !u.st.has(StatusKind::Break); reach != u.proc_reach)
+                u.proc_reach = reach, recompute_stats(u);
+        }
         if (!u.tstats.empty()) step_timed_stats(u);  // [U-614]
         if (u.kind == UnitKind::Champion) items_step(u);  // [U-656][U-657] a potion's heal, item stacks per time (economy.cpp)
         if (u.lotus_until && u.lotus_until <= now_ms) {
@@ -580,7 +585,7 @@ void World::step_units() {
             const DmgTag saved = dmg_tag_;
             dmg_tag_ = {DmgFrom::Burn};
             own_lava_ = own_burn(u.burn_src);
-            apply_hit(find(u.burn_src), u, d, SubElement::Fire, false, false);
+            apply_hit(find(u.burn_src), u, std::int32_t(post_mitigation(own_lava_ ? nullptr : find(u.burn_src), u, d, true)), SubElement::Fire, false, false);  // [U-764]
             own_lava_ = false;
             dmg_tag_ = saved;
             if (!u.alive) continue;

@@ -173,7 +173,7 @@ void World::step_dots(Unit& u) {
         const DmgTag saved = dmg_tag_;
         dmg_tag_ = {DmgFrom::Burn};
         own_lava_ = by && by->team == u.team;
-        apply_hit(by, u, std::int32_t(d), sub, physical, false);
+        apply_hit(by, u, std::int32_t(post_mitigation(own_lava_ ? nullptr : by, u, d, true)), sub, physical, false);  // [U-764] (no block)
         own_lava_ = false;
         dmg_tag_ = saved;
     };
@@ -255,8 +255,9 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     // lava, a backfire — stays as it was; hostile() says no to the own team, so every deny had stopped)
     if (src && src->team != dst.team && !hostile(*src, dst)) return;
     points = mode_damage(src, dst, points);          // [sec-modes] the mode aura, marks, charms
-    if (src && src->stats.damage_dealt && allows(StatKey::DamageDealt))  // [U-614] League: more / less damage dealt (an Exhaust-like weakness)
-        points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + src->stats.damage_dealt) / 10'000);
+    // [U-614] League: more / less damage dealt (an Exhaust-like weakness); [U-764] with League's rules for damage modifiers my
+    // post_mitigation_pct joins it here, on the raw damage (lol.cpp)
+    if (const std::int32_t dd = src ? lol_damage_dealt(*src) : 0) points = std::int32_t(std::int64_t(points) * std::max(0, 10'000 + dd) / 10'000);
     points = lol_monster_damage(src, dst, points);  // [sec-roles] [U-687] League: a jungler and monsters, a challenging mark (lol_jungle.cpp)
     if (zone_protects(src, dst)) return;  // [U-614]
     if (guarded(src, dst)) return;        // [U-614] a guard toward that side (kit.cpp)
@@ -266,7 +267,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
     if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts ([U-614] true damage still meets damage reduction)
         if (dmg_type_ == 1) dmg = reduce_damage(src, dst, dmg, physical, is_auto);
-        apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
+        apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto);  // [U-764]
         return;
     }
     if (physical) {  // [X-15] same formula with defence; [U-317] physical penetration (%, then lethality) in smite_pierce
@@ -299,7 +300,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         }
     }
     dmg = reduce_damage(src, dst, dmg, physical, is_auto);  // [U-614]
-    apply_hit(src, dst, std::int32_t(dmg * 100), sub, physical, is_auto);
+    apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto);  // [U-764]
 }
 
 // [U-614] zones (Field skills with `zone`): my team inside cannot be hit from outside (1) / at all (2)
@@ -326,6 +327,21 @@ std::int64_t World::reduce_damage(const Unit* src, const Unit& dst, std::int64_t
                 dmg = dmg * (100 - (dst.st[i].value & 0xff)) / 100;
         }
     return smite_damage(src, dst, dmg);  // [U-690] (sec-smite) curses, boss buffs, backdoor protection, the titan
+}
+
+// [U-764] POST-MITIGATION damage (core, every rule set: Stats post_mit_*), on what is left of a hit after the defences, the damage block
+// and reduce_damage (hundredths; the whole order: docs/champion-file.md 5c): × (1 + the attacker's post_mitigation_pct) × (1 + the
+// target's post_mitigation_taken_pct, at least −90 %), then − the target's post_mitigation_block. True damage takes the % but no block,
+// absolute damage only what raises it, damage over time (dot) no block. League's rules (lol.cpp): the dealt % went into the raw damage
+// already (deal_damage), the block takes at most 20 % of the hit
+std::int64_t World::post_mitigation(const Unit* src, const Unit& dst, std::int64_t hund, bool dot) const {
+    if (hund <= 0) return hund;
+    std::int64_t dealt = src && !allows(Mech::LolDamageModifiers) ? src->stats.post_mit_dealt : 0;
+    std::int64_t taken = std::max<std::int64_t>(-9'000, dst.stats.post_mit_taken);
+    if (dmg_type_ == 2) dealt = std::max<std::int64_t>(0, dealt), taken = std::max<std::int64_t>(0, taken);  // (absolute: nothing lowers it)
+    if (dealt || taken) hund = hund * std::max<std::int64_t>(0, 10'000 + dealt) / 10'000 * (10'000 + taken) / 10'000;
+    if (!dot && dmg_type_ == 0 && dst.stats.post_mit_block > 0) hund = std::max<std::int64_t>(0, hund - lol_post_block(hund, dst.stats.post_mit_block));
+    return std::min<std::int64_t>(hund, 2'000'000'000);
 }
 
 void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {

@@ -1483,7 +1483,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
                 own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
             if (const std::string file = skill_sheet(f); !file.empty())
-                if (const SkillDef* d = fx_def(f)) own = {picture(file), std::max<int>(1, d->vis.frames), std::max<int>(1, d->vis.fps), d->vis.mode};
+                if (const SkillDef* d = fx_def(f)) {
+                    const SkillDef::Visual lk = fx_look(*d, f);  // [U-763] its cast stage's own frames / fps / mode
+                    own = {picture(file), std::max<int>(1, lk.frames), std::max<int>(1, lk.fps), lk.mode};
+                }
             const net::NetFxPoly* poly = nullptr;
             if (Geo(f.geo) == Geo::Custom)
                 for (const net::NetFxPoly& fp : net.cur.fx_polys)

@@ -353,6 +353,8 @@ private:
     void draw_skill_objects(NetClient& net, double now_s);       // on the ground (under the units)
     void draw_skill_objects_over(double now_s);                   // over the units ([U-667] the 3D effects')
     [[nodiscard]] const SkillDef* fx_def(const net::NetFx& f) const;  // a champion skill's effect → its SkillDef
+    // [U-763] the look of an effect of skill d: its cast stage's own (the stage comes with the effect), else the skill's vis
+    [[nodiscard]] static SkillDef::Visual fx_look(const SkillDef& d, const net::NetFx& f) { return f.vstage ? stage_look(d, f.vstage - 1u) : d.vis; }
     [[nodiscard]] bool mix_label(const net::NetMix& m, std::string& s, std::uint32_t& col) const;  // [U-640] the label of skills that met (false: none)
     void mix_tag(float x, float y, const std::string& s, gfx::Rgba c, float scale, std::uint8_t alpha);  // [U-716][U-723] what skills did together
     struct MixShown { std::string text; std::uint32_t col; r3d::Vec3 spot; float alpha, scale, t; };  // [U-723] this frame's labels of skills that met

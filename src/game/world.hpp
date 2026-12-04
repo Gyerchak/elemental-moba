@@ -461,6 +461,7 @@ struct Unit {
     bool riding = false;                // [U-407] carried home by the companion: no moving, casting or attacking
     std::int64_t companion_ready_ms = 0; // [U-491] the companion can be called again (3 min from the call)
     std::int64_t proc_ready_ms = 0;     // [U-416] the passive's own cooldown (procs)
+    bool proc_reach = false;            // [U-763] the passive's proc is ready: its proc_ready_range is in attack_range (proc_reach_step)
     std::array<std::int64_t, kMaxTeams> sensed_until{};  // [U-431] sensed by team 0 / 1 (seismic, heat, sound) until then ([U-695] by team_slot)
     std::uint8_t steer_slot = 0;        // [U-402] steering this skill's projectiles …
     std::int32_t steer_x = 0, steer_y = 0;
@@ -863,6 +864,7 @@ struct Effect {
     std::uint8_t geo = 0, sweet_zone = 0, sweet_size = 0;  // [U-461][U-462] Geo / SweetZone of this cast (0 = Auto)
     std::int32_t inner = 0;   // [U-462] Ring / Arc hole
     std::int16_t sweet = -1;  // [U-456] this cast stage's own sweet spot (-1 = the skill's)
+    std::uint8_t stage = 0;   // [U-763] the cast of a multicast it came from, 1 … 3 (0 = a skill without casts, a 4th cast and later): its look
     SubElement sub = SubElement::Physical;
     Flow flow = Flow::Plain;
     std::int32_t x = 0, y = 0;    // sub
@@ -1327,6 +1329,8 @@ public:
     void step_kicks();
     [[nodiscard]] bool kicked(std::uint32_t id) const { return std::ranges::any_of(kicks_, [&](const Kick& k) { return k.unit == id; }); }
     [[nodiscard]] std::int64_t reduce_damage(const Unit* src, const Unit& dst, std::int64_t dmg, bool physical, bool is_auto) const;  // [U-614]
+    // [U-764] the post-mitigation damage modifiers (Stats post_mit_*) on what is left of a hit (hundredths); dot: damage over time (no block)
+    [[nodiscard]] std::int64_t post_mitigation(const Unit* src, const Unit& dst, std::int64_t hund, bool dot) const;
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
     // ([fin-bending] [U-242] stack / reapply: a skill's own rule, SkillDef fx_stack / fx_reapply; 0 = per source, up to max_stacks, refreshed)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
@@ -1735,6 +1739,9 @@ public:
     [[nodiscard]] std::int64_t lol_given_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const;
     [[nodiscard]] std::int32_t lol_given_shield(const Unit* from, std::int32_t hundredths) const;
     [[nodiscard]] std::int32_t lol_buff(const Unit* from, std::int32_t value) const;  // any other buff: × (1 + buff power)  // [U-481] any healing → what lands
+    // [U-614][U-764] League: the damage-dealt modifier of src's hits on the raw damage (100 = 1 %); what a flat post-mitigation block takes of a hit
+    [[nodiscard]] std::int32_t lol_damage_dealt(const Unit& src) const;
+    [[nodiscard]] std::int64_t lol_post_block(std::int64_t hund, std::int64_t block) const;
     // ---- [U-474] own mechanics (game/mechanics/bending_cc.cpp): chi block, disarm, subdue
     [[nodiscard]] bool chi_blocked(const Unit& u, Element el) const;
     [[nodiscard]] SubElement auto_sub(const Unit& u) const;           // what the unit's autoattack is made of

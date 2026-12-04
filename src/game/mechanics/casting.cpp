@@ -500,6 +500,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.sweet_zone = std::uint8_t(d.sweet_zone), e.sweet_size = std::uint8_t(d.sweet_size);
     e.cond_on = cond_on;  // [U-602]
     e.wait_from_ms = wait_from;  // [fin-kits]
+    if (d.casts > 1 && u.cast_stage < d.stages.size()) e.stage = std::uint8_t(u.cast_stage + 1);  // [U-763] its cast's own look (stage_look)
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
         const SkillDef::CastStage& st = d.stages[u.cast_stage];
         e.sweet = st.sweet_pct;  // [U-456]

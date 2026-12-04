@@ -612,9 +612,7 @@ struct SkillDef {
     std::int16_t grit_pct = 0, grit_use = 0;
     bool avenge = false;             // [U-614] a passive: killing the champion that killed an ally in the last 60 s brings that ally back at once
     std::int16_t drop_heal_pct = 0;  // [U-614] picking up this skill's thing on the ground heals me this % of my max HP
-    // [U-639] skill look: the own picture (vis.sheet, same frames / fps / mode) of each cast stage of a multicast (stageN.sheet); the
-    // client tells the stages apart by their shape (geo, then size). Empty: vis.sheet
-    std::array<std::string_view, 3> stage_sheet{};
+    // ([U-639] a cast stage's own picture, stageN.sheet: now stage_vis below, [U-763])
     // ---- [fin-sections] sections worker
     std::uint8_t summoner = 0;         // [U-575] a League-like summoner spell (Summoner, game/skills/summoners.hpp): World::cast_summoner acts
     // [U-657] Dota-like scepter (Mech::Scepter): the skill (by name, any champion's, Q option or special) this ultimate becomes while its
@@ -825,7 +823,43 @@ struct SkillDef {
     std::int32_t momentum_ms = 0;
     std::int16_t momentum_pct = 0;
     // (a passive's proc_heal_ally / proc_shield_ally with a radius go to EVERY ally champion within it, not the nearest one)
+    // ---- [looks2] [U-763] per-stage looks and a proc's reach (core, everywhere)
+    // the look of each cast stage of a multicast (stage1 … stage3: stageN.vis.<key>, the keys of vis): only the keys a stage sets are its
+    // own (stage_vis_set: bit per key, kLook…), every other one is the skill's vis (stage_look); a 4th cast and later ones look like the skill
+    std::array<Visual, 3> stage_vis{};
+    std::array<std::uint16_t, 3> stage_vis_set{};
+    // a passive with a proc: + this much autoattack range while the proc is ready (its own cooldown passed, not broken): a charged
+    // autoattack that reaches farther
+    std::int16_t proc_ready_range = 0;
 };
+// [U-763] the bits of SkillDef::stage_vis_set, one per look key (vis.colour, vis.fill … vis.mode)
+enum LookBit : std::uint16_t {
+    kLookColour = 1, kLookFill = 2, kLookGlow = 4, kLookTrail = 8, kLookFlash = 16, kLookParticles = 32, kLookMarkMs = 64, kLookSize = 128,
+    kLookSheet = 256, kLookFrames = 512, kLookFps = 1024, kLookMode = 2048
+};
+// [U-763] a look laid over another: the keys `on` says (kLook… bits) come from `s`, the rest from `base`
+[[nodiscard]] constexpr SkillDef::Visual look_over(const SkillDef::Visual& base, const SkillDef::Visual& s, std::uint16_t on) {
+    SkillDef::Visual v = base;
+    if (on & kLookColour) v.colour = s.colour;
+    if (on & kLookFill) v.fill = s.fill;
+    if (on & kLookGlow) v.glow = s.glow;
+    if (on & kLookTrail) v.trail = s.trail;
+    if (on & kLookFlash) v.flash = s.flash;
+    if (on & kLookParticles) v.particles = s.particles;
+    if (on & kLookMarkMs) v.mark_ms = s.mark_ms;
+    if (on & kLookSize) v.size_pct = s.size_pct;
+    if (on & kLookSheet) v.sheet = s.sheet;
+    if (on & kLookFrames) v.frames = s.frames;
+    if (on & kLookFps) v.fps = s.fps;
+    if (on & kLookMode) v.mode = s.mode;
+    return v;
+}
+// [U-763] the look of one cast of a skill: stage 0 = the first cast, 1 the second … — its stage's own keys over the skill's vis (a skill
+// without casts, or a 4th cast and later ones: the skill's vis)
+[[nodiscard]] constexpr SkillDef::Visual stage_look(const SkillDef& d, std::size_t stage) {
+    if (d.casts < 2 || stage >= d.stage_vis.size()) return d.vis;
+    return look_over(d.vis, d.stage_vis[stage], d.stage_vis_set[stage]);
+}
 inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;

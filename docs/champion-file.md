@@ -76,6 +76,12 @@ Any existing skill works too: `w = Fire Whip`.
 - **Multicast** — `casts recast_ms`, each cast its own shape: `stage1.kind / range / width / radius / dmg_pct /
   sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3; a 4th cast and later ones are the skill itself), and
   [U-719] its own crowd control `stage1.cc / cc_ms` (empty = the skill's).
+  [U-763] Each cast its own **look**: `stage1.vis.<key>` with every key of `vis.*` below (`stage2.vis.colour = 9a0c22`,
+  `stage3.vis.glow = 240`, `stage3.vis.sheet = q3.png` …; `stage1.sheet` is the same as `stage1.vis.sheet`). A key a cast does not set
+  is the skill's `vis.*`; a 4th cast and later ones look like the skill. The server sends each effect's cast with it, so the client
+  draws exactly that cast's look (colour, glow, fill, trail, flash, sparks, mark, picture, frames / fps / mode, size). Champion
+  maker: page Look, "The look of: The skill / Cast 1 / Cast 2 / Cast 3". A cast's animation: the model's clip `cast_<key><cast>`
+  (`cast_w2`, `cast_q1` …), falling back to `cast_<key>`, then `cast` (§10).
 - **Charges** — `charges charge_ms charge_gap_ms`; [U-746] `cost_first = 1`: only the first cast pays its cost (a charge taken from a
   full stock, a multicast's first cast); the later charges / recasts are free (0, the default: every cast pays).
 - **Chains** — `tether_ms tether_radius pull`, then `cc2 cc2_ms`. [U-719] On any other skill `cc2 cc2_ms` is a second crowd control on every hit (e.g. a blindfold and a bind at once).
@@ -86,7 +92,11 @@ Any existing skill works too: `w = Fire Whip`.
 - **While learned** [U-468] — `learned.<stat> = value`, `learned_rank.<stat> = growth` (max 3 per skill).
 - **Passive procs** — `proc proc_cd_ms proc_dmg proc_pct_max_hp proc_heal_pct …` (its cooldown shows on the P icon);
   [U-719] `proc_heal_ally` heals the ally champion nearest to me (within 700) that much of its max health (100 = 1 %).
-- **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`.
+  [U-763] `proc_ready_range = 60`: + that much autoattack range while the proc is ready (its `proc_cd_ms` has passed and the
+  passive is not broken): a charged autoattack that reaches farther; gone the moment it procs, back when it is ready again
+  (champion maker: "+ autoattack range while ready").
+- **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`, the picture `vis.sheet vis.frames
+  vis.fps vis.mode`, `vis.size` (how big it looks, %); [U-763] per cast of a multicast: `stageN.vis.<key>` (Multicast above).
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 
 ### 3b. More kit mechanics [U-614] (champion maker page "Marks, summons, evolution"; examples: `custom_champions/kit_*.champ`)
@@ -158,7 +168,8 @@ A Field with `geo = Line`, `follow = 1` and `control = 1` is a beam from you tha
 non_elemental_haste cast_speed tenacity lifesteal omnivamp champion_vamp spellvamp crit_chance crit_damage arcane_power
 martial_power skill_amp skill_range skill_radius on_hit_damage on_hit_max_hp ability_power magic_pen magic_pen_pct
 strength agility intelligence hp_regen mana_regen magic_resist evasion bash_chance bash_ms bash_damage damage_block
-block_chance true_strike mana_break heal_amp` — 100 = 1 % for percentages. Items can carry any of them (`ItemDef::more`).
+block_chance true_strike mana_break heal_amp post_mitigation_pct post_mitigation_taken_pct post_mitigation_block` — 100 = 1 %
+for percentages. Items can carry any of them (`ItemDef::more`). The post-mitigation ones: §5c.
 
 ## 5. League of Legends mechanics (engine: `src/game/mechanics/lol.cpp`)
 
@@ -192,6 +203,54 @@ block_chance true_strike mana_break heal_amp` — 100 = 1 % for percentages. Ite
 | Magic power (`magic_power`) | ability power that only MAGES use |
 | Skill amp (`skill_amp`) | % more damage for every skill (was called "skill power" before) |
 | Buff power (`buff_power`) | EVERY buff I give is stronger: heals, shields, hastes, form bonuses (attack / healing), item active buffs, the effects of the jungle buffs I carry |
+
+## 5c. Post-mitigation damage [U-764] (core stats: every rule set; engine `World::post_mitigation`, `src/game/mechanics/combat.cpp`)
+
+What is left of a hit after every defence can still change: **post-mitigation damage modifiers**, like League of Legends'
+"takes X % more / less damage" and its flat reductions after armour (Warden's Mail, Bone Plating). Here they are three stats that
+anything can carry: an item (`more`), a champion (`p.learned.post_mitigation_taken_pct = -800` = always 8 % less), a skill while learned
+(`learned.*`), a buff or a debuff (`stat1 = post_mitigation_taken_pct 15 3000 hit`: the enemy hit takes 15 % more for 3 s), an aspect
+(its skill lines), a unit of the map / version (`unit.<name>.post_mitigation_taken_pct = -20`, the unit maker).
+
+| Stat | What it does (100 = 1 %) |
+|---|---|
+| `post_mitigation_pct` | the damage **I deal**, after mitigation, + that % (minus = less) |
+| `post_mitigation_taken_pct` | the damage **I take**, after mitigation, + that % (minus = less; at most −90 % in all) |
+| `post_mitigation_block` | hundredths of points off **every hit I take**, after the % above (never below 0); not on true / absolute damage, not on damage over time (burns, bleeding, frostbite) |
+
+Each stat adds up from all its sources (two items with −10 % = −20 %); the dealt % and the taken % multiply. True damage takes both
+% (and no block); absolute damage takes only what raises it.
+
+**The damage pipeline, in order** (`World::deal_damage`, then `World::apply_hit`):
+
+1. the raw damage (pre-mitigation; the death recap keeps it); a mode's aura (League modes)
+2. League section: `damage_dealt` (an Exhaust-like weakness) — with **League's rules** (below) also `post_mitigation_pct`, added to it
+3. League section: jungle monsters vs junglers (`lol_monster_damage`); protecting zones, guards, spell immunity
+4. mitigation: physical hits — defence (+ the melee champion bonus) after penetration, the Dota-like damage block (autoattacks);
+   other hits — elemental defence after the magic / elemental pens, magic resistance (Dota-like), the element resists.
+   True / absolute damage skips this step
+5. damage-reduction statuses (`DamageReduction`: each its %, they multiply; not on absolute damage), then the Smite section's curses,
+   buffs, backdoor and titan rules
+6. **post-mitigation modifiers** (this section): × (1 + attacker's `post_mitigation_pct`) × (1 + target's `post_mitigation_taken_pct`),
+   then − target's `post_mitigation_block`. Burns, bleeding and frostbite take the two % here too (no block)
+7. `apply_hit`: stored by an absorb, immunity, a guardian's share, the Smite totem; a sleeping unit's waking hit; wet vs fire (−25 %);
+   the League objectives' scaling (Drake's Grudge, the Mire soul …)
+8. shields soak it, the Dota-like item passives (returns, barriers), then health
+
+Numbers (steps 4 and 5 keep whole points, step 6 hundredths): a 100-damage hit on 50 defence → 100 × 100 / 150 = 66; a 20 %
+damage-reduction status → 52; the attacker's `post_mitigation_pct` +20 % and the target's `post_mitigation_taken_pct` −10 % →
+52 × 1.2 × 0.9 = 56.16; a block of 5 → **51.16**. With League's rules the +20 % goes on the raw 100 instead (120 → 80 → 64 → × 0.9 =
+57.60) and the block takes min(5, 20 % of 57.60) = 5 → 52.60.
+
+**League's rules** (League-like section, mechanic `lol_damage_modifiers`, `src/game/mechanics/lol.cpp`; on with the League section) follow
+the League of Legends wiki, page *Damage modifier* (wiki.leagueoflegends.com/en-us/Damage_modifier, read 2026-12-04): "Damage dealt
+modifiers … stack additively" (since patch V26.09) and increase or decrease the raw value before it is applied; "Damage received
+modifiers … stack multiplicatively", including armour / magic resistance; "Flat damage reduction does not work against true damage";
+a post-mitigation flat reduction is capped (Warden's Mail: "Every first incoming instance of post-mitigation basic damage … is reduced
+by 15 … with a maximum of 20% reduction each"). So with League's rules on: `post_mitigation_pct` joins `damage_dealt` in step 2 (one
+sum: −40 % and +20 % = × 0.80, where the core rules give × 0.60 × 1.20 = × 0.72), and the block of step 6 takes at most 20 % of a hit.
+The page *Damage* (wiki.leagueoflegends.com/en-us/Damage) adds: "Percent damage modifiers stack multiplicatively with the damage
+reduction achieved through resistances", and the amount the target receives "is called post-mitigation damage".
 
 ## 6. This game's own mechanics (engine: `src/game/mechanics/bending_cc.cpp`)
 
@@ -324,7 +383,7 @@ Animation keys the game asks for (a model needs only `idle`; a missing key falls
 | `walk`, `run` | moving / moving with a speed buff | `idle` / `walk` |
 | `dash` | dragged by its own dash | `run` |
 | `attack`, `attack2`, `attack3`, `crit` | autoattacks (alternating), a critical hit | `attack` → `idle` |
-| `cast`, `cast_<p q w e r t y>`, `cast_w1` … `cast_w3` | casting; per skill; per multicast stage | `cast_w` → `cast` → `idle` |
+| `cast`, `cast_<p q w e r t y>`, `cast_w1` … `cast_w3` | casting; per skill; per multicast stage ([U-763] any key's multicast skill: `cast_q1`, `cast_y2` …; the server marks a multicast cast in `NetUnit::cast_stage`) | `cast_w` → `cast` → `idle` |
 | `death`, `recall`, `channel` | dead / recalling / channelling | `idle` / `channel` → `idle` |
 | `emote_laugh` `emote_taunt` `emote_dance` `emote_joke` `emote_wave` `emote_cheer` | emotes | `emote` → `idle` |
 | `stunned` `frozen` `airborne` `flying` `swim` `silenced` `blinded` `bloodbent` `burning` `slowed` | effects on it | `idle` |

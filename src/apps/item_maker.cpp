@@ -310,7 +310,10 @@ private:
             if (py > y - 30 && py < y + h) {
                 int v = m.value / 100;
                 const int before = v;
-                if (slider(r, ui, 1300 + int(m.key), x, py, w - 30, v, 0, 500, std::format("{}{}", kStatKeyNames[int(m.key)], m.pct ? " %" : "")) && v != before) set(k, std::to_string(v));
+                // [U-764] the post-mitigation % may be negative (less damage dealt / taken): "=-10" sets it (a bare -10 would subtract)
+                const int lo = m.pct ? 0 : m.key == StatKey::PostMitigationPct ? -100 : m.key == StatKey::PostMitigationTakenPct ? -90 : 0;
+                if (slider(r, ui, 1300 + int(m.key), x, py, w - 30, v, lo, 500, std::format("{}{}", kStatKeyNames[int(m.key)], m.pct ? " %" : "")) && v != before)
+                    set(k, (v < 0 ? "=" : "") + std::to_string(v));
                 if (button(r, ui, x + w - 24, py, 22, 22, "x")) set(k, "0");
             }
             py += 26;

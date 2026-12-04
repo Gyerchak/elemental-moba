@@ -517,6 +517,13 @@ std::string apply_unit_line_to(std::vector<UnitTweak>& list, const std::string& 
         t.aggressive = v == "1";
         return {};
     }
+    if (key.starts_with("post_mitigation_")) {  // [U-764] plain numbers: % dealt / taken (minus = less), the block in points
+        const int y = std::atoi(v.c_str());
+        if (key == "post_mitigation_pct") t.post_mit_dealt = std::clamp(y, -100, 1000);
+        else if (key == "post_mitigation_taken_pct") t.post_mit_taken = std::clamp(y, -90, 1000);
+        else t.post_mit_block = std::clamp(y, 0, 10'000);
+        return {};
+    }
     const int x = std::clamp(std::atoi(v.c_str()), 1, 2000);
     if (key == "hp") t.hp = x;
     else if (key == "attack") t.attack = x;
@@ -569,6 +576,8 @@ const UnitTweak* tweak_of(const std::string& name) {
                 if (t.set & (1u << (9 + s))) o.skills[std::size_t(s)] = t.skills[std::size_t(s)];
             take(12, &UnitTweak::respawn), take(13, &UnitTweak::gold), take(14, &UnitTweak::xp), take(15, &UnitTweak::sight);
             take(16, &UnitTweak::leash), take(17, &UnitTweak::give_up), take(18, &UnitTweak::aggressive);
+            take(19, &UnitTweak::collision);  // ([U-764] the [U-761] key was not laid over a map's own line)
+            take(20, &UnitTweak::post_mit_dealt), take(21, &UnitTweak::post_mit_taken), take(22, &UnitTweak::post_mit_block);  // [U-764]
             o.set |= t.set;
         }
         const MapRules r = cur_rules();  // the levels over the version (its lines for this map, the mode, the rules, the patches)
