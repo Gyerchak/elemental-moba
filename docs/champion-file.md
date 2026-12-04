@@ -125,6 +125,11 @@ Any existing skill works too: `w = Fire Whip`.
   (champion maker: "+ autoattack range while ready").
 - **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`, the picture `vis.sheet vis.frames
   vis.fps vis.mode`, `vis.size` (how big it looks, %); [U-763] per cast of a multicast: `stageN.vis.<key>` (Multicast above).
+  [U-734] Champion maker, page Look (for the skill or one cast): *Copy the look of a game skill* writes that skill's `vis.*` keys
+  (every skill of the roster), *The usual look* takes every `vis.*` key away, *A sound of the game* picks a sound of the packs (the
+  elements' `sounds/cast_<Element>.wav`, every champion's `sounds/champions/<id>/cast_<key>.wav`; Save copies it with the champion).
+  No own look: the usual look of its type and element in the loaded game version (its packs); the developer view always shows the
+  real hitbox. Parts and evolutions have their own `vis.*` too (`part1.vis.colour`, `evolved2.w.vis.glow`).
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 - **Damage numbers** [U-734] — `popup = Usual / Small / Big / Quiet / None`: how the numbers of this skill's hits show
   (a part's own: `part1.popup`). Champion maker: page "What it is", section "Damage numbers".

@@ -1038,6 +1038,9 @@ private:
     void skill_lines(char sl, std::string& from, Pairs& lines) const;    // a skill as its start and its own lines
     void save_skill_file(bool as_type);                                   // the chosen skill into custom_makers/skills/ or types/
     [[nodiscard]] std::vector<Pick> skill_files(bool types) const;        // the saved skills / own types, for a picker
+    // [U-734] the look and sound from the game: another skill's look on this skill or cast (pre "" / "stageN."), a sound of the packs
+    void copy_look(const std::string& pre, const SkillDef::Visual& v);
+    void look_and_sound_pickers(const std::string& pre, float x, float& y, float w);
     void open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done);
     void draw_picker();
     // ---- work
@@ -1765,6 +1768,7 @@ void Maker::page_look(float x, float& y, float w) {
     };
     text_fit(r, x, y, tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w, {255, 220, 150});
     y += 20;
+    look_and_sound_pickers(pre, x, y, w);  // [U-734]
     num("vis.size", "How big it looks %", v.size_pct, 10, 400, "Like a skin for the hitbox: only the look changes, it hits with the real size. The developer view shows the real size");
     {   // colour: R G B
         int cr = int(v.colour >> 16 & 255), cg = int(v.colour >> 8 & 255), cb = int(v.colour & 255);
@@ -2405,6 +2409,68 @@ std::vector<Maker::Pick> Maker::skill_files(bool types) const {
     }
     std::ranges::sort(out, {}, &Pick::label);
     return out;
+}
+
+// ---------------------------------------------------------------- [U-734] the look and sound from the game
+void Maker::copy_look(const std::string& pre, const SkillDef::Visual& v) {
+    const Draft before = d_;
+    std::erase_if(kv(), [&](const auto& p) { return p.first.starts_with(pre + "vis.") || p.first == pre + "sheet"; });
+    const SkillDef::Visual usual{};
+    const auto put = [&](const char* key, int val, int was) {
+        if (val != was) set_kv(kv(), pre + "vis." + key, std::to_string(val));
+    };
+    if (v.colour) set_kv(kv(), pre + "vis.colour", std::format("{:06x}", v.colour));
+    put("fill", v.fill, usual.fill), put("glow", v.glow, usual.glow), put("trail", v.trail, usual.trail), put("flash", v.flash, usual.flash);
+    put("particles", v.particles, usual.particles), put("mark_ms", v.mark_ms, usual.mark_ms), put("size", v.size_pct, usual.size_pct);
+    if (!v.sheet.empty()) {
+        set_kv(kv(), pre + "vis.sheet", std::string(v.sheet));
+        put("frames", v.frames, usual.frames), put("fps", v.fps, usual.fps), put("mode", v.mode, usual.mode);
+    }
+    picked_.erase("picture_" + std::string(1, slot_) + (pre.empty() ? std::string() : pre.substr(5, 1)));  // (an own picture picked before)
+    changed(before);
+}
+
+void Maker::look_and_sound_pickers(const std::string& pre, float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const float bw = std::min(260.f, (w - 8) / 3);
+    if (hover(ui, x, y, bw * 3, 24))
+        tip_ = tr("No own look: the usual look of its type and element in the loaded game version; the developer view always shows the real hitbox");
+    if (button(r, ui, x, y, bw - 4, 24, tr("Copy the look of a game skill"))) {
+        std::vector<Pick> items;
+        std::vector<const SkillDef*> skills;
+        for (const ChampionDef& c : champions())
+            for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own})
+                if (s->kind != SkillKind::None && !s->name.empty()) {
+                    const bool own = s->vis.colour || !s->vis.sheet.empty() || s->vis.glow || s->vis.particles || s->vis.trail;
+                    items.push_back({std::string(s->name), std::to_string(skills.size()), std::format("{} - {}", c.name, own ? tr("its own look") : tr("the usual look"))});
+                    skills.push_back(s);
+                }
+        open_picker(tr("Copy the look of a game skill"), std::move(items), [this, pre, skills](const std::string& v) {
+            copy_look(pre, skills[std::size_t(std::stoi(v))]->vis);
+        });
+    }
+    if (button(r, ui, x + bw, y, bw - 4, 24, tr("The usual look"))) copy_look(pre, {});
+    if (button(r, ui, x + bw * 2, y, bw - 4, 24, tr("A sound of the game"))) {
+        std::vector<Pick> items;
+        std::error_code ec;
+        std::vector<fs::path> packs;
+        for (const auto& e : fs::directory_iterator("resourcepacks", ec))
+            if (e.is_directory() && !e.path().filename().string().starts_with("_")) packs.push_back(e.path());
+        std::ranges::sort(packs);
+        for (const fs::path& p : packs) {
+            for (const auto& e : fs::directory_iterator(p / "sounds", ec))  // the usual sounds of the elements
+                if (e.path().filename().string().starts_with("cast_") && e.path().extension() == ".wav")
+                    items.push_back({e.path().stem().string(), e.path().generic_string(), trf("{}: the usual sound of an element", p.filename().string())});
+            for (const auto& c : fs::directory_iterator(p / "sounds" / "champions", ec))  // every champion's own
+                for (const auto& e : fs::directory_iterator(c.path(), ec))
+                    if (e.path().filename().string().starts_with("cast_") && e.path().extension() == ".wav")
+                        items.push_back({std::format("{} {}", c.path().filename().string(), e.path().stem().string()), e.path().generic_string(), p.filename().string()});
+        }
+        const std::string what = "sound_" + std::string(1, slot_);
+        open_picker(tr("A sound of the game (it is copied with the champion on Save)"), std::move(items), [this, what](const std::string& v) { got_file(what, v); });
+    }
+    y += 30;
 }
 
 // ---------------------------------------------------------------- [U-730] presets from a game system
