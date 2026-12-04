@@ -181,7 +181,8 @@ private:
         std::int64_t rewards_sent_ms = -1;
         std::int64_t mixes_sent_ms = -1;  // [U-640]
         std::int64_t fail_sent_ms = -1;
-        struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{}; };  // [U-572] what was sent (units sorted by id)
+        struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{};  // [U-572] what was sent (units sorted by id)
+                                 std::array<std::vector<std::uint8_t>, kSnapParts> parts; };  // ([U-748] the slow parts as their bytes)
         std::array<SentUnits, kSnapBases> sent{};
         std::uint64_t acked = 0;  // the last snapshot the client got whole
         bool connected = false;
@@ -191,7 +192,6 @@ private:
         bool allow_skins = true;    // [U-98] wants other players' skins
         std::uint64_t secret = 0;   // [U-276] identifies the player for the ranking
         std::uint32_t voice_token = 0;  // [U-553] what the voice server checks
-        std::uint64_t lights_sent_tick = ~0ull;  // [U-280]
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
         Hello hello;                       // [U-103]
@@ -213,7 +213,6 @@ private:
         void new_match() {
             acked = 0, sent = {};
             waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
-            lights_sent_tick = ~0ull;
             load_pct = 0;  // [U-721] (a new connection loads the match again)
         }
     };
@@ -311,6 +310,16 @@ private:
     void send_own_emotes(const Player* only = nullptr);  // [U-414]
     void on_emote(Player& p, Reader& r);
     void send_snapshot(Player& p);
+    // [U-748] one round of snapshots builds the unit table and the scoreboard once per team (they were built again for every
+    // player: with 10 players 5× the same work); cleared before every round
+    struct SnapCache {
+        std::uint64_t tick = 0;
+        Team team{};
+        bool spectator = false;
+        std::vector<NetUnit> units;
+        std::vector<NetScore> scores;
+    };
+    std::vector<SnapCache> snap_cache_;
     void send_all_cells(Player& p);
     void finish_match();  // final statistics, then back to the lobby
     void back_to_lobby();  // the match is over or disbanded: everyone in the lobby again

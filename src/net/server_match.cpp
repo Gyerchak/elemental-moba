@@ -351,6 +351,8 @@ void Server::send_snapshot(Player& p) {
     const Team team = me ? me->team : Team(p.spec_team);
     if (!me) me = &kNobody;
     Writer w;
+    w.buf.reserve(4'096);  // [U-748]
+    std::array<Writer, kSnapParts> sp;  // [U-748] the slow parts (protocol.hpp kSnapParts), sent last as changes
     std::size_t sec_at = 0;  // [U-572] (EM_NET_STATS: the size of each part)
     static std::array<std::size_t, 16> sec_sum{};
     int sec_i = 0;
@@ -360,12 +362,18 @@ void Server::send_snapshot(Player& p) {
     w.put<std::int64_t>(W.now_ms);
     w.put<std::int32_t>(W.team_kills[0]);
     w.put<std::int32_t>(W.team_kills[1]);
-    // units the team can see [X-10][U-140]
-    std::vector<NetUnit> us;
+    // units the team can see [X-10][U-140] ([U-748] built once per team and round of snapshots)
+    SnapCache* cache = nullptr;
+    for (SnapCache& c : snap_cache_)
+        if (c.tick == W.tick && c.team == team && c.spectator == p.spectator) cache = &c;
+    const bool fresh = !cache;
+    if (fresh) cache = &snap_cache_.emplace_back(SnapCache{W.tick, team, p.spectator, {}, {}});
+    std::vector<NetUnit>& us = cache->units;
     std::vector<std::uint32_t> dashers;  // [U-486] units dragged by their own dash right now
-    for (const Effect& e : W.fx)
-        if (!e.dead && e.dash) dashers.push_back(e.owner);
-    for (const Unit& u : W.units) {
+    if (fresh)
+        for (const Effect& e : W.fx)
+            if (!e.dead && e.dash) dashers.push_back(e.owner);
+    for (const Unit& u : fresh ? std::span<const Unit>(W.units) : std::span<const Unit>()) {
         const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vis(team).at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
         if (!u.alive && u.team != team && u.kind == UnitKind::Champion && !flying_body) continue;
@@ -466,23 +474,28 @@ void Server::send_snapshot(Player& p) {
             if (s.tick == p.acked) base = &s;
     std::vector<std::uint8_t> pk;
     {
-        std::ranges::sort(us, {}, &NetUnit::id);
+        if (fresh) std::ranges::sort(us, {}, &NetUnit::id);
         w.put<std::uint64_t>(base ? base->tick : 0);
         w.put<std::uint16_t>(std::uint16_t(us.size()));
         std::size_t bi = 0;
+        std::uint32_t prev = 0;
         for (const NetUnit& n : us) {
             if (!base) {
                 w.put(n);
                 continue;
             }
             while (bi < base->units.size() && base->units[bi].id < n.id) ++bi;
-            w.put<std::uint32_t>(n.id);
+            w.var(n.id - prev), prev = n.id;  // [U-748] the ids go up: the step from the last one (1 byte, was 4)
             if (bi < base->units.size() && base->units[bi].id == n.id) {
                 pk.clear();
                 xor_pack(n, base->units[bi], pk);
+                if (pk.empty()) {  // [U-748] the same as in the base: 1 byte
+                    w.put<std::uint8_t>(2);
+                    continue;
+                }
                 w.put<std::uint8_t>(1);
                 w.put<std::uint8_t>(std::uint8_t(pk.size()));  // (at most 2 + 2 × size: below 255 for every record used here)
-                for (std::uint8_t b : pk) w.put(b);
+                w.bytes(pk);
             } else {
                 w.put<std::uint8_t>(0);
                 w.put(n);
@@ -523,17 +536,13 @@ void Server::send_snapshot(Player& p) {
         for (const NetTether& n : ts) w.put(n);
     }
     sec();
-    // lights: team-neutral layer, every team gets all [U-116][U-117]
-    // [U-280] lights change at 16 Hz → sent only when they were rebuilt since this player's last snapshot (0xffff = same)
-    if (p.lights_sent_tick == W.lights_tick) {
-        w.put<std::uint16_t>(0xffff);
-    } else {
-        p.lights_sent_tick = W.lights_tick;
+    // lights: team-neutral layer, every team gets all [U-116][U-117] ([U-748] part 0: only what changed since the base; they
+    // change at 16 Hz — [U-280] used to send them whole after each rebuild)
+    {
         const std::size_t nl = std::min<std::size_t>(W.lights.size(), 4'000);
-        w.put<std::uint16_t>(std::uint16_t(nl));
-        for (std::size_t i = 0; i < nl; ++i) w.put(NetLight{W.lights[i].x, W.lights[i].y, std::int16_t(W.lights[i].radius), W.lights[i].strength, 0});
+        sp[0].put<std::uint16_t>(std::uint16_t(nl));
+        for (std::size_t i = 0; i < nl; ++i) sp[0].put(NetLight{W.lights[i].x, W.lights[i].y, std::int16_t(W.lights[i].radius), W.lights[i].strength, 0});
     }
-    sec();
     // new sense waves for my team (Wind only for its airbender) [U-141..U-143]
     std::vector<NetWave> ws;
     for (const WaveOut& v : W.waves)
@@ -543,7 +552,6 @@ void Server::send_snapshot(Player& p) {
     p.waves_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(ws.size()));
     for (const NetWave& n : ws) w.put(n);
-    sec();
     // damage I can see (or did / took) → floating numbers [X-103]
     std::vector<NetHit> hs;
     // [U-738] a killing hit goes again for 0.25 s (a snapshot is unreliable: a lost one lost the death; the client takes each once)
@@ -568,8 +576,8 @@ void Server::send_snapshot(Player& p) {
             }
             ps.push_back(np);
         }
-    w.put<std::uint8_t>(std::uint8_t(ps.size()));
-    for (const NetPath& np : ps) w.put(np);
+    sp[1].put<std::uint8_t>(std::uint8_t(ps.size()));  // [U-748] part 1
+    for (const NetPath& np : ps) sp[1].put(np);
     // [U-235] my team's falcons + ghosts of the reports being replayed now
     std::vector<NetFalcon> fl;
     std::vector<NetGhost> gh;
@@ -584,11 +592,10 @@ void Server::send_snapshot(Player& p) {
         for (const GhostUnit& g : best->units)
             if (gh.size() < 120) gh.push_back({g.id, g.champ, g.team, g.kind, g.x, g.y});
     }
-    w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(fl.size(), 40)));
-    for (std::size_t i = 0; i < std::min<std::size_t>(fl.size(), 40); ++i) w.put(fl[i]);
-    w.put<std::uint8_t>(std::uint8_t(gh.size()));
-    for (const NetGhost& g : gh) w.put(g);
-    sec();
+    sp[1].put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(fl.size(), 40)));
+    for (std::size_t i = 0; i < std::min<std::size_t>(fl.size(), 40); ++i) sp[1].put(fl[i]);
+    sp[1].put<std::uint8_t>(std::uint8_t(gh.size()));
+    for (const NetGhost& g : gh) sp[1].put(g);
     // [U-241] clouds (everyone sees them); [U-603] then the marked ground my team has seen (kind Marked, pad = its element)
     {
         std::vector<NetCloud> cs;
@@ -597,10 +604,9 @@ void Server::send_snapshot(Player& p) {
         for (const GroundMark& g : W.ground_marks)
             if (((g.seen >> team_slot(team)) & 1) && cs.size() < 500)
                 cs.push_back(NetCloud{g.x, g.y, std::int16_t(g.radius), std::uint8_t(CloudKind::Marked), std::uint8_t(g.sub)});
-        w.put<std::uint16_t>(std::uint16_t(cs.size()));
-        for (const NetCloud& c : cs) w.put(c);
+        sp[2].put<std::uint16_t>(std::uint16_t(cs.size()));  // [U-748] part 2
+        for (const NetCloud& c : cs) sp[2].put(c);
     }
-    sec();
     // [U-288] damaged wall pieces the team can see (cracks on the client)
     {
         std::vector<NetWallHp> wh;
@@ -614,8 +620,8 @@ void Server::send_snapshot(Player& p) {
         // [U-487] the client reads: count + walls, THEN count + segments — written in that order (the counts used to come
         // first, then segments, then walls: with damaged walls and no segment in sight everything after was read
         // 2 bytes off → garbage items / scores / pings → the crash at ~6 min and screen glitches)
-        w.put<std::uint16_t>(std::uint16_t(wh.size()));
-        for (const NetWallHp& n : wh) w.put(n);
+        sp[3].put<std::uint16_t>(std::uint16_t(wh.size()));  // [U-748] part 3 (the falling pieces below stay in the snapshot)
+        for (const NetWallHp& n : wh) sp[3].put(n);
         // [U-443] the segments my team made, or that it sees (any of their cells)
         std::vector<NetWallSeg> sg;
         for (const auto& [id, s] : W.segs) {
@@ -626,15 +632,14 @@ void Server::send_snapshot(Player& p) {
             sg.push_back({s.x, s.y, std::int16_t(s.along.x), std::int16_t(s.along.y), std::int16_t(kWallSegLen), s.thick, s.level, s.kind,
                           std::uint8_t(std::clamp(s.hp * 100 / std::max(1, s.max), 0, 100)), 0});
         }
-        w.put<std::uint16_t>(std::uint16_t(sg.size()));
-        for (const NetWallSeg& n : sg) w.put(n);
+        sp[3].put<std::uint16_t>(std::uint16_t(sg.size()));
+        for (const NetWallSeg& n : sg) sp[3].put(n);
         std::vector<NetWallBreak> wb;  // [U-341] pieces that fell in the last second, where the team sees
         for (const WallBreak& b : W.wall_breaks)
             if (vm.cell(b.x, b.y) && wb.size() < 200) wb.push_back({b.x, b.y, b.dx, b.dy, b.kind, {}, b.ms});
         w.put<std::uint16_t>(std::uint16_t(wb.size()));
         for (const NetWallBreak& n : wb) w.put(n);
     }
-    sec();
     // [U-246] pings of my team (the last 5 s; the client shows each once)
     std::vector<NetPing> pg;
     for (const PingEvent& pe : W.pings)
@@ -642,9 +647,9 @@ void Server::send_snapshot(Player& p) {
     w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(pg.size(), 60)));
     for (std::size_t i = 0; i < std::min<std::size_t>(pg.size(), 60); ++i) w.put(pg[i]);
     sec();
-    // scoreboard (everyone, public info)
-    std::vector<NetScore> sc;
-    for (const Unit& u : W.units)
+    // scoreboard (everyone, public info) ([U-748] built once per team and round)
+    std::vector<NetScore>& sc = cache->scores;
+    for (const Unit& u : fresh ? std::span<const Unit>(W.units) : std::span<const Unit>())
         if (u.kind == UnitKind::Champion) {
             NetScore s{};
             s.id = u.id;
@@ -692,7 +697,7 @@ void Server::send_snapshot(Player& p) {
         pk.clear();
         xor_pack(sc[i], base->scores[i], pk);
         w.put<std::uint16_t>(std::uint16_t(pk.size()));
-        for (std::uint8_t b : pk) w.put(b);
+        w.bytes(pk);
     }
     sec();
     {  // [U-407] companions: of my team always, the others where my team sees
@@ -704,8 +709,8 @@ void Server::send_snapshot(Player& p) {
             if (!mine && !vm.cell(c.x / kCellUnits, c.y / kCellUnits)) continue;
             if (cs.size() < 40) cs.push_back({c.owner, c.x, c.y, std::uint8_t(c.kind), std::uint8_t(c.carrying), {}});
         }
-        w.put<std::uint8_t>(std::uint8_t(cs.size()));
-        for (const NetCompanion& c : cs) w.put(c);
+        sp[4].put<std::uint8_t>(std::uint8_t(cs.size()));  // [U-748] part 4
+        for (const NetCompanion& c : cs) sp[4].put(c);
     }
     {  // [U-365] camp timers
         std::vector<NetCamp> cp;
@@ -732,8 +737,8 @@ void Server::send_snapshot(Player& p) {
                 }
                 cp.push_back(c);
             }
-        w.put<std::uint8_t>(std::uint8_t(cp.size()));
-        for (const NetCamp& c : cp) w.put(c);
+        sp[4].put<std::uint8_t>(std::uint8_t(cp.size()));
+        for (const NetCamp& c : cp) sp[4].put(c);
         // [U-689] [sec-epic] the objectives' public state (like League's timers and Tab: everybody sees it)
         NetObjectives o{};
         const World::ObjState& S = W.obj_;
@@ -757,9 +762,8 @@ void Server::send_snapshot(Player& p) {
         o.slayer = std::uint8_t(W.ek(EpicKey::DrakeSlayer)), o.pool = std::uint8_t(W.ek(EpicKey::DrakePool)), o.soul_at = std::uint8_t(W.ek(EpicKey::DrakeSoulAt));
         for (std::size_t e = 0; e < epic_eras().size(); ++e)
             if (W.epic().era == epic_eras()[e].id) o.era = std::uint8_t(e);
-        w.put(o);
+        sp[4].put(o);
     }
-    sec();
     // me
     NetMe m{};
     m.unit = me->id;
@@ -1044,11 +1048,7 @@ void Server::send_snapshot(Player& p) {
         pk.clear();
         xor_pack(m, base->me, pk);
         w.put<std::uint16_t>(std::uint16_t(pk.size()));
-        for (std::uint8_t b : pk) w.put(b);
-    }
-    {  // [U-572] what this snapshot was: the base for the next ones once the client confirms it
-        auto& slot = p.sent[std::size_t(W.tick / std::uint64_t(std::max(1, cfg_.snap_div))) % kSnapBases];
-        slot.tick = W.tick, slot.units = us, slot.scores = sc, slot.me = m;
+        w.bytes(pk);
     }
     sec();
     // my gold / XP rewards [U-159]
@@ -1089,14 +1089,14 @@ void Server::send_snapshot(Player& p) {
         if (allows(Mech::SmiteTeleporters))
             for (std::size_t i = 0; i < W.teles_.size() && pk2.size() < 300; ++i)
                 pk2.push_back({std::uint32_t(910'000 + i), W.teles_[i].x, W.teles_[i].y, 0, 9, std::uint8_t(W.teles_[i].team)});
-        w.put<std::uint16_t>(std::uint16_t(pk2.size()));
-        for (const NetPickup& p : pk2) w.put(p);
+        sp[5].put<std::uint16_t>(std::uint16_t(pk2.size()));  // [U-748] part 5
+        for (const NetPickup& p : pk2) sp[5].put(p);
     }
     {  // [U-691][U-693] [sec-modes] the League mode blocks (a flag, then NetMode and the capture points)
         bool on = false;
         for (int b = 2; b < int(MB::Count); ++b) on |= mode_on(MB(b));  // (the economy and match rules alone send nothing)
         on |= mode_on(MB::Match) && mode_rules()[MK::Win] != 0;
-        w.put<std::uint8_t>(on);
+        sp[5].put<std::uint8_t>(on);
         if (on) {
             const ModeRules& mr = mode_rules();
             const ModeState& ms = W.modes;
@@ -1136,10 +1136,44 @@ void Server::send_snapshot(Player& p) {
                         pts.push_back({p->id, o.x, o.y, std::uint8_t(p->team), std::uint8_t(o.toward), std::uint8_t(std::clamp(o.progress / 10'000, 0, 100)),
                                        std::uint8_t(std::clamp<std::int64_t>((o.sealed_until - W.now_ms + 999) / 1'000, 0, 255))});
             nm.npoints = std::uint8_t(pts.size());
-            w.put(nm);
-            for (const NetModePoint& p : pts) w.put(p);
+            sp[5].put(nm);
+            for (const NetModePoint& p : pts) sp[5].put(p);
         }
     }
+    sec();
+    // [U-748] the slow parts, each as its change against the base's same part (protocol.hpp kSnapParts)
+    static std::array<std::size_t, kSnapParts> part_raw{};
+    std::vector<std::uint8_t> padded;
+    for (std::size_t k = 0; k < kSnapParts; ++k) {
+        const std::vector<std::uint8_t>& now = sp[k].buf;
+        const std::vector<std::uint8_t>* old = base ? &base->parts[k] : nullptr;
+        part_raw[k] += now.size();
+        w.var(std::uint32_t(now.size()));
+        if (old && *old == now) {
+            w.put<std::uint8_t>(2);
+            continue;
+        }
+        if (old) {
+            padded.assign(old->begin(), old->begin() + std::ptrdiff_t(std::min(old->size(), now.size())));
+            padded.resize(now.size(), 0);
+            pk.clear();
+            xor_pack_bytes(now.data(), padded.data(), now.size(), pk);
+            if (pk.size() < now.size()) {
+                w.put<std::uint8_t>(1);
+                w.var(std::uint32_t(pk.size()));
+                w.bytes(pk);
+                continue;
+            }
+        }
+        w.put<std::uint8_t>(0);
+        w.bytes(now);
+    }
+    {  // [U-572] what this snapshot was: the base for the next ones once the client confirms it
+        auto& slot = p.sent[std::size_t(W.tick / std::uint64_t(std::max(1, cfg_.snap_div))) % kSnapBases];
+        slot.tick = W.tick, slot.units = us, slot.scores = sc, slot.me = m;
+        for (std::size_t k = 0; k < kSnapParts; ++k) slot.parts[k] = std::move(sp[k].buf);
+    }
+    sec();
     w.put<std::uint16_t>(std::uint16_t(std::clamp(tick_cs.load(), 0, 65'535)));  // [U-330] the server's own time per tick (0.01 ms)
     w.put<std::uint32_t>(kSnapshotEnd);  // [U-487] the client checks it: a snapshot read out of step is dropped
     sec();
@@ -1159,10 +1193,13 @@ void Server::send_snapshot(Player& p) {
                          sum / std::max<std::size_t>(1, n), big, p.peer ? p.peer->roundTripTime : 0u, W.fx.size(), W.units.size(), build_sum / double(std::max<std::size_t>(1, n)),
                          double(host_->totalSentData - wire0) / 1024.0 / secs);
             wire0 = host_->totalSentData, wire_t0 = std::chrono::steady_clock::now(), build_sum = 0;
-            static constexpr const char* kSec[] = {"head+units", "fx+chains", "lights", "waves", "hits", "paths+falcons", "clouds", "walls", "pings", "score", "comp+camps", "me", "rewards+end"};  // (one name per sec())
-            for (int i = 0; i < 13; ++i) std::fprintf(stderr, "   %s %zu", kSec[i], sec_sum[std::size_t(i)] / std::max<std::size_t>(1, n));
+            static constexpr const char* kSec[] = {"head+units", "fx+chains", "waves+hits", "breaks+pings", "score", "me", "rewards+mixes", "slow parts", "end"};  // (one name per sec())
+            for (std::size_t i = 0; i < std::size(kSec); ++i) std::fprintf(stderr, "   %s %zu", kSec[i], sec_sum[i] / std::max<std::size_t>(1, n));
+            static constexpr const char* kPart[] = {"lights", "paths", "clouds", "walls", "comp+camps+obj", "pickups+mode"};  // [U-748] their whole sizes
+            std::fprintf(stderr, "\n   slow parts whole:");
+            for (std::size_t k = 0; k < kSnapParts; ++k) std::fprintf(stderr, " %s %zu", kPart[k], part_raw[k] / std::max<std::size_t>(1, n));
             std::fprintf(stderr, "\n");
-            sec_sum = {};
+            sec_sum = {}, part_raw = {};
             n = sum = big = 0, next = W.now_ms + 10'000;
         }
     }

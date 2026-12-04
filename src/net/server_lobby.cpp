@@ -69,6 +69,14 @@ void Server::receive(int pid, Reader& r) {
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
         case Msg::DevShare: on_dev_share(p, r); break;  // [U-735]
+        case Msg::Ping: {  // [U-748] the client measures its ping itself: its clock goes back at once (unreliable, like the snapshots)
+            const std::uint64_t t = r.get<std::uint64_t>();
+            if (r.bad()) break;
+            Writer w;
+            w.put(Msg::Pong), w.put(t);
+            send(p.peer, w, false);
+            break;
+        }
         case Msg::SnapAck: {  // [U-572]
             const std::uint64_t t = r.get<std::uint64_t>();
             // (0: the client lost its base — whole snapshots again). Only a snapshot sent in this match counts: a late ack of

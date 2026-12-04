@@ -151,7 +151,13 @@ public:
     Grid seen;       // what my team last saw: bending under the fog stays hidden [U-142][X-92]
     bool grid_dirty = true;
     Snapshot cur;
-    struct SnapBase { std::uint64_t tick = 0; std::vector<net::NetUnit> units; std::vector<net::NetScore> scores; net::NetMe me{}; };
+    struct SnapBase {
+        std::uint64_t tick = 0;
+        std::vector<net::NetUnit> units;
+        std::vector<net::NetScore> scores;
+        net::NetMe me{};
+        std::array<std::vector<std::uint8_t>, net::kSnapParts> parts;  // [U-748] the slow parts as the server sent them
+    };
     std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), the last kSnapBases
     std::size_t next_base_ = 0;                           //         … filled in turn (by tick % 32 only every other slot was used)
     void forget_bases() { unit_bases_ = {}, next_base_ = 0; }  // a new match / connection: its ticks start again
@@ -292,7 +298,9 @@ private:
     std::mutex mu_;
     std::deque<Packet> inbox_;
     std::deque<std::pair<std::vector<std::uint8_t>, bool>> outbox_;
-    std::atomic<std::uint32_t> rtt_{0};
+    std::atomic<double> rtt_{0};  // [U-748] the ping shown: my own Ping / Pong measure (enet's while the server never answered)
+    double own_rtt_ = -1;         // (network thread) the smoothed own measure, −1 = none yet
+    double ping_sent_s_ = 0;      // (network thread) when the last Ping went
     std::jthread thread_;
 
     _ENetHost* host_ = nullptr;

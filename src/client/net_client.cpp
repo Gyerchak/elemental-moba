@@ -93,6 +93,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     cnonce_ = random16(), account_key_got.clear(), account_name.clear();  // [U-103]
     friends_online.clear(), friend_requests.clear(), friend_events.clear();  // [U-182] (another server)
     dev_share = false, dev = {};  // [U-735] (the new server says its own)
+    rtt_ = 0, own_rtt_ = -1, ping_sent_s_ = 0;  // [U-748] (measured again on this server)
     thread_ =std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
 }
@@ -141,10 +142,29 @@ void NetClient::net_loop(std::stop_token st) {
             }
             outbox_.clear();
         }
+        // [U-748] my own ping: enet's round trip moves in integer steps of 1/8 of a difference, so below 8 ms off it never
+        // comes down again — after one lag spike it showed up to 7 ms too much for the rest of the match
+        const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (peer_ && peer_->state == ENET_PEER_STATE_CONNECTED && now_s - ping_sent_s_ >= 0.5) {
+            ping_sent_s_ = now_s;
+            Writer w;
+            w.put(net::Msg::Ping), w.put(std::uint64_t(now_s * 1e6));
+            enet_peer_send(peer_, 1, enet_packet_create(w.buf.data(), w.buf.size(), 0));
+        }
         ENetEvent ev;
         int got = enet_host_service(host_, &ev, 1);
         while (got > 0) {
             Packet pk;
+            if (ev.type == ENET_EVENT_TYPE_RECEIVE && ev.packet->dataLength == 9 && ev.packet->data[0] == std::uint8_t(net::Msg::Pong)) {
+                std::uint64_t sent_us = 0;
+                std::memcpy(&sent_us, ev.packet->data + 1, 8);
+                enet_packet_destroy(ev.packet);
+                const double now2 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                if (const double ms = (now2 - double(sent_us) / 1e6) * 1000.0; ms >= 0 && ms < 10'000)
+                    own_rtt_ = own_rtt_ < 0 ? ms : own_rtt_ + (ms - own_rtt_) * 0.25;  // (half of it after ~2.5 samples: 1.2 s)
+                got = enet_host_check_events(host_, &ev);
+                continue;
+            }
             if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
                 pk.data.assign(ev.packet->data, ev.packet->data + ev.packet->dataLength);
                 enet_packet_destroy(ev.packet);
@@ -163,7 +183,7 @@ void NetClient::net_loop(std::stop_token st) {
             }
             got = enet_host_check_events(host_, &ev);
         }
-        if (peer_) rtt_ = peer_->roundTripTime;
+        if (peer_) rtt_ = own_rtt_ >= 0 ? own_rtt_ : double(peer_->roundTripTime);
     }
 }
 
@@ -638,16 +658,18 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::vector<NetUnit> raw_units;  // (the table exactly as the server has it: the base for the next ones)
             raw_units.reserve(s.units.size());
             std::size_t bi = 0;
+            std::uint32_t prev_id = 0;
             for (auto& u : s.units) {
                 if (!base) u = r.get<NetUnit>();
                 else {
-                    const std::uint32_t id = r.get<std::uint32_t>();
-                    if (r.get<std::uint8_t>() == 0) u = r.get<NetUnit>();
+                    const std::uint32_t id = prev_id + r.var();  // [U-748] the step from the last id; how: 0 whole, 1 changes, 2 the same
+                    prev_id = id;
+                    if (const std::uint8_t how = r.get<std::uint8_t>(); how == 0) u = r.get<NetUnit>();
                     else {
                         while (bi < base->size() && (*base)[bi].id < id) ++bi;
                         if (bi >= base->size() || (*base)[bi].id != id) return;  // (cannot be: the server only packs units the base has)
                         u = (*base)[bi];
-                        unpack(reinterpret_cast<std::uint8_t*>(&u), sizeof(NetUnit), r.get<std::uint8_t>());
+                        if (how == 1) unpack(reinterpret_cast<std::uint8_t*>(&u), sizeof(NetUnit), r.get<std::uint8_t>());
                     }
                 }
                 raw_units.push_back(u);
@@ -666,12 +688,6 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (auto& f : s.fx_polys) f = r.get<NetFxPoly>();
             s.tethers.resize(r.get<std::uint16_t>());
             for (auto& t : s.tethers) t = r.get<NetTether>();
-            if (const std::uint16_t nl = r.get<std::uint16_t>(); nl == 0xffff) {  // [U-280] lights unchanged: keep the last ones
-                s.lights = cur.lights;
-            } else {
-                s.lights.resize(nl);
-                for (auto& l : s.lights) l = r.get<NetLight>();
-            }
             // [U-487] waves / hits / rewards are kept only if the whole snapshot checks out (end marker)
             std::vector<NetWave> new_waves;
             std::vector<NetHit> new_hits;
@@ -679,18 +695,6 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             for (int i = 0; i < nw && !r.bad(); ++i) new_waves.push_back(r.get<NetWave>());
             const std::uint16_t nh = r.get<std::uint16_t>();
             for (int i = 0; i < nh && !r.bad(); ++i) new_hits.push_back(r.get<NetHit>());
-            s.paths.resize(r.get<std::uint8_t>());
-            for (auto& p : s.paths) p = r.get<NetPath>();
-            s.falcons.resize(r.get<std::uint8_t>());
-            for (auto& f : s.falcons) f = r.get<NetFalcon>();
-            s.ghosts.resize(r.get<std::uint8_t>());
-            for (auto& g : s.ghosts) g = r.get<NetGhost>();
-            s.clouds.resize(r.get<std::uint16_t>());
-            for (auto& c : s.clouds) c = r.get<NetCloud>();
-            s.walls.resize(r.get<std::uint16_t>());  // [U-288]
-            for (auto& wh : s.walls) wh = r.get<NetWallHp>();
-            s.segs.resize(r.get<std::uint16_t>());   // [U-443]
-            for (auto& sg : s.segs) sg = r.get<NetWallSeg>();
             {  // [U-341] new falling wall pieces → local animations (each once)
                 const std::uint16_t nb = r.get<std::uint16_t>();
                 for (int i = 0; i < nb && !r.bad(); ++i) {
@@ -712,14 +716,6 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     unpack(reinterpret_cast<std::uint8_t*>(&s.scores[i]), sizeof(NetScore), r.get<std::uint16_t>());
                 }
             }
-            s.companions.resize(r.get<std::uint8_t>());  // [U-407]
-            for (auto& c : s.companions) c = r.get<NetCompanion>();
-            s.camps.resize(r.get<std::uint8_t>());  // [U-365]
-            for (auto& c : s.camps) c = r.get<NetCamp>();
-            s.objectives = r.get<NetObjectives>();  // [U-689] [sec-epic]
-            s.objectives.next_drake = s.objectives.next_drake < 6 ? s.objectives.next_drake : 255;  // (never trust indices)
-            s.objectives.rift = s.objectives.rift < 6 ? s.objectives.rift : 255;
-            s.objectives.soul = s.objectives.soul < 6 ? s.objectives.soul : 255;
             if (r.get<std::uint8_t>() == 0) s.me = r.get<NetMe>();
             else {
                 if (!sb) return;
@@ -736,18 +732,71 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::vector<NetMix> new_mixes;  // [U-640]
             const std::uint16_t nm = r.get<std::uint16_t>();
             for (int i = 0; i < nm && !r.bad(); ++i) new_mixes.push_back(r.get<NetMix>());
-            s.pickups.resize(std::min<std::size_t>(r.get<std::uint16_t>(), 400));  // [U-657]
-            for (auto& p : s.pickups) p = r.get<NetPickup>();
-            if ((s.has_mode = r.get<std::uint8_t>() != 0)) {  // [U-691] [sec-modes]
-                s.mode = r.get<NetMode>();
-                s.points.resize(std::min<std::size_t>(s.mode.npoints, 16));
-                for (auto& p : s.points) p = r.get<NetModePoint>();
-                s.mode.offer_n = std::min<std::uint8_t>(s.mode.offer_n, 6);  // (never trusted: checked where they are drawn too)
+            // [U-748] the slow parts (protocol.hpp kSnapParts): each whole, as changes against the base's same part, or the same
+            std::array<std::vector<std::uint8_t>, kSnapParts> parts;
+            for (std::size_t k = 0; k < kSnapParts && !r.bad(); ++k) {
+                const std::uint32_t len = r.var();
+                const std::uint8_t how = r.get<std::uint8_t>();
+                if (r.bad() || len > (1u << 22) || how > 2) {  // (never trust a length: dropped like a bad snapshot)
+                    ++bad_snapshots;
+                    return;
+                }
+                if (how == 0) {
+                    parts[k].resize(len);
+                    r.bytes(parts[k].data(), len);
+                    continue;
+                }
+                if (!sb) return;
+                parts[k] = sb->parts[k];
+                parts[k].resize(len, 0);
+                if (how == 1) unpack(parts[k].data(), len, r.var());
             }
             s.server_tick_cs = r.get<std::uint16_t>();  // [U-330]
             if (r.bad() || r.get<std::uint32_t>() != kSnapshotEnd || r.bad()) {  // [U-487] out of step: drop it, keep the last good one
                 ++bad_snapshots;
                 return;
+            }
+            {
+                Reader q0(parts[0]);  // lights: team-neutral, every team gets all [U-116][U-117]
+                s.lights.resize(q0.get<std::uint16_t>());
+                for (auto& l : s.lights) l = q0.get<NetLight>();
+                Reader q1(parts[1]);  // [U-203] my allies' paths, [U-235] falcons + ghosts
+                s.paths.resize(q1.get<std::uint8_t>());
+                for (auto& p : s.paths) p = q1.get<NetPath>();
+                s.falcons.resize(q1.get<std::uint8_t>());
+                for (auto& f : s.falcons) f = q1.get<NetFalcon>();
+                s.ghosts.resize(q1.get<std::uint8_t>());
+                for (auto& g : s.ghosts) g = q1.get<NetGhost>();
+                Reader q2(parts[2]);  // [U-241] clouds, [U-603] marked ground
+                s.clouds.resize(q2.get<std::uint16_t>());
+                for (auto& c : s.clouds) c = q2.get<NetCloud>();
+                Reader q3(parts[3]);
+                s.walls.resize(q3.get<std::uint16_t>());  // [U-288]
+                for (auto& wh : s.walls) wh = q3.get<NetWallHp>();
+                s.segs.resize(q3.get<std::uint16_t>());   // [U-443]
+                for (auto& sg : s.segs) sg = q3.get<NetWallSeg>();
+                Reader q4(parts[4]);
+                s.companions.resize(q4.get<std::uint8_t>());  // [U-407]
+                for (auto& c : s.companions) c = q4.get<NetCompanion>();
+                s.camps.resize(q4.get<std::uint8_t>());  // [U-365]
+                for (auto& c : s.camps) c = q4.get<NetCamp>();
+                s.objectives = q4.get<NetObjectives>();  // [U-689] [sec-epic]
+                s.objectives.next_drake = s.objectives.next_drake < 6 ? s.objectives.next_drake : 255;  // (never trust indices)
+                s.objectives.rift = s.objectives.rift < 6 ? s.objectives.rift : 255;
+                s.objectives.soul = s.objectives.soul < 6 ? s.objectives.soul : 255;
+                Reader q5(parts[5]);
+                s.pickups.resize(std::min<std::size_t>(q5.get<std::uint16_t>(), 400));  // [U-657]
+                for (auto& p : s.pickups) p = q5.get<NetPickup>();
+                if ((s.has_mode = q5.get<std::uint8_t>() != 0)) {  // [U-691] [sec-modes]
+                    s.mode = q5.get<NetMode>();
+                    s.points.resize(std::min<std::size_t>(s.mode.npoints, 16));
+                    for (auto& p : s.points) p = q5.get<NetModePoint>();
+                    s.mode.offer_n = std::min<std::uint8_t>(s.mode.offer_n, 6);  // (never trusted: checked where they are drawn too)
+                }
+                if (q0.bad() || q1.bad() || q2.bad() || q3.bad() || q4.bad() || q5.bad()) {  // (a part that does not read: dropped like a bad snapshot)
+                    ++bad_snapshots;
+                    return;
+                }
             }
             for (const NetWave& wv : new_waves) waves.push_back({wv, now_s});
             for (const NetHit& h : new_hits) {
@@ -771,7 +820,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     if (it >= std::int16_t(kItems.size())) it = -1;
             {  // [U-572] keep this table (as sent, sorted by id) and confirm it: the next snapshots come as changes against it
                 auto& slot = unit_bases_[next_base_++ % unit_bases_.size()];
-                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = raw_scores, slot.me = raw_me;
+                slot.tick = s.tick, slot.units = std::move(raw_units), slot.scores = raw_scores, slot.me = raw_me, slot.parts = std::move(parts);
                 Writer ack;
                 ack.put(Msg::SnapAck);
                 ack.put<std::uint64_t>(s.tick);

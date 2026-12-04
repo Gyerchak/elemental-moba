@@ -39,11 +39,18 @@ inline constexpr std::uint16_t kProtocol = 38;  // 38: [roster16] champion numbe
 //  // 22: companion cooldown on the HUD [U-508]  // 21: damage types + record, companion / body [U-491..U-495]  // 20: snapshot wall order fixed + end marker [U-487]  // 19: animation info (stage, form, dash) [U-486]  // 18: heal / shield / buff power, polymorph, setup per version [U-483][U-484]  // 17: healing received [U-481]  // 16: switchable Dota features, version mods [U-478]  // 15: LoL AP / magic pen, Dota attributes + statuses [U-474..U-476]  // 14: crits, skill powers, sweet spots + shapes [U-461..U-471]  // 13: cast stages, chains, skill visuals, proc + recast timers [U-456..U-459]  // 12: maps, lobby owner / queue, charges [U-420..U-433]  // 11: rule sets, own emotes [U-414][U-416]  // 7: ten item slots [U-322]; 8: cast sources [U-340]; 9: camps, jungle buffs [U-364..U-366]; 10: bounties, companions [U-407][U-413]
 inline constexpr std::uint32_t kSnapshotEnd = 0x5EA1ED07;  // [U-487] last 4 bytes of every snapshot ([U-330] after a u16: the server's tick time, 0.01 ms)
 inline constexpr std::size_t kSnapBases = 32;  // [U-572] how many sent unit tables each side keeps
+// [U-748] the slow parts of a snapshot (state that mostly stays the same from one snapshot to the next) go last, each as its
+// change against the same part of the confirmed base: 0 lights · 1 paths + falcons + ghosts · 2 clouds + marked ground ·
+// 3 damaged walls + segments · 4 companions + camps + objectives · 5 pickups + the mode block. Each: var length, u8 how
+// (0 whole: the bytes · 1 changes: var n + n bytes of xor_pack_bytes against the base's part, cut / padded with zeros to the length ·
+// 2 the same as the base's part)
+inline constexpr std::size_t kSnapParts = 6;
 
 // [U-572] one record as its change against an older one: (zero bytes to skip, n bytes that differ, those bytes XOR the old) …
 // An unchanged unit costs 2 bytes instead of its whole size. Both sides use the same two functions.
+// [U-748] the same bytes at the end are not sent at all (the reader stops after its length): an unchanged record is 0 bytes.
 inline void xor_pack_bytes(const std::uint8_t* a, const std::uint8_t* b, std::size_t n, std::vector<std::uint8_t>& out) {
-    std::size_t i = 0;
+    std::size_t i = 0, keep = out.size();
     while (i < n) {
         std::size_t z = i;
         while (z < n && z - i < 255 && a[z] == b[z]) ++z;
@@ -52,8 +59,10 @@ inline void xor_pack_bytes(const std::uint8_t* a, const std::uint8_t* b, std::si
         out.push_back(std::uint8_t(z - i));
         out.push_back(std::uint8_t(l - z));
         for (std::size_t k = z; k < l; ++k) out.push_back(std::uint8_t(a[k] ^ b[k]));
+        if (l > z) keep = out.size();
         i = l;
     }
+    out.resize(keep);
 }
 template <class T>
 inline void xor_pack(const T& now, const T& old, std::vector<std::uint8_t>& out) {
@@ -109,6 +118,10 @@ enum class Msg : std::uint8_t {
     // [U-735] shared development data (net/dev_share.hpp: u8 DevOp, then what it carries)
     DevShare,      // client → server: list the collection, upload my makers' files, ask for some
     DevShareInfo,  // server → client: the collection's list, a file, the result of an op
+    // [U-748] the ping the HUD shows: enet's own round trip (integer steps of 1/8) never comes back down by less than 8 ms,
+    // so after any lag spike it stayed up to 7 ms too high for the rest of the match. The client measures it itself.
+    Ping,          // client → server (unreliable, every 0.5 s): u64 the client's clock (µs); the server answers at once
+    Pong,          // server → client (unreliable): that u64 back
 };
 enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
 // [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told
@@ -188,6 +201,11 @@ public:
         put<std::uint32_t>(std::uint32_t(n));
         buf.insert(buf.end(), s.begin(), s.begin() + std::ptrdiff_t(n));
     }
+    void var(std::uint32_t v) {  // [U-748] 7 bits a byte, the high bit = more follow (a small number: 1 byte)
+        for (; v >= 0x80; v >>= 7) buf.push_back(std::uint8_t(v | 0x80));
+        buf.push_back(std::uint8_t(v));
+    }
+    void bytes(std::span<const std::uint8_t> b) { buf.insert(buf.end(), b.begin(), b.end()); }
     std::vector<std::uint8_t> buf;
 };
 
@@ -214,6 +232,22 @@ public:
         std::string s(reinterpret_cast<const char*>(d_.data() + pos_), n);
         pos_ += n;
         return s;
+    }
+    std::uint32_t var() {  // [U-748] (Writer::var)
+        std::uint32_t v = 0;
+        for (int shift = 0; shift < 35; shift += 7) {
+            const std::uint8_t b = get<std::uint8_t>();
+            v |= std::uint32_t(b & 0x7f) << shift;
+            if (!(b & 0x80) || bad_) return v;
+        }
+        bad_ = true;
+        return v;
+    }
+    bool bytes(std::uint8_t* out, std::size_t n) {  // [U-748] n raw bytes
+        if (pos_ + n > d_.size()) return bad_ = true, false;
+        std::memcpy(out, d_.data() + pos_, n);
+        pos_ += n;
+        return true;
     }
     std::string str() {
         const std::uint16_t n = get<std::uint16_t>();

@@ -392,6 +392,7 @@ void Server::run(std::stop_token stop) {
             if (held()) {  // [U-721][U-722] loading / paused: the world stands still; a snapshot now and then (who joins or loads gets one)
                 if (const std::int64_t t = wall_ms(); t - hold_snap_ms_ >= 500) {
                     hold_snap_ms_ = t;
+                    snap_cache_.clear();  // [U-748]
                     for (Player& p : players_)
                         if (p.connected && (p.unit || p.spectator)) send_snapshot(p);
                 }
@@ -460,9 +461,11 @@ void Server::run(std::stop_token stop) {
                 w.str(world_->feed[feed_sent_].text);
                 broadcast(w, true);
             }
-            if (world_->tick % std::uint64_t(std::max(1, cfg_.snap_div)) == 0)
+            if (world_->tick % std::uint64_t(std::max(1, cfg_.snap_div)) == 0) {
+                snap_cache_.clear();  // [U-748] (the tables of the last round are of another tick)
                 for (Player& p : players_)
                     if (p.connected && (p.unit || p.spectator)) send_snapshot(p);
+            }
             {  // [U-330] this tick's whole work (the world, the messages, the snapshots): the average of each second goes out
                 tick_sum_ms_ += std::chrono::duration<double, std::milli>(clock::now() - s0).count(), ++tick_n_;
                 if (const std::int64_t t = wall_ms(); t - tick_avg_at_ >= 1'000) {
