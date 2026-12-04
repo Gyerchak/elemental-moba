@@ -1,0 +1,10 @@
+Title:        Sokka's Meteor Sword
+Author:       EmClear (@EmClear) - https://sketchfab.com/EmClear
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/sokkas-meteor-sword-ff27a400c44143fba04a924c1a0ad7c0
+Sketchfab uid: ff27a400c44143fba04a924c1a0ad7c0
+Used as:      prop_sokka_meteor_sword
+File:         prop_sokka_meteor_sword-ff27a400.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+
