@@ -59,6 +59,9 @@ GLIDER = {"src": "prop_airbender_glider", "axis": "+y", "fold": (0.07, 1.0, 1.0)
 # (degrees: the arms' rest; else ARM_DOWN)
 FIT = {
     "aang": {"props": [GLIDER]},
+    "appa": {"fly": ["cast_r", "cast_y"]},  # (Yip Yip, Evacuation Flight: he takes off)
+    "unavaatu__vaatu": {"rig": "spirit", "height": 2.9, "hover": 0.35, "lean": 30.0, "icon": "body"},
+    "mecha_tank__fire_nation_tank": {"rig": "vehicle", "height": 1.45, "icon": "body", "splash": "cast"},
     "toph_beifong": {"paint": {"body_skin": "f0c8a0", "skin": "f0c8a0", "ponpon": "eee4b8", "iris": "d6dbd2", "hair": "1d1c22"}},
     # (the file: one robe, the hair and beard light grey, the skin, the shoes; no picture)
     "iroh__dragon_of_the_west": {"paint": {"Material_94.009": "7d2a1f", "Material_94.007": "e4e2da"}, "arm_down": 26.0},
@@ -749,6 +752,354 @@ def add_props(ob, W, J, job, img):
     return ob, W, out
 
 
+# ---- bodies of their own (step 4): an animal (QUAD_BONES, a middle pair of legs when it has six), a spirit drawn flat, a vehicle
+def footprints(ob, H, cell, band=0.04):
+    """the feet: each group of points on the ground (its lowest `band` of the height) off the middle line (a tail or a belly lying on the ground is on
+    it) → [(x, y, radius, cells)]"""
+    import numpy as np
+    import art_model_blender as amb
+    P = grid_points(ob, cell)
+    low = P[P[:, 2] < band * H]
+    x0, y0 = low[:, 0].min(), low[:, 1].min()
+    gx, gy = ((low[:, 0] - x0) / cell).astype(int), ((low[:, 1] - y0) / cell).astype(int)
+    M = np.zeros((gx.max() + 1, gy.max() + 1), bool)
+    M[gx, gy] = True
+    lab, sizes = amb.labels(M)
+    wide = float(np.abs(P[:, 0]).max())
+    feet = []
+    for i in range(1, len(sizes)):
+        if sizes[i] < 4:
+            continue
+        cx, cy = np.nonzero(lab == i)
+        x, y = x0 + (cx.mean() + 0.5) * cell, y0 + (cy.mean() + 0.5) * cell
+        if abs(x) < 0.12 * wide:
+            continue
+        r = float(np.hypot(x0 + (cx + 0.5) * cell - x, y0 + (cy + 0.5) * cell - y).max()) + cell
+        feet.append((float(x), float(y), r, int(sizes[i])))
+    return feet
+
+
+def quad_rig(ob, H, fit):
+    """an animal standing on four or six legs (front −y), its feet on the ground → J (QUAD_BONES, + mid_upper / mid_lower on six legs),
+    W, the bones, six legs?; the body's joints and weights as art_model_blender.quad_main lays them along it"""
+    import numpy as np
+    import art_model_blender as amb
+    from mathutils import Vector
+    smooth = amb.smooth
+    v = verts(ob)
+
+    def column(f):  # (how high the body rises over a foot: a tail lying on the ground is low)
+        on = np.hypot(v[:, 0] - f[0], v[:, 1] - f[1]) < max(f[2], 0.05 * H)
+        return float(v[on, 2].max()) if on.any() else 0.0
+    feet = [f for f in footprints(ob, H, H / 120, 0.012) if column(f) > 0.4 * H]  # (a thin band: a low belly or tail joins no foot)
+    legs = {}
+    for s, sg in (("R", -1), ("L", 1)):
+        fs = sorted([f for f in feet if sg * f[0] > 0], key=lambda f: f[1])
+        if len(fs) > 3:  # (a paw split in two: the biggest three)
+            fs = sorted(sorted(fs, key=lambda f: -f[3])[:3], key=lambda f: f[1])
+        for end, f in zip({1: ["front"], 2: ["front", "hind"], 3: ["front", "mid", "hind"]}.get(len(fs), []), fs):
+            legs[(end, s)] = f
+    if not any(e == "front" for e, _ in legs) or not any(e == "hind" for e, _ in legs):
+        raise SystemExit(f"quad: the feet were not found ({len(feet)} on the ground)")
+    six = any(e == "mid" for e, _ in legs)
+    yf = float(np.mean([f[1] for (e, _), f in legs.items() if e == "front"]))
+    yh = float(np.mean([f[1] for (e, _), f in legs.items() if e == "hind"]))
+    P = grid_points(ob, H / 120)
+    near_foot = np.zeros(len(P), bool)
+    for f in legs.values():
+        near_foot |= np.hypot(P[:, 0] - f[0], P[:, 1] - f[1]) < 1.3 * f[2]
+    under = (np.abs(P[:, 0]) < 0.6 * min(abs(f[0]) for f in legs.values())) & (P[:, 1] > yf) & (P[:, 1] < yh) & ~near_foot
+    belly = float(np.clip(np.percentile(P[under, 2], 3) if under.sum() > 20 else 0.35 * H, 0.06 * H, 0.6 * H))
+    # each leg: the points near its foot under the belly, softly into the body over it (a low-poly mesh's big triangles stretch less)
+    order = [(e, s) for e in ("front", "hind", "mid") for s in "RL" if (e, s) in legs]
+    on_leg = {}
+    for k in order:
+        f = legs[k]
+        d = np.hypot(v[:, 0] - f[0], v[:, 1] - f[1])
+        on_leg[k] = (1 - amb.smooth(1.3 * f[2], 1.8 * f[2] + 0.02 * H, d)) * (1 - amb.smooth(belly - 0.01 * H, belly + 0.07 * H, v[:, 2]))
+    total = sum(on_leg.values())
+    over = np.maximum(total, 1.0)
+    on_leg = {k: w / over for k, w in on_leg.items()}
+    body = sum(on_leg.values()) < 0.5
+    y_front, y_back = float(v[:, 1].min()), float(v[body, 1].max())
+    L = y_back - y_front
+
+    def mid_z(y):
+        near = body & (np.abs(v[:, 1] - y) < 0.02 * L + 0.01)
+        return float((v[near, 2].min() + v[near, 2].max()) / 2) if near.any() else belly + 0.15 * H
+    neck_y = yf - 0.12 * (yh - yf)
+    head_y = y_front + 0.45 * (neck_y - y_front)
+    tail = y_back - yh > 0.18 * L
+    tail_y = yh + 0.35 * (y_back - yh)
+    pt = lambda y: Vector((0.0, y, mid_z(y)))  # noqa: E731
+    mid = (yh + yf) / 2
+    J = {"root": (Vector((0, 0, 0)), Vector((0, 0, 0.1 * H))), "hips": (pt(yh), pt(mid)), "spine": (pt(mid), pt(yf)),
+         "chest": (pt(yf), pt(neck_y)), "neck": (pt(neck_y), pt(head_y)), "head": (pt(head_y), pt(y_front)),
+         "tail1": (pt(tail_y), pt((tail_y + y_back) / 2)), "tail2": (pt((tail_y + y_back) / 2), pt(y_back))}
+    knee = 0.5 * belly
+    for (e, s), f in legs.items():
+        J[f"{e}_upper_{s}"] = (Vector((f[0], f[1], belly + 0.02 * H)), Vector((f[0], f[1], knee)))
+        J[f"{e}_lower_{s}"] = (Vector((f[0], f[1], knee)), Vector((f[0], f[1], 0.02 * H)))
+    yv, zv = v[:, 1], v[:, 2]
+    W = {}
+    for k, on in on_leg.items():
+        lower = 1 - smooth(knee - 0.04 * H, knee + 0.04 * H, zv)
+        W[f"{k[0]}_upper_{k[1]}"], W[f"{k[0]}_lower_{k[1]}"] = on * (1 - lower), on * lower
+    rest = 1 - sum(on_leg.values())
+    W["head"] = rest * (1 - smooth(head_y - 0.03 * L, head_y + 0.03 * L, yv))
+    W["neck"] = rest * (1 - smooth(neck_y - 0.04 * L, neck_y + 0.04 * L, yv)) - W["head"]
+    W["tail1"] = rest * smooth(tail_y - 0.03 * L, tail_y + 0.03 * L, yv) if tail else np.zeros(len(v))
+    W["tail2"] = W["tail1"] * smooth(tail_y + 0.2 * (y_back - tail_y), tail_y + 0.4 * (y_back - tail_y), yv)
+    W["tail1"] = W["tail1"] - W["tail2"]
+    trunk = rest - W["head"] - W["neck"] - W["tail1"] - W["tail2"]
+    W["chest"] = trunk * (1 - smooth(yf + 0.1 * (yh - yf), yf + 0.35 * (yh - yf), yv))
+    W["hips"] = trunk * smooth(yh - 0.35 * (yh - yf), yh - 0.1 * (yh - yf), yv)
+    W["spine"] = trunk - W["chest"] - W["hips"]
+    bones = dict(amb.QUAD_BONES)
+    if six:
+        bones.update({f"mid_upper_{s}": "spine" for s in "RL"} | {f"mid_lower_{s}": f"mid_upper_{s}" for s in "RL"})
+    for b in bones:  # (a leg not found: its bones stand in the body, unweighted)
+        if b not in J:
+            e, _, s = b.partition("_upper_") if "_upper_" in b else b.partition("_lower_")
+            J[b] = (Vector((0, yf if e == "front" else yh, belly)), Vector((0, yf if e == "front" else yh, knee)))
+    say("QUAD", f"{len(legs)} legs", f"belly {belly:.2f} m", "tail" if tail else "")
+    return J, {k: np.clip(w, 0, 1) for k, w in W.items()}, bones, six
+
+
+def fly_pose(t, q=1.0):
+    """an animal flying (Appa): the legs swept back, the broad tail beating up and down, a slow bob; q 0 … 1 = how far into it"""
+    s = math.sin(2 * math.pi * t)
+    P = {"dz": q * (0.04 + 0.02 * s), "floor": False, "tail1": [("X", q * 14 * s)], "tail2": [("X", q * 22 * math.sin(2 * math.pi * t - 0.9))],
+         "chest": [("X", -2 * q * s)], "head": [("X", q * (-4 + 3 * math.sin(2 * math.pi * t + 0.5)))]}
+    for e in ("front", "mid", "hind"):
+        for side in "RL":
+            P[f"{e}_upper_{side}"] = [("X", q * (22 + 5 * s))]
+            P[f"{e}_lower_{side}"] = [("X", q * (12 if e != "hind" else -12))]
+    return P
+
+
+def quad_clips(job, six):
+    """art_model_blender.quad_pose's clips (the middle legs step with the other side's front leg); FIT "fly": [cast clips] = an animal
+    that flies: a "flying" clip and those casts take off (the tail slams down, it lifts)"""
+    import art_model_blender as amb
+
+    def with_mid(P):
+        if six:
+            for p in ("upper", "lower"):
+                for s, o in (("R", "L"), ("L", "R")):
+                    if f"front_{p}_{o}" in P:
+                        P[f"mid_{p}_{s}"] = P[f"front_{p}_{o}"]
+        return P
+    clips = {a: (secs, lambda t, a=a: with_mid(amb.quad_pose(a, t))) for a, secs in amb.QUAD_SECONDS.items()}
+    if job["fit"].get("fly"):
+        clips["flying"] = (1.6, lambda t: fly_pose(t))
+
+        def take_off(t):
+            q = t * t * (3 - 2 * t)
+            P = fly_pose(t, q)
+            P["tail1"] = [("X", -30 * math.sin(math.pi * min(1.0, 2.5 * t)))] if t < 0.4 else P["tail1"]
+            P["dz"] = 0.18 * math.sin(math.pi * t) ** 0.8
+            return P
+        for c in job["fit"]["fly"]:
+            clips[c] = (1.0, take_off)
+    return clips
+
+
+def spirit_rig(ob, H, fit):
+    """a spirit drawn flat and upright (a kite: Vaatu; the sheet in the x–z plane) on OUR body's bones, so the champion's own clips
+    play on it: the horn-wings at the top are the arms (armR / armL at their tips), the tentacles hanging at each side the legs, the
+    middle and the tail the torso; then leaned back FIT "lean" degrees (it faces the game's camera) and lifted FIT "hover" metres"""
+    import numpy as np
+    import art_model_blender as amb
+    from mathutils import Matrix, Vector
+    smooth = amb.smooth
+    v = verts(ob)
+    Hs = float(v[:, 2].max())
+    cell = Hs / 120
+    P = grid_points(ob, cell)
+
+    def half(zz):  # the middle run's half width at a height
+        row = P[np.abs(P[:, 2] - zz) < cell]
+        if not len(row):
+            return 0.05 * Hs
+        occ = np.zeros(int(2 * np.abs(row[:, 0]).max() / cell) + 3, bool)
+        c0 = len(occ) // 2
+        occ[np.clip((row[:, 0] / cell).astype(int) + c0, 0, len(occ) - 1)] = True
+        lo = hi = c0
+        while lo > 0 and occ[lo - 1]:
+            lo -= 1
+        while hi < len(occ) - 1 and occ[hi + 1]:
+            hi += 1
+        return max(c0 - lo, hi - c0) * cell
+    wb = float(np.clip(np.percentile([half(z) for z in np.linspace(0.35, 0.75, 17) * Hs], 30), 0.04 * Hs, 0.2 * Hs))
+    top, x, z = 0.7 * Hs, v[:, 0], v[:, 2]
+    J = {"root": (Vector((0, 0, 0)), Vector((0, 0, 0.1 * Hs)))}
+    for b, z0, z1 in (("hips", 0.22, 0.42), ("spine", 0.42, 0.56), ("chest", 0.56, 0.70), ("neck", 0.70, 0.78), ("head", 0.78, 1.0)):
+        J[b] = (Vector((0, 0, z0 * Hs)), Vector((0, 0, z1 * Hs)))
+    W = {b: np.zeros(len(v)) for b in amb.BONES}
+    side_w = np.zeros(len(v))
+    for s, sg in (("R", -1), ("L", 1)):
+        out = sg * x > 1.15 * wb
+        wing = out & (z > top - 0.04 * Hs)
+        tip = v[wing][np.argmax(sg * x[wing])] if wing.any() else np.array([sg * 0.4 * Hs, 0, 0.9 * Hs])
+        base = v[wing & (sg * x < 1.6 * wb)]
+        sh = np.array([sg * 1.1 * wb, 0.0, float(np.median(base[:, 2])) if len(base) else tip[2]])
+        ab = tip - sh
+        el, wr = sh + 0.4 * ab, sh + 0.78 * ab
+        J[f"upperarm_{s}"], J[f"forearm_{s}"], J[f"hand_{s}"] = (Vector(sh), Vector(el)), (Vector(el), Vector(wr)), (Vector(wr), Vector(tip))
+        J["arm" + s] = (Vector(tip), Vector(tip + 0.03 * Hs * ab / np.linalg.norm(ab)))
+        t = np.clip((v - sh) @ ab / (ab @ ab), 0, 1.2)
+        wa = smooth(top - 0.08 * Hs, top, z) * out
+        W[f"upperarm_{s}"] = wa * (1 - smooth(0.34, 0.46, t))
+        W[f"hand_{s}"] = wa * smooth(0.72, 0.84, t)
+        W[f"forearm_{s}"] = wa - W[f"upperarm_{s}"] - W[f"hand_{s}"]
+        tent = out & (z < top)
+        hz = float(min(v[tent, 2].max(), top - 0.02 * Hs)) if tent.any() else 0.65 * Hs
+        kz, az = 0.6 * hz, 0.3 * hz
+
+        def at(zz):
+            on = tent & (np.abs(z - zz) < 0.04 * Hs)
+            return float(np.median(x[on])) if on.any() else sg * 1.5 * wb
+        hip, kn, an = Vector((sg * 1.05 * wb, 0, hz)), Vector((at(kz), 0, kz)), Vector((at(az), 0, az))
+        J[f"thigh_{s}"], J[f"shin_{s}"], J[f"foot_{s}"] = (hip, kn), (kn, an), (an, an + Vector((0, -0.05 * Hs, -0.02 * Hs)))
+        wl = (1 - smooth(top - 0.08 * Hs, top, z)) * out * smooth(1.05 * wb, 1.25 * wb, sg * x)
+        W[f"foot_{s}"] = wl * (1 - smooth(az - 0.04 * Hs, az + 0.04 * Hs, z))
+        W[f"shin_{s}"] = wl * (1 - smooth(kz - 0.04 * Hs, kz + 0.04 * Hs, z)) - W[f"foot_{s}"]
+        W[f"thigh_{s}"] = wl - W[f"shin_{s}"] - W[f"foot_{s}"]
+        side_w += wa + wl
+    rest = np.clip(1 - side_w, 0, 1)
+    W["head"] = rest * smooth(0.76 * Hs, 0.80 * Hs, z)
+    W["neck"] = rest * smooth(0.68 * Hs, 0.72 * Hs, z) - W["head"]
+    W["chest"] = rest * smooth(0.54 * Hs, 0.58 * Hs, z) - W["head"] - W["neck"]
+    W["spine"] = rest * smooth(0.40 * Hs, 0.44 * Hs, z) - W["head"] - W["neck"] - W["chest"]
+    W["hips"] = rest - W["head"] - W["neck"] - W["chest"] - W["spine"]
+    # leaned back and lifted: the mesh and the joints together; the box's middle over the origin
+    lean, hover = fit.get("lean", 30.0), fit.get("hover", 0.3)
+    M = Matrix.Rotation(math.radians(-lean), 4, "X")
+    ob.data.transform(M)
+    vv = verts(ob)
+    shift = Matrix.Translation((0, -(vv[:, 1].min() + vv[:, 1].max()) / 2, hover - vv[:, 2].min()))
+    ob.data.transform(shift)
+    T = shift @ M
+    J = {k: (T @ a, T @ b) for k, (a, b) in J.items()}
+    J["root"] = (Vector((0, 0, 0)), Vector((0, 0, 0.1 * H)))
+    say("SPIRIT", f"body half width {wb:.2f} m", f"leaned {lean:.0f}", f"hovers {hover:.2f} m")
+    return J, {k: np.clip(w, 0, 1) for k, w in W.items()}
+
+
+def spirit_clips(job):
+    """the champion's clips on a spirit: never pressed onto the ground (it hovers), a slow bob"""
+    import art_model_blender as amb
+
+    def floating(pose):
+        def at(t):
+            P = dict(pose(t))
+            P["floor"] = False
+            P["dz"] = 0.5 * P.get("dz", 0.0) + 0.012 * math.sin(2 * math.pi * t)
+            return P
+        return at
+    return {name: (secs, floating(pose)) for name, (secs, pose) in amb.body_clips(job, False).items()}
+
+
+def vehicle_rig(ob, H, fit):
+    """a vehicle on four wheels (front −y) on OUR body's bones: the front wheels on thigh_R / thigh_L, the back wheels on upperarm_R /
+    upperarm_L (their forearms turn back the other way about the same hub, so armR / armL — where effects start — stay at the front of
+    the cab), the cab on hips / chest, its top on head (the bars)"""
+    import numpy as np
+    import art_model_blender as amb
+    from mathutils import Vector
+    smooth = amb.smooth
+    v = verts(ob)
+    x, y, z = v[:, 0], v[:, 1], v[:, 2]
+    ym = (y.min() + y.max()) / 2
+    W = {b: np.zeros(len(v)) for b in amb.BONES}
+    J = {"root": (Vector((0, 0, 0)), Vector((0, 0, 0.1 * H)))}
+    wheel = np.zeros(len(v), bool)
+    hubs = {}
+    for s, sg in (("R", -1), ("L", 1)):
+        xmax = float((sg * x).max())
+        outer = sg * x > 0.72 * xmax
+        for end, part in (("front", outer & (y < ym)), ("back", outer & (y >= ym))):
+            p = v[part]
+            hub = np.array([float(np.median(p[:, 0])), (p[:, 1].min() + p[:, 1].max()) / 2, (p[:, 2].min() + p[:, 2].max()) / 2])
+            r = max(p[:, 1].max() - p[:, 1].min(), p[:, 2].max() - p[:, 2].min()) / 2
+            on = (sg * x > 0.6 * xmax) & (np.hypot(y - hub[1], z - hub[2]) < 1.05 * r)
+            wheel |= on
+            hubs[(end, s)] = (hub, r)
+            bone = f"thigh_{s}" if end == "front" else f"upperarm_{s}"
+            W[bone] = on.astype(float)
+    body = ~wheel
+    cab = v[body & (np.abs(x) < 0.5 * np.abs(x).max())]
+    c_lo, c_hi = float(cab[:, 2].min()), float(cab[:, 2].max())
+    y_nose = float(cab[:, 1].min())
+    mid = lambda f: c_lo + f * (c_hi - c_lo)  # noqa: E731
+    J["hips"] = (Vector((0, ym, mid(0.1))), Vector((0, ym, mid(0.4))))
+    J["spine"] = (Vector((0, ym, mid(0.4))), Vector((0, ym, mid(0.6))))
+    J["chest"] = (Vector((0, ym, mid(0.6))), Vector((0, ym, mid(0.8))))
+    J["neck"] = (Vector((0, ym, mid(0.8))), Vector((0, ym, mid(0.9))))
+    J["head"] = (Vector((0, ym, mid(0.9))), Vector((0, ym, c_hi + 0.1 * H)))
+    for s, sg in (("R", -1), ("L", 1)):
+        (hf, rf), (hb, rb) = hubs[("front", s)], hubs[("back", s)]
+        J[f"thigh_{s}"] = (Vector(hf), Vector(hf + (0, 0, 0.5 * rf)))
+        J[f"shin_{s}"] = (Vector(hf + (0, 0, 0.5 * rf)), Vector(hf + (0, 0, 0.6 * rf)))
+        J[f"foot_{s}"] = (Vector(hf + (0, 0, 0.6 * rf)), Vector(hf + (0, -0.1 * rf, 0.6 * rf)))
+        J[f"upperarm_{s}"] = (Vector(hb), Vector(hb + (0, 0, 0.5 * rb)))
+        front = Vector((sg * 0.25 * float(np.abs(cab[:, 0]).max()), y_nose, mid(0.55)))
+        J[f"forearm_{s}"] = (Vector(hb), front)
+        J[f"hand_{s}"] = (front, front + Vector((0, -0.04 * H, 0)))
+        J["arm" + s] = (front + Vector((0, -0.04 * H, 0)), front + Vector((0, -0.07 * H, 0)))
+    rest = body.astype(float)
+    W["head"] = rest * smooth(mid(0.86), mid(0.92), z)
+    W["chest"] = rest * smooth(mid(0.5), mid(0.6), z) - W["head"]
+    W["hips"] = rest - W["head"] - W["chest"]
+    say("VEHICLE", "wheels", ", ".join(f"{e}_{s} r {r:.2f}" for (e, s), (_, r) in hubs.items()), f"cab {c_lo:.2f}-{c_hi:.2f} m")
+    return J, {k: np.clip(w, 0, 1) for k, w in W.items()}
+
+
+def vehicle_pose(anim, t):
+    """a vehicle's pose: the wheels roll (a whole turn per walk, two per run), the engine shakes it at rest, an attack lurches it at
+    STRIKE, a cast rears its nose up, death tips it over"""
+    import art_model_blender as amb
+    s = math.sin(2 * math.pi * t)
+    P = {"dz": 0.0, "floor": False}
+    roll = {"walk": 360.0, "run": 720.0, "dash": 720.0}.get(anim, 0.0) * t
+    if anim in ("attack", "attack2", "crit"):
+        q = math.exp(-((t - amb.STRIKE) / 0.12) ** 2)
+        P["hips"] = [("X", 7 * q)]
+        roll = 25 * q
+    elif anim in ("cast", "emote_cheer", "emote_taunt") or anim.startswith("cast_"):
+        q = math.sin(math.pi * min(1.0, t * 1.15)) if anim == "cast" or anim.startswith("cast_") else abs(math.sin(2 * math.pi * t))
+        P["root"] = [("X", -12 * q)]
+        P["head"] = [("X", -6 * q)]
+    elif anim == "death":
+        q = min(1.0, t * 1.2)
+        q = q * q * (3 - 2 * q)
+        P["root"], P["floor"] = [("Y", 80 * q)], True
+    elif anim in ("emote_wave", "emote_dance"):
+        P["hips"] = [("Z", (8 if anim == "emote_wave" else 15) * math.sin(4 * math.pi * t))]
+    elif anim in ("emote_laugh", "emote_joke"):
+        P["hips"] = [("X", 2 * math.sin(16 * math.pi * t))]
+        roll = 30 * math.sin(4 * math.pi * t)
+    else:  # idle, recall, ride, swim: the engine running
+        P["hips"] = [("X", 0.5 * math.sin(12 * math.pi * t))]
+        P["dz"] = 0.002 * math.sin(24 * math.pi * t)
+    if anim in ("walk", "run", "dash"):
+        P["hips"] = [("X", 1.0 * math.sin(4 * math.pi * t))]
+    for side in "RL":
+        P[f"thigh_{side}"] = [("X", roll)]
+        P[f"upperarm_{side}"] = [("X", roll)]
+        P[f"forearm_{side}"] = [("X", -roll)]
+    return P
+
+
+def vehicle_clips(job):
+    import art_model_blender as amb
+    names = dict(amb.GLB_SECONDS)
+    for c in job.get("clips", {}):
+        names.setdefault(c, amb.GLB_SECONDS["cast"])
+    return {a: (secs, lambda t, a=a: vehicle_pose(a, t)) for a, secs in names.items()}
+
+
 # ---- a skin's pictures (--pictures)
 GLOW = {"Fire": (1.0, 0.42, 0.12), "Water": (0.2, 0.5, 1.0), "Earth": (0.35, 0.72, 0.25), "Air": (1.0, 0.78, 0.3),
         "Lightning": (0.5, 0.65, 1.0), "None": (0.55, 0.5, 0.75)}
@@ -824,12 +1175,12 @@ def pictures(job, ob, arm):
 
     def whole():
         _, lo, hi = body_box()
-        return Vector((lo + hi) / 2), max(hi[2] - lo[2], (hi[0] - lo[0]) * 935 / 640) / 2
+        return Vector((lo + hi) / 2), max(hi[2] - lo[2], max(hi[0] - lo[0], hi[1] - lo[1]) * 935 / 640) / 2
 
     def head():
         if fit.get("icon") == "body" or "head" not in arm.pose.bones:
             _, lo, hi = body_box()
-            return Vector((lo + hi) / 2), max(hi - lo) / 2
+            return Vector((lo + hi) / 2), 0.62 * max(hi - lo) / 1.75  # (the whole body fills the icon)
         pb = arm.pose.bones["head"]
         h0, h1 = arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail
         return (h0 + h1) / 2 - Vector((0, 0, 0.45 * (h1 - h0).length)), max((h1 - h0).length, 0.12 * job["height"])
@@ -851,7 +1202,8 @@ def adopt(job):
     if job.get("child"):
         amb.NECK, amb.TORSO, amb.REACH = amb.CHILD_NECK, amb.CHILD_TORSO, amb.CHILD_REACH
     ob, bones, kind = load(job["src"], fit)
-    bones = stand(ob, bones, H, fit.get("turn", 0.0), "feet" if job["rig"] == "human" else "box")
+    bones = stand(ob, bones, H - (fit.get("hover", 0.3) if job["rig"] == "spirit" else 0.0), fit.get("turn", 0.0),
+                  "feet" if job["rig"] == "human" else "box")
     os.makedirs(job["work"], exist_ok=True)
     tris = (amb.QUAD_TRIS if job["rig"] == "quad" else amb.GLB_TRIS) - PROP_TRIS * len(fit.get("props", []))
     ob.data.calc_loop_triangles()
@@ -888,13 +1240,23 @@ def adopt(job):
             W = skirt(ob, W, J, H)
         J = arms_down(ob, W, J, fit.get("arm_down", ARM_DOWN))
         clips, bone_list = amb.body_clips(job, robe), amb.BONES
+    elif job["rig"] == "quad":
+        J, W, bone_list, six = quad_rig(ob, H, fit)
+        clips = quad_clips(job, six)
+    elif job["rig"] == "spirit":
+        J, W = spirit_rig(ob, H, fit)
+        clips, bone_list = spirit_clips(job), amb.BONES
+    elif job["rig"] == "vehicle":
+        J, W = vehicle_rig(ob, H, fit)
+        clips, bone_list = vehicle_clips(job), amb.BONES
     else:
-        raise SystemExit(f"rig {job['rig']} not made yet")
+        raise SystemExit(f"no rig {job['rig']}")
     ob, W, img = add_props(ob, W, J, job, img)
     ob.data.attributes.new("piece", "INT", "POINT")
     total = sum(W.values())
     W = {b: np.where(total > 0, w / np.maximum(total, 1e-9), 0) for b, w in W.items()}
-    amb.rig_export(job, ob, bone_list, {k: (tuple(a), tuple(b)) for k, (a, b) in J.items()}, lambda vv, pc: W, clips, amb.LOD_TRIS)
+    amb.rig_export(job, ob, bone_list, {k: (tuple(a), tuple(b)) for k, (a, b) in J.items()}, lambda vv, pc: W, clips,
+                   amb.QUAD_LOD if job["rig"] == "quad" else amb.LOD_TRIS)
     if job.get("pictures"):
         pictures(job, ob, bpy.data.objects["rig"])
 
