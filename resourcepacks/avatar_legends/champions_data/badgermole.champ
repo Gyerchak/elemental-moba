@@ -1,0 +1,132 @@
+# [U-719] Avatar Legends pack, batch 6 (a fan rendition): the Badgermole, the first earthbender (the caves of the Earth Kingdom).
+# A digging tank: blind, it feels the ground; it digs under walls, makes tunnels, drops the ground into pits, hardens its hide
+# and raises the mountain it lives in. No voice: claws, dust, rumbling. Design: research/avatar-legends-design.md entry 65.
+# Check: ./build/dump_content --check-champ <this file>
+base = Basalt Hermit
+name = Badgermole
+element = Earth
+sub = Earth                  # (its claws push the ground: earthbending in every swipe)
+role = Tank
+mage = 0
+groups = Beast Spirit
+colour = 5a4c44
+resource = None              # (an animal: no resource, every skill costs nothing)
+hp = 670
+attack = 64
+defence = 42
+attack_range = 215           # Claw Dig: a heavy claw pushing the ground up (U-762 melee scale: 150 -> 215)
+attack_speed = 60
+move_speed = 330
+body = Beast
+model_size = 20              # (a big, stocky animal)
+auto_look = Auto
+q1 = Earth Pillar
+q2 = Heavy Stone
+# the 3D body (tools/art: the game reads no model.* key): a stocky badger-like animal (quadruped rig), 1.7 m to the back, dark
+# grey-brown fur, a long white stripe along the head, big digging claws, a flat snout, tiny eyes, crystals on its back
+model.height = 1.7
+model.body = quadruped
+model.accent = f0f0ea
+p = @storm_stacks            # Blind Seer: it sees by the ground
+p.name = Blind Seer
+p.passive = SeismicSense
+p.proc = 0
+p.sub = Earth
+p.stat1 = attack 0 1000 self
+p.if1 = not status Flying : damage 10
+p.if2 = status Flying : damage -25
+p.desc = Passive: blind, it feels every unit that walks on the ground near it, even in fog or bushes. It hits what stands on the ground 10 % harder; flyers it cannot feel well: 25 % less to them.
+w = @dash                    # Claw Burrow: under the ground and up beneath them
+w.name = Claw Burrow
+w.sub = Earth
+w.burrow = 1
+w.range = 550
+w.width = 140
+w.speed = 1300
+w.dash_terrain = Walls
+w.pierce = 1
+w.dmg = 55
+w.dmg_rank = 30
+w.ad = 70
+w.cc = Airborne
+w.cc_ms = 500
+w.cd_ms = 12000
+w.cost = 0
+w.desc = It digs 550 under the ground to the point, under walls too (nobody can see or hit it on the way): the enemies above its way are thrown up for 0.5 s.
+e = @portal                  # Tunnel Network: the caves it digs
+e.name = Tunnel Network
+e.sub = Earth
+e.range = 1100
+e.dur_ms = 10000
+e.cc_val = 15
+e.cd_ms = 18000
+e.cost = 0
+e.desc = It digs a tunnel from where it stands to the point (up to 1 100) for 10 s: champions walking into one end come out at the other. It digs 15 % faster meanwhile.
+r = Sinkhole                 # Cave-In: the ground gives way
+r.name = Cave-In
+r_ultimate = 0
+r.range = 650
+r.radius = 220
+r.dur_ms = 2000
+r.cast_ms = 300
+r.dmg = 60
+r.dmg_rank = 35
+r.ad = 80
+r.cd_ms = 14000
+r.cost = 0
+r.desc = The ground at the point caves in, 220 wide, for 2 s: the enemies there are hit, and the middle is too deep to walk out of without a mobility skill.
+t = @shield                  # Rock Hide: stone over its fur
+t.name = Rock Hide
+t.sub = Earth
+t.dmg = 220
+t.dmg_rank = 40
+t.dur_ms = 4000
+t.cd_ms = 16000
+t.cost = 0
+t.desc = Stone grows over its hide: a shield of 220 for 4 s.
+y = @field                   # Mother Mountain: the earth it raises as a home
+y.name = Mother Mountain
+y_ultimate = 1
+y.sub = Earth
+y.range = 0
+y.radius = 520
+y.dur_ms = 8000
+y.tick_ms = 500
+y.cast_ms = 600
+y.dmg = 15
+y.dmg_rank = 8
+y.ad = 15
+y.cc = Slow
+y.cc_ms = 600
+y.cc_val = 30
+y.ally_cc = DamageReduction
+y.ally_cc_ms = 600
+y.ally_cc_val = 15
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: after 0.6 s the mountain it lives in rises around it, 520 wide, for 8 s: the enemies in it stumble on the rocks (30 % slower, a little damage every 0.5 s), the ally champions in it are sheltered (15 % less damage taken).
+aspect1.name = Deep Feeling
+aspect1.desc = Blind Seer hits what stands on the ground 15 % harder
+aspect1.group = 0
+aspect1.change = p.if1 = not status Flying : damage 15
+aspect2.name = Long Burrow
+aspect2.desc = Claw Burrow digs 200 farther
+aspect2.group = 0
+aspect2.change = w.range = +200
+aspect3.name = Wide Tunnel
+aspect3.desc = Tunnel Network stays 14 s
+aspect3.group = 0
+aspect3.change = e.dur_ms = 14000
+aspect4.name = Deep Pit
+aspect4.desc = Cave-In stays 1 s longer
+aspect4.group = 0
+aspect4.change = r.dur_ms = 3000
+aspect5.name = Granite Hide
+aspect5.desc = Rock Hide holds 80 more
+aspect5.group = 0
+aspect5.change = t.dmg = +80
+aspect6.name = Mountain King
+aspect6.desc = Mother Mountain shelters allies 25 % and slows 40 %
+aspect6.group = 0
+aspect6.change = y.ally_cc_val = 25; y.cc_val = 40
+aspect6.ultimate = 1
