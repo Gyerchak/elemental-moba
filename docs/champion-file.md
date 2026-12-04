@@ -231,9 +231,10 @@ Each stat adds up from all its sources (two items with −10 % = −20 %); the d
    the League objectives' scaling (Drake's Grudge, the Mire soul …)
 8. shields soak it, the Dota-like item passives (returns, barriers), then health
 
-Numbers: a 100-damage hit on 50 defence → 100 × 100 / 150 = 66.67; a 20 % damage-reduction status → 53.33; the attacker's
-`post_mitigation_pct` +20 % and the target's `post_mitigation_taken_pct` −10 % → 53.33 × 1.2 × 0.9 = 57.60; a block of 5 → **52.60**
-(`chk-looks2/postmit` prints this case).
+Numbers (steps 4 and 5 keep whole points, step 6 hundredths): a 100-damage hit on 50 defence → 100 × 100 / 150 = 66; a 20 %
+damage-reduction status → 52; the attacker's `post_mitigation_pct` +20 % and the target's `post_mitigation_taken_pct` −10 % →
+52 × 1.2 × 0.9 = 56.16; a block of 5 → **51.16**. With League's rules the +20 % goes on the raw 100 instead (120 → 80 → 64 → × 0.9 =
+57.60) and the block takes min(5, 20 % of 57.60) = 5 → 52.60.
 
 **League's rules** (League-like section, mechanic `lol_damage_modifiers`, `src/game/mechanics/lol.cpp`; on with the League section) follow
 the League of Legends wiki, page *Damage modifier* (wiki.leagueoflegends.com/en-us/Damage_modifier, read 2026-12-04): "Damage dealt
