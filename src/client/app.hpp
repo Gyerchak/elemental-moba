@@ -208,6 +208,11 @@ private:
     int welcome_seen_ = 0;
     bool friends_open_ = false;
     std::string friend_add_, friend_msg_, friend_sel_;
+    // ---- screens/dev_share.cpp [U-735]: shared development data through the server (the lobby's panel)
+    void dev_share_done();                                    // every frame in the lobby: a finished job's champions are switched on
+    void dev_share_panel(float x, float y, float w, float h);  // send / download missing / full sync (behind a warning), the result
+    bool dev_open_ = false, dev_confirm_ = false;
+    int dev_seen_ = 0;                                        // the last finished job taken in (NetClient::DevStatus::seq)
     // ---- shared
     void ingame_menu();  // Esc in a match: live options, leave [U-207]
 
@@ -231,6 +236,7 @@ private:
     std::string port_ = "7777", tick_ = "128", host_name_ = "My elemental-moba game", host_motd_ = "Have fun!";
     bool force_tex_ = false, dup_names_ = false, registration_ = false, soft_cap_ = false, bans_ = false;
     bool own_emotes_ = true;  // [U-414] host option: pass players' own emotes on
+    bool dev_share_ = false;  // [U-735] host option: players share their makers' files through this server (lobby only)
     bool queue_mode_ = false; // [U-423] dedicated server option
     bool ranked_ = true, matchmaking_ = true, pick_timer_ = true;  // [U-276]
     bool match_accept_ = true, pick_ends_ = true;  // [U-623] dedicated server options

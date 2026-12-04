@@ -14,6 +14,7 @@
 #include "core/grid.hpp"
 #include "game/world.hpp"
 #include "net/accounts.hpp"
+#include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
 
 struct _ENetHost;
@@ -150,7 +151,13 @@ public:
     Grid seen;       // what my team last saw: bending under the fog stays hidden [U-142][X-92]
     bool grid_dirty = true;
     Snapshot cur;
-    struct SnapBase { std::uint64_t tick = 0; std::vector<net::NetUnit> units; std::vector<net::NetScore> scores; net::NetMe me{}; };
+    struct SnapBase {
+        std::uint64_t tick = 0;
+        std::vector<net::NetUnit> units;
+        std::vector<net::NetScore> scores;
+        net::NetMe me{};
+        std::array<std::vector<std::uint8_t>, net::kSnapParts> parts;  // [U-748] the slow parts as the server sent them
+    };
     std::array<SnapBase, net::kSnapBases> unit_bases_{};  // [U-572] decoded tables (as the server has them), the last kSnapBases
     std::size_t next_base_ = 0;                           //         … filled in turn (by tick % 32 only every other slot was used)
     void forget_bases() { unit_bases_ = {}, next_base_ = 0; }  // a new match / connection: its ticks start again
@@ -248,6 +255,25 @@ public:
     std::string pause_by;
     double pause_at = 0;
     [[nodiscard]] bool paused() const { return pause.phase == net::PausePhase::Paused || pause.phase == net::PausePhase::Resuming; }
+    // [U-735] shared development data (a server with dev_share on; only in the lobby, no match running): the server's limits, the job
+    // running now and the result of the last one (the lobby's panel shows them), the collection as the server listed it last
+    bool dev_share = false;
+    std::uint32_t dev_file_max = 0, dev_upload_max = 0;
+    enum class DevJob : std::uint8_t { None, Send, Missing, Full };
+    struct DevStatus {
+        DevJob job = DevJob::None, last = DevJob::None;  // running now; the last one finished …
+        net::DevRefuse why = net::DevRefuse::Ok;          // … the server's answer
+        int files = 0, same = 0, refused = 0, backed = 0, failed = 0;  // … sent / written here, already the same, refused / not got, moved to the backup, not writable here
+        std::uint64_t bytes = 0;
+        std::string backup;                   // a full sync: the backup folder (empty: nothing was moved)
+        std::vector<std::string> new_champions;  // champion files written (the app switches them on in my own champions list)
+        std::vector<net::DevFile> list;       // the collection
+        bool listed = false;
+        int seq = 0;                          // counts finished jobs
+    } dev;
+    void dev_list();  // only the collection's list (the panel shows what it holds); the jobs list it again themselves
+    void dev_start(DevJob job);  // Send: my files that are new or changed; Missing: what I do not have (nothing overwritten); Full: my folders
+                                 // become the collection (what is replaced or not in it moves to sync_backup/<date>_<time>/)
     bool back_in_lobby = false;              // server returned to the lobby after the match
     std::string notice;           // last "why nothing happened" from the server
     int notice_seq = 0;
@@ -257,6 +283,12 @@ public:
 private:
     void handle(const std::uint8_t* data, std::size_t n, double now_s);
     void send_raw(const net::Writer& w, bool reliable);
+    // [U-735] the files of the running job still to download (in parts of at most one upload's size: dev_chunk_ is asked for now)
+    std::vector<net::DevFile> dev_want_, dev_chunk_, dev_own_;
+    std::filesystem::path dev_backup_;
+    void dev_on_list();
+    void dev_next_get();
+    void dev_finish(net::DevRefuse why);
     void net_loop(std::stop_token st);
 
     // network thread ↔ game thread
@@ -267,7 +299,9 @@ private:
     std::mutex mu_;
     std::deque<Packet> inbox_;
     std::deque<std::pair<std::vector<std::uint8_t>, bool>> outbox_;
-    std::atomic<std::uint32_t> rtt_{0};
+    std::atomic<double> rtt_{0};  // [U-748] the ping shown: my own Ping / Pong measure (enet's while the server never answered)
+    double own_rtt_ = -1;         // (network thread) the smoothed own measure, −1 = none yet
+    double ping_sent_s_ = 0;      // (network thread) when the last Ping went
     std::jthread thread_;
 
     _ENetHost* host_ = nullptr;

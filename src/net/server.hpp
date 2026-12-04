@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "game/world.hpp"
+#include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
 
 struct _ENetHost;
@@ -96,6 +97,10 @@ struct ServerConfig {
     bool pauses = true;
     int pause_cooldown_s = 300, pause_team_s = 600;
     bool chat_system = true;  // [U-737] the server's own chat view (em_server, the console) shows the system messages (the game client: hidden by default)
+    // [U-735] sharing development data (off by default): players send their makers' files to the collection (server_data/shared_dev/)
+    // and download them, in the lobby while no match runs. Limits: per file, per upload (one press of Send), the whole collection
+    bool dev_share = false;
+    int dev_share_file_kb = 16'000, dev_share_upload_mb = 64, dev_share_total_mb = 1'024;
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -176,7 +181,8 @@ private:
         std::int64_t rewards_sent_ms = -1;
         std::int64_t mixes_sent_ms = -1;  // [U-640]
         std::int64_t fail_sent_ms = -1;
-        struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{}; };  // [U-572] what was sent (units sorted by id)
+        struct SentUnits { std::uint64_t tick = 0; std::vector<NetUnit> units; std::vector<NetScore> scores; NetMe me{};  // [U-572] what was sent (units sorted by id)
+                                 std::array<std::vector<std::uint8_t>, kSnapParts> parts; };  // ([U-748] the slow parts as their bytes)
         std::array<SentUnits, kSnapBases> sent{};
         std::uint64_t acked = 0;  // the last snapshot the client got whole
         bool connected = false;
@@ -186,7 +192,6 @@ private:
         bool allow_skins = true;    // [U-98] wants other players' skins
         std::uint64_t secret = 0;   // [U-276] identifies the player for the ranking
         std::uint32_t voice_token = 0;  // [U-553] what the voice server checks
-        std::uint64_t lights_sent_tick = ~0ull;  // [U-280]
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
         Hello hello;                       // [U-103]
@@ -198,12 +203,16 @@ private:
         bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
         std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
         bool unpause_vote = false;         // [U-722] it asked to unpause this pause
+        struct DevUpload {                 // [U-735] its upload of development files now (Begin … End)
+            bool open = false;
+            std::uint64_t bytes = 0;
+            std::uint16_t stored = 0, refused = 0;
+        } dev_up;
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {
             acked = 0, sent = {};
             waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
-            lights_sent_tick = ~0ull;
             load_pct = 0;  // [U-721] (a new connection loads the match again)
         }
     };
@@ -290,6 +299,10 @@ private:
     std::vector<LogLine> log_;
     [[nodiscard]] bool champion_banned(int champ) const;
     void end_bans();  // [U-636]
+    // [U-735] server_devshare.cpp: the shared development data (the collection; the players' lists, uploads, downloads)
+    DevCollection dev_;
+    void on_dev_share(Player& p, Reader& r);
+    void dev_done(Player& p, DevOp op, DevRefuse why, int done, int refused, std::uint64_t bytes);
     // server_match.cpp
     void start_match();
     void send_match_start(Player& p);
@@ -297,6 +310,16 @@ private:
     void send_own_emotes(const Player* only = nullptr);  // [U-414]
     void on_emote(Player& p, Reader& r);
     void send_snapshot(Player& p);
+    // [U-748] one round of snapshots builds the unit table and the scoreboard once per team (they were built again for every
+    // player: with 10 players 5× the same work); cleared before every round
+    struct SnapCache {
+        std::uint64_t tick = 0;
+        Team team{};
+        bool spectator = false;
+        std::vector<NetUnit> units;
+        std::vector<NetScore> scores;
+    };
+    std::vector<SnapCache> snap_cache_;
     void send_all_cells(Player& p);
     void finish_match();  // final statistics, then back to the lobby
     void back_to_lobby();  // the match is over or disbanded: everyone in the lobby again

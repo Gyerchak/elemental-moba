@@ -169,6 +169,7 @@ const std::string& tr_server(std::string_view line) {
         "Not loaded in {} s: {} — the game was disbanded",  // [U-721]
         "{} pauses the game in {} s", "{} votes to unpause ({} / {})", "{} called the pause off", "{} unpaused the game", "{} paused the game",  // [U-722]
         "Champion {} did not join: {}",  // [roster16] (game/content.hpp champion_refused)
+        "{} shared {} development files",  // [U-735]
     };
     auto& cache = cache_of(1);
     const std::string whole(line);

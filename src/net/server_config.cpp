@@ -60,6 +60,10 @@ void each_field(ServerConfig& c, F&& f) {
     f("pause_cooldown_s", c.pause_cooldown_s);
     f("pause_team_s", c.pause_team_s);
     f("chat_system", c.chat_system);  // [U-737]
+    f("dev_share", c.dev_share);  // [U-735] shared development data (server_data/shared_dev/) and its limits
+    f("dev_share_file_kb", c.dev_share_file_kb);
+    f("dev_share_upload_mb", c.dev_share_upload_mb);
+    f("dev_share_total_mb", c.dev_share_total_mb);
 }
 void read_into(std::string& dst, const std::string& v) { dst = v; }
 void read_into(bool& dst, const std::string& v) { dst = v == "1" || v == "yes" || v == "true"; }
@@ -93,6 +97,9 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);
     c.accept_seconds = std::clamp(c.accept_seconds, 5, 60);  // [U-623]
+    c.dev_share_file_kb = std::clamp(c.dev_share_file_kb, 1, 16'000);  // [U-735] (a file goes as one long text: 16 MB at most)
+    c.dev_share_upload_mb = std::clamp(c.dev_share_upload_mb, 1, 4'000);
+    c.dev_share_total_mb = std::clamp(c.dev_share_total_mb, 1, 1'000'000);
     c.allowed_platforms = c.allowed_platforms ? c.allowed_platforms : std::uint8_t(kAllPlatforms);
     return true;
 }

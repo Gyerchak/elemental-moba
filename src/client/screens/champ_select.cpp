@@ -764,8 +764,10 @@ void App::champ_select() {
             for (const std::string& l : d) text(ren_, bx, dy, fit_text(l, 250), {170, 180, 200}), dy += 13;
             for (const std::string& l : m) text(ren_, bx, dy, fit_text(l, 250), {150, 160, 180}), dy += 13;
         }
+        // [U-735] a server that shares development data: Invite, Friends and Shared data in one row
+        const float rw = net_.dev_share ? 80 : 120, rs = net_.dev_share ? 85 : 130;
         // [U-422] invite: a join link to the clipboard (paste it into Multiplayer → Direct connect)
-        if (button(ren_, ui_, bx, H - 186, 120, 30, tr("Invite"))) {
+        if (button(ren_, ui_, bx, H - 186, rw, 30, fit_text(tr("Invite"), rw - 8))) {
             const bool mine = server_ != nullptr;  // [U-537] my own game: the public address, when there is one
             const std::string link = std::format("em-join://{}:{}", mine && !set_.host_public.empty() ? set_.host_public : invite_address(net_.address), net_.port);
             SDL_SetClipboardText(link.c_str());
@@ -775,7 +777,10 @@ void App::champ_select() {
         // [fin-net][U-182] my friends on this server: online ones, requests (the count in red), chat from the list
         const std::string fl = net_.friend_requests.empty() ? std::format("{} ({})", tr("Friends"), net_.friends_online.size())
                                                             : std::format("{} (+{})", tr("Friends"), net_.friend_requests.size());
-        if (button(ren_, ui_, bx + 130, H - 186, 120, 30, fl, friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_;
+        if (button(ren_, ui_, bx + rs, H - 186, rw, 30, fit_text(fl, rw - 8), friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_, dev_open_ = false;
+        if (net_.dev_share && button(ren_, ui_, bx + 2 * rs, H - 186, rw, 30, fit_text(tr("Shared data"), rw - 8), dev_open_ || net_.dev.job != NetClient::DevJob::None))
+            dev_open_ = !dev_open_, dev_confirm_ = false, friends_open_ = false, net_.dev_list();  // (opened: what the collection holds)
+        dev_share_done();
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
@@ -803,6 +808,7 @@ void App::champ_select() {
         go(Screen::Menu);
     }
     if (friends_open_ && !overlay) friends_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [fin-net][U-182]
+    if (dev_open_ && net_.dev_share && !overlay && !friends_open_) dev_share_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [U-735]
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {
@@ -869,7 +875,7 @@ void App::champ_select() {
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
-            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN");  // [fin-lang] (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
+            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN") && !SDL_getenv("EM_DEV_SHARE_OPEN");  // [fin-lang] ([U-735] the same for Shared data) (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
             if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
             if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
                 ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));

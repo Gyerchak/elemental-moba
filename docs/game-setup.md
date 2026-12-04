@@ -99,6 +99,21 @@ packs = autumn_realm            # the lobby's resource packs (players who have t
 lobby_versions = 1              # the lobby owner may switch the game version (players without it download it)
 ```
 
+[U-735] Shared development data (lobby → *Shared data*: send my makers' files, download the missing ones, full sync with a
+backup in `sync_backup/<date>_<time>/`) is off by default. In `server.cfg` (one `key=value` a line, no spaces):
+
+```
+dev_share=1
+dev_share_file_kb=16000
+dev_share_upload_mb=64
+dev_share_total_mb=1024
+```
+
+The biggest file (KB, at most 16000), one upload or download (MB), the whole collection (MB). The collection is
+`server_data/shared_dev/<kind>/` with `index.txt` (who sent each file); nothing is taken while a match runs.
+Files named in the player's own `dev_share_private.txt` (the game folder, one file name per line, `#` = a comment) are never
+sent, moved or replaced by any of the three buttons.
+
 ### Game loadouts (settings.cfg, the player's own)
 
 ```
