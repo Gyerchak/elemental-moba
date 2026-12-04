@@ -46,7 +46,10 @@ COMPANIONS = {
     "companion_sky_bison": "a huge gentle flying bison with thick fluffy white fur, a broad flat beaver-like tail, a brown arrow mark on its head, four short thick legs",
     "companion_polar_bear_dog": "a big strong polar bear dog, a bear-like dog with thick white fur, a black nose and dark eyes",
     "companion_monkey_cat": "a small slender monkey-cat with big ears, short tan fur, a pale belly and a long curled tail",
-    "companion_shirshu": "a large star-nosed mole beast with violet-grey fur, a ring of pink feelers round its snout, no eyes, strong claws",
+    # [avl-art6] eyeless and mole-like (its first pictures had red eyes and a boar's snout with two pink loops)
+    "companion_shirshu": "a large shirshu, a heavy low mole-like beast with short dense violet-grey fur, NO EYES AT ALL (smooth fur where eyes "
+                         "would be), a long narrow tapering snout that ends in a star-shaped ring of many short soft plump pink fleshy finger-like "
+                         "feelers round the nose tip (a star-nosed mole's nose, not spikes), small round ears close to the head, broad front paws with long curved digging claws, a short thick tail",
     "companion_badgermole": "a huge badger-mole with brown fur, a white stripe down its head, small eyes and enormous digging claws",
     "companion_rhino_lizard": "a heavy rhino-like lizard with grey-green scales, a horn on its nose, a row of spines on its back and a thick tail",
     # [avl-art] standing (its first picture ran with the front legs in the air: the four-legged rig found no front legs)
@@ -61,6 +64,15 @@ ANIMAL_VIEWS = {
     "back": "Show the same animal from directly behind: back view, the whole animal, the same fur, colours and proportions, standing on "
             "four legs, " + LOOK,
 }
+# [avl-art6] what an animal's front / back view must keep (the shirshu's first front view drew it eyes)
+VIEW_NOTE = {"companion_shirshu": "no eyes at all, smooth fur where eyes would be, the star of soft plump pink finger-like feelers on "
+                                  "the snout tip (a star-nosed mole's nose, not spikes)"}
+VIEW_NOTE["nyla"] = VIEW_NOTE["companion_shirshu"]
+
+
+def animal_views(cid):
+    """[avl-art6] an animal's front / back view words (+ its VIEW_NOTE)"""
+    return {v: p + (", " + VIEW_NOTE[cid] if cid in VIEW_NOTE else "") for v, p in ANIMAL_VIEWS.items()}
 
 
 def upload(path):
@@ -73,9 +85,9 @@ def upload(path):
     return json.loads(urllib.request.urlopen(req, timeout=60).read())["name"]
 
 
-def graph(ref, outs, w, h, steps):
+def graph(ref, outs, w, h, steps, ref2=None):
     """the front picture as the reference latent of every edit (ref None: a new picture from the words alone); outs: [(prompt, seed)]
-    → SaveImage nodes s0, s1 …"""
+    → SaveImage nodes s0, s1 …; [avl-art6] ref2: a second reference picture (another figure the edit shows too: June's shirshu)"""
     g = {
         "1": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "flux-2-klein-9b-Q8_0.gguf"}},
         "2": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "Qwen3-8B-Q8_0.gguf", "type": "flux2"}},
@@ -86,20 +98,28 @@ def graph(ref, outs, w, h, steps):
     if ref:
         g["10"] = {"class_type": "LoadImage", "inputs": {"image": ref}}
         g["12"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": ["5", 0]}}
+    if ref and ref2:
+        g["20"] = {"class_type": "LoadImage", "inputs": {"image": ref2}}
+        g["22"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": ["5", 0]}}
     for i, (prompt, seed) in enumerate(outs):
         g[f"p{i}"] = {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["2", 0]}}
         g[f"r{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": [f"p{i}", 0]} | ({"latent": ["12", 0]} if ref else {})}
-        g[f"k{i}"] = {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": [f"r{i}", 0], "negative": ["4", 0], "latent_image": ["6", 0],
+        pos = f"r{i}"
+        if ref and ref2:  # (the second reference chained after the first)
+            g[f"q{i}"] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": [f"r{i}", 0], "latent": ["22", 0]}}
+            pos = f"q{i}"
+        g[f"k{i}"] = {"class_type": "KSampler", "inputs": {"model": ["1", 0], "positive": [pos, 0], "negative": ["4", 0], "latent_image": ["6", 0],
                                                          "seed": seed, "steps": steps, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}}
         g[f"d{i}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"k{i}", 0], "vae": ["5", 0]}}
         g[f"s{i}"] = {"class_type": "SaveImage", "inputs": {"images": [f"d{i}", 0], "filename_prefix": f"em_view{i}"}}
     return g
 
 
-def make(src, outs, w=768, h=1024, steps=8):
-    """outs: [(dst, prompt, seed)] — edited pictures of `src` in one ComfyUI job (src None: new pictures from the words)"""
+def make(src, outs, w=768, h=1024, steps=8, src2=None):
+    """outs: [(dst, prompt, seed)] — edited pictures of `src` in one ComfyUI job (src None: new pictures from the words); [avl-art6]
+    src2: a second reference picture"""
     ref = upload(src) if src else None
-    body = json.dumps({"prompt": graph(ref, [(p, s) for _, p, s in outs], w, h, steps)}).encode()
+    body = json.dumps({"prompt": graph(ref, [(p, s) for _, p, s in outs], w, h, steps, upload(src2) if src and src2 else None)}).encode()
     req = urllib.request.Request(URL + "/prompt", data=body, headers={"Content-Type": "application/json"})
     pid = json.loads(urllib.request.urlopen(req, timeout=60).read())["prompt_id"]
     for _ in range(1800):
@@ -131,7 +151,7 @@ def jobs(kind):
         for i, (cid, look) in enumerate(COMPANIONS.items()):
             side = RAW / "companion_side" / f"{cid}.png"
             out.append((None, [(side, f"{look}, {ANIMAL_LOOK}", 4700 + i)]))
-            out.append((side, [(RAW / f"companion_{v}" / f"{cid}.png", p, 4800 + i) for v, p in ANIMAL_VIEWS.items()]))
+            out.append((side, [(RAW / f"companion_{v}" / f"{cid}.png", p, 4800 + i) for v, p in animal_views(cid).items()]))
     elif kind == "minions":
         for i, pic in enumerate(sorted((RAW / "mob_front").glob("minion_*.png"))):
             fronts = [(RAW / "minion_front" / f"{pic.stem}_{n}.png", p, 4500 + i) for n, p in NATIONS.items()]

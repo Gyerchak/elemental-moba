@@ -24,10 +24,12 @@ model_size = 25              # (a long, big animal)
 auto_look = Fireball
 q1 = Fire Whip
 q2 = Fire Bolt
-# the 3D body (tools/art: the game reads no model.* key): a long serpent-bodied dragon with two wings (closest rig: quadruped, like
-# the companion dragon and the sun dragons), 2.4 m tall at the head, golden cat-like eyes, horns, a beard, long whiskers
+# the 3D body (tools/art: the game reads no model.* key): a long serpent-bodied dragon with two wings (the long-body rig:
+# model.rig = serpent, flying level 0.35 m over the ground), 2.4 m to the top of its raised wings, golden cat-like eyes, horns, a
+# beard, long whiskers
 model.height = 2.4
-model.body = quadruped
+model.rig = serpent
+model.hover = 0.35
 model.extras = wings horns glow_eyes
 model.accent = e0b030
 p = @storm_stacks            # Dragon Scales: fire does not burn a dragon

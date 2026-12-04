@@ -29,9 +29,11 @@ auto_look = WaterOrb
 q1 = Water Whip
 q2 = Ice Spear
 # the 3D body (tools/art: the game reads no model.* key): a large black koi with white swirls and long flowing fins, swimming in
-# the air in a body of glowing water (no rig of its kind yet: model.rig = koi asks the art pipeline for one), 2.0 m long
+# the air (the long-body rig: model.rig = koi), 2.0 m long (model.length), its belly 0.5 m over the ground (model.hover)
 model.height = 2.0
 model.rig = koi
+model.length = 2.0
+model.hover = 0.5
 model.extras = glow_eyes
 model.accent = f4f4ff
 p = @storm_stacks            # Eternal Tide: the sea renews it

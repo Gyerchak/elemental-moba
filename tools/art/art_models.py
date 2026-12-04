@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_models as mm  # noqa: E402  [U-667] (the work folder, MODELS3D, blender_glb)
+from avatar_b6 import NO_MODEL_B6  # noqa: E402  [avl-art6] (pictures only: no model of ours)
 
 ROOT = Path(__file__).resolve().parents[2]
 HEIGHT = 1.9  # (a body made from a picture: its height in metres)
@@ -59,7 +60,11 @@ def model_keys():
             cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
             out[cid] = {"height": float(kv.get("model.height", HEIGHT)), "child": kv.get("model.body") == "child",
                         "quadruped": kv.get("model.body") == "quadruped",  # [avl-art] an animal: the four-legged rig (quad_main)
-                        "clips": dict(c.split(":", 1) for c in kv.get("model.clips", "").split() if ":" in c)}
+                        "clips": dict(c.split(":", 1) for c in kv.get("model.clips", "").split() if ":" in c),
+                        # [avl-art6] model.rig = serpent / koi (a long body: long_main; model.length, model.hover, model.extras wings),
+                        # rigid (a machine: every part moves whole)
+                        "rig": kv.get("model.rig", ""), "length": float(kv.get("model.length", 0) or 0),
+                        "hover": float(kv.get("model.hover", 0) or 0), "wings": "wings" in kv.get("model.extras", "").split()}
             for k, v in kv.items():  # [avl-art] a skin's own height
                 if k.startswith("model.height."):
                     out[f"{cid}__{k.removeprefix('model.height.')}"] = out[cid] | {"height": float(v)}
@@ -93,7 +98,7 @@ def body_job(picture, glb, work, back="", side="", lod="", style="None", body=No
     body = body or {}
     return {"picture": str(picture), "back": str(back), "side": str(side), "glb": str(glb), "lod": str(lod), "work": str(work),
             "height": body.get("height", HEIGHT), "grid": GLB_GRID, "style": style, "tex": 2048, "child": body.get("child", False),
-            "clips": body.get("clips", {})}
+            "clips": body.get("clips", {}), "rigid": body.get("rig") == "rigid"}
 
 
 def blender(job, what):
@@ -119,12 +124,24 @@ def main():
                              mm.MODELS3D / f"{cid}_lod.glb", sty.get(cid, sty.get(champ, "None")), bodies.get(cid, bodies.get(champ))), cid)
     for pic in sorted((raw / "companion_side").glob("*.png")):  # the animals ([avl-art] and the four-legged champions: model.body = quadruped)
         cid = pic.stem
-        height = COMPANION_HEIGHT.get(cid) or (bodies.get(cid) or {}).get("quadruped") and bodies[cid]["height"]
-        if (only and cid not in only) or not height:
+        b = bodies.get(cid) or {}
+        if (only and cid not in only) or cid in NO_MODEL_B6:  # [avl-art6] (Appa: a fan-made model, not ours)
             continue
-        blender({"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
-                 "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid),
-                 "height": height, "grid": 160, "tex": 2048}, cid)
+        if b.get("rig") in ("serpent", "koi"):  # [avl-art6] a long body (art_model_blender.long_main): its side picture alone
+            blender({"kind": "long", "rig": b["rig"], "picture": str(pic), "glb": str(mm.MODELS3D / f"{cid}.glb"),
+                     "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid), "height": b["height"],
+                     "length": b["length"], "hover": b["hover"], "wings": b["wings"], "grid": 180, "tex": 2048}, cid)
+            continue
+        height = COMPANION_HEIGHT.get(cid) or b.get("quadruped") and b["height"]
+        if not height:
+            continue
+        job = {"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
+               "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid),
+               "height": height, "grid": 160, "tex": 2048}
+        if (raw / "companion_side" / f"{cid}_form.png").exists():  # [avl-art6] its second look in the form (Hei Bai's rage)
+            job["form"] = {v: str(raw / f"companion_{v}" / f"{cid}_form.png") for v in ("front", "back")} | {
+                "picture": str(raw / "companion_side" / f"{cid}_form.png"), "grid": 160}
+        blender(job, cid)
     for look, (comp, pack) in PACK_LOOKS.items():  # [avl-art] into resourcepacks/<pack>/models3d
         pic = raw / "companion_side" / f"{comp}.png"
         if (only and look not in only) or not pic.exists():

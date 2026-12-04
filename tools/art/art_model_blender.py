@@ -374,18 +374,22 @@ def arm_pieces(front, prof, arms, tw):
     return piece
 
 
-def relief(front, prof, piece):
+def relief(front, prof, piece, depth=None):
     """the front figure → closed bodies, one per piece (piece: each cell's piece number): a front and a back sheet meeting on each
     piece's outline, each row as deep as the profile says. Returns the vertices (metres, z up, the front −y), the quads, each
-    vertex's piece"""
+    vertex's piece. [avl-art6] depth: each cell's half depth (metres) instead of the rows' profile (column_depth, long_main);
+    prof "exp": how round a row's cross-section is (0.7; smaller = flatter, a machine's boxy plates)"""
     mask, bottom, cx = front["mask"], front["bottom"], front["mid"]
     gh, gw = mask.shape
     scale, tmax, yc, half = prof["scale"], prof["tmax"], prof["yc"], prof["half"]
+    exp = prof.get("exp", 0.7)
     thick = np.zeros(mask.shape)
     mask = mask & (piece >= 0)
     for k in np.unique(piece[mask]):  # (each piece inflated on its own: closed where it was cut)
         on = mask & (piece == k)
         thick[on] = thickness(on)[on]
+    if depth is not None:
+        thick = np.where(mask, np.maximum(depth, 1e-4), 0.0)
     index, verts, edge, of = {}, [], [], []
 
     def row(a, iy, most=False):  # a grid corner lies between two rows
@@ -401,9 +405,9 @@ def relief(front, prof, piece):
         t = float(np.mean([thick[c] for c in cells])) if inside else 0.0
         if t == 0.0 and back:  # the outline: shared by both sheets
             return vert(ix, iy, False, k)
-        sz = (t / max(row(tmax, iy, True), 1e-6)) ** 0.7
+        off = t if depth is not None else row(half, iy) * (t / max(row(tmax, iy, True), 1e-6)) ** exp
         index[key] = len(verts)
-        verts.append(((ix - cx) * scale, row(yc, iy) + (1 if back else -1) * row(half, iy) * sz, (bottom + 1 - iy) * scale))
+        verts.append(((ix - cx) * scale, row(yc, iy) + (1 if back else -1) * off, (bottom + 1 - iy) * scale))
         edge.append(t == 0.0)
         of.append(k)
         return index[key]
@@ -435,6 +439,22 @@ def relief(front, prof, piece):
         avg = np.bincount(ring[:, 0], weights=v[ring[:, 1], 1], minlength=len(v)) / np.maximum(cnt, 1)
         v[~edge, 1] += 0.5 * (avg[~edge] - v[~edge, 1])
     return v, faces, np.array(of)
+
+
+def column_depth(mask, half, scale, aspect, p=0.6):
+    """[avl-art6] a body seen from the SIDE as round slices: each column's run of cells is an ellipse across, its half width the
+    profile's `half` of the row but at most `aspect` × the run's half height (a head or a tail is as round as it is tall) → each
+    cell's half depth (metres). Smooth along the body and up it: the rows' own thickest cells (relief's profile) made steps where
+    the outline bends, horizontal seams down a long body (the sky bison's)"""
+    d = np.zeros(mask.shape)
+    for c in np.nonzero(mask.any(axis=0))[0]:
+        edges = np.flatnonzero(np.diff(np.concatenate(([0], mask[:, c].astype(int), [0]))))
+        for a, b in zip(edges[::2], edges[1::2]):  # (a run: rows a … b − 1)
+            hh = (b - a) / 2
+            r = np.arange(a, b)
+            u = (r + 0.5 - a - hh) / hh
+            d[r, c] = np.minimum(half[r], aspect * hh * scale) * np.sqrt(np.clip(1 - u * u, 0, 1)) ** p
+    return d
 
 
 def apart_cells(m, cx):
@@ -956,14 +976,18 @@ def clip_pose(name, spec, t, robe=False):
     return body_pose(spec if spec in GLB_SECONDS else name, t, "", robe)
 
 
-def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0):
+def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
     pictures: name ("front", "back", "side") → (image, a function: corner points → u, v). [avl-art] side_only: these pieces (the
     mesh's "piece" attribute) take the side picture alone (an animal's legs: in its front and back pictures two legs drawn close
     are one block with the gap between them, and that white was painted on the legs); inset (metres): where such a leg faces
     forward or back, the side picture is read that far inside its outline (the side picture has no front of a leg: read on the
-    drawn outline, it was black and white streaks)"""
+    drawn outline, it was black and white streaks). [avl-art6] seen: name → that picture's figure mask (an animal): the front /
+    back picture paints only what it sees — a corner whose way to it is blocked by the body, or that falls outside its drawn
+    figure, takes the side picture (the companion dragon's raised tail, behind its head from the front, had black and white
+    stripes). looks: several bodies in one mesh (its "look" attribute: a form's second body), a list of (pictures, seen) per look
+    (pictures / seen then unused); a look with one picture takes it everywhere (a long body: its side picture)"""
     import glb_export
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -971,24 +995,15 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0):
     v = np.array([vt.co[:] for vt in me.vertices])
     n = np.array([vt.normal[:] for vt in me.vertices])
     bvh = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get())
-    wf, wb, ws = np.maximum(-n[:, 1], 0) ** 3, np.maximum(n[:, 1], 0) ** 3, np.abs(n[:, 0]) ** 3
-    if "side" not in pictures:
-        ws[:] = 0.0
-    elif not side_only:  # [avl-art] (an animal: its legs beside the body hid its flank, and the front picture stretched along it was a dark band)
-        for i in np.nonzero(np.abs(n[:, 0]) > 0.15)[0]:  # (an arm beside the body hides its flank from the side picture)
-            d = Vector((float(np.sign(n[i, 0])), 0.0, 0.0))
-            if bvh.ray_cast(Vector(v[i]) + d * 0.004, d)[0] is not None:
-                ws[i] = 0.0
-    if side_only and "piece" in me.attributes:
-        pc = np.empty(len(v), np.int32)
+    lk = np.zeros(len(v), np.int32)
+    if looks and "look" in me.attributes:
+        me.attributes["look"].data.foreach_get("value", lk)
+    pc = np.zeros(len(v), np.int32)
+    if "piece" in me.attributes:
         me.attributes["piece"].data.foreach_get("value", pc)
-        leg = np.isin(pc, side_only)
-        wf[leg], wb[leg], ws[leg] = 0.0, 0.0, 1.0
-        v_side = v.copy()
-        v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
-    tot = wf + wb + ws + 1e-6
-    col = me.color_attributes.new("wts", "FLOAT_COLOR", "POINT")
-    col.data.foreach_set("color", np.stack([wf / tot, wb / tot, ws / tot, np.ones(len(v))], axis=1).astype(np.float32).ravel())
+    leg = np.isin(pc, side_only) if side_only and "piece" in me.attributes else np.zeros(len(v), bool)
+    v_side = v.copy()
+    v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
     loops = np.empty(len(me.loops), np.int64)
     me.loops.foreach_get("vertex_index", loops)
     m = bpy.data.materials.new("paint")
@@ -997,30 +1012,61 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0):
     nt.nodes.clear()
     emit = nt.nodes.new("ShaderNodeEmission")
     nt.links.new(emit.outputs[0], nt.nodes.new("ShaderNodeOutputMaterial").inputs["Surface"])
-    wts = nt.nodes.new("ShaderNodeVertexColor")
-    wts.layer_name = "wts"
-    sep = nt.nodes.new("ShaderNodeSeparateColor")
-    nt.links.new(wts.outputs["Color"], sep.inputs[0])
     total = None
-    for ch, (name, (img, fn)) in enumerate(pictures.items()):
-        pos = v_side if name == "side" and side_only and "piece" in me.attributes else v
-        me.uv_layers.new(name=name).data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
-        uvn = nt.nodes.new("ShaderNodeUVMap")
-        uvn.uv_map = name
-        tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image, tex.interpolation, tex.extension = img, "Cubic", "EXTEND"
-        nt.links.new(uvn.outputs[0], tex.inputs["Vector"])
-        part = nt.nodes.new("ShaderNodeVectorMath")
-        part.operation = "SCALE"
-        nt.links.new(tex.outputs["Color"], part.inputs[0])
-        nt.links.new(sep.outputs[ch], part.inputs["Scale"])
-        if total is not None:
-            add = nt.nodes.new("ShaderNodeVectorMath")
-            add.operation = "ADD"
-            nt.links.new(total, add.inputs[0])
-            nt.links.new(part.outputs[0], add.inputs[1])
-            part = add
-        total = part.outputs[0]
+    for li, (pics, msk) in enumerate(looks or [(pictures, seen)]):
+        wf, wb, ws = np.maximum(-n[:, 1], 0) ** 3, np.maximum(n[:, 1], 0) ** 3, np.abs(n[:, 0]) ** 3
+        if "side" not in pics:
+            ws[:] = 0.0
+        elif not side_only:  # [avl-art] (an animal: its legs beside the body hid its flank, and the front picture stretched along it was a dark band)
+            for i in np.nonzero(np.abs(n[:, 0]) > 0.15)[0]:  # (an arm beside the body hides its flank from the side picture)
+                d = Vector((float(np.sign(n[i, 0])), 0.0, 0.0))
+                if bvh.ray_cast(Vector(v[i]) + d * 0.004, d)[0] is not None:
+                    ws[i] = 0.0
+        for name, w, way in (("front", wf, -1.0), ("back", wb, 1.0)):  # [avl-art6] what the front / back picture does not see
+            if not msk or name not in msk or name not in pics:
+                continue
+            mk = msk[name]
+            for _ in range(2):  # (a little wider: the pictures never match to the cell)
+                mk = mk | np.roll(mk, 1, 0) | np.roll(mk, -1, 0) | np.roll(mk, 1, 1) | np.roll(mk, -1, 1)
+            uv = pics[name][1](v)
+            gx = np.clip((uv[:, 0] * mk.shape[1]).astype(int), 0, mk.shape[1] - 1)
+            gy = np.clip(((1 - uv[:, 1]) * mk.shape[0]).astype(int), 0, mk.shape[0] - 1)
+            out = ~mk[gy, gx]
+            d = Vector((0.0, way, 0.0))
+            for i in np.nonzero((w > 0.003) & ~out)[0]:
+                out[i] = bvh.ray_cast(Vector(v[i]) + d * 0.004, d)[0] is not None
+            ws[out] = np.maximum(ws[out], w[out])  # (what it does not see is the side picture's)
+            w[out] = 0.0
+        wf[leg], wb[leg], ws[leg] = 0.0, 0.0, 1.0
+        sel = [{"front": wf, "back": wb, "side": ws}[name] for name in pics]
+        tot = sum(sel) + 1e-6
+        sel = [np.ones(len(v)) for _ in sel] if len(sel) == 1 else [s / tot for s in sel]
+        sel = [np.where(lk == li, s, 0.0) for s in sel] + [np.zeros(len(v))] * (3 - len(sel))
+        col = me.color_attributes.new(f"wts{li}", "FLOAT_COLOR", "POINT")
+        col.data.foreach_set("color", np.stack(sel + [np.ones(len(v))], axis=1).astype(np.float32).ravel())
+        wts = nt.nodes.new("ShaderNodeVertexColor")
+        wts.layer_name = f"wts{li}"
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        nt.links.new(wts.outputs["Color"], sep.inputs[0])
+        for ch, (name, (img, fn)) in enumerate(pics.items()):
+            pos = v_side if name == "side" else v
+            me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
+            uvn = nt.nodes.new("ShaderNodeUVMap")
+            uvn.uv_map = f"{name}{li}"
+            tex = nt.nodes.new("ShaderNodeTexImage")
+            tex.image, tex.interpolation, tex.extension = img, "Cubic", "EXTEND"
+            nt.links.new(uvn.outputs[0], tex.inputs["Vector"])
+            part = nt.nodes.new("ShaderNodeVectorMath")
+            part.operation = "SCALE"
+            nt.links.new(tex.outputs["Color"], part.inputs[0])
+            nt.links.new(sep.outputs[ch], part.inputs["Scale"])
+            if total is not None:
+                add = nt.nodes.new("ShaderNodeVectorMath")
+                add.operation = "ADD"
+                nt.links.new(total, add.inputs[0])
+                nt.links.new(part.outputs[0], add.inputs[1])
+                part = add
+            total = part.outputs[0]
     nt.links.new(total, emit.inputs["Color"])
     me.materials.clear()
     me.materials.append(m)
@@ -1040,7 +1086,10 @@ def glb_main(job):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if job.get("kind") == "quad":
         return quad_main(job)
+    if job.get("kind") == "long":  # [avl-art6]
+        return long_main(job)
     H, gw = job["height"], job.get("grid", 150)
+    rigid = bool(job.get("rigid"))  # [avl-art6] a machine (RIGID_EXP, mech_pose)
     global NECK, TORSO, REACH
     if job.get("child"):  # [U-719] a child's proportions
         NECK, TORSO, REACH = CHILD_NECK, CHILD_TORSO, CHILD_REACH
@@ -1050,6 +1099,8 @@ def glb_main(job):
     if back:
         front = trimmed(front, back)
     prof = profile(front, H, side)
+    if rigid:
+        prof["exp"] = RIGID_EXP
     J, arms, tw, robe = skeleton(front, H, prof)
     for s in "RL":  # [avl-art] the turn that brings each drawn arm straight down (hanging())
         (sx, _, sz), (tx, _, tz) = J[f"upperarm_{s}"][0], J[f"arm{s}"][0]
@@ -1073,14 +1124,74 @@ def glb_main(job):
         if name in ("idle", "attack", "attack2", "crit"):
             secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
         clips[name] = (secs, lambda t, n=name, sp=spec: narrowed(clip_pose(n, sp, t, robe)))
-    rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
+    weigh = lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H)  # noqa: E731
+    if rigid:  # [avl-art6] every corner wholly on its strongest bone; a machine's own walk, blows and fall
+        weigh = lambda vv, pc: rigid_weights(skin_weights(vv, pc, J, arms, tw, robe, H))  # noqa: E731
+        clips.update({anim: (secs, lambda t, a=anim: narrowed(mech_pose(a, t))) for anim, secs in GLB_SECONDS.items() if anim in MECH_CLIPS})
+    rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS)
 
 
-def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0):
+# [avl-art6] THE RIGID-PARTS RIG (job "rigid": a machine, a statue, a golem — model.rig = rigid): the body is made from its pictures
+# like a person's (the same skeleton), but its rows are flatter across (RIGID_EXP: plates, not cloth) and every corner moves wholly
+# with ONE bone (rigid_weights: hard edges at the joints, no bending skin); its walk is a heavy stomp with stiff legs and a sway,
+# its idle a slow bob while the head (a cockpit) scans, its blows a recoil of the hull, its fall a collapse forward (mech_pose)
+RIGID_EXP = 0.3
+MECH_CLIPS = ("idle", "walk", "run", "attack", "attack2", "crit", "dash", "death")
+
+
+def rigid_weights(W):
+    """[avl-art6] each corner wholly on its strongest bone"""
+    names = list(W)
+    best = np.argmax(np.stack([W[k] for k in names]), axis=0)
+    return {k: (best == i).astype(float) for i, k in enumerate(names)}
+
+
+def mech_pose(anim, t):
+    """[avl-art6] a machine's pose (like body_pose: forward = −y, a negative X turn lifts a limb forward)"""
+    s, c = math.sin(2 * math.pi * t), math.cos(2 * math.pi * t)
+    if anim == "idle":  # a slow heavy bob, the head (cockpit) scanning left and right
+        return {"dz": 0.004 * s, "floor": False, "head": [("Z", 10 * math.sin(2 * math.pi * t))], "chest": [("X", 0.8 * s)],
+                "upperarm_R": [("X", 2 * s)], "upperarm_L": [("X", -2 * s)], "forearm_R": [("X", -10)], "forearm_L": [("X", -10)]}
+    if anim in ("walk", "run"):  # a stomp: stiff legs, the knee bends only to lift the foot, the hull sways from foot to foot
+        run = anim == "run"
+        P = {"floor": True, "dz": (0.02 if run else 0.012) * abs(s)}
+        for side, ph in (("R", 0.0), ("L", math.pi)):
+            a = 2 * math.pi * t + ph
+            P["thigh_" + side] = [("X", -(24 if run else 16) * math.sin(a))]
+            P["shin_" + side] = [("X", (32 if run else 20) * max(0.0, math.sin(a - 0.6)))]
+            P["foot_" + side] = [("X", (10 if run else 6) * math.sin(a))]
+        P["root"] = [("Y", 3.5 * s)]
+        P["upperarm_R"], P["upperarm_L"] = [("X", 8 * s)], [("X", -8 * s)]
+        P["forearm_R"], P["forearm_L"] = [("X", -15)], [("X", -15)]
+        P["head"] = [("Z", -3 * s)]
+        return P
+    if anim in ("attack", "attack2", "crit"):  # the arm (both for a crit) points, the shot at STRIKE throws the hull back, it settles
+        aim = smooth(0.0, 0.3, t) * (1 - smooth(0.75, 1.0, t))
+        kick = math.exp(-((t - STRIKE) / 0.06) ** 2) if t > STRIKE - 0.02 else 0.0
+        P = {"floor": True, "chest": [("X", -9 * kick)], "spine": [("X", -4 * kick)], "head": [("X", 5 * kick)]}
+        for side in (("R", "L") if anim == "crit" else ("L",) if anim == "attack2" else ("R",)):
+            P["upperarm_" + side] = [("X", -80 * aim + 12 * kick)]
+            P["forearm_" + side] = [("X", -8 * aim)]
+        return P
+    if anim == "dash":  # leaning into the rush, the arms back
+        return {"floor": True, "spine": [("X", 14)], "chest": [("X", 6)], "upperarm_R": [("X", 35)], "upperarm_L": [("X", 35)],
+                "thigh_R": [("X", -25)], "thigh_L": [("X", 15)], "shin_R": [("X", 25)]}
+    if anim == "death":  # the knees give, the hull tips forward onto the ground, the head droops
+        q = smooth(0.0, 0.6, t)
+        f = smooth(0.35, 1.0, t)
+        return {"floor": True, "thigh_R": [("X", -35 * q)], "thigh_L": [("X", -30 * q)], "shin_R": [("X", 60 * q)],
+                "shin_L": [("X", 55 * q)], "spine": [("X", 20 * q)], "root": [("X", 70 * f)], "head": [("X", 25 * f)],
+                "upperarm_R": [("X", -40 * f), ("Y", 20 * f)], "upperarm_L": [("X", -40 * f), ("Y", -20 * f)]}
+    return body_pose(anim, t)
+
+
+def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0, seen=None, looks=None,
+               look=None):
     """[U-667] the shared rest of every body made from pictures: the mesh (each vertex's piece), thinned to `tris`, painted from the
     pictures into one atlas, an armature (bones: name → parent; J: name → (head, tail)), skin weights (weigh(vertices, pieces) → bone →
-    weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles; side_only, inset:
-    paint()"""
+    weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles; side_only, inset,
+    [avl-art6] seen, looks: paint(); look: each vertex's look (several bodies in one model); a pose's ("S", f) turn of a bone is its
+    size (a hidden look: tiny)"""
     from mathutils import Matrix, Vector
     import glb_export
     sc = bpy.context.scene
@@ -1093,6 +1204,8 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     ob = bpy.data.objects.new("body", me)
     sc.collection.objects.link(ob)
     me.attributes.new("piece", "INT", "POINT").data.foreach_set("value", piece.astype(np.int32))
+    if look is not None:
+        me.attributes.new("look", "INT", "POINT").data.foreach_set("value", look.astype(np.int32))
     glb_export.select([ob])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
@@ -1101,7 +1214,9 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     ob = glb_export.thinned(ob, tris)  # (thinned where the surface is flat: the outline and the folds keep their detail)
     for p in ob.data.polygons:
         p.use_smooth = True
-    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset)
+    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset, seen, looks)
+    if "look" in ob.data.attributes:
+        ob.data.attributes.remove(ob.data.attributes["look"])
 
     arm_data = bpy.data.armatures.new("rig")
     arm = bpy.data.objects.new("rig", arm_data)
@@ -1133,15 +1248,22 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     rest = {b.name: b.matrix_local.to_3x3() for b in arm_data.bones}
     dg = bpy.context.evaluated_depsgraph_get()
 
+    sized = {b for clip in clips.values() for b, turns in clip[1](0.0).items() if isinstance(turns, list) and any(a == "S" for a, _ in turns)}
+
     def set_pose(pose, lift):
         for pb in arm.pose.bones:
             pb.rotation_mode = "QUATERNION"
             r = Matrix.Identity(3)
+            f = 1.0
             for axis, deg in pose.get(pb.name, []):
+                if axis == "S":  # [avl-art6] (its size)
+                    f = deg
+                    continue
                 r = r @ Matrix.Rotation(math.radians(deg), 3, axis)
             B = rest[pb.name]
             pb.rotation_quaternion = (B.inverted() @ r @ B).to_quaternion()
             pb.location = (0, 0, 0)
+            pb.scale = (f, f, f)
         arm.pose.bones["root"].location = rest["root"].inverted() @ Vector((0, 0, lift))
     keyed = {}
     for anim, (secs, pose_at) in clips.items():  # (every pose measured before the rig has any action or track: nothing but the pose moves it)
@@ -1166,13 +1288,15 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
             set_pose(pose, lift)
             for pb in arm.pose.bones:
                 pb.keyframe_insert("rotation_quaternion", frame=f)
+                if pb.name in sized:
+                    pb.keyframe_insert("scale", frame=f)
             arm.pose.bones["root"].keyframe_insert("location", frame=f)
         track = arm.animation_data.nla_tracks.new()  # (stored on its own track, so every action is exported)
         track.name = anim
         track.strips.new(anim, 0, act)
         arm.animation_data.action = None
     for pb in arm.pose.bones:
-        pb.rotation_quaternion, pb.location = (1, 0, 0, 0), (0, 0, 0)
+        pb.rotation_quaternion, pb.location, pb.scale = (1, 0, 0, 0), (0, 0, 0), (1, 1, 1)
     glb_export.export(job["glb"], ob, arm)
     if job.get("lod"):  # the far model: the same skeleton, skin and animations on fewer triangles, half the texture
         img = ob.data.materials[0].node_tree.nodes["Image Texture"].image
@@ -1187,8 +1311,17 @@ QUAD_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "attack": 0.7, "death": 1.
 QUAD_TRIS, QUAD_LOD = 9000, 3000
 QUAD_BONES = {"root": None, "hips": "root", "spine": "hips", "chest": "spine", "neck": "chest", "head": "neck", "tail1": "hips", "tail2": "tail1",
               **{f"{e}_{p}_{s}": (("chest" if e == "front" else "hips") if p == "upper" else f"{e}_upper_{s}")
-                 for e in ("front", "hind") for p in ("upper", "lower") for s in "RL"}}
+                 for e in ("front", "hind") for p in ("upper", "lower") for s in "RL"},
+              "armR": "head"}  # [avl-art6] (the mouth: no skin; an animal's attacks and skills leave from it, not from its chest)
 LEG_PIECES = {1: ("front", "R"), 2: ("front", "L"), 3: ("hind", "R"), 4: ("hind", "L")}
+# [avl-art6] how far (× the height) each leg goes up into the body over the belly (0.03: the body's thin bottom edge did not cover
+# the legs' tops: seen from the front they hung under it apart), how round the body's slices are (column_depth: at most this ×
+# their half height across)
+LEG_BAND, QUAD_ASPECT = 0.08, 1.2
+# [avl-art6] a second look in the form (form_ clips: Hei Bai's six-legged rage): its bones are the first look's with this in front,
+# each look hangs on its own bone under the root ("look0" at the first look's head: there the game's bars stay; "look1" at the
+# middle of the second body), and the look not shown is made tiny (HIDDEN) inside the other
+FORM_PREFIX, HIDDEN = "f_", 0.001
 
 
 def _rows_split(cells):
@@ -1265,11 +1398,11 @@ def quad_legs(S, prof, H):
     lo = np.array([span.get(k, (0, 0))[0] for k in range(5)])
     hi = np.array([span.get(k, (0, -1))[1] for k in range(5)])
     # up to the belly: a cell takes the leg under it, else (under the body) the leg cell beside it in its run; then up into the
-    # body by the band (0.03 H) only straight over a leg
+    # body by the band (LEG_BAND × H) only straight over a leg
     cs = np.arange(m.shape[1])
     under = (cs >= x0) & (cs <= x1)
     for r in range(len(z) - 2, -1, -1):
-        if z[r] >= belly + 0.03 * H:
+        if z[r] >= belly + LEG_BAND * H:
             break
         if z[r] < shin:
             continue
@@ -1284,8 +1417,53 @@ def quad_legs(S, prof, H):
 
 
 def quad_main(job):
-    """[U-667] an animal: job picture = its SIDE picture (facing left), front / back = its front and back pictures"""
-    H, gw = job["height"], job.get("grid", 160)
+    """[U-667] an animal: job picture = its SIDE picture (facing left), front / back = its front and back pictures. [avl-art6] job
+    "form" ({picture, front, back}): a second animal for the form, in the same model (FORM_PREFIX, HIDDEN): the clips of the first
+    and the same clips of the second as form_<clip>"""
+    H = job["height"]
+    looks = [quad_look(job, H)]
+    if not job.get("form"):
+        L = looks[0]
+        clips = {anim: (secs, lambda t, a=anim: quad_pose(a, t)) for anim, secs in QUAD_SECONDS.items()}
+        return rigged_glb(job, L["v"], L["faces"], L["tag"], L["pictures"], QUAD_BONES, L["J"], L["weigh"], clips, QUAD_TRIS, QUAD_LOD,
+                          side_only=(1, 2, 3, 4), inset=L["inset"], seen=L["seen"])
+    looks.append(quad_look(job["form"], H))
+    a, b = looks
+    v = np.concatenate([a["v"], b["v"]])
+    faces = a["faces"] + [tuple(i + len(a["v"]) for i in f) for f in b["faces"]]
+    tag = np.concatenate([a["tag"], b["tag"] + 10])  # (the second look's pieces: 10 its body, 11 … 14 its legs)
+    look = np.concatenate([np.zeros(len(a["v"]), int), np.ones(len(b["v"]), int)])
+    pre = FORM_PREFIX
+    bones = {"root": None, "look0": "root", "look1": "root",
+             **{k: ("look0" if p == "root" else p) for k, p in QUAD_BONES.items() if k != "root"},
+             **{pre + k: ("look1" if p == "root" else pre + p) for k, p in QUAD_BONES.items() if k != "root"}}
+    hd = np.array(a["J"]["head"][0])
+    mid = b["v"].mean(axis=0)
+    J = {**a["J"], **{pre + k: hj for k, hj in b["J"].items() if k != "root"},
+         "look0": (tuple(hd), tuple(hd + (0, 0, 0.05))), "look1": (tuple(mid), tuple(mid + (0, 0, 0.05)))}
+
+    def weigh(vv, pc):
+        one = pc >= 10
+        W = {k: np.where(one, 0.0, w) for k, w in a["weigh"](vv, np.where(one, -1, pc)).items()}
+        W.update({pre + k: np.where(one, w, 0.0) for k, w in b["weigh"](vv, np.where(one, pc - 10, -1)).items()})
+        return W
+
+    def shown(pose, first):  # the pose on the shown look's bones, the other look tiny
+        if first:
+            return {**pose, "look1": [("S", HIDDEN)]}
+        return {**{(pre + k if k in QUAD_BONES and k != "root" else k): t for k, t in pose.items()}, "look0": [("S", HIDDEN)]}
+    clips = {}
+    for anim, secs in QUAD_SECONDS.items():
+        clips[anim] = (secs, lambda t, an=anim: shown(quad_pose(an, t), True))
+        clips["form_" + anim] = (secs, lambda t, an=anim: shown(quad_pose(an, t), False))
+    rigged_glb(job, v, faces, tag, None, bones, J, weigh, clips, QUAD_TRIS + 4000, QUAD_LOD + 1000, side_only=(1, 2, 3, 4, 11, 12, 13, 14),
+               inset=a["inset"], looks=[(a["pictures"], a["seen"]), (b["pictures"], b["seen"])], look=look)
+
+
+def quad_look(job, H):
+    """[U-667] one animal's body from its pictures (job: picture = the side picture, front, back): {v, faces, tag (each vertex's
+    piece: 0 body, 1 … 4 legs), pictures, seen (paint()), J (QUAD_BONES' joints), weigh, inset}"""
+    gw = job.get("grid", 160)
     S = cutout(job["picture"], gw, ground=True)
     F = cutout(job["front"], gw, ground=True)
     B = cutout(job["back"], gw, ground=True) if os.path.exists(job.get("back", "")) else None
@@ -1298,8 +1476,9 @@ def quad_main(job):
     Z = z_rows[ys]
     body_rows = (z_rows > belly) & (z_rows < belly + 0.25 * H)
     half_w = float(np.median(prof["half"][body_rows])) if body_rows.any() else 0.15 * H
-    # [avl-art] the body keeps the band its legs go up into (no notches where they meet)
-    parts = [relief(S, prof, np.where((piece == 0) | ((piece > 0) & (z_rows[:, None] >= belly)), 0, -1))]
+    # [avl-art] the body keeps the band its legs go up into (no notches where they meet); [avl-art6] its slices round (column_depth)
+    body = np.where((piece == 0) | ((piece > 0) & (z_rows[:, None] >= belly)), 0, -1)
+    parts = [relief(S, prof, body, depth=column_depth(S["mask"] & (body == 0), prof["half"], scale, QUAD_ASPECT))]
     tags = [np.zeros(len(parts[0][0]), int)]
     leg_x = {}
     for k, end in ((1, "front"), (3, "hind")):  # each leg group twice: right (relief +y = the body's −x) and left
@@ -1375,9 +1554,9 @@ def quad_main(job):
         W["hips"] = trunk * smooth(xh - 0.35 * (xh - xf), xh - 0.1 * (xh - xf), yv)
         W["spine"] = trunk - W["chest"] - W["hips"]
         return {k_: np.clip(w, 0, 1) for k_, w in W.items()}
-    clips = {anim: (secs, lambda t, a=anim: quad_pose(a, t)) for anim, secs in QUAD_SECONDS.items()}
-    rigged_glb(job, v, faces, tag, pictures, QUAD_BONES, J, weigh, clips, QUAD_TRIS, QUAD_LOD, side_only=(1, 2, 3, 4),
-               inset=2.0 * scale)
+    J["armR"] = (pt(x_front, mid_z(x_front)), pt(x_front - 0.05 * H, mid_z(x_front)))  # [avl-art6] the mouth
+    seen = {"front": F["mask"], "back": (B or F)["mask"]}
+    return {"v": v, "faces": faces, "tag": tag, "pictures": pictures, "seen": seen, "J": J, "weigh": weigh, "inset": 2.0 * scale}
 
 
 def quad_pose(anim, t):
@@ -1416,6 +1595,234 @@ def quad_pose(anim, t):
         q = q * q * (3 - 2 * q)
         P.update(root=[("Y", 85 * q)], neck=[("X", 25 * q)], **{f"{e}_lower_{s}": [("X", (25 if e == "front" else -25) * q)]
                                                                   for e in ("front", "hind") for s in "RL"}, floor=True)
+    return P
+
+
+# [avl-art6] LONG BODIES (job "kind" long; job "rig": serpent — a long dragon — or koi — a fish): the SIDE picture alone (facing
+# left, the body lying level along it). A centreline is followed from the snout to the tail through the middle of the body (the
+# widest circle inside the outline in each column, tracked column by column so a wing or a fin on the back never pulls it away);
+# round the line within LONG_TUBE × its radius the body is round in cross-section (a koi flatter: LONG_ASPECT), what lies beyond is
+# a limb (a serpent: round as thick as it is; a koi: a thin fin). A serpent with job "wings" has its wings cut off as a piece of
+# their own (what rises far above its back in the middle of the body): two thin copies, right and left, that spread and beat. A
+# spine chain of LONG_JOINTS bones along the line from a middle joint ("root" → b0, b1 … to the tail; f0, f1 … "neck", "head" to
+# the snout; "armR" at the mouth: effects leave from it), the skin blended along it. job "length" (metres along the body) or
+# "height" (to its top) sets the size, job "hover": it floats that high (swims or flies in the air). Clips: idle (a slow sway),
+# walk / run / swim (the swimming or flying wave: a koi side to side, a serpent up and down, the wings beating), attack (a koi's
+# whip of the body, a serpent's head thrust), cast (it coils and rises), dash (stretched straight), death (it rolls and sinks).
+LONG_SECONDS = {"idle": 2.4, "walk": 1.0, "run": 0.6, "swim": 1.0, "attack": 0.7, "cast": 0.8, "dash": 0.5, "death": 1.2}
+LONG_TRIS, LONG_LOD, LONG_JOINTS, LONG_TUBE = 10000, 3000, 12, 1.15
+LONG_ASPECT = {"serpent": 1.0, "koi": 0.55}  # (the body's width / its height)
+
+
+def long_line(m, dist):
+    """[avl-art6] the centreline of a long figure (its head on the left): per column (head → tail) the row of the widest circle inside
+    the outline near the last one (rows as cell coordinates), its radius (cells); smoothed along the body. → zc, rc (per column,
+    nan outside), the first and last column"""
+    cols = np.nonzero(m.any(axis=0))[0]
+    c0, c1 = int(cols[0]), int(cols[-1])
+    zc, rc = np.full(m.shape[1], np.nan), np.full(m.shape[1], np.nan)
+    start = c0 + max(1, int(0.03 * (c1 - c0)))
+    prev = float(np.argmax(dist[:, start]))
+    rad = float(dist[int(prev), start])
+    for c in list(range(start, c1 + 1)) + list(range(start - 1, c0 - 1, -1)):
+        if c == start - 1 and not np.isnan(zc[start]):  # (then from the start back to the snout tip)
+            prev, rad = zc[start], rc[start]
+        reach = int(0.8 * rad + 3)
+        lo, hi = max(0, int(prev) - reach), min(m.shape[0], int(prev) + reach + 1)
+        if not m[lo:hi, c].any():
+            continue
+        r = lo + int(np.argmax(dist[lo:hi, c]))
+        zc[c], rc[c] = r + 0.5, max(1.0, float(dist[r, c]))
+        prev, rad = zc[c], rc[c]
+    ok = ~np.isnan(zc)
+    cc = np.arange(m.shape[1])
+    win = max(3, int(0.06 * (c1 - c0)) | 1)
+    on = (cc >= c0) & (cc <= c1)
+    zs = np.interp(cc, cc[ok], zc[ok])
+    rs = np.interp(cc, cc[ok], rc[ok])
+    zs = _soft(_median(zs, win), on, win)
+    rs = _soft(_median(rs, win), on, win)
+    peak = c0 + int(np.argmax(rs[c0:c1 + 1]))  # (behind its thickest place the body only narrows: a koi's broad tail fin, a tuft
+    rs[peak:] = np.minimum.accumulate(rs[peak:])  # at a dragon's tail tip are fins and limbs, not a fatter body)
+    return np.where(on, zs, np.nan), np.where(on, rs, np.nan), c0, c1
+
+
+def long_main(job):
+    """[avl-art6] a long body from its side picture (see LONG_SECONDS)"""
+    rig = job.get("rig", "serpent")
+    fish = rig == "koi"
+    S = cutout(job["picture"], job.get("grid", 180))
+    m = S["mask"]
+    gh, gw = m.shape
+    top, bottom = S["top"], S["bottom"]
+    hover = float(job.get("hover", 0.0))
+    dist = distance(m)
+    zc, rc, c0, c1 = long_line(m, dist)
+    scale = job["length"] / (c1 - c0 + 1) if job.get("length") else (job["height"] - hover) / (bottom - top + 1)
+    H = (bottom - top + 1) * scale + hover
+    job = {**job, "height": H}
+    S["mid"] = (c0 + c1 + 1) / 2  # (the origin under the middle of its length)
+    rows = np.arange(gh)[:, None]
+    u = (rows + 0.5 - zc[None, :]) / rc[None, :]  # (each cell's place across the body: −1 … 1 inside the tube)
+    u = np.where(np.isnan(u), 9.0, u)
+    piece = np.where(m, 0, -1)
+    wing = np.zeros(m.shape, bool)
+    if job.get("wings") and not fish:  # what rises far above the back in the middle of the body: the wings
+        cc = np.arange(gw)[None, :]
+        far = m & (u < -1.6) & (cc > c0 + 0.15 * (c1 - c0)) & (cc < c1 - 0.15 * (c1 - c0))
+        lab, sizes = labels(far)
+        if len(sizes) > 1 and sizes[1:].max() > 0.03 * m.sum():
+            wing = lab == int(np.argmax(sizes))
+            grow = wing.copy()  # (down to the back: the wing's root at the body's top)
+            for _ in range(int(0.6 * np.nanmedian(rc)) + 1):
+                grow = grow | (np.roll(grow, 1, 0) & m & (u < -LONG_TUBE + 0.05))
+            wing = grow
+            piece[wing] = 1
+        else:
+            print("no wings found above the back", flush=True)
+    # the depth: round inside the tube, a limb or a fin beyond it
+    tube = LONG_ASPECT[rig] * rc[None, :] * scale * np.sqrt(np.clip(1 - (u / LONG_TUBE) ** 2, 0, 1)) ** 0.6
+    limb = np.minimum(dist, 6.0) / 6.0 * 0.006 * H if fish else 0.9 * dist * scale
+    D = np.where(m, np.maximum(np.nan_to_num(tube), limb), 0.0)
+    flat = {"scale": scale, "tmax": m.any(axis=1).astype(float), "yc": np.zeros(gh), "half": np.zeros(gh), "z": np.zeros(gh)}
+    parts, tags = [relief(S, flat, np.where(m & ~wing, 0, -1), depth=D)], []
+    tags.append(np.zeros(len(parts[0][0]), int))
+    body_half = float(np.nanmedian(LONG_ASPECT[rig] * rc * scale))
+    if wing.any():  # two thin copies beside the back (relief +y = the body's −x: the right one)
+        wd = np.where(wing, np.minimum(dist, 4.0) / 4.0 * 0.012 * H, 0.0)
+        for sgn, k in ((1, 1), (-1, 2)):
+            lv, lf, _ = relief(S, {**flat, "yc": np.full(gh, sgn * 0.45 * body_half)}, np.where(wing, 1, -1), depth=wd)
+            parts.append((lv, lf, None))
+            tags.append(np.full(len(lv), k))
+    verts, faces, base = [], [], 0
+    for pv, pf, _ in parts:
+        verts.append(pv)
+        faces += [tuple(i + base for i in f) for f in pf]
+        base += len(pv)
+    v = np.concatenate(verts)
+    v = np.stack([-v[:, 1], v[:, 0], v[:, 2] + hover], axis=1)  # (side-picture space → the model: the front −y, the left +x)
+    tag = np.concatenate(tags)
+    bleed(S["img"], S["px"], m)
+    pictures = {"side": (S["img"], lambda p: _proj(S, 1, 1, H - hover)(p - np.array([0.0, 0.0, hover])))}
+    # the spine chain: joints evenly along the line (arc length) from the snout to the tail tip
+    cs = np.arange(c0, c1 + 1)
+    ly, lz = (cs + 0.5 - S["mid"]) * scale, (bottom + 1 - zc[cs]) * scale + hover
+    arc = np.concatenate(([0.0], np.cumsum(np.hypot(np.diff(ly), np.diff(lz)))))
+    sj = np.linspace(0, arc[-1], LONG_JOINTS + 1)
+    P = [(0.0, float(np.interp(s, arc, ly)), float(np.interp(s, arc, lz))) for s in sj]
+    mj = int(round((0.35 if fish else 0.4) * LONG_JOINTS))
+    nb, nf = LONG_JOINTS - mj, mj
+    fname = lambda k: "head" if k == nf - 1 else "neck" if k == nf - 2 else f"f{k}"  # noqa: E731
+    zm = float(np.median(lz))  # (the root at the body's middle height: it rolls about its own line, not about the ground)
+    bones, J, span = {"root": None}, {"root": ((0, 0, zm), (0, 0, zm + 0.1 * H))}, {}
+    for k in range(nb):  # the back chain, to the tail
+        bones[f"b{k}"] = "root" if k == 0 else f"b{k - 1}"
+        J[f"b{k}"], span[f"b{k}"] = (P[mj + k], P[mj + k + 1]), (sj[mj + k], sj[mj + k + 1])
+    for k in range(nf):  # the front chain, to the snout
+        bones[fname(k)] = "root" if k == 0 else fname(k - 1)
+        J[fname(k)], span[fname(k)] = (P[mj - k], P[mj - k - 1]), (sj[mj - k - 1], sj[mj - k])
+    bones["armR"] = "head"
+    J["armR"] = (P[0], (0.0, P[0][1] - 0.05 * H, P[0][2]))
+    if wing.any():
+        wr, wc = np.nonzero(wing)
+        base_c = float(wc.mean())
+        wy = (base_c + 0.5 - S["mid"]) * scale
+        wz = (bottom + 1 - float(wr.max())) * scale + hover  # (its root: the lowest wing cell)
+        ws_ = float(np.interp(wy, ly, arc))
+        holder = min(span, key=lambda b: abs((span[b][0] + span[b][1]) / 2 - ws_))
+        for s_, sg in (("R", -1), ("L", 1)):
+            bones[f"wing_{s_}"] = holder
+            J[f"wing_{s_}"] = ((sg * 0.45 * body_half, wy, wz), (sg * 0.45 * body_half, wy, wz + 0.1 * H))
+    order = sorted(span, key=lambda b: span[b][0] + span[b][1])  # (the chain's bones from the snout to the tail)
+    mids = np.array([(span[b][0] + span[b][1]) / 2 for b in order])
+    line = np.stack([ly, lz], axis=1)
+
+    def weigh(vv, pc):
+        W = {b: np.zeros(len(vv)) for b in order}
+        q = vv[:, [1, 2]]
+        near = np.argmin(((q[:, None, :] - line[None, :, :]) ** 2).sum(axis=2), axis=1)
+        s = arc[near]
+        i = np.clip(np.searchsorted(mids, s) - 1, 0, len(mids) - 2)
+        f = np.clip((s - mids[i]) / np.maximum(mids[i + 1] - mids[i], 1e-6), 0, 1)
+        body = pc == 0
+        for j, b in enumerate(order):
+            W[b] += np.where(body & (i == j), 1 - f, 0.0) + np.where(body & (i + 1 == j), f, 0.0)
+        if wing.any():
+            W["wing_R"], W["wing_L"] = (pc == 1).astype(float), (pc == 2).astype(float)
+        return W
+    names = {"b": [f"b{k}" for k in range(nb)], "f": [fname(k) for k in range(nf)], "wings": wing.any(), "hover": hover / H}
+    clips = {anim: (secs, lambda t, a=anim: long_pose(a, t, names, fish)) for anim, secs in LONG_SECONDS.items()}
+    rigged_glb(job, v, faces, tag, pictures, bones, J, weigh, clips, LONG_TRIS, LONG_LOD, side_only=(1, 2))
+
+
+def long_pose(anim, t, names, fish):
+    """[avl-art6] a long body's pose (t 0 … 1): names = its chain's bones (b: from the middle to the tail, f: from the middle to the
+    snout), wings, hover (part of the height). A koi waves side to side (Z), a serpent up and down (X); forward = −y"""
+    P = {"dz": 0.0, "floor": False}
+    ax = "Z" if fish else "X"
+    nb, nf = len(names["b"]), len(names["f"])
+    s2 = math.sin(2 * math.pi * t)
+
+    def add(bone, axis, deg):
+        P[bone] = P.get(bone, []) + [(axis, deg)]
+
+    def wave(amp, cycles=1, grow=0.7, head=0.3, waves=1.0):
+        for k, b in enumerate(names["b"]):  # (the tail swings most, a wave running from the middle to its tip)
+            add(b, ax, amp * (1 - grow + grow * k / max(1, nb - 1)) * math.sin(2 * math.pi * (cycles * t - waves * k / nb)))
+        for k, b in enumerate(names["f"]):  # (the head against it, a little)
+            add(b, ax, -head * amp * math.sin(2 * math.pi * (cycles * t + 0.5 * k / max(1, nf))))
+
+    def wings(spread, beat=0.0, cycles=1):
+        if names["wings"]:
+            a = spread + beat * math.sin(2 * math.pi * cycles * t)
+            add("wing_R", "Y", -a)
+            add("wing_L", "Y", a)
+    if anim == "idle":
+        wave(4 if fish else 3)
+        wings(35, 8)
+        P["dz"] = 0.012 * s2
+    elif anim in ("walk", "swim", "run"):
+        k = 1.3 if anim == "run" else 1.0
+        wave((9 if fish else 6) * k)
+        wings(45, 35 * k)
+        P["dz"] = (0.0 if fish else 0.02) * math.sin(4 * math.pi * t)
+    elif anim == "attack":  # (the blow at STRIKE)
+        w = smooth(0.0, 0.3, t) * (1 - smooth(0.3, STRIKE, t))
+        r = smooth(0.3, STRIKE, t) * (1 - smooth(0.7, 1.0, t))
+        if fish:  # a whip of the body: a C, then thrown the other way
+            for k, b in enumerate(names["b"]):
+                add(b, "Z", (8 * w - 12 * r) * (0.5 + k / max(1, nb)))
+            for b in names["f"]:
+                add(b, "Z", -6 * w + 8 * r)
+        else:  # the head drawn back and up, then thrust forward and down
+            for b in names["f"]:
+                add(b, "X", -10 * w + 9 * r)
+            for b in names["b"][:2]:
+                add(b, "X", 4 * w - 3 * r)
+            wings(35 + 20 * w, 0)
+    elif anim == "cast":  # it coils and rises: the front up, the tail curled under or round
+        q = math.sin(math.pi * min(1.0, t * 1.1))
+        for b in names["f"]:
+            add(b, "X", -9 * q)
+        for k, b in enumerate(names["b"]):
+            add(b, "Z" if fish else "X", (10 if fish else 7) * q)
+        wings(35 + 45 * q, 0)
+        P["dz"] = 0.05 * q
+    elif anim == "dash":  # stretched straight, diving a little, the wings swept back
+        for b in names["f"]:
+            add(b, "X", 3)
+        wave(2 if fish else 1.5, cycles=1)
+        wings(15, 0)
+        P["dz"] = -0.3 * names["hover"]
+    elif anim == "death":  # it rolls onto its side about its own line and sinks onto the ground (floor: no lower), the head drooping
+        q = smooth(0.0, 0.85, t)
+        P["root"] = [("Y", 95 * q)]
+        for k, b in enumerate(names["b"]):
+            add(b, "Z", 6 * q)
+        for b in names["f"]:
+            add(b, "X", 4 * q)
+        wings(10, 0)
+        P["dz"], P["floor"] = -q - 1e-4, True  # (dz < 0 with floor: down by up to q × its height, never under the ground)
     return P
 
 
