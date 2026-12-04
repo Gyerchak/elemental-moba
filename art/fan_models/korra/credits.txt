@@ -1,0 +1,10 @@
+Title:        Avatar Korra
+Author:       Galvanicplane (@Galvanicplane) - https://sketchfab.com/Galvanicplane
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/avatar-korra-cbfa9012eee344f0b291b715ff8e017e
+Sketchfab uid: cbfa9012eee344f0b291b715ff8e017e
+Used as:      korra
+File:         korra-cbfa9012.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+
