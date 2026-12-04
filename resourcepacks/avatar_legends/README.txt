@@ -23,13 +23,13 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 
 THIS PACK HAS:
   (the pack's folder)/          2 files
-  champions/                    100 files
-  champions_data/               48 files
+  champions/                    118 files
+  champions_data/               71 files
   data/                         1 files
   icons/                        275 files
-  models3d/                     100 files
-  sounds/                       336 files
-  champions it carries: 48
+  models3d/                     111 files
+  sounds/                       497 files
+  champions it carries: 71
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
 
