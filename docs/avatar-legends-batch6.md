@@ -53,9 +53,9 @@ roars, screams and bellows are shockwaves.
   passengers (how many, how near, ride / cast / attack) and a passive's momentum; the passengers' default reach is one constant
   (`kPassengerReach`, content.hpp).
 - **A fix found on the way: an autoattack mode's shape.** `World::auto_extras` took the shape (splash, line, chain) of the first
-  autoattack mode always, so a second mode's shape never applied: Azula's ultimate (its chain-lightning mode) did not chain, nor did the own
-  champion kit_storm_courier's second mode. It takes the mode in
-  use now (`auto_def`). The Mecha Tank's Siege Mode line needs it.
+  autoattack mode always, so a second mode's shape never applied: Azula's ultimate (its chain-lightning mode) did not chain, nor
+  did the second mode of the own champion `custom_champions/kit_storm_courier.champ`. It takes the mode in use now (`auto_def`).
+  The Mecha Tank's Siege Mode line needs it.
 - A rule found on the way (not changed): a **rooted** champion does not autoattack either (movement.cpp: no move, no attack step).
   So Siege Mode plants the Mecha Tank with a leash (held where it stands) instead of a root.
 
@@ -113,7 +113,12 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   Spirit World") and her pillar's two riders (up, cast and attack, down after 6 s); Yangchen's Air Spouts (both allies within 220
   rise with her, down after 3 s); Hei Bai's doorway (after 3.5 s beside the far ally); the Mecha Tank's plating (a physical hit
   25 % smaller) and Siege Mode (held in place, the line shot 750 away hits the foe behind it too, back to normal after 6 s).
-SIMS
+- Bot sims, 12 minutes each, one at a time through the shared lock: a scratch pack of only the eleven twice (10 of them a match;
+  Wing in the second) and the whole pack twice (`EM_PACK_FIRST` 2 and 33: Appa, the Badgermole, the Dragon; La, the Mecha Tank,
+  Naga, Nyla). All four ended normally (1 278 - 1 339 ticks a second; 6 - 14 deaths a match; champions stuck 2.5 - 3.3 % of their
+  walking, as before). Every batch-6 champion played (level 6 - 11) and hurt enemy champions (964 - 8 206 damage; the Mecha Tank
+  2 951 - 7 319, La 4 585 - 7 072); Tui healed 198 and 759. Appa's Warm Fur does not show in the sims' `healed` column: it counts
+  the heals of skills, not of passives (as before; the World check above saw it heal).
 
 ## Open: the roster is full
 
