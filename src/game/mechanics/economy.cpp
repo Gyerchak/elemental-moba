@@ -137,49 +137,94 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
 
 // [U-245][U-508][U-321] the carry limits of a new item: one of it, one of its group, one mythic ("" = fine; `used`: bag places that go as
 // its parts and do not count). [final-sim] one place for buying and picking up from the ground (a pick-up skipped them: two mythics,
-// and both counted for the item sets)
-std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second) const {
+// and both counted for the item sets). [U-745] the rule itself is bag_limit: the shop window marks what the sim would refuse
+std::string bag_limit(const Bag& bag, std::span<const std::int16_t> coming, int item, const std::array<bool, kItemSlots>& used, bool second) {
     const ItemDef& d = kItems[std::size_t(item)];
+    // [U-745] League-like: one of each legendary item [S wiki.leagueoflegends.com/en-us/Item_group]
+    const bool one = d.unique || d.limit == BuyLimit::One || (allowed().any_section(kSecLeague) && item_tier(d) == ItemTier::Legendary);
     // [U-245] buy limits (items used up as parts do not count)
-    for (std::size_t s = 0; s < u.items.size(); ++s) {
-        const std::int16_t it = u.items[s];
+    for (std::size_t s = 0; s < bag.size(); ++s) {
+        const std::int16_t it = bag[s];
         if (it < 0 || used[s]) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item && !second) return "you can carry only one of this item";
+        if (one && it == item && !second) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
     }
     // [U-508] what the courier is bringing counts too: two "only one" items could be ordered on the way ([U-657] the stash and
     // what the courier carries)
-    std::vector<std::int16_t> coming(u.stash.begin(), u.stash.end());
-    for (const Courier& c : couriers)
-        if (c.owner == u.id) coming.insert(coming.end(), c.carry.begin(), c.carry.end());
     for (const std::int16_t it : coming) {
         if (it < 0) continue;
-        if ((d.unique || d.limit == BuyLimit::One) && it == item) return "you can carry only one of this item";
+        if (one && it == item) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
     }
     if (d.mythic) {  // [fin-sections] [U-321] one mythic item per champion (carried, in the stash or on the courier; parts used up do not count)
-        for (std::size_t s = 0; s < u.items.size(); ++s)
-            if (u.items[s] >= 0 && !used[s] && kItems[std::size_t(u.items[s])].mythic) return "you can carry only one mythic item";
+        for (std::size_t s = 0; s < bag.size(); ++s)
+            if (bag[s] >= 0 && !used[s] && kItems[std::size_t(bag[s])].mythic) return "you can carry only one mythic item";
         for (const std::int16_t it : coming)
             if (it >= 0 && kItems[std::size_t(it)].mythic) return "you can carry only one mythic item";
     }
     return {};
 }
 
+std::string World::carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second) const {
+    std::vector<std::int16_t> coming(u.stash.begin(), u.stash.end());
+    for (const Courier& c : couriers)
+        if (c.owner == u.id) coming.insert(coming.end(), c.carry.begin(), c.carry.end());
+    return bag_limit(u.items, coming, item, used, second);
+}
+
+// [U-322] where a bought item goes: boots → the boots slot, special items → the special slot, the rest → slots 1…8
+int buy_slot(const Bag& bag, const ItemDef& d, const std::array<bool, kItemSlots>& used) {
+    const auto open = [&](std::size_t s) { return bag[s] < 0 || used[s]; };
+    if (d.group == ItemGroup::Boots) return open(kBootsSlot) ? kBootsSlot : -1;
+    if (d.group == ItemGroup::Special) {
+        // [sec-vision] [U-688] a trinket replaces another trinket in the special slot (one trinket: the level-9 swap)
+        const std::int16_t cur = bag[kSpecialSlot];
+        if (open(kSpecialSlot) || (d.recharge_ms > 0 && kItems[std::size_t(cur)].recharge_ms > 0 && kItems[std::size_t(cur)].name != d.name)) return kSpecialSlot;
+        if (d.mech != std::uint8_t(Mech::Relics)) return -1;  // ([U-657] the second relic goes into an item slot: Smite carries two)
+    }
+    for (std::size_t s = 1; s <= 8; ++s)
+        if (open(s)) return int(s);
+    return -1;
+}
+
+// [X-100][U-617][U-657][U-745] where `d` may be bought from the places `at` (World::shop_places): the bag, the stash, or nowhere
+int buy_place(const ItemDef& d, std::uint8_t at, std::string_view* why) {
+    const bool secret = d.secret && allows(Mech::SecretShop);  // [U-657] Dota-like: secret shop items only at a secret shop
+    if (secret && !(at & kShopAtSecret)) {
+        if (why) *why = "sold only at a secret shop (a gold circle in the jungle)";
+        return -1;
+    }
+    // ([sec-dota] [U-693] the old side shops: the basic items; [sec-modes] a mode's shop phase, [U-614] forging: anywhere)
+    if (secret || (at & (kShopAtMain | kShopAtDead | kShopAtAnywhere | kShopAtForge)) || (!has_parts(d) && (at & kShopAtSide))) return 0;
+    if (at & kShopAtCourier) return 1;  // [U-478] paid now, the courier brings it
+    if (why) *why = at & kShopAtSecret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop";
+    return -1;
+}
+
+std::uint8_t World::shop_places(const Unit& u) const {
+    std::uint8_t at = 0;
+    if (in_shop(u)) at |= kShopAtMain;
+    if (!u.alive) at |= kShopAtDead;
+    if (u.alive && in_secret_shop(u)) at |= kShopAtSecret;
+    if (u.alive && in_side_shop(u)) at |= kShopAtSide;
+    if (mode_buy_anywhere()) at |= kShopAtAnywhere;
+    if (lol_forge_here(u)) at |= kShopAtForge;
+    else if (u.alive && feature(kFeatCourier)) at |= kShopAtCourier;
+    if (!mode_buy_refused(u).empty()) at |= kShopAtClosed;  // ([sec-modes] shop.buy: buy() says why)
+    return at;
+}
+
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
     const ItemDef& d = kItems[std::size_t(item)];
-    // [U-657] Dota-like: secret shop items only at a secret shop (where nothing else is sold)
-    const bool secret = d.secret && allows(Mech::SecretShop), at_secret = u.alive && in_secret_shop(u);
-    if (secret && !at_secret) return refuse(u, "sold only at a secret shop (a gold circle in the jungle)");
-    if (const std::string_view why = mode_buy_refused(u); !why.empty()) return refuse(u, std::string(why));  // [U-691] [sec-modes] shop.buy
-    const bool side = !secret && !has_parts(d) && u.alive && in_side_shop(u);  // [sec-dota] [U-693] the old side shops: the basic items
-    const bool in_range = secret ? at_secret : in_shop(u) || side || mode_buy_anywhere();  // ([sec-modes] a mode's shop phase)
-    const bool by_courier = !in_range && u.alive && feature(kFeatCourier) && !lol_forge_here(u);  // [U-478] ([U-614] forging: no courier needed)
-    if (!in_range && u.alive && !by_courier && !lol_forge_here(u))
-        return refuse(u, at_secret ? "the secret shop sells only its own items" : "stand inside the shop ring at your shop");  // [X-100][U-617]
+    std::string_view why;
+    const int place = buy_place(d, shop_places(u), &why);  // [U-745] (one rule with the shop window)
+    if (place < 0 && d.secret && allows(Mech::SecretShop)) return refuse(u, std::string(why));  // (the secret items' own reason first)
+    if (const std::string_view mode_why = mode_buy_refused(u); !mode_why.empty()) return refuse(u, std::string(mode_why));  // [U-691] [sec-modes] shop.buy
+    if (place < 0) return refuse(u, std::string(why));
+    const bool by_courier = place == 1;
     if (!item_available(d, cfg.features, cfg.ruleset)) return refuse(u, "this item is switched off in this match / version");  // [U-416][U-478]
     if (d.masterwork) return refuse(u, "a masterwork is only forged, never sold");  // [U-614]
     if (d.level_req && u.level < d.level_req) return refuse(u, std::format("sold from champion level {}", d.level_req));  // [sec-vision] [U-688] level-9 trinkets
@@ -219,50 +264,122 @@ void World::buy(Unit& u, int item) {
         take_ward_stock(u, d, true);
         return;
     }
-    // [sec-vision] [U-688] a trinket replaces the trinket in the special slot (one trinket: the level-9 swap)
-    if (d.group == ItemGroup::Special && d.recharge_ms > 0 && u.items[kSpecialSlot] >= 0 && u.items[kSpecialSlot] != item &&
-        kItems[std::size_t(u.items[kSpecialSlot])].recharge_ms > 0 && !plan.used[kSpecialSlot])
-        put_in_bag(u, kSpecialSlot, -1, 0);
-    // [U-322] where it goes: boots → the boots slot, special items → the special slot, the rest → slots 1…8
-    auto open_slot = [&](std::size_t s) { return u.items[s] < 0 || plan.used[s]; };
-    int free_slot = -1;
-    if (d.group == ItemGroup::Boots) free_slot = open_slot(kBootsSlot) ? kBootsSlot : -1;
-    else if (d.group == ItemGroup::Special && (open_slot(kSpecialSlot) || d.mech != std::uint8_t(Mech::Relics))) free_slot = open_slot(kSpecialSlot) ? kSpecialSlot : -1;
-    // ([U-657] the second relic goes into an item slot: Smite carries two)
-    else
-        for (std::size_t s = 1; s <= 8 && free_slot < 0; ++s)
-            if (open_slot(s)) free_slot = int(s);
-    if (free_slot < 0 && open_slot(kRoleSlot) && lol_role_slot_takes(u, d)) free_slot = kRoleSlot;  // [sec-roles] [U-687] the role quest slot
+    // [U-322][U-745] where it goes (buy_slot: one rule with the shop window); [sec-vision] [U-688] a trinket swaps the trinket there
+    int free_slot = buy_slot(u.items, d, plan.used);
+    if (free_slot < 0 && (u.items[kRoleSlot] < 0 || plan.used[kRoleSlot]) && lol_role_slot_takes(u, d)) free_slot = kRoleSlot;  // [sec-roles] [U-687] the role quest slot
     if (free_slot < 0)
         return refuse(u, d.group == ItemGroup::Boots ? "the boots slot is taken" : d.group == ItemGroup::Special ? "the special slot is taken"
                                                                                   : "inventory full (8 items)");
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
+        if (plan.used[s] || (int(s) == free_slot && u.items[s] >= 0)) put_in_bag(u, int(s), -1, 0);
     put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
+    u.bought_ms[std::size_t(free_slot)] = now_ms;             // [U-745] (the Dota-like full sell-back)
     u.gold -= plan.price;
     take_ward_stock(u, d, true);
     lol_bought(u, free_slot);  // [sec-roles] [U-687] tier 3 boots for a Heart Bender, an enchantment
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
 }
 
-// [U-619] a buy / sell inside the shop range is remembered, so it can be undone (a courier order is not)
+// [U-745] League's "Purchase Components" [S wiki.leagueoflegends.com/en-us/Shop]: the whole item when I can pay for it, else the parts I
+// lack that I can pay for, the dearest first (then left to right), a part's own parts when it is too dear; parts I carry are never bought
+// again. (One order, one undo step: command() runs it in shop_step.)
+void World::buy_parts(Unit& u, int item) {
+    if (item < 0 || item >= int(kItems.size())) return;
+    if (!has_parts(kItems[std::size_t(item)]) || u.gold >= plan_buy(u.items, item).price) return buy(u, item);  // (no parts: buy() says why not)
+    bool tried = false;
+    std::array<bool, kItemSlots> mine{};  // bag places already counted as parts of the item
+    const auto have = [&](int it) {
+        for (std::size_t s = 0; s < u.items.size(); ++s)
+            if (!mine[s] && u.items[s] == it) return mine[s] = true;
+        return false;
+    };
+    const auto lacking = [&](const auto& self, int it) -> void {
+        std::array<int, 3> parts{-1, -1, -1};
+        for (std::size_t k = 0; k < parts.size(); ++k)
+            if (!kItems[std::size_t(it)].from[k].empty()) parts[k] = item_index(kItems[std::size_t(it)].from[k]);
+        std::ranges::stable_sort(parts, std::greater<>{}, [](int p) { return p < 0 ? -1 : kItems[std::size_t(p)].cost; });
+        for (const int p : parts) {
+            if (p < 0 || have(p)) continue;
+            if (const std::int32_t before = u.gold; u.gold >= plan_buy(u.items, p).price) {
+                tried = true;
+                buy(u, p);
+                if (u.gold != before) {
+                    have(p);
+                    continue;
+                }
+            }
+            self(self, p);
+        }
+    };
+    lacking(lacking, item);
+    if (!tried) refuse(u, "not enough gold for any of its parts");  // (a part tried and refused: buy() said why)
+}
+
+// [U-745] the starters (League: Doran's items, the Cull, Dark Seal) and consumables sell for less ([S wiki.leagueoflegends.com Gold]);
+// the Dota-like section: 50 %, the full price for a while after buying (not after using it or dying; [S liquipedia.net/dota2/Item_Selling]);
+// the Smite-like section: 66 % ([S smite.fandom.com/wiki/Items]). A charged item sells for what is left of it ([U-657]).
+std::int32_t World::sell_value(const Unit& u, int slot, std::string_view* why) const {
+    const auto no = [&](std::string_view w) {
+        if (why) *why = w;
+        return -1;
+    };
+    if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return no({});
+    if (!(shop_places(u) & kShopAtSells)) return no("stand inside the shop ring to sell");  // [X-100][U-617] ([sec-dota] any shop of the map)
+    const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return no("this item cannot be sold");  // [sec-roles] [U-687]
+    const std::int64_t worth = d.charges ? std::int64_t(d.cost) * u.item_charges[std::size_t(slot)] / d.charges : d.cost;
+    std::int64_t pct = rule_value(item_starter(d) || d.consumed ? RuleKey::SellStarterPct : RuleKey::SellPct);  // (hundredths of %)
+    if (allowed().any_section(kSecSmite)) pct = rule_value(RuleKey::SmiteSellPct);
+    if (allowed().any_section(kSecDota)) {
+        const std::int64_t at = u.bought_ms[std::size_t(slot)];
+        pct = at > 0 && now_ms - at < std::int64_t(dota_rule(RuleKey::DotaSellFullS)) * 1'000 ? 10'000 : rule_value(RuleKey::DotaSellPct);
+    }
+    return std::int32_t(worth * pct / 10'000);
+}
+
+void World::sell(Unit& u, int slot) {
+    std::string_view why;
+    const std::int32_t gold = sell_value(u, slot, &why);
+    if (gold < 0) {
+        if (!why.empty()) refuse(u, std::string(why));
+        return;
+    }
+    u.gold += gold;
+    put_in_bag(u, slot, -1, 0);
+    recompute_stats(u);
+}
+
+// [U-619] a buy / sell at a shop (or while dead) is remembered, so it can be undone (a courier order and forging are not)
 void World::shop_step(Unit& u, const std::function<void()>& act) {
     const auto before = u.items;
+    const auto charges = u.item_charges;
     const std::int32_t gold = u.gold;
-    const bool here = in_shop(u) && u.alive;
+    const bool here = shop_places(u) & kShopAtSells;
+    if (!u.shop_log.empty() && !shop_log_ok(u)) u.shop_log.clear();  // ([U-745] a stale history goes before the new step)
     act();
-    if (!here || before == u.items) return;
-    u.shop_log.push_back({before, u.items, gold - u.gold});
-    if (u.shop_log.size() > 20) u.shop_log.erase(u.shop_log.begin());
+    if (!here || (before == u.items && charges == u.item_charges)) return;  // ([U-745] more charges of a carried potion: a step too)
+    u.shop_log.push_back({before, u.items, charges, u.item_charges, gold - u.gold});
+    if (u.shop_log.size() > 50) u.shop_log.erase(u.shop_log.begin());
+}
+
+// [U-745] League's undo [S wiki.leagueoflegends.com/en-us/Shop]: free, newest first, until I leave the shop, fight (deal or take damage
+// from an enemy: deal_damage), use an item (use_item), or my bag changes some other way (an item given, used up, transformed, moved)
+bool World::shop_log_ok(const Unit& u) const {
+    return !u.shop_log.empty() && u.shop_log.back().after == u.items && (shop_places(u) & kShopAtSells);
 }
 
 void World::undo_shop(Unit& u) {
-    if (!in_shop(u) || !u.alive || u.shop_log.empty()) return;
+    if (!shop_log_ok(u)) {
+        u.shop_log.clear();
+        return refuse(u, "nothing to undo");
+    }
     const Unit::ShopStep st = u.shop_log.back();
     u.shop_log.pop_back();
-    if (st.after != u.items) return u.shop_log.clear();  // something else changed my items (a used consumable, a courier delivery): the history is stale
-    for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] != st.before[s]) put_in_bag(u, int(s), st.before[s], st.before[s] >= 0 ? kItems[std::size_t(st.before[s])].charges : 0);  // ([U-657] its charges)
+    for (std::size_t s = 0; s < u.items.size(); ++s) {
+        if (u.items[s] != st.before[s]) put_in_bag(u, int(s), st.before[s], st.ch_before[s]);  // ([U-657][U-745] with the charges it had)
+        else if (st.after[s] == st.before[s] && st.ch_after[s] != st.ch_before[s])         // (a stacked buy: what it added goes)
+            u.item_charges[s] = std::uint8_t(std::clamp(int(u.item_charges[s]) - int(st.ch_after[s]) + int(st.ch_before[s]), 0, 255));
+    }
     u.gold += st.gold_cost;
     recompute_stats(u);
 }
@@ -292,6 +409,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
+    u.shop_log.clear(), u.bought_ms[std::size_t(slot)] = 0;  // [U-745] using an item ends the shop's undo (League) and its full sell-back (Dota)
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
@@ -463,6 +581,8 @@ void World::item_stack_stats(Stats& s, const Unit& u) const {
 
 // every tick (living champions): a potion's heal / mana spread over its time, the stacks that come with time (stack_on 3)
 void World::items_step(Unit& u) {
+    // [U-745] the shop's undo ends when I leave the shop or my bag changed some other way (League)
+    if (!u.shop_log.empty() && !shop_log_ok(u)) u.shop_log.clear();
     const auto spread = [&](std::int32_t& left, std::int64_t until) {  // this tick's part of what is still to come until then
         const std::int64_t dt = 1'000 / std::max<std::int64_t>(1, cfg.tick_hz), rest = std::max<std::int64_t>(dt, until - now_ms);
         const std::int32_t part = std::int32_t(std::min<std::int64_t>(left, std::int64_t(left) * dt / rest));
@@ -492,6 +612,7 @@ void World::items_step(Unit& u) {
 // died: a potion's heal / mana ends, the stacks of stack_reset items are lost
 void World::items_on_death(Unit& dead) {
     dead.pot_left = dead.pot_res_left = 0;
+    dead.bought_ms.fill(0);  // [U-745] (the Dota-like full sell-back ends with a death)
     for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
         if (dead.items[sl] >= 0 && kItems[std::size_t(dead.items[sl])].stack_reset) dead.item_stack[sl].n = 0;
 }

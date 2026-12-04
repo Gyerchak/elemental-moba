@@ -9,6 +9,7 @@
 #include "core/modifiers.hpp"
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/world.hpp"  // [U-745] buy_slot
 
 namespace em {
 
@@ -47,22 +48,6 @@ const SkillDef* skill_in(const NetClient& net, const ChampionDef& d, int slot) {
 
 bool carries(const Bag& bag, int item) {
     return std::ranges::find(bag, std::int16_t(item)) != bag.end();
-}
-
-// [U-323] what to buy now for `item`: the item itself if I can pay the rest after my parts, else the
-// first affordable missing part (recursively, build paths [U-261]). −1 = nothing affordable.
-int next_purchase(const Bag& bag, std::array<bool, kItemSlots>& claimed, int item, int gold, bool top) {
-    if (!top) {  // a part I already carry is done
-        for (std::size_t s = 0; s < bag.size(); ++s)
-            if (!claimed[s] && bag[s] == item) return claimed[s] = true, -1;
-    }
-    if (plan_buy(bag, item).price <= gold) return item;
-    for (std::string_view part : kItems[std::size_t(item)].from) {
-        if (part.empty() || item_index(part) < 0) continue;
-        const int r = next_purchase(bag, claimed, item_index(part), gold, false);
-        if (r >= 0) return r;
-    }
-    return -1;
 }
 
 }  // namespace
@@ -117,19 +102,9 @@ void run_auto_play(NetClient& net, const Settings& set, double now_s, const Save
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
         while (step < setup->build.size() && (setup->build[step].item < 0 || carries(bag, setup->build[step].item))) ++step;
         if (step >= setup->build.size()) return;
-        const int target = setup->build[step].item;
-        std::array<bool, kItemSlots> claimed{};
-        const int buy = next_purchase(bag, claimed, target, me.gold, true);
+        const int buy = next_buy(bag, me.gold, setup->build[step].item);  // [U-745] (core/items.hpp: the bots' rule)
         if (buy < 0) return;
-        const ItemDef& d = kItems[std::size_t(buy)];
-        const BuyPlan plan = plan_buy(bag, buy);
-        auto open = [&](std::size_t s) { return bag[s] < 0 || plan.used[s]; };  // the same slot rules as World::buy [U-322]
-        bool room = false;
-        if (d.group == ItemGroup::Boots) room = open(kBootsSlot);
-        else if (d.group == ItemGroup::Special) room = open(kSpecialSlot);
-        else
-            for (std::size_t s = 1; s <= 8 && !room; ++s) room = open(s);
-        if (!room) return;
+        if (buy_slot(bag, kItems[std::size_t(buy)], plan_buy(bag, buy).used) < 0) return;  // [U-745] the same slot rules as World::buy
         net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(buy)});
         last_buy = now_s;
     }

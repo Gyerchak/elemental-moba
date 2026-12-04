@@ -969,6 +969,11 @@ void Server::send_snapshot(Player& p) {
         m.heal_amp = me->stats.heal_amp;  // [U-481]
         m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
         m.pm_dealt = me->stats.post_mit_dealt, m.pm_taken = me->stats.post_mit_taken, m.pm_block = me->stats.post_mit_block;  // [U-764]
+        m.shop_at = W.shop_places(*me);  // [U-745] the shop window asks the sim's own rules
+        for (int i = 0; i < kItemSlots; ++i) m.sell_gold[i] = W.sell_value(*me, i);
+        const bool undo = W.shop_log_ok(*me);
+        m.undo_n = std::uint8_t(undo ? std::min<std::size_t>(me->shop_log.size(), 255) : 0);
+        m.undo_gold = undo ? me->shop_log.back().gold_cost : 0;
         {  // [sec-roles] [U-687] League: position, trial, jungle, support quest, the role quest slot
             m.position = me->position, m.trial_done = me->trial_done, m.treats = me->treats, m.stored = me->stored, m.smite_stage = me->smite_stage;
             m.pet = me->pet, m.riches = me->riches, m.role_slot = W.lol_role_slot_takes(*me, ItemDef{}) || W.lol_role_slot_takes(*me, ItemDef{.group = ItemGroup::Special});

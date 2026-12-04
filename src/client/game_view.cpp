@@ -114,7 +114,7 @@ void GameView::reset() {
     show_shop_ = show_score_ = chat_open_ = false;
     shop_opened_ = false;
     if (std::getenv("EM_OPEN_SHOP")) show_shop_ = true;  // [U-619] (a test: the shop open from the start)
-    if (const char* it = std::getenv("EM_SHOP_ITEM")) shop_.selected = item_index(it);  // [U-626] (a test: that item's tooltip in the shop)
+    if (const char* it = std::getenv("EM_SHOP_ITEM")) shop_.selected = shop_.tree_root = item_index(it);  // [U-626] (a test: that item's tooltip in the shop)
     if (const char* tc = std::getenv("EM_CAST"))  // [U-639] (a test: casts at set times)
         for (std::string_view rest = tc; !rest.empty();) {
             const std::string one(rest.substr(0, rest.find(',') == std::string_view::npos ? rest.size() : rest.find(',')));
@@ -443,7 +443,7 @@ void GameView::update_controls(NetClient& net, double now_s) {
     if (!ui_) return;
     const bool* ks = SDL_GetKeyboardState(nullptr);
     const float wx = view_.wx(ui_->mx), wy = view_.wy(ui_->my);
-    auto held = [&](int slot) { return slot >= 1 && slot <= 8 && ks[set_.keys[std::size_t(Action(slot - 1))]] && !chat_open_; };
+    auto held = [&](int slot) { return slot >= 1 && slot <= 8 && ks[set_.keys[std::size_t(Action(slot - 1))]] && !wants_text(); };  // ([U-745] typing: no key is held)
     if (drawing_slot_ >= 0) {
         if (held(drawing_slot_)) {
             const auto [lx, ly] = draw_path_.back();
@@ -649,6 +649,11 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         const bool alt = (e.key.mod & SDL_KMOD_ALT) != 0;
         const SDL_Scancode sc = e.key.scancode;
         const auto key = [&](Action a) { return sc == set_.keys[std::size_t(a)]; };  // [U-571] every one of these keys is set in Options
+        if (show_shop_ && ctrl && (sc == SDL_SCANCODE_TAB || sc == SDL_SCANCODE_L)) {  // [U-745] League: Ctrl+Tab the shop's tabs, Ctrl+L its search
+            if (sc == SDL_SCANCODE_TAB) shop_.recommended_on = !shop_.recommended_on && !shop_.recommended.empty();
+            else shop_.focus_search = true;
+            return;
+        }
         const bool tools = net.practice || net.practice_tools;
         if (net.spectator || tools) {  // [U-549] the director
             if (key(Action::Director)) return void(dir_.open = !dir_.open);
@@ -1221,7 +1226,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     // [U-251] holding Space (or both mouse buttons) keeps the camera on me
     const bool* held = SDL_GetKeyboardState(nullptr);
-    const bool space_held = held[set_.keys[std::size_t(Action::CenterSelf)]] && !(SDL_GetModState() & SDL_KMOD_CTRL) && !chat_open_;
+    const bool space_held = held[set_.keys[std::size_t(Action::CenterSelf)]] && !(SDL_GetModState() & SDL_KMOD_CTRL) && !wants_text();
     const SDL_MouseButtonFlags mb = SDL_GetMouseState(nullptr, nullptr);
     const bool both_held = set_.both_buttons_center && (mb & SDL_BUTTON_LMASK) && (mb & SDL_BUTTON_RMASK);
     if (SDL_getenv("EM_DIRECTOR")) dir_.open = true;  // (to check it without a person)
@@ -1375,7 +1380,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         voice_.poll(now_s);
         if (voice_.running()) {
             const bool* kb = SDL_GetKeyboardState(nullptr);
-            const bool k_near = !chat_open_ && kb[set_.keys[std::size_t(Action::PushToTalk)]], k_radio = !chat_open_ && kb[set_.keys[std::size_t(Action::TeamRadio)]];
+            const bool k_near = !wants_text() && kb[set_.keys[std::size_t(Action::PushToTalk)]], k_radio = !wants_text() && kb[set_.keys[std::size_t(Action::TeamRadio)]];
             const bool by_face = set_.voice_mic == 3 && face_.mouth_moving();
             const bool near_ok = net.voice_allows & 2, all_ok = net.voice_allows & 4;
             const int ch = k_radio ? 1 : near_ok ? 0 : all_ok ? 2 : 1;
@@ -1499,7 +1504,7 @@ void GameView::draw_indicator(NetClient& net) {
     // [U-289] my autoattack range like LoL: hold ` ; Ctrl + ` keeps it on. Edge-to-edge range → from my body's edge.
     {
         const bool* ks = SDL_GetKeyboardState(nullptr);
-        const bool held = ks[set_.keys[std::size_t(Action::AttackRange)]] && !(SDL_GetModState() & SDL_KMOD_CTRL) && !chat_open_;
+        const bool held = ks[set_.keys[std::size_t(Action::AttackRange)]] && !(SDL_GetModState() & SDL_KMOD_CTRL) && !wants_text();
         if ((held || set_.show_attack_range) && net.have_snapshot) {
             const bool water_user = [&] {
                 const auto it = net.roster.find(net.my_unit);
@@ -2009,6 +2014,12 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (shop_drag_) shop_x_ = ui.mx - shop_dx_, shop_y_ = ui.my - shop_dy_;
         if (hover(ui, shop_x_, bar_y, sw, 24)) mouse_on_hud_ = true;
     }
+    if (show_shop_ != shop_was_open_) {  // [U-745] League: the search is empty each time the shop opens; closed, it gives the keys back
+        if (show_shop_) shop_.search.clear();
+        else if (ui.focus == ItemBrowser::kSearchId) ui.focus = -1;
+        shop_was_open_ = show_shop_;
+    }
+    if (show_shop_ && chat_open_ && ui.focus == ItemBrowser::kSearchId) ui.focus = -1;  // (the chat has the keys)
     if (show_shop_) {
         const float sw = std::min(W - 80, 1100.f), sh = std::min(H - 260, 620.f);
         Bag bag{};
@@ -2016,24 +2027,30 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         shop_.bag = &bag;
         shop_.classic = classic_rules(net.ruleset);  // [U-416]
         shop_.features = net.features;               // [U-478]
+        shop_.ruleset = net.ruleset;                 // [U-745]
         {  // [U-619] "Recommended": the build of my chosen setup if it has one, else what my champion's class buys
             const ChampionDef* champ = nullptr;
             const SavedSetup* st = my_setup(net, set_, champ, &match_setup, match_setup_champ);
-            if (!shop_opened_) shop_opened_ = true, shop_.recommended_on = true;
+            if (!shop_opened_) {  // [U-745] League: Recommended first; on All items my own class is the filter
+                shop_opened_ = true, shop_.recommended_on = !std::getenv("EM_SHOP_ALL");  // (a test: EM_SHOP_ALL=1 opens on All items)
+                if (champ) shop_.role = int(champ->role);
+            }
             shop_.recommended.clear();
-            if (st && !st->build.empty()) {
+            shop_.recommended_build = st && !st->build.empty();
+            if (shop_.recommended_build) {
                 for (const BuildStep& b : st->build) shop_.recommended.push_back(b.item);
                 shop_.recommended_why = trf("Your build: {}", st->name);
             } else if (champ) {
-                shop_.recommended = recommended_items(int(champ->role), net.features, shop_.classic);
+                shop_.recommended = recommended_items(int(champ->role), net.features, shop_.classic, net.ruleset);
                 shop_.recommended_why = trf("For the class: {}", tr(role_name(champ->role)));
             }
         }
-        shop_.in_range = me.can_shop;
-        const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, me.can_shop ? tr("Buy") : tr("Stand in the shop ring to buy"),
-                                      [&](int it2) { return me.can_shop && me.gold >= dota_item_price(kItems[std::size_t(it2)], plan_buy(bag, it2).price); }, me.gold);  // ([U-695])
+        // [U-745] the sim's own answers: where I may shop, what selling pays, the undo, my stash, charges, level, the role quest slot
+        shop_.shop_at = me.shop_at, shop_.sell_gold = me.sell_gold, shop_.undo_n = me.undo_n, shop_.undo_gold = me.undo_gold;
+        shop_.stash = me.stash, shop_.charges = me.item_charges, shop_.level = me.level, shop_.role_slot = me.role_slot;
+        const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, {}, nullptr, me.gold);
         shop_.bag = nullptr;
-        if (bought >= 0) net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(bought)});
+        if (bought >= 0) net.send_cmd({.kind = shop_.buy_parts ? CmdKind::BuyParts : CmdKind::Buy, .item = std::int16_t(bought)});  // [U-745]
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]
         if (shop_.undo) net.send_cmd({.kind = CmdKind::UndoShop});
         if (hover(ui, shop_x_, shop_y_, sw, sh)) mouse_on_hud_ = true;

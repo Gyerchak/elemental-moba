@@ -540,7 +540,7 @@ int World::bag_slot(const Bag& bag, const ItemDef& d) {
 
 void World::put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges) {
     const std::size_t s = std::size_t(slot);
-    u.items[s] = item, u.item_charges[s] = charges, u.item_state[s] = 0, u.item_impact[s] = 0;
+    u.items[s] = item, u.item_charges[s] = charges, u.item_state[s] = 0, u.item_impact[s] = 0, u.bought_ms[s] = 0;  // ([U-745] buy() sets it)
 }
 
 bool World::stack_charges(Unit& u, int item) {

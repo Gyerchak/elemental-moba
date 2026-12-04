@@ -427,6 +427,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
     if (const Element el = base_element(sub); el != Element::None) dst.elem_hit_ms[std::size_t(el)] = now_ms;  // [U-740]
+    if (src && src->team != dst.team) dst.shop_log.clear(), src->shop_log.clear();  // [U-745] combat ends the shop's undo (League)
     if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;

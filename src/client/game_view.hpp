@@ -58,7 +58,8 @@ public:
     std::int64_t replay_total_ms = 0;
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
-    [[nodiscard]] bool wants_text() const { return chat_open_; }
+    // [U-745] I type now (the chat, or a text field of the match: the shop's search): keys type, they do not cast or move
+    [[nodiscard]] bool wants_text() const { return chat_open_ || (ui_ && ui_->focus >= 0); }
     [[nodiscard]] CursorLook cursor_look(const NetClient& net) const;  // [U-727] what a click on the world would do now
     // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
     SavedSetup match_setup;
@@ -286,6 +287,7 @@ private:
     struct MiniRect { float x, y, s; };  // [U-646]
     [[nodiscard]] MiniRect mini_rect() const;
     bool shop_opened_ = false;  // [U-619] (the shop opens on "Recommended" the first time)
+    bool shop_was_open_ = false;  // [U-745] (opening it again empties the search)
     bool show_shop_ = false, show_score_ = false, chat_open_ = false;
     std::string chat_text_;
     float click_x_ = 0, click_y_ = 0;

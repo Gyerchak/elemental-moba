@@ -332,12 +332,14 @@ int App::run() {
         else status_ = err;
     }
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
+    bool menu_was = false;
     while (!quit_) {
         if (open_maker_) run_maker();  // [U-529]
         ui_.clicked = ui_.rclicked = ui_.backspace = ui_.enter = false;
         ui_.wheel = 0;
         ui_.typed.clear();
         ui_.copy = false;
+        if (ingame_menu_ != menu_was) ui_.focus = -1, menu_was = ingame_menu_;  // [U-745] (a field of the in-game menu keeps no keys in the match)
         // [U-654] (a test without a person: EM_KEYS="<s>:<key>[@x,y];…" presses each key that many seconds into the match, the
         // mouse moved to x,y (window pixels) first; key = an SDL key name after "Ctrl+" / "Shift+" if wanted, or "click" / "rclick")
         if (const char* keys = SDL_getenv("EM_KEYS"); keys && screen_ == Screen::Game && match_start_s_ >= 0) {
@@ -355,6 +357,10 @@ int App::run() {
                     SDL_PushEvent(&ev);
                 }
                 std::string_view k = name;
+                if (k.starts_with("text:")) {  // [U-745] (typed letters, as a keyboard's text: "text:boots")
+                    ui_.typed += k.substr(5);
+                    continue;
+                }
                 // [U-333] "hold:<key or click>" only presses it, "release:<…>" only lets it go, "move" only moves the mouse; Ctrl+ / Shift+
                 // in front: that key really goes down before it and up after it (key events, like a keyboard; no faked modifier state)
                 const bool only_down = k.starts_with("hold:"), only_up = k.starts_with("release:");
@@ -391,7 +397,11 @@ int App::run() {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (ren_) SDL_ConvertEventToRenderCoordinates(ren_, &e);  // [U-389] mouse in render pixels (HiDPI / scaled screens)
-            if (view_ && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) view_->note_key(e.key.scancode, e.key.down);  // [U-333]
+            const bool game_input = screen_ == Screen::Game && !ingame_menu_;
+            // [U-745] a text field of the match has the keys (the shop's search; it was dead: every key went to the game, letters cast
+            // skills): they type into it, nothing else
+            const bool ui_typing = game_input && ui_.focus >= 0 && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_TEXT_INPUT);
+            if (view_ && !ui_typing && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) view_->note_key(e.key.scancode, e.key.down);  // [U-333]
             if (view_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) view_->note_key(SDL_SCANCODE_UNKNOWN, false);
             if (e.type == SDL_EVENT_MOUSE_WHEEL) ui_.wheel += e.wheel.y;  // scroll lists [U-250]
             if (e.type == SDL_EVENT_QUIT) quit_ = true;
@@ -417,8 +427,7 @@ int App::run() {
                 set_.save();
                 continue;
             }
-            const bool game_input = screen_ == Screen::Game && !ingame_menu_;
-            if (game_input) {
+            if (game_input && !ui_typing) {
                 view_->handle_event(e, net_);
                 continue;
             }
@@ -436,7 +445,8 @@ int App::run() {
                 if (e.key.key == SDLK_BACKSPACE) ui_.backspace = true;
                 if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) ui_.enter = true;
                 if (e.key.key == SDLK_ESCAPE) {
-                    if (ingame_menu_) ingame_menu_ = false;  // back into the match
+                    if (ui_typing) ui_.focus = -1;  // [U-745] (the field lets go; the next Esc closes the shop)
+                    else if (ingame_menu_) ingame_menu_ = false;  // back into the match
                     else if (screen_ != Screen::Menu && screen_ != Screen::ChampSelect && screen_ != Screen::Game) go(back_);
                 }
             }

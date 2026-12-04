@@ -1046,7 +1046,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (u.kind != UnitKind::Champion) return;
     // [U-695] guarded at its respawn (dota_economy.cpp): an order that acts ends the guard
     if (u.respawn_guard && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::Buy && c.kind != CmdKind::Sell &&
-        c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SetCompanion)
+        c.kind != CmdKind::BuyParts && c.kind != CmdKind::UndoShop && c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SetCompanion)  // ([U-745] shopping)
         u.respawn_guard = false, u.st.remove(StatusKind::Invulnerable);
     if (u.carried_by && obj_steer(u, c)) return;  // [U-689] [sec-epic] riding the Spirit Charger: moves steer her
     // [U-407] on the companion's back: only talking / pinging / emotes / settings; nothing cancels the ride
@@ -1056,6 +1056,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     // [X-24] the server validates everything; bad input is ignored
     switch (c.kind) {
         case CmdKind::Buy: shop_step(u, [&] { buy(u, c.item); }); return;
+        case CmdKind::BuyParts: shop_step(u, [&] { buy_parts(u, c.item); }); return;  // [U-745]
         case CmdKind::UndoShop: undo_shop(u); return;  // [U-619]
         case CmdKind::UpgradeSkill: upgrade_skill(u, c.slot); return;  // [U-614]
         case CmdKind::Buyback: dota_buyback(u); return;  // [U-478]
@@ -1066,18 +1067,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::MoveItem: move_item(u, c.slot, c.x); return;           // (dota_economy.cpp)
         case CmdKind::NeutralPick: neutral_pick(u, c.slot); return;
         case CmdKind::ModeAct: mode_cmd(u, c); return;  // [U-691] [sec-modes] charms, forges, pups, brawlers, gates, cannons
-        case CmdKind::Sell:
-            if (c.slot < kItemSlots && u.items[c.slot] >= 0 && (in_shop(u) || !u.alive))
-                shop_step(u, [&] {
-                    const ItemDef& d = kItems[std::size_t(u.items[c.slot])];
-                    if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return refuse(u, "this item cannot be sold");  // [sec-roles] [U-687]
-                    // [U-657] a charged item sells for what is left of it
-                    const std::int32_t worth = d.charges ? d.cost * u.item_charges[c.slot] / d.charges : d.cost;
-                    u.gold += worth * 70 / 100;
-                    put_in_bag(u, c.slot, -1, 0);
-                    recompute_stats(u);
-                });
-            return;
+        case CmdKind::Sell: shop_step(u, [&] { sell(u, c.slot); }); return;  // [U-619][U-745] (economy.cpp: what it pays by the item set)
         case CmdKind::LevelUp:
             if (c.slot == 254) return dota_attribute_bonus(u);  // [sec-dota] [U-693] slot 254: the old Attribute Bonus
             level_up(u, Slot(std::min<int>(c.slot, int(Slot::Count) - 1)));

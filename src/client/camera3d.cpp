@@ -113,7 +113,7 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
         }
     }
     const bool* ks = SDL_GetKeyboardState(nullptr);
-    const bool acting = !chat_open_ && !net.spectator && net.state == NetClient::State::Match;
+    const bool acting = !wants_text() && !net.spectator && net.state == NetClient::State::Match;  // ([U-745] not while typing)
     voice_keys_.step(set_.voice_keys_on, set_.voice_keys_device, set_.voice_keys_gate, set_.voice_keys_cal);  // [U-705] (nothing opens when it is off)
     for (const VoiceSound snd : voice_keys_.rec.take()) {
         voice_keys_.said = int(snd), voice_keys_.said_at = now_s;
@@ -123,7 +123,7 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     const FaceTrack::Pads face = face_.step(set_, now_s);  // [U-551] the face holds the same arrows (nothing here when it is off)
     for (const FaceTrack::Press& p : face_.take_presses())  // [U-567] fingers fold = keys; [U-704] gestures; [U-568] bending moves
         if (acting) control_do(net, p.todo, p.ctrl, p.dx, p.dy);
-    if (!chat_open_ && !net.spectator && (set_.arrow_move || set_.camera_mode >= 1 || set_.face_on)) {
+    if (!wants_text() && !net.spectator && (set_.arrow_move || set_.camera_mode >= 1 || set_.face_on)) {
         const bool keys = set_.arrow_move || set_.camera_mode >= 1;
         // [U-704] an open mouth = S: the champion stops and the face's arrows wait until it closes. (It went in as "S held", and S + a side
         // TURNS the look: speaking with the head turned walked in circles.)
