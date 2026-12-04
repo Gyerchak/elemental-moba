@@ -114,6 +114,8 @@ Elemental-Moba and the 3v3 preset. Its fields: name | version | map | packs | mo
 A pack can bring whole champions: own-champion files ([champion-file.md](champion-file.md)) in `champions_data/<id>.champ`, with
 their pictures, models and sounds in the usual folders of the same pack (`champions/<id>/base/`, `models3d/<id>.glb`,
 `sounds/champions/<id>/`, `icons/skills/`). Example: `resourcepacks/avatar_legends/` (the Avatar Legends pack).
+[U-734] Saved skills (`skills_data/<name>.skill`, the champion maker's format: [champion-file.md](champion-file.md) §0b) may be named by
+its champions (`w = Spark Bolt`); the server sends those champions with the skill's lines written out.
 
 - They play **only while the pack is one of the lobby's packs** (the lobby's step 3, or the server's `packs = …`). With the pack off
   nothing of them is there: the roster, the numbers and every match are exactly as without the pack.

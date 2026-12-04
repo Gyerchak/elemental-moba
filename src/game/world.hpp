@@ -647,6 +647,7 @@ struct Unit {
     std::int64_t summon_next_ms = 0;        // … a striker's next slam
     std::uint32_t summon_on = 0;            // … a trap rushing at this unit
     std::uint8_t evolved = 0;               // bit per key (Slot) that evolved (ChampionDef evolved)
+    std::uint8_t evolved2 = 0, evolved3 = 0;  // [U-734] … and evolved again (ChampionDef evolved_more)
     std::int16_t pickups = 0;               // my map pickups taken (SkillDef pickup_ms, ScaleBy::Pickups)
     std::int64_t pickup_next_ms = 0;        // the next one appears then
     // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
@@ -1024,6 +1025,7 @@ struct HitEvent {
     std::int64_t ms = 0;
     std::uint8_t is_auto = 0, sub = 0;
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
+    std::uint8_t popup = 0;  // [U-734] the look of its number (SkillDef popup; NetHit pad's high byte)
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)
@@ -1378,6 +1380,7 @@ public:
     std::vector<FeedLine> feed;            // kill feed / events
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
     std::uint8_t hit_flags_ = 0;             // flags for the next HitEvent (set around deal_damage)
+    std::uint8_t hit_popup_ = 0;             // [U-734] … and the look of its number
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
     std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
@@ -1621,6 +1624,7 @@ public:
     [[nodiscard]] int side_of(const Unit& t, const Unit& from) const;  // the side of t (0 north, 1 east, 2 south, 3 west) from stands on
     void step_evolution(Unit& u);                              // a key evolves (ChampionDef evolved)
     [[nodiscard]] const SkillDef* own_skill(const Unit& u, std::size_t slot) const;  // [final-sim] a key's own skill: evolved, aspects (kit.cpp)
+    [[nodiscard]] int evolve_step(const Unit& u, std::size_t slot) const;              // [U-734] 0 not evolved, 1 evolved, 2 / 3 evolved again
     void effect_ended(const Effect& e);                        // a projectile ended: it splits, bounces on
     bool pop_my_skill(Unit& u, const SkillDef& d);             // pop_recast: my waiting blasts go off, my projectiles split (true: any)
     void throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist);  // CondDo::Throw
@@ -1973,6 +1977,16 @@ public:
     std::vector<MixHit> mix_hits_;                   // skill hits of the last kMixWindowMs (same target)
     struct MixOut { std::uint32_t owner = 0; const SkillDef* def = nullptr; std::uint8_t slot = 1; std::int32_t x = 0, y = 0; Dir dir; };
     std::vector<MixOut> mix_outs_;
+    // [U-734] skills made of parts (casting.cpp): each part waits for its time after the cast of its key's skill (ChampionDef parts)
+    struct PartCast {
+        std::uint32_t owner = 0, target = 0;
+        std::uint8_t part = 0, slot = 0;
+        std::int64_t at_ms = 0;
+        std::int32_t x = 0, y = 0, from_x = 0, from_y = 0;  // the aimed point; where the caster stood
+    };
+    std::vector<PartCast> part_casts_;
+    void queue_parts(Unit& u, Slot s);  // finish_cast: the parts of the skill on this key wait for their time
+    void cast_parts();                  // each tick (after the effects): the parts whose time came
     std::uint32_t next_mix_ = 1;
     bool cast_at_ = false;                           // cast_skill from (cast_at_x_, cast_at_y_), not from the caster
     std::int32_t cast_at_x_ = 0, cast_at_y_ = 0;

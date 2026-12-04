@@ -17,6 +17,14 @@ std::string apply_skill_lines(const std::string& lines, ChampionDef& c);
 // [U-602][U-607] a condition row / the scaling as the .champ writes them (w.if1 = …, w.scale = …); "" = none
 [[nodiscard]] std::string cond_row_text(const SkillDef::Cond& c);
 [[nodiscard]] std::string scale_text(const SkillDef& d);
+// [U-734] own champion files: custom_champions/ (by hand, the practice tool) and custom_makers/champions/ (the champion maker) are one
+// list; a file name in both folders: custom_champions/ counts (docs/champion-file.md 0b)
+inline constexpr std::string_view kChampionDirs[] = {"custom_champions", "custom_makers/champions"};
+[[nodiscard]] std::string champion_file_path(std::string_view file);  // where that own champion file is ("": in neither folder)
+// [U-734] saved skills (custom_makers/skills/*.skill, resourcepacks/<pack>/skills_data/*.skill): a champion line naming one (w = Spark
+// Bolt, when no skill of the game has that name) becomes that skill's own lines; parse_champion_text does it first
+[[nodiscard]] std::string expand_saved_skills(const std::string& text);
+void reload_saved_skills();  // read the skill files again (the champion maker saved one)
 // [avl-b5] [U-719] the champion of a condition `ally <name>` that is not built in (value −1 − i: found by this name in the match); "" = none
 [[nodiscard]] std::string_view late_ally_name(std::int32_t value);
 

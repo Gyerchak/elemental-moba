@@ -317,6 +317,10 @@ NetFx net_fx(const World& W, const Effect& e) {
             const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
             for (std::uint8_t q = 0; q < 9; ++q)
                 if (list[q] == e.def || (list[q]->name == e.def->name && !e.def->name.empty())) n.vchamp = std::int16_t(ow->champ), n.vslot = q;
+            for (std::uint8_t q = 0; q < cd.parts.size(); ++q)  // [U-734] a skill's part: vslot 10 … 13
+                if (&cd.parts[q] == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(10 + q);
+            for (std::uint8_t q = 0; q < cd.evolved.size() + cd.evolved_more.size(); ++q)  // [U-734] an evolution: vslot 14 … 17, then 18 … 25
+                if ((q < 4 ? &cd.evolved[q] : &cd.evolved_more[q - 4u]) == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(14 + q);
         }
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
@@ -545,7 +549,7 @@ void Server::send_snapshot(Player& p) {
         if (h.ms <= p.hits_sent_ms) continue;
         const Unit* d = W.find(h.dst);
         if (h.src != p.unit && h.dst != p.unit && (!d || !W.visible_to(team, *d))) continue;
-        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags), h.ms});
+        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags | h.popup << 8), h.ms});  // ([U-734] the high byte: its look)
     }
     p.hits_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(hs.size(), 400)));
@@ -904,7 +908,7 @@ void Server::send_snapshot(Player& p) {
         const SkillDef* on = me->skill[std::size_t(i)];
         // [final-net2] my evolved skill with my aspects on it is a kept copy that skill_ref finds by its name only (an evolved skill named
         // like the key's own one went as that one): the evolved skill itself goes, the client puts my aspects on it again (GameView::skill_of)
-        if (((me->evolved >> i) & 1) && me->champ >= 0 && i >= int(Slot::Q) && i <= int(Slot::R) && on && on == W.own_skill(*me, std::size_t(i)))
+        if (W.evolve_step(*me, std::size_t(i)) == 1 && on && on == W.own_skill(*me, std::size_t(i)))  // ([U-734] a later evolution goes as it is)
             on = &champions()[std::size_t(me->champ)].evolved[std::size_t(i - int(Slot::Q))];
         m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ||  // ([fin-sections] a scepter's skill too)
                                          ((me->evolved >> i) & 1)  // ([fin-kits] evolved)

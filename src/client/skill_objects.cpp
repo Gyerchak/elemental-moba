@@ -10,8 +10,12 @@ using namespace gfx;
 
 // the skill an effect belongs to (only champions' own skills: the effect carries its champion and slot), else nullptr
 const SkillDef* GameView::fx_def(const net::NetFx& f) const {
-    if (f.vchamp < 0 || std::size_t(f.vchamp) >= champions().size() || f.vslot > 8) return nullptr;  // ([U-684] vslot 9 = an autoattack)
+    if (f.vchamp < 0 || std::size_t(f.vchamp) >= champions().size()) return nullptr;
     const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
+    if (f.vslot >= 10 && f.vslot < 10 + cd.parts.size()) return &cd.parts[f.vslot - 10u];  // [U-734] a skill's part
+    if (f.vslot >= 14 && f.vslot < 18) return &cd.evolved[f.vslot - 14u];                  // [U-734] an evolution
+    if (f.vslot >= 18 && f.vslot < 18 + cd.evolved_more.size()) return &cd.evolved_more[f.vslot - 18u];
+    if (f.vslot > 8) return nullptr;  // ([U-684] vslot 9 = an autoattack)
     const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
     return list[std::min<int>(f.vslot, 8)];
 }

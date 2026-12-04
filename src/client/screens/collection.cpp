@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <utility>
 
 #include "client/app.hpp"
 #include "game/match/maps.hpp"
@@ -155,15 +156,18 @@ void App::champion_info() {
     }
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
     const float col2 = W / 2 + 40;
+    // [U-743] its 3D model stays at the top of the second column (the text of that column scrolls under it, cut off)
+    const float mx0 = col2, my0 = 56, mw = W - col2 - 16, mh = std::clamp(H * 0.42f, 220.f, 440.f);
+    const bool on_model = ui_.mx >= mx0 && ui_.mx <= mx0 + mw && ui_.my >= my0 && ui_.my <= my0 + mh;
     // [fin-ui] the text of the champion scrolls (wheel) when it is longer than the window; a line longer than its column wraps (it ran into the
     // other column and off the screen). The scroll is clamped before the layout, to the height of the last frame.
-    if (ui_.mx > 232 && ui_.my > 52) info_text_scroll_ -= ui_.wheel * 60;
+    if (ui_.mx > 232 && ui_.my > 52 && !on_model) info_text_scroll_ -= ui_.wheel * 60;
     info_text_scroll_ = std::clamp(info_text_scroll_, 0.f, info_text_max_);
     const float sc = info_text_scroll_;
     const SDL_Rect info_clip{232, 52, int(W - 232), int(H - 52)};
     SDL_SetRenderClipRect(ren_, &info_clip);
     view_->draw_icon(info_champ_, 240, 56 - sc, 72, false);
-    text(ren_, 324, 60 - sc, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), W - 334, 2), hex(c.colour), 2);
+    text(ren_, 324, 60 - sc, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), col2 - 334, 2), hex(c.colour), 2);
     float y = 92 - sc;
     for (const std::string& l : champion_lines(c))
         for (const std::string& part : wrap_lines(l, col2 - 324 - 14)) text(ren_, 324, y, part, {225, 225, 235}), y += 13;
@@ -199,11 +203,32 @@ void App::champion_info() {
         if (out && !out->desc.empty()) text(ren_, 240, y, fit_text("    " + tr(out->desc), col2 - 260), {200, 215, 225}), y += 13;
     }
     y += 6;
+    {  // [U-743] the model: a drag turns it to any side and up / down within limits, the wheel zooms, the numbers glide to a side
+        const SDL_Rect box{int(mx0), int(my0), int(mw), int(mh)};
+        SDL_SetRenderClipRect(ren_, &box);
+        fill_rect(ren_, mx0, my0, mw, mh, {24, 28, 36, 255});
+        info_orbit_.input(ui_, on_model && ui_.my < my0 + mh - 36);
+        const double was = std::exchange(info_orbit_t_, now_s_);
+        info_orbit_.step(was > 0 ? now_s_ - was : 0.0);
+        const float turn = 1.5707963f - info_orbit_.yaw;  // (facing the camera = 0: r3d::yaw_to)
+        view_->draw_lobby_model(info_champ_, "", mx0 + mw / 2, my0 + mh - 52, mh / 3.2f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
+        text_fit(ren_, mx0 + 8, my0 + 8, tr("Drag = turn it, up / down = the angle, wheel = zoom"), mw - 16, {150, 150, 170});
+        const float by = my0 + mh - 32;
+        text(ren_, mx0 + 8, by + 8, tr("Direction"), {230, 230, 235});
+        for (int i = 0; i < 8; ++i)
+            if (button(ren_, ui_, mx0 + 90 + float(i) * 34, by, 30, 26, std::to_string(i), info_orbit_.nearest(8) == i)) info_orbit_.preset(float(i) * 0.78539816f, info_orbit_.pitch_goal);
+        const bool above = info_orbit_.pitch_goal > 1.4f;
+        if (button(ren_, ui_, mx0 + 90 + 8 * 34 + 8, by, 120, 26, above ? tr("From above") : tr("From the front"), above))
+            info_orbit_.preset(info_orbit_.yaw_goal, above ? 0.2f : 1.5f);
+        rect(ren_, mx0, my0, mw, mh, {90, 90, 110, 255});
+        const SDL_Rect below{int(col2 - 4), int(my0 + mh + 4), int(W - col2 + 4), int(std::max(0.f, H - my0 - mh - 4))};  // (the column's text: under it)
+        SDL_SetRenderClipRect(ren_, &below);
+        y2 += mh + 12;
+    }
     // [U-325] a non-bender has tabs per element: the magic stance it can get from the planetary alignment (60:00)
     const bool tabs = c.element == Element::None && !c.avatar;
     if (!tabs) info_tab_ = 0;
-    if (tabs) {
-        y2 = 96 - sc;  // (under the champion's title line: it is 2 times as tall as a line)
+    if (tabs) {  // ([U-743] under the model)
         const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
         for (int t = 0; t < 5; ++t)
             if (button(ren_, ui_, col2 + float(t) * 84, y2, 80, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;

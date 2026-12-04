@@ -131,6 +131,42 @@ void World::cast_mix_outcomes() {
     }
 }
 
+// [U-734] the parts of the skill on key s (ChampionDef parts with part_key s + 1) wait for their time; deterministic: in their order
+void World::queue_parts(Unit& u, Slot s) {
+    if (u.kind != UnitKind::Champion || u.champ < 0) return;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    for (std::size_t i = 0; i < c.parts.size(); ++i)
+        if (c.parts[i].kind != SkillKind::None && c.parts[i].part_key == std::uint8_t(s) + 1)
+            part_casts_.push_back({.owner = u.id, .target = u.cast.target, .part = std::uint8_t(i), .slot = std::uint8_t(s), .at_ms = now_ms + c.parts[i].part_at_ms,
+                                   .x = u.cast.x, .y = u.cast.y, .from_x = u.ux(), .from_y = u.uy()});
+}
+
+// [U-734] the parts whose time came are cast on their key (its rank; no cost, no cooldown), like a combination's outcome
+void World::cast_parts() {
+    if (part_casts_.empty()) return;
+    std::vector<PartCast> due;
+    std::erase_if(part_casts_, [&](const PartCast& p) { return p.at_ms <= now_ms && (due.push_back(p), true); });
+    for (const PartCast& p : due) {
+        Unit* u = find(p.owner);
+        if (!u || !u->alive || u->kind != UnitKind::Champion || u->champ < 0) continue;
+        const SkillDef& def = champions()[std::size_t(u->champ)].parts[p.part];
+        const ComboOnKey on_key(*u, p.slot, &def);
+        std::int32_t tx = p.x, ty = p.y;
+        // from the aimed point: what is placed (a blast, a field, a wall, a pillar) lands ON it; what travels (a bolt, a wave,
+        // a cone …) starts there and goes on along the aim (as far again)
+        const bool placed = def.kind == SkillKind::Burst || def.kind == SkillKind::Field || def.kind == SkillKind::Wall || def.kind == SkillKind::Pillar;
+        if (def.part_from == 1 && placed) {
+            cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
+        } else if (def.part_from == 1) {
+            cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
+            tx = p.x + (p.x - p.from_x), ty = p.y + (p.y - p.from_y);
+            if (tx == p.x && ty == p.y) tx += std::int32_t(std::int64_t(u->face.x) * std::max(1, def.range) / kOne), ty += std::int32_t(std::int64_t(u->face.y) * std::max(1, def.range) / kOne);
+        }
+        cast_skill(*u, Slot(on_key.s), tx, ty, p.target);
+        cast_at_ = false;
+    }
+}
+
 void World::start_cast(Unit& u, const Order& o) {
     const ComboOnKey on_key(u, o.slot, combo_def(u, o.combo));  // [U-579]
     const Slot s = Slot(o.slot);
@@ -266,6 +302,7 @@ void World::finish_cast(Unit& u) {
     u.cycle_boost = cycle_bonus;
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
+    if (!u.cast.combo && (d.casts <= 1 || u.cast_stage == 0)) queue_parts(u, s);  // [U-734] its parts (a multicast: its first cast)
     if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->kind == SkillKind::Passive && p->drop_ms > 0 && s != Slot::P && allows(Mech::GroundDrops))
         drop_thing(*p, u.team, u.id, u.x, u.y, u.face, p->sub, u.stats);  // [avl-b4] [U-719] a passive's thing (drop_ms) at every cast (Agam's kachoris)
     u.boost_pct = u.boost_size = 0;

@@ -13,6 +13,7 @@
 
 #include <fstream>
 #include "client/custom_champions.hpp"
+#include "game/champions/custom.hpp"  // [U-734] champion_file_path
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "core/modifiers.hpp"
@@ -523,12 +524,13 @@ void GameView::save_practice_sizes() {
     if (file.empty()) {  // a built-in champion: its own tuned copy (the name must stay short)
         const std::string name = std::string(c.name).substr(0, 18) + " Tuned";
         file = name + ".champ";
-        if (!fs::exists(fs::path("custom_champions") / file, ec)) text = std::format("base = {}\nname = {}\n", c.name, name);
+        if (champion_file_path(file).empty()) text = std::format("base = {}\nname = {}\n", c.name, name);
     }
-    std::ofstream out(fs::path("custom_champions") / file, std::ios::app);
+    const std::string at = champion_file_path(file);  // [U-734] the file where it is (custom_champions/ or custom_makers/champions/)
+    std::ofstream out(at.empty() ? fs::path("custom_champions") / file : fs::path(at), std::ios::app);
     out << text << "# saved from the practice tool\n" << lines;
     if (!out) return hint(tr("could not save the sizes"));
-    hint(trf("saved in custom_champions/{} (from the next match)", file));
+    hint(trf("saved in {} (from the next match)", at.empty() ? "custom_champions/" + file : at));
 }
 
 void GameView::cast_key(NetClient& net, int slot, bool from_click) {
@@ -583,6 +585,22 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         cam_yaw_ += e.motion.xrel * k;
         const CamTune& t = cam_tune();  // [U-706] as far up / down as this camera's Options allow
         cam_pitch_ = std::clamp(cam_pitch_ + e.motion.yrel * k, float(t.pitch_lo) * 0.0174533f, float(t.pitch_hi) * 0.0174533f);
+        return;
+    }
+    // [U-743] the director's own 3D camera (watching, replays, the practice tool's director): a drag with the middle button (watching:
+    // the right one too) turns it round and up / down within its limits; the wheel brings it closer. It glides there (director_camera).
+    if (e.type == SDL_EVENT_MOUSE_MOTION && dir_.cam >= 1 && !mouse_on_hud_ &&
+        ((e.motion.state & SDL_BUTTON_MMASK) || (net.spectator && (e.motion.state & SDL_BUTTON_RMASK)))) {
+        dir_.drag_x += e.motion.xrel * 0.3f, dir_.drag_y += e.motion.yrel * 0.3f;
+        const int dx = int(dir_.drag_x), dy = int(dir_.drag_y);  // (whole degrees; the rest waits for the next move)
+        dir_.drag_x -= float(dx), dir_.drag_y -= float(dy);
+        dir_.tune.yaw = int(std::lround(std::remainder(float(dir_.tune.yaw - dx), 360.f))), dir_.tune.pitch += dy;
+        clamp_cam_tune(dir_.tune, cam_bit(dir_.cam, true));
+        return;
+    }
+    if (e.type == SDL_EVENT_MOUSE_WHEEL && dir_.cam >= 1 && !mouse_on_hud_) {
+        dir_.tune.dist = int(std::lround(float(dir_.tune.dist) * (e.wheel.y > 0 ? 0.89f : 1.12f)));
+        clamp_cam_tune(dir_.tune, cam_bit(dir_.cam, true));
         return;
     }
     if (e.type == SDL_EVENT_MOUSE_WHEEL && show_shop_ && mouse_on_hud_) return;  // [U-619] the shop list scrolls

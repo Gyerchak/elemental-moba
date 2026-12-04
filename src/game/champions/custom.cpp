@@ -11,7 +11,9 @@
 #include "core/numbers.hpp"
 #include <cmath>
 #include <deque>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <sstream>
 
 #include "game/content.hpp"
@@ -1081,6 +1083,9 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
         return &out.form[std::string_view("qwer").find(k[5])];
     if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)  // [fin-kits] evolved.q.dmg = …
         return &out.evolved[std::string_view("qwer").find(k[8])];
+    if (k.size() > 11 && (k.starts_with("evolved2.") || k.starts_with("evolved3.")) && k[10] == '.' && std::string_view("qwer").find(k[9]) != std::string_view::npos)
+        return &out.evolved_more[std::string_view("qwer").find(k[9]) * 2 + std::size_t(k[7] - '2')];  // [U-734] evolved2.q.dmg = …
+    if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.') return &out.parts[std::size_t(k[4] - '1')];  // [U-734] part1.dmg = …
     return nullptr;
 }
 
@@ -1278,6 +1283,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const SkillDef* s = find_skill(v);
             if (!s) return std::format("line {}: unknown skill '{}'", n, v);
             out.evolved[std::string_view("qwer").find(k[8])] = *s;
+        } else if (k.size() == 10 && (k.starts_with("evolved2.") || k.starts_with("evolved3.")) && std::string_view("qwer").find(k[9]) != std::string_view::npos) {
+            // [U-734] evolved2.q = <a skill>, or the evolution before it in this file (evolved.q, evolved2.q): a copy of it as written so far
+            const std::size_t key = std::string_view("qwer").find(k[9]), step = std::size_t(k[7] - '0');
+            const SkillDef* s = v == std::format("evolved.{}", k[9]) ? &out.evolved[key] : step == 3 && v == std::format("evolved2.{}", k[9]) ? &out.evolved_more[key * 2] : find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            if (s->kind == SkillKind::None) return std::format("line {}: write {} above this line", n, v);
+            out.evolved_more[key * 2 + step - 2] = *s;
         } else if (k == "form.size") {  // [U-614] + % model size in the form
             std::int32_t x = out.form_size / 100;
             ok = number(x, 1);
@@ -1455,10 +1467,36 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 ok = number(x, 1);
                 cb.any_order = x != 0;
             }
+        } else if (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') {  // [U-734] part1 = <a skill> (its key and time stay)
+            const SkillDef* s = find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            SkillDef& pt = out.parts[std::size_t(k[4] - '1')];
+            const SkillDef was = pt;
+            pt = *s;
+            pt.part_key = was.part_key, pt.part_at_ms = was.part_at_ms, pt.part_from = was.part_from;
+        } else if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.' &&
+                   (k.substr(6) == "key" || k.substr(6) == "at_ms" || k.substr(6) == "from")) {
+            // [U-734] a part's phase: part1.key = W (the key whose cast sets it off), part1.at_ms = 400 (after that cast), part1.from = caster / aim
+            SkillDef& pt = out.parts[std::size_t(k[4] - '1')];
+            const std::string f = k.substr(6);
+            std::int32_t x = 0;
+            if (f == "key") {
+                const std::size_t at = v.size() == 1 ? kKeyLetters.find(char(std::toupper(static_cast<unsigned char>(v[0])))) : std::string_view::npos;
+                if (at == std::string_view::npos) return std::format("line {}: {} = one of P Q W E R T Y F G", n, k);
+                pt.part_key = std::uint8_t(at + 1);
+            } else if (f == "from") {
+                if (v != "caster" && v != "aim") return std::format("line {}: {} = caster / aim", n, k);
+                pt.part_from = v == "aim" ? 1 : 0;
+            } else if (!number(x, 1)) {
+                return std::format("line {}: '{}' is not a valid number", n, v);
+            } else {
+                pt.part_at_ms = std::clamp(x, 0, 30'000);
+            }
         } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
             SkillDef& sk = *skp;
-            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.starts_with("evolved.") ? 10 : k.find('.') + 1);  // ([fin-kits] evolved.q.<field>)
+            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.starts_with("evolved.") ? 10  // ([fin-kits] evolved.q.<field>)
+                                           : k.starts_with("evolved2.") || k.starts_with("evolved3.") ? 11 : k.find('.') + 1);  // ([U-734] evolved2.q.<field>)
             std::int32_t x = 0;
             auto num = [&](auto& field, long long lo, long long hi) {  // [U-482] relative to the field's current value
                 const std::optional<NumExpr> e = parse_num_expr(v);
@@ -1510,6 +1548,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
+            } else if (f == "popup") {  // [U-734] the look of its damage numbers
+                const int e = enum_of(kPopupNames, v);
+                if (e < 0) return std::format("line {}: popup = Usual / Small / Big / Quiet / None", n);
+                sk.popup = std::uint8_t(e);
             } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc" || f == "ally_cc" || f == "turn_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc, [sec-vision] ally_cc, [sec-roles] turn_cc)
                 const int e = status_index(v);
                 if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
@@ -2252,8 +2294,26 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         if (out.form[i].kind != SkillKind::None && out.form[i].name.empty()) out.form[i].name = keep(std::format("{} form {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.evolved.size(); ++i)  // [fin-kits]
         if (out.evolved[i].kind != SkillKind::None && out.evolved[i].name.empty()) out.evolved[i].name = keep(std::format("{} evolved {}", name, "QWER"[i]));
+    for (std::size_t i = 0; i < out.evolved_more.size(); ++i) {  // [U-734] a later evolution comes after the one before; a copy gets its own name
+        SkillDef& ev = out.evolved_more[i];
+        const std::size_t key = i / 2, step = i % 2 + 2;
+        const SkillDef& before = step == 2 ? out.evolved[key] : out.evolved_more[i - 1];
+        if (ev.kind == SkillKind::None) continue;
+        if (before.kind == SkillKind::None)
+            return std::format("evolved{}.{}: write {}.{} first (each evolution comes after the one before)", step, "qwer"[key], step == 2 ? "evolved" : "evolved2", "qwer"[key]);
+        if (ev.name.empty() || ev.name == out.evolved[key].name || (step == 3 && ev.name == out.evolved_more[i - 1].name))
+            ev.name = keep(std::format("{} evolved {} {}", name, "QWER"[key], step));
+        if (ev.cd_reset_if == 5) ev.cd_reset_if = 0;  // (now a row)
+    }
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
+    for (std::size_t i = 0; i < out.parts.size(); ++i) {  // [U-734] a part needs its key; a part copied from a skill gets its own name
+        SkillDef& pt = out.parts[i];
+        if (pt.kind == SkillKind::None) continue;
+        if (pt.part_key == 0) return std::format("part{}: write the key whose cast sets it off (part{}.key = W)", i + 1, i + 1);
+        if (const SkillDef* same = find_skill(pt.name); pt.name.empty() || same) pt.name = keep(std::format("{} part {}", name, i + 1));
+        if (pt.cd_reset_if == 5) pt.cd_reset_if = 0;  // (now a row)
+    }
     if (name.empty() && !patch) return "no 'name = …'";
     if (!patch && !good_name(name)) return "names: letters, digits, space ' _ - only, at most 24 characters";
     // sane numbers (a file can't break the game) [U-415]
@@ -2265,8 +2325,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         int targeted = 0;
         for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own},
                                 {"form.q", &out.form[0]}, {"form.w", &out.form[1]}, {"form.e", &out.form[2]}, {"form.r", &out.form[3]},
-                                {"evolved.q", &out.evolved[0]}, {"evolved.w", &out.evolved[1]}, {"evolved.e", &out.evolved[2]}, {"evolved.r", &out.evolved[3]}}) {
-            targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") ? 0 : sk->targeted;  // ([U-614] a form skill replaces one; [fin-kits] an evolved one too)
+                                {"evolved.q", &out.evolved[0]}, {"evolved.w", &out.evolved[1]}, {"evolved.e", &out.evolved[2]}, {"evolved.r", &out.evolved[3]},
+                                {"part1", &out.parts[0]}, {"part2", &out.parts[1]}, {"part3", &out.parts[2]}, {"part4", &out.parts[3]},  // ([U-734])
+                                {"evolved2.q", &out.evolved_more[0]}, {"evolved3.q", &out.evolved_more[1]}, {"evolved2.w", &out.evolved_more[2]},
+                                {"evolved3.w", &out.evolved_more[3]}, {"evolved2.e", &out.evolved_more[4]}, {"evolved3.e", &out.evolved_more[5]},
+                                {"evolved2.r", &out.evolved_more[6]}, {"evolved3.r", &out.evolved_more[7]}}) {
+            // ([U-614] a form skill replaces one; [fin-kits] an evolved one too; [U-734] a part goes with its key's skill)
+            targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") || std::string_view(slot).starts_with("part") ? 0 : sk->targeted;
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
             if (!out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",
@@ -2302,8 +2367,107 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
 }
 }  // namespace
 
-std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(text, out); }
+std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(expand_saved_skills(text), out); }  // ([U-734])
 std::string apply_skill_lines(const std::string& lines, ChampionDef& c) { return parse_text(lines, c, true); }  // [U-680] [fin-aspects]
+
+// ---------------------------------------------------------------- [U-734] own champion files in two folders; saved skills
+namespace fs = std::filesystem;
+
+std::string champion_file_path(std::string_view file) {
+    std::error_code ec;
+    for (const std::string_view dir : kChampionDirs)
+        if (const fs::path p = fs::path(dir) / fs::path(file); fs::is_regular_file(p, ec)) return p.generic_string();
+    return {};
+}
+
+namespace {
+struct SavedSkill {
+    std::string name, from;                                  // its name; what it starts from (skill = …)
+    std::vector<std::pair<std::string, std::string>> lines;  // its own <field> = value lines
+};
+std::string trimmed(std::string_view s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    return std::string(s);
+}
+SavedSkill read_skill_file(const fs::path& p) {
+    SavedSkill s;
+    std::ifstream in(p, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (const auto h = line.find(" #"); h != std::string::npos) line.resize(h);
+        const auto eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
+        const std::string k = trimmed(std::string_view(line).substr(0, eq)), v = trimmed(std::string_view(line).substr(eq + 1));
+        if (k == "skill") s.from = v;
+        else s.lines.push_back({k, v});
+        if (k == "name") s.name = v;
+    }
+    if (s.name.empty()) s.name = p.stem().string(), s.lines.insert(s.lines.begin(), {"name", s.name});
+    return s;
+}
+// custom_makers/skills/*.skill, then every pack's skills_data/*.skill (packs and files by name)
+std::vector<SavedSkill> read_saved_skills() {
+    std::vector<SavedSkill> out;
+    std::error_code ec;
+    const auto add_dir = [&](const fs::path& dir) {
+        std::vector<fs::path> here;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.is_regular_file() && e.path().extension() == ".skill") here.push_back(e.path());
+        std::ranges::sort(here);
+        for (const fs::path& f : here) out.push_back(read_skill_file(f));
+    };
+    add_dir("custom_makers/skills");
+    std::vector<fs::path> packs;
+    for (const auto& e : fs::directory_iterator("resourcepacks", ec))
+        if (e.is_directory()) packs.push_back(e.path());
+    std::ranges::sort(packs);
+    for (const fs::path& p : packs) add_dir(p / "skills_data");
+    return out;
+}
+std::vector<SavedSkill>& saved_skills() {
+    static std::vector<SavedSkill> v = read_saved_skills();
+    return v;
+}
+// a key that starts a skill: p w e r t y q f g, form.q, evolved.q, evolved2.q, evolved3.q, part1 … part4, combo1 … combo6
+bool starts_skill(std::string_view k) {
+    const auto qwer = [&](std::size_t at) { return k.size() == at + 1 && std::string_view("qwer").find(k[at]) != std::string_view::npos; };
+    return (k.size() == 1 && std::string_view("pwertyqfg").find(k[0]) != std::string_view::npos) || (k.starts_with("form.") && qwer(5)) ||
+           (k.starts_with("evolved.") && qwer(8)) || ((k.starts_with("evolved2.") || k.starts_with("evolved3.")) && qwer(9)) ||
+           (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') || (k.size() == 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '6');
+}
+const SavedSkill* saved_skill(std::string_view name) {
+    if (name.empty() || find_skill(name)) return nullptr;  // (a skill of the game with that name comes first)
+    for (const SavedSkill& s : saved_skills())
+        if (s.name == name) return &s;
+    return nullptr;
+}
+void put_saved(const std::string& k, const SavedSkill& s, std::string& out, int depth) {
+    if (const SavedSkill* inner = depth < 4 ? saved_skill(s.from) : nullptr) put_saved(k, *inner, out, depth + 1);  // (one saved skill on another)
+    else if (!s.from.empty()) out += std::format("{} = {}\n", k, s.from);
+    for (const auto& [f, v] : s.lines) out += std::format("{}.{} = {}\n", k, f, v);
+}
+}  // namespace
+
+std::string expand_saved_skills(const std::string& text) {
+    if (saved_skills().empty()) return text;
+    std::string out;
+    bool any = false;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        std::string body = line;
+        if (const auto h = body.find(" #"); h != std::string::npos) body.resize(h);
+        const auto eq = body.find('=');
+        const std::string k = eq != std::string::npos && !body.starts_with("#") ? trimmed(std::string_view(body).substr(0, eq)) : std::string();
+        if (const SavedSkill* s = starts_skill(k) ? saved_skill(trimmed(std::string_view(body).substr(eq + 1))) : nullptr) {
+            put_saved(k, *s, out, 0), any = true;
+            continue;
+        }
+        out += line, out += '\n';
+    }
+    return any ? out : text;
+}
+
+void reload_saved_skills() { saved_skills() = read_saved_skills(); }
 
 std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of parse_cond
     if (!c.what || c.what >= std::size(kCondNames) || c.then >= std::size(kCondDoNames)) return "";

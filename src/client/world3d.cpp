@@ -1174,7 +1174,7 @@ void GameView::preload_lobby_model(int champ, const std::string& skin, double no
 }
 
 SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
-                                  std::string_view anim, double anim_at) {
+                                  std::string_view anim, double anim_at, float turn, float tilt) {
     if (!lobby3d_ready(now_s)) return {};
     int model = lobby_load3d(champ, skin);
     int& last = lobby_last3d_[{std::lround(x), std::lround(feet_y)}];  // [U-669] still on the way: the model this place showed last stays
@@ -1186,7 +1186,7 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     const float ppm = std::min(px_per_m, max_w / (wide * 1.6f));
     const float pw = std::min(max_w, std::max(wide * 1.6f, tall * 0.9f) * ppm), ph = tall * 1.3f * ppm;  // (room for its arms and a cast)
     r3d::CamInput ci;
-    ci.focus = {0, (md->lo.y + tall * 0.55f) * kUnitsPerMetre, 0}, ci.zoom = ppm / kUnitsPerMetre, ci.tilt = 0.2f;  // (from the front: it looks along +z)
+    ci.focus = {0, (md->lo.y + tall * 0.55f) * kUnitsPerMetre, 0}, ci.zoom = ppm / kUnitsPerMetre, ci.tilt = tilt;  // (from the front: it looks along +z; [U-743] tilted)
     const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::round(pw), std::round(ph));
     r3d::AnimState& st = lobby_anim_[{std::lround(x), std::lround(feet_y)}];
     const int once = anim.empty() ? -1 : md->clip(anim);
@@ -1197,7 +1197,7 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
         st.play(clip_for(*md, "idle"), now_s);
     }
     r3d::Instance in;
-    in.world = r3d::place({0, 0, 0}, 0, kUnitsPerMetre);
+    in.world = r3d::place({0, 0, 0}, turn, kUnitsPerMetre);  // ([U-743] turned)
     in.tint = {float(shade) / 255.f, float(shade) / 255.f, float(shade) / 255.f, 1};
     SkyState noon{};
     noon.second_of_day = 12 * 3600, noon.moon_light_pct = 50;

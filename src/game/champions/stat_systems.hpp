@@ -141,6 +141,7 @@ struct StatProfile {
 [[nodiscard]] StatSystem stat_type_system(StatType t, std::uint8_t systems);   // the system a type takes from these (mixing)
 [[nodiscard]] StatProfile stat_profile(const ChampionDef& c);                  // what the match uses now (World::recompute_stats)
 [[nodiscard]] int profile_key(std::string_view key);                           // −1: not a profile key
+[[nodiscard]] std::int32_t profile_value(const StatProfile& p, PK k);          // [U-730] one number of a profile, stored like kProfileScale
 // [U-712][U-715] a one-system game key (hitbox.system, turn.system): its system, "auto" = the lobby's rule set (any section: a unit's
 // shape and turning need none of a section's mechanics, so they mix with every game)
 [[nodiscard]] StatSystem ruleset_system(std::uint8_t ruleset);  // 1 League-like, 2 Dota-like, 3 Smite-like, else ours
