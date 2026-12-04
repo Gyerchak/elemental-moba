@@ -1064,6 +1064,14 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
 }
 
 // ---------------------------------------------------------------- [U-735] shared development data: my side of the jobs
+void NetClient::dev_list() {
+    if (dev.job != DevJob::None || !dev_share || state != State::Lobby || lobby_in_match) return;
+    Writer w;
+    w.put(Msg::DevShare);
+    w.put(DevOp::List);
+    send_raw(w, true);
+}
+
 void NetClient::dev_start(DevJob job) {
     if (dev.job != DevJob::None || !dev_share || state != State::Lobby || lobby_in_match) return;
     const int seq = dev.seq;

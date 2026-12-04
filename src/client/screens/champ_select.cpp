@@ -779,7 +779,7 @@ void App::champ_select() {
                                                             : std::format("{} (+{})", tr("Friends"), net_.friend_requests.size());
         if (button(ren_, ui_, bx + rs, H - 186, rw, 30, fit_text(fl, rw - 8), friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_, dev_open_ = false;
         if (net_.dev_share && button(ren_, ui_, bx + 2 * rs, H - 186, rw, 30, fit_text(tr("Shared data"), rw - 8), dev_open_ || net_.dev.job != NetClient::DevJob::None))
-            dev_open_ = !dev_open_, dev_confirm_ = false, friends_open_ = false;
+            dev_open_ = !dev_open_, dev_confirm_ = false, friends_open_ = false, net_.dev_list();  // (opened: what the collection holds)
         dev_share_done();
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
@@ -875,7 +875,7 @@ void App::champ_select() {
             autotest_picked_ = true;
         }
         if (opt_.shot_select) {  // developer check of this screen's layout: picture after 1.5 s, quit
-            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN");  // [fin-lang] (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
+            show_loadout_ = !SDL_getenv("EM_SELECT_STAGE") && !SDL_getenv("EM_FRIENDS_OPEN") && !SDL_getenv("EM_DEV_SHARE_OPEN");  // [fin-lang] ([U-735] the same for Shared data) (the friends panel hides behind the overlay: EM_FRIENDS_OPEN=1 shows it without)  // ([U-667] EM_SELECT_STAGE=1: the stage with the champion's model instead)
             if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
             if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
                 ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));

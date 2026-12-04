@@ -271,6 +271,7 @@ public:
         bool listed = false;
         int seq = 0;                          // counts finished jobs
     } dev;
+    void dev_list();  // only the collection's list (the panel shows what it holds); the jobs list it again themselves
     void dev_start(DevJob job);  // Send: my files that are new or changed; Missing: what I do not have (nothing overwritten); Full: my folders
                                  // become the collection (what is replaced or not in it moves to sync_backup/<date>_<time>/)
     bool back_in_lobby = false;              // server returned to the lobby after the match

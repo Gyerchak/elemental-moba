@@ -553,6 +553,8 @@ int App::run() {
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
         if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer), selected_server_ = 0;  // [U-103][U-182] (a picture of it)
         if (SDL_getenv("EM_FRIENDS_OPEN") && screen_ == Screen::ChampSelect) friends_open_ = true;  // [U-182] (a picture of the friends panel)
+        if (const char* d = SDL_getenv("EM_DEV_SHARE_OPEN"); d && screen_ == Screen::ChampSelect && net_.dev_share && !dev_open_)  // [U-735] (a picture of the
+            dev_open_ = true, dev_confirm_ = d[0] == '2', net_.dev_list();                                                     //  Shared data panel; 2: its warning)
         if (screen_ == Screen::ChampSelect) pick_sweep_check();  // [U-668] (EM_PICK_SWEEP)
         // [U-665] (with the EM_PICK_CYCLE test: EM_PICK_FRAMES=<prefix> saves a picture every 40 ms from the first pick on,
         // <prefix>_<n>.bmp, at most 400: what the stage shows while a model is on the way)

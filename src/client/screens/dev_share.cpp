@@ -17,6 +17,7 @@ void App::dev_share_done() {
     if (dev_seen_ == d.seq) return;
     dev_seen_ = d.seq;
     if (d.last == NetClient::DevJob::None) return;  // (a new connection starts counting again)
+    if (dev_open_) net_.dev_list();  // (what the collection holds now)
     bool changed = false;
     for (const std::string& f : d.new_champions)
         if (std::ranges::find(set_.custom_champions, f) == set_.custom_champions.end()) set_.custom_champions.push_back(f), changed = true;
@@ -42,7 +43,7 @@ void App::dev_share_panel(float x, float y, float w, float h) {
         std::string kinds;
         for (std::size_t k = 0; k < std::size(net::kDevKinds); ++k) {
             const auto n = std::ranges::count_if(d.list, [&](const net::DevFile& f) { return f.kind == net::DevKind(k); });
-            if (n) kinds += std::format("{}{} {}", kinds.empty() ? "" : ", ", n, tr(net::kDevKinds[k].id));
+            if (n) kinds += std::format("{}{} {}", kinds.empty() ? "" : ", ", tr(net::kDevKinds[k].id), n);  // ("champions 3": no "1 skills")
         }
         para(kinds.empty() ? tr("The collection is empty.") : trf("In the collection: {}", kinds), {220, 225, 235});
     }
@@ -57,8 +58,9 @@ void App::dev_share_panel(float x, float y, float w, float h) {
         ly += 32;
         para(what, {150, 155, 175});
     };
+    const auto mb = [](std::uint32_t b) { return b % (1u << 20) ? std::format("{:.1f}", b / 1048576.0) : std::format("{}", b >> 20); };  // (16000 KB: 15.6)
     job(Job::Send, tr("Send my makers' data"), trf("New and changed files go to the collection (the same ones are skipped). At most {} MB at once, {} MB a file.",
-                                                   net_.dev_upload_max >> 20, net_.dev_file_max >> 20), false);
+                                                   mb(net_.dev_upload_max), mb(net_.dev_file_max)), false);
     job(Job::Missing, tr("Download missing (keep my files)"), tr("Adds only the files you do not have. Nothing of yours is overwritten or deleted."), false);
     job(Job::Full, tr("Full sync…"), tr("Your makers' folders become the collection. Asks first."), true);
     // the result of the last job (or the one running)
