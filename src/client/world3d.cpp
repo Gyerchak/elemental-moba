@@ -651,6 +651,11 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const UnitKind kind = UnitKind(u.kind);
     const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
     const bool form = (u.anim_flags & 1) != 0;
+    // [avl-b6] [U-719] a spirit champion (ChampionDef spirit_return) is never shown killed: no death pose, it sinks away fading into a
+    // glow of water (anim_key keeps it idle)
+    const bool spirit_home = !u.alive && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()) &&
+                             champions()[std::size_t(u.champ)].spirit_return;
+    const float home = spirit_home ? std::clamp(float(now_s - am.died) / 1.6f, 0.f, 1.f) : 0.f;
     // ---- the model: its own ([U-614] a second form: the champion it looks like; its skin: <champion>__<skin>; [U-541] a building, a minion:
     // its nation's), else a placeholder
     int model = -1;
@@ -714,7 +719,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             float spd = 1;
             if (ac >= 0 && swing(std::max(0.05f, md->clips[std::size_t(ac)].duration), from, spd)) clip = ac, start = from, speed = spd, loop = false;
             else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
-            else if (!u.alive) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
+            else if (!u.alive && !spirit_home) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
             else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
             else if (k.walking && clip >= 0) {
                 auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
@@ -732,7 +737,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     } else if (!building) {  // ---- a placeholder: the whole body moves
         double from = 0;
         float spd = 1;
-        if (!u.alive) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
+        if (!u.alive && !spirit_home) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
         else if (swing(0.5f, from, spd)) lean = 0.3f * std::sin(3.14159f * std::clamp(float(now_s - from) * spd / 0.5f, 0.f, 1.f));
         else if (u.casting) lean = -0.12f;
         else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;
@@ -747,6 +752,15 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     r3d::Vec3 foot{du.x, r3d_->terrain().height(du.x, du.y) + lift + bob * tall, du.y};
     if (k.name.ends_with("swim")) foot.y -= tall * 0.45f;
     if (building && fall > 0) foot.y -= tall * 1.05f * fall * fall * (3 - 2 * fall);  // a destroyed building sinks out of sight ([U-310] its rubble stays, below)
+    if (home > 0) {  // [avl-b6] [U-719] a spirit sinks away, fading, into a glow of water rings
+        foot.y -= tall * 1.05f * home * home * (3 - 2 * home);
+        tint.a = std::uint8_t(float(tint.a) * (1 - home));
+        r3d::Effects& fx = r3d_->effects();
+        const float gy = r3d_->terrain().height(du.x, du.y), fade = 1 - home;
+        fx.group({du.x, gy, du.y});
+        fx.sprite({.at = {du.x, gy + 4, du.y}, .size = tall * (0.35f + 0.5f * home), .col = {150, 215, 255, std::uint8_t(170 * fade)}, .shape = r3d::FxShape::Ring, .blend = r3d::FxBlend::Add, .param = 200, .flat = true});
+        fx.sprite({.at = {du.x, gy + tall * 0.3f * home, du.y}, .size = tall * 0.45f, .col = {120, 190, 255, std::uint8_t(140 * fade)}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
+    }
     // ---- small on the screen: its far model (the same skeleton, the clips by name); the pose sampled now
     if (md && md->skinned()) {
         r3d::AnimState st = s.st;

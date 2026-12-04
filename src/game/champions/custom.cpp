@@ -156,6 +156,9 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         case CondIf::MyForm:                                                                                         // ([avl-b5] my_form)
             if (!val.empty()) return std::format("{} takes no value", word);
             break;
+        case CondIf::Fighting:  // [avl-b6] [U-719] fighting [ms] (none: 5 s)
+            if (!val.empty() && !number(val, c.value)) return std::format("'{}' is not a number", val);
+            break;
         default:
             if (!number(val, c.value)) return std::format("'{}' is not a number", val);
             break;
@@ -1244,6 +1247,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         }
         else if (k == "crits") {  // [U-463] its autoattacks can crit (crit stats shown)
             out.crits = v == "1" || v == "yes";
+        } else if (k == "spirit_return") {  // [avl-b6] [U-719] never shown killed: it returns to the Spirit World
+            out.spirit_return = v == "1" || v == "yes";
         } else if (k == "model_size") {  // [U-510][U-517] +% model and hitbox size
             std::int32_t x = out.model_size / 100;
             ok = number(x, 1);
@@ -2081,7 +2086,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             else if (f == "cost_first") ok = num(sk.cost_first, 0, 1);  // [U-746]
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 9);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash)
+            else if (f == "proc") ok = num(sk.proc, 0, 10);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash; [avl-b6] 10: momentum)
             else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]
             else if (f == "on_attack_pct") ok = num(sk.on_attack_pct, 0, 100);
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
@@ -2142,6 +2147,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "guard_pct") ok = num(sk.guard_pct, 0, 100);
             else if (f == "guard_range") ok = num(sk.guard_range, 0, 3'000);
             else if (f == "proc_shield_ally") ok = num(sk.proc_shield_ally, 0, 100'000);  // [avl-b5] [U-719]
+            // [avl-b6] [U-719] Avatar Legends batch 6: E5 passengers (legends.cpp)
+            else if (f == "passengers") ok = num(sk.passengers, 0, 8);
+            else if (f == "passenger_cast") ok = num(sk.passenger_cast, 0, 2);
+            else if (f == "passenger_range") ok = num(sk.passenger_range, 0, 2'000);
+            else if (f == "momentum_ms") ok = num(sk.momentum_ms, 0, 20'000);
+            else if (f == "momentum_pct") ok = num(sk.momentum_pct, 0, 200);
             else if (f == "pierce" || f == "targeted" || f == "ally" || f == "group" || f == "melee" || f == "ground" || f == "through_walls" ||
                      f == "turns_caster" || f == "teleport" || f == "env_bend" || f == "full_moon_only" || f == "lift_beside" ||
                      f == "arcane" || f == "aa_reset" || f == "pass_units" || f == "free_cast" || f == "trap_hidden" || f == "unavoidable_cc" || f == "drop_solid" ||

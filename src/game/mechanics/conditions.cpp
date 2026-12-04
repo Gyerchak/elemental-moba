@@ -23,7 +23,8 @@ std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0
 // conditions about the caster and the world only (no target needed)
 bool about_me(CondIf c) {
     return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
-           c == CondIf::MeOnGround || c == CondIf::Random || c == CondIf::Takedown || c == CondIf::Kill || c == CondIf::MyForm;
+           c == CondIf::MeOnGround || c == CondIf::Random || c == CondIf::Takedown || c == CondIf::Kill || c == CondIf::MyForm ||
+           c == CondIf::Fighting;  // ([avl-b6] fighting)
 }
 }  // namespace
 
@@ -134,6 +135,8 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
                    });
         case CondIf::MySummon: return t && t->alive && t->master == me.id;  // [fin-kits]
         case CondIf::MyForm: return me.transform_until > now_ms || me.magic_until > now_ms || me.avatar_until > now_ms;  // [avl-b5] [U-719]
+        case CondIf::Fighting:  // [avl-b6] [U-719] hurt, or hurting something, lately
+            return now_ms - std::max(me.last_hurt_ms, me.last_victim_ms) <= (c.value > 0 ? c.value : 5'000);
         case CondIf::Count: break;
     }
     return false;

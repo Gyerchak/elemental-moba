@@ -342,7 +342,7 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon my_form", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon my_form fighting", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
             Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size % / throw N", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
             Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp / waited (per 0.1 s) / pickups, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
@@ -448,7 +448,7 @@ const std::vector<Page>& skill_pages() {
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
-            SI("proc", "Passive trigger", proc, 0, 9, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once, 9 a dash or blink of yours. Every proc also puts Self effect on you and empowers your next autoattacks (Empowers the next autoattacks); with Relies on it procs only while that is near"),  // ([avl-b4] [U-719] 8, [avl-b5] 9)
+            SI("proc", "Passive trigger", proc, 0, 10, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once, 9 a dash or blink of yours, 10 full speed of its Momentum. Every proc also puts Self effect on you and empowers your next autoattacks (Empowers the next autoattacks); with Relies on it procs only while that is near"),  // ([avl-b4] [U-719] 8, [avl-b5] 9, [avl-b6] 10)
             SI("attack_bolts", "On-attack: companion bolts", attack_bolts, 0, 6, 1, "Trigger 7: a companion fires this many bolts at what you attack (passive damage + its ability power % each)"),  // [U-694]
             SB("applies_on_attack", "Sets off on-attack effects", applies_on_attack, "A hit of this skill sets off your on-attack effects (League section), at the strength below"),
             SI("on_attack_pct", "On-attack strength %", on_attack_pct, 0, 100, 5, "Of your on-attack effects' damage (100 = full)"),
@@ -457,7 +457,7 @@ const std::vector<Page>& skill_pages() {
             SI("proc_pct_max_hp", "Passive % max HP", proc_pct_max_hp, 0, 3000, 50, "100 = 1 %"),
             SI("proc_heal_pct", "Heal % of that damage", proc_heal_pct, 0, 300, 5, ""),
             SI("proc_heal_max_hp", "Heal % my max HP", proc_heal_max_hp, 0, 3000, 50, "100 = 1 %"),
-            SI("proc_heal_ally", "Heal the nearest ally % of its max HP", proc_heal_ally, 0, 3000, 50, "100 = 1 %"),  // [U-719]
+            SI("proc_heal_ally", "Heal the nearest ally % of its max HP", proc_heal_ally, 0, 3000, 50, "100 = 1 %. With a radius (the skill's): every ally champion within it"),  // [U-719] ([avl-b6] radius)
             SI("proc_shield_ally", "Shield the nearest ally", proc_shield_ally, 0, 30000, 100, "Hundredths of HP: a shield for 3 s on the ally champion nearest to you (within 700)"),  // [avl-b5] [U-719]
             SI("proc_hp_pct", "Low HP means under %", proc_hp_pct, 1, 100, 1, ""),
             SI("proc_shield", "Passive shield", proc_shield, 0, 30000, 100, "Hundredths of HP"),
@@ -643,6 +643,14 @@ const std::vector<Page>& skill_pages() {
             SB("quench", "Quenches enemy skills", quench, "Casting it destroys the enemy projectiles, blasts still to land and zones within its radius of the point"),
             SI("guard_pct", "Guard: allies' damage taken %", guard_pct, 0, 100, 1, "A passive: this % of the damage ally champions near you take from enemies is taken by you instead"),
             SI("guard_range", "Guard range", guard_range, 0, 3000, 25, "0 = 600"),
+            // [avl-b6] [U-719] Avatar Legends batch 6: E5 passengers (legends.cpp)
+            SI("passengers", "Passengers (allies who ride)", passengers, 0, 8, 1,
+               "Casting it takes this many ally champions near you along for its time (a dash: its way): they move with you and fly when you fly or ride water (ground skills miss them)"),
+            SI("passenger_cast", "Passengers may", passenger_cast, 0, 2, 1, "0 = only ride, 1 = cast skills, 2 = cast and autoattack. On the ground a move click steps off"),
+            SI("passenger_range", "Passengers: how near", passenger_range, 0, 2000, 25, "How near you an ally must stand to get on (0 = 250)"),
+            SI("momentum_ms", "Momentum: full speed after (ms)", momentum_ms, 0, 20000, 250,
+               "A passive: running on in one direction builds speed over this time (a sharp turn halves it, standing loses it); full speed is its trigger 10"),
+            SI("momentum_pct", "Momentum: speed at full %", momentum_pct, 0, 200, 5, "The haste at full momentum"),
         }},
         {"Vision & stealth", {  // [sec-vision] [U-688]
             Field{"stealth", "Stealth", FT::Enum, 0, 0, 0, "Casting it hides you (a passive: by itself): invisible = only true sight shows you; camouflaged = enemy champions within the radius see you",
@@ -1988,6 +1996,12 @@ void Maker::tab_champion(float x, float& y, float w) {
     if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Mage"), cur_.mage ? tr("ON") : tr("OFF")), cur_.mage)) set_champ("mage", cur_.mage ? "0" : "1");
     if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Can crit"), cur_.crits ? tr("ON") : tr("OFF")), cur_.crits)) set_champ("crits", cur_.crits ? "0" : "1");
     py += 28;
+    {  // [avl-b6] [U-719] a spirit that is never shown killed
+        if (hover(ui, x, py, w, 24)) tip_ = tr("Its fall is shown as a return to the Spirit World: no death pose, the body sinks away");
+        if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Returns to the Spirit World"), cur_.spirit_return ? tr("ON") : tr("OFF")), cur_.spirit_return))
+            set_champ("spirit_return", cur_.spirit_return ? "0" : "1");
+        py += 28;
+    }
     {  // [U-607] the groups conditions can ask for: a pick turns one group on / off
         std::string shown;
         for (std::size_t i = 0; i < std::size(kChampGroupNames); ++i)

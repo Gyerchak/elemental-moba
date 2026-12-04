@@ -755,9 +755,19 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         for (Unit& o : units)
             if (trigger != 8 && &o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master)
                 if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 <= bd) bd = d2, best = &o;
-        if (best && p->proc_heal_ally > 0) heal(*best, std::int32_t(std::int64_t(best->stats.health.total()) * p->proc_heal_ally / 10'000), &u);
-        if (best && p->proc_shield_ally > 0)  // [avl-b5] its shield (Gyatso's gift)
-            best->st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield_ally, 30'000)), u.id), best->shield_sub = std::uint8_t(p->sub);
+        const auto give = [&](Unit& a) {
+            if (p->proc_heal_ally > 0) heal(a, std::int32_t(std::int64_t(a.stats.health.total()) * p->proc_heal_ally / 10'000), &u);
+            if (p->proc_shield_ally > 0)  // [avl-b5] its shield (Gyatso's gift)
+                a.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield_ally, 30'000)), u.id), a.shield_sub = std::uint8_t(p->sub);
+        };
+        if (p->radius > 0 && trigger != 8) {  // [avl-b6] [U-719] with a radius: every ally champion within it (Appa's warm fur)
+            for (Unit& o : units)
+                if (&o != &u && o.alive && o.team == u.team && o.kind == UnitKind::Champion && !o.master &&
+                    dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(p->radius) * p->radius)
+                    give(o);
+        } else if (best) {
+            give(*best);
+        }
     }
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (p->empower_hits) empower_autos(u, *p);  // [avl-b5] [U-719] its proc empowers my next autoattacks (Bumi II's charge after a dash)
@@ -989,9 +999,12 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 std::string names;  // [U-410] assists in the kill feed
                 for (Unit* h : helpers)
                     if (h != k) names += (names.empty() ? "" : ", ") + h->name;
-                add_feed(names.empty() ? std::format("{} slew {}{}", k->name, dead.name, shutdown ? std::format(" (shutdown {} g)", bounty) : "")
-                                       : std::format("{} slew {} — assists: {}{}", k->name, dead.name, names,
-                                                     shutdown ? std::format(" (shutdown {} g)", bounty) : ""));
+                const std::string sd = shutdown ? std::format(" (shutdown {} g)", bounty) : "";
+                if (champions()[std::size_t(dead.champ)].spirit_return)  // [avl-b6] [U-719] a spirit is never shown killed
+                    add_feed(names.empty() ? std::format("{} drives {} back to the Spirit World{}", k->name, dead.name, sd)
+                                           : std::format("{} drives {} back to the Spirit World — assists: {}{}", k->name, dead.name, names, sd));
+                else
+                    add_feed(names.empty() ? std::format("{} slew {}{}", k->name, dead.name, sd) : std::format("{} slew {} — assists: {}{}", k->name, dead.name, names, sd));
                 k->multi = now_ms - k->last_kill_ms <= 10'000 ? k->multi + 1 : 1;
                 k->last_kill_ms = now_ms;
                 ++k->spree;
@@ -1013,6 +1026,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 else if (backfire_) add_feed(std::format("{} was blown up by their own combustion", dead.name));
                 else if (lava_by && lava_by != &dead) add_feed(std::format("{} burned in the lava of an ally ({})", dead.name, lava_by->name));  // [U-658]
                 else if (own_lava) add_feed(std::format("{} burned in their own lava", dead.name));
+                else if (champions()[std::size_t(dead.champ)].spirit_return) add_feed(std::format("{} returns to the Spirit World", dead.name));  // [avl-b6]
                 else add_feed(std::format("{} died", dead.name));
                 announce(AnnounceKind::Executed, killer ? killer->id : 0, dead.id, kt);
             }

@@ -142,6 +142,7 @@ std::uint8_t stat_sections(StatKey k) {
         case StatKey::AdaptiveLethality: case StatKey::UltimateHaste: case StatKey::BasicHaste: case StatKey::PhysicalPen:
         case StatKey::PhysicalLethality: return kSecCore;
         case StatKey::ElementalStrength: return kSecCore;  // [fin-bending] [U-314] (after SkillEvasion in the list, but core)
+        case StatKey::ResistWater: case StatKey::ResistEarth: case StatKey::ResistFire: case StatKey::ResistAir: return kSecCore;  // [avl-b6] [U-719]
         default: return k == StatKey::Evasion || k >= StatKey::SkillEvasion ? kSecMargonem : kSecCore;
     }
 }

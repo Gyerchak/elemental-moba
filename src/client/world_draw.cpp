@@ -401,7 +401,9 @@ GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const
     double& t = k.t;
     bool& hold = k.hold;
     const bool form = (u.anim_flags & 1) != 0, dashing = (u.anim_flags & 2) != 0, hasted = (u.anim_flags & 4) != 0;
-    if (!u.alive) an = "death", t = now_s - am.died, hold = true;
+    const bool spirit = u.kind == std::uint8_t(UnitKind::Champion) && u.champ >= 0 && u.champ < int(champions().size()) && champions()[std::size_t(u.champ)].spirit_return;
+    if (!u.alive && spirit) an = "idle";  // [avl-b6] [U-719] a spirit is never shown killed: it stands and sinks away (unit3d)
+    else if (!u.alive) an = "death", t = now_s - am.died, hold = true;
     else if (u.emote != 255 && u.emote < std::size(kEmoteNames)) an = "emote_" + std::string(kEmoteNames[u.emote]);
     else if (anim == AnimSlot::Frozen || anim == AnimSlot::Stunned || anim == AnimSlot::Bloodbent) {
         an = anim == AnimSlot::Frozen ? "frozen" : anim == AnimSlot::Stunned ? "stunned" : "bloodbent";

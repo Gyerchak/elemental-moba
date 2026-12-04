@@ -73,7 +73,7 @@ void World::chase_step(Unit& u, const Unit& t) {
         const std::int64_t mine = move_reach(u);
         auto free_at = [&](std::int32_t px, std::int32_t py) {
             for (const Unit& o : units) {
-                if (&o == &u || &o == &t || !o.alive || o.flying() || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;
+                if (&o == &u || &o == &t || !o.alive || o.flying() || o.ride_on || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;  // ([avl-b6] E5)
                 const std::int64_t rr = mine + move_reach(o);
                 if (dist2(px, py, o.ux(), o.uy()) < rr * rr) return false;
             }
@@ -114,7 +114,7 @@ bool World::sidestep(Unit& u, std::int32_t tx, std::int32_t ty) {
         bool free = px >= 0 && py >= 0 && px < kMapUnits && py < kMapUnits;
         for (const Unit& o : units) {
             if (!free) break;
-            if (&o == &u || !o.alive || o.flying() || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;
+            if (&o == &u || !o.alive || o.flying() || o.ride_on || o.is_structure() || !(collide_mask(u) & o.collide & kCollUnit)) continue;  // ([avl-b6] E5)
             const std::int64_t rr = mine + move_reach(o);
             free = dist2(px, py, o.ux(), o.uy()) >= rr * rr;
         }
@@ -223,7 +223,7 @@ constexpr int kMaxBodyCells = 6;
 // The unit I walk to (its body holds the goal: an attack, a click on it) is never in the way.
 bool World::body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::int32_t gy) const {
     constexpr std::int64_t kNear = 900;
-    if (&o == &u || !o.alive || o.is_structure() || o.kind == UnitKind::Inhibitor || o.flying() || !targetable(o)) return false;  // (structures: in the clearance map)
+    if (&o == &u || !o.alive || o.is_structure() || o.kind == UnitKind::Inhibitor || o.flying() || o.ride_on || !targetable(o)) return false;  // (structures: in the clearance map; [avl-b6] E5 a passenger)
     if (!(collide_mask(u) & o.collide & kCollUnit) || dist2(o.ux(), o.uy(), u.ux(), u.uy()) > kNear * kNear) return false;
     const std::int64_t rr = move_reach(o) + move_reach(u);
     return dist2(o.ux(), o.uy(), gx, gy) > rr * rr;

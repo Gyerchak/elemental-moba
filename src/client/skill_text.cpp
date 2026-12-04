@@ -114,6 +114,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::Vital: when = tr("you hit it from the side of your vital on it"); break;  // [fin-kits]
         case CondIf::MySummon: when = tr("it is a summon of yours"); break;
         case CondIf::MyForm: when = tr("your own form is on (a transformation, a magic stance, the Avatar State)"); break;  // [avl-b5] [U-719]
+        case CondIf::Fighting: when = trf("you fought in the last {} s", (v > 0 ? v : 5'000) / 1'000); break;  // [avl-b6] [U-719]
         default: return {};
     }
     const int a = c.amount;
@@ -383,8 +384,11 @@ std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillD
             if (d.proc_cc != StatusKind::Count && d.proc_cc_ms) add(std::format("{} {:g} s", tr(status_name(int(d.proc_cc))), d.proc_cc_ms / 1000.0));
             if (d.proc_shield) add(trf("a shield of {}", d.proc_shield / 100));
             if (d.proc_heal_max_hp) add(trf("heals {}% of max health", std::format("{:g}", d.proc_heal_max_hp / 100.0)));
-            if (d.proc_heal_ally) add(trf("heals the nearest ally champion {}% of its max health", std::format("{:g}", d.proc_heal_ally / 100.0)));  // [U-719]
-            if (d.proc_shield_ally) add(trf("a shield of {} on the nearest ally champion", d.proc_shield_ally / 100));  // [avl-b5] [U-719]
+            if (d.proc_heal_ally && d.radius > 0)  // [avl-b6] [U-719] with a radius: every ally champion in it
+                add(trf("heals every ally champion within {} by {}% of its max health", d.radius, std::format("{:g}", d.proc_heal_ally / 100.0)));
+            else if (d.proc_heal_ally) add(trf("heals the nearest ally champion {}% of its max health", std::format("{:g}", d.proc_heal_ally / 100.0)));  // [U-719]
+            if (d.proc_shield_ally && d.radius > 0) add(trf("a shield of {} on every ally champion within {}", d.proc_shield_ally / 100, d.radius));  // [avl-b6]
+            else if (d.proc_shield_ally) add(trf("a shield of {} on the nearest ally champion", d.proc_shield_ally / 100));  // [avl-b5] [U-719]
             const std::string when = d.proc == 4 ? trf(kWhen[4], d.proc_hp_pct) : tr(kWhen[d.proc]);
             L.push_back(trf("Every {} s, {}: {}", std::format("{:g}", d.proc_cd_ms / 1000.0), when, what));
         }

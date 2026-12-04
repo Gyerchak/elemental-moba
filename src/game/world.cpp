@@ -663,6 +663,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
         return no("can't cast (CC)");  // ([fin-sections] [U-575] the cleansing summoner spell works while held, like League's)
     if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
     if (u.project_until > now_ms) return d == u.project_def ? true : no("your spirit is out of your body");  // [avl-b2] E1 only the recast (wake up)
+    if (u.ride_on && u.ride_cast == 0) return no("a passenger only rides");  // [avl-b6] [U-719] E5 (SkillDef passenger_cast)
     if (lol_recast_ready(u, *d)) return true;                                          // [U-614] League: spit out, pick a card (no cooldown)
     if (const char* why_not = lol_refuses(u, *d)) return no(why_not);                  // [U-614] League: style grade
     if (const char* why_not = d->summoner ? nullptr : skill_block_reason(u, *d)) return no(why_not);  // [U-474] silence / chi block / disarm / subdue ([fin-sections] not summoner spells)

@@ -130,6 +130,8 @@ const std::string& tr_feed(std::string_view line) {
         "The Elder Cinder's fury weakens the {}'s front structures", "Moon-Spirit Phase {}: the Moon Shrines open", "A {} marches with the {} wave",
         "The {} receive {} ({} s)", "The {} raises an Ash Effigy", "The {} slew the {}", "{} takes the fallen {}", "The {} leaves the field",
         "The {} capture a site", "The {} appears",
+        "{} drives {} back to the Spirit World — assists: {} (shutdown {} g)", "{} drives {} back to the Spirit World — assists: {}",  // [avl-b6]
+        "{} drives {} back to the Spirit World (shutdown {} g)", "{} drives {} back to the Spirit World", "{} returns to the Spirit World",
         "{} slew {} — assists: {} (shutdown {} g)", "{} slew {} — assists: {}", "{} slew {} (shutdown {} g)", "{} slew {}",
         "{} awakens as a {}bender! (Stance key: switch the whole set between the elements)",
         "The Lion Turtle blesses the {} (stack {})", "The Face Stealer took a face from {}!", "Group bending: {} grows (x{})",

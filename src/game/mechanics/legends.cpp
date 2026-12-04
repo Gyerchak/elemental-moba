@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <format>
 #include <limits>
+#include <utility>
+#include <vector>
 #include "game/world.hpp"
 
 namespace em {
@@ -26,6 +28,9 @@ void World::legends_step() {
         if (u.giant && u.tmp_size_until <= now_ms) u.giant = false;
         if (u.own_comet_until && u.own_comet_until <= now_ms) u.own_comet_until = 0, u.own_comet_pct = 0, recompute_stats(u);  // [avl-b4] E9
         if (u.bending_lost && u.stolen_until <= now_ms) u.bending_lost = false;
+        if (u.ride_on) passenger_step(u);  // [avl-b6] [U-719] E5 on its carrier (after the moves of this tick)
+        if (const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr; p && p->momentum_ms > 0)  // [avl-b6]
+            momentum_step(u, *p);
         if ((u.pup_on || u.pup_x >= 0) && !puppet_of(u)) {  // E3 the hold is over: its own will again (no more strikes at its allies)
             if (const Unit* t = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr; t && t->team == u.team) u.order = {};
             u.pup_on = 0, u.pup_x = u.pup_y = -1;
@@ -46,6 +51,16 @@ void World::legends_cast(Unit& u, const SkillDef& d, std::int32_t px, std::int32
     if (d.comet > 0) u.own_comet_until = now_ms + std::max(dur_ms, 500), u.own_comet_pct = d.comet, recompute_stats(u);
     if (d.absorb_pct > 0) u.absorb_until = now_ms + std::max(dur_ms, 500), u.absorbed = 0;
     if (d.quench) quench_at(u, px, py, std::int32_t(resolved(u, Slot(slot_of(u, &d))).radius));
+    // [avl-b6] [U-719] E5: a passenger's own dash, blink or flight takes it off first; a carrier takes its passengers along
+    if (u.ride_on && (d.kind == SkillKind::Dash || d.kind == SkillKind::Blink || d.kind == SkillKind::Flight)) get_off(u);
+    if (d.passengers > 0) {
+        std::int32_t ms = dur_ms;
+        if (d.kind == SkillKind::Dash) {  // (its way: range / speed)
+            const ResolvedAbility r = resolved(u, Slot(slot_of(u, &d)));
+            ms = std::int32_t(r.range * 1'000 / std::max<std::int64_t>(1, r.speed)) + 100;
+        }
+        board_passengers(u, d, std::max(ms, 500));
+    }
 }
 
 // an order of mine that these mechanics take (World::command): true = it is done
@@ -54,6 +69,12 @@ bool World::legends_command(Unit& u, const Cmd& c) {
     if (u.project_until > now_ms && (c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall)) {  // E1 a spirit does not fight
         refuse(u, "your spirit cannot fight: recast to wake up");
         return true;
+    }
+    if (u.ride_on) {  // [avl-b6] [U-719] E5 a passenger: on the ground a move steps off; in the air it waits; it attacks only if allowed
+        const Unit* by = find(u.ride_on);
+        if (walk && by && !elevated(*by)) get_off(u);
+        else if (walk || c.kind == CmdKind::Recall) return refuse(u, "you ride in the air: wait to land"), true;
+        else if ((c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall) && u.ride_cast < 2) return refuse(u, "a passenger cannot attack"), true;
     }
     if (!walk && c.kind != CmdKind::Attack && c.kind != CmdKind::Stop) return false;
     // E3 my puppets: my move clicks walk them (spread round the point), my attack clicks set their target; I stand and bend
@@ -329,6 +350,76 @@ bool World::squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k) {
         return true;
     }
     return false;
+}
+
+}  // namespace em
+
+// ======================================================================== [avl-b6] [U-719] Avatar Legends batch 6 (core, everywhere)
+//   E5 passengers (SkillDef passengers, passenger_cast, passenger_range): a flyer or a runner takes the allies near it along — they
+//   move with it, fly while it flies or rides water (ground skills miss them), cast and attack as the skill allows, and get off when
+//   its time is over, when the carrier falls, or (on the ground) with a move click
+namespace em {
+
+namespace {
+constexpr std::int32_t kBoardReach = 250;   // passenger_range 0
+constexpr std::int32_t kRideAbove = 40;     // a passenger flies this much above its carrier
+constexpr std::int64_t kRideJump = 600;     // the carrier moved farther than this in one tick (a teleport): its passengers stay
+}  // namespace
+
+void World::board_passengers(Unit& u, const SkillDef& d, std::int32_t ms) {
+    const std::int64_t reach = std::int64_t(d.passenger_range > 0 ? d.passenger_range : kBoardReach) + reach_of(u);
+    std::vector<std::pair<std::int64_t, Unit*>> near;
+    for (Unit& a : units) {
+        if (&a == &u || !a.alive || a.team != u.team || a.kind != UnitKind::Champion || a.master || a.ride_on || a.riding || a.carried_by ||
+            a.attached_to || a.project_until > now_ms)
+            continue;
+        if (std::ranges::any_of(units, [&](const Unit& o) { return o.ride_on == a.id; })) continue;  // (it carries others itself)
+        if (const std::int64_t d2 = dist2(a.ux(), a.uy(), u.ux(), u.uy()); d2 <= reach * reach) near.push_back({d2, &a});
+    }
+    std::ranges::sort(near, {}, &std::pair<std::int64_t, Unit*>::first);
+    for (std::size_t i = 0; i < near.size() && i < d.passengers; ++i) {
+        Unit& p = *near[i].second;
+        p.ride_on = u.id, p.ride_until = now_ms + ms, p.ride_cast = d.passenger_cast;
+        p.order = {}, p.path.clear(), p.waypoints.clear(), p.windup_end_ms = 0;
+        if (d.passenger_cast == 0) p.casting = false;
+    }
+}
+
+void World::passenger_step(Unit& p) {
+    const Unit* c = find(p.ride_on);
+    if (!p.alive || !c || !c->alive || c->riding || now_ms >= p.ride_until || dist2(p.ux(), p.uy(), c->ux(), c->uy()) > kRideJump * kRideJump) {
+        get_off(p);
+        return;
+    }
+    p.x = c->x, p.y = c->y;  // on its back
+    p.ghost_until = std::max(p.ghost_until, now_ms + 200);
+    p.path.clear(), p.waypoints.clear();
+    if (p.ride_cast < 2 || p.order.kind != OrderKind::Attack) p.order = {};
+    if (elevated(*c) && (!p.flying() || p.lifted_by == kAirAlly)) {  // (its own flight stays its own)
+        p.st.add(StatusKind::Flying, now_ms + 200, 0, c->id);
+        p.lifted_by = kAirAlly, p.fly_height = (c->flying() ? c->fly_height : 60) + kRideAbove;
+    }
+}
+
+// momentum: on in one direction (within 45° of the last tick's way) the haste builds; a sharper turn halves it, standing loses it
+void World::momentum_step(Unit& u, const SkillDef& p) {
+    const std::int64_t dx = u.x - u.run_x, dy = u.y - u.run_y;  // (sub-units: the way of one tick is a few units)
+    u.run_x = u.x, u.run_y = u.y;
+    if (!u.alive || u.st.has(StatusKind::Break) || dx * dx + dy * dy < std::int64_t(kSub) * kSub) return void(u.run_from = 0);
+    const std::int64_t was2 = std::int64_t(u.run_dx) * u.run_dx + std::int64_t(u.run_dy) * u.run_dy, dot = dx * u.run_dx + dy * u.run_dy;
+    if (!u.run_from) u.run_from = now_ms;
+    else if (was2 > 0 && (dot <= 0 || 2 * dot * dot < (dx * dx + dy * dy) * was2)) u.run_from = now_ms - (now_ms - u.run_from) / 2;
+    u.run_dx = std::int32_t(dx), u.run_dy = std::int32_t(dy);
+    const std::int64_t ran = std::min<std::int64_t>(now_ms - u.run_from, p.momentum_ms);
+    u.st.add(StatusKind::Haste, now_ms + 150, lol_buff(&u, std::int32_t(p.momentum_pct * ran / p.momentum_ms)), u.id);
+    if (ran >= p.momentum_ms && !u.run_full) passive_proc(u, nullptr, 10);
+    u.run_full = ran >= p.momentum_ms;
+}
+
+void World::get_off(Unit& p) {
+    p.ride_on = 0, p.ride_until = 0, p.ride_cast = 0;
+    if (p.lifted_by == kAirAlly) p.st.remove(StatusKind::Flying), p.lifted_by = 0;
+    if (p.alive) place_on_walkable(p);
 }
 
 }  // namespace em

@@ -60,10 +60,19 @@ std::string GameView::unit_label(NetClient& net, std::uint32_t id) const {
 }
 
 void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const {
-    const AnnounceKind k = AnnounceKind(std::min<int>(a.kind, int(AnnounceKind::Count) - 1));
+    AnnounceKind k = AnnounceKind(std::min<int>(a.kind, int(AnnounceKind::Count) - 1));
     const bool ours = a.team == net.my_team;
     title = tr(kAnn[int(k)].title);
     voice = kAnn[int(k)].id;
+    // [avl-b6] [U-719] a spirit champion (ChampionDef spirit_return) is never shown slain: it returns to the Spirit World
+    if (k == AnnounceKind::Kill || k == AnnounceKind::FirstBlood || k == AnnounceKind::Shutdown || k == AnnounceKind::Executed)
+        if (const auto r = net.roster.find(a.b); r != net.roster.end() && r->second.champ >= 0 && r->second.champ < int(champions().size()) &&
+                                                 champions()[std::size_t(r->second.champ)].spirit_return) {
+            title = a.b == net.my_unit ? tr("YOU RETURN TO THE SPIRIT WORLD") : a.a == net.my_unit ? tr("YOU DROVE A SPIRIT BACK TO ITS WORLD")
+                    : ours ? tr("AN ENEMY SPIRIT RETURNS TO THE SPIRIT WORLD") : tr("AN ALLIED SPIRIT RETURNS TO THE SPIRIT WORLD");
+            voice.clear();  // (the voices say "slain")
+            k = AnnounceKind::Count;  // (no other title below)
+        }
     switch (k) {
         case AnnounceKind::Kill:
             if (a.a == net.my_unit) title = tr("YOU HAVE SLAIN AN ENEMY"), voice = "you_slain";
@@ -391,7 +400,9 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         killer_name = recap_who(net, rc.hits.back()), killer_key = who_key(rc.hits.back());
     // short line under "respawn in"
     // [U-626] each kind of damage with its icon
-    const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", tr("Killed by"), killer_name, all.total, tr("damage in"), span_s,
+    const auto me = net.roster.find(net.my_unit);  // [avl-b6] [U-719] a spirit champion is driven back, not killed
+    const bool spirit = me != net.roster.end() && me->second.champ >= 0 && me->second.champ < int(champions().size()) && champions()[std::size_t(me->second.champ)].spirit_return;
+    const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", spirit ? tr("Driven back by") : tr("Killed by"), killer_name, all.total, tr("damage in"), span_s,
                                          stat_icon(StatKey::Attack), all.phys, tr("physical"), stat_icon(StatKey::ElementalPower), all.total - all.phys, tr("elemental"),
                                          stat_icon(StatIcon::DamageOverTime), all.dot, tr("over time"));
     // [U-592] only between the portrait columns (126 px each side): at 1280 x 720 "Killed by" and the end ran under them
