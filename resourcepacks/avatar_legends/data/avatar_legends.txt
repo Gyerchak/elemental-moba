@@ -25,3 +25,5 @@ allow.dispel = 1         # Ruhi: Shake It Off (cleans her slows and roots), Taga
 allow.drain = 1          # Agam: Hospitality, Kachori Toss (a kachori heals whoever of her team picks it up)
 # [U-719] batch 5 (the Southern chiefs, the twins, the air family, the Equalists, the Beifong sculptor)
 allow.debuff_immunity = 1  # Tonraq: Frozen Stand (no crowd control touches him for 4 s), Eska: Cold Resolve (nobody makes her walk)
+# [U-719] batch 6 (spirits, beasts, the mecha, the twins)
+allow.leash = 1          # the Mecha Tank: Siege Mode (it plants itself: held where it stands, its cannon still fires; a root would stop that too)

@@ -828,6 +828,13 @@ struct Unit {
     std::uint8_t own_comet_pct = 0;    // … at this % of its strength
     std::int64_t absorb_until = 0;     // the damage I take is stored until then (SkillDef absorb_pct) …
     std::int64_t absorbed = 0;         // … this much of it so far (hundredths); the skill's hits add a part of it
+    // ---- [avl-b6] [U-719] Avatar Legends batch 6 (legends.cpp)
+    std::uint32_t ride_on = 0;         // E5 a passenger: I ride on this unit (SkillDef passengers) …
+    std::int64_t ride_until = 0;       // … until then …
+    std::uint8_t ride_cast = 0;        // … and may: 0 only ride, 1 cast, 2 cast and autoattack
+    std::int64_t run_from = 0;         // momentum (SkillDef momentum_ms): I run on in one direction since then (0: I stand) …
+    std::int32_t run_x = 0, run_y = 0, run_dx = 0, run_dy = 0;  // … where I was last tick and the way I went (sub-units)
+    bool run_full = false;             // … at full speed (its proc came)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -1661,6 +1668,11 @@ public:
     std::int32_t guard_share(Unit* src, Unit& dst, std::int32_t hund);  // an ally guardian takes its part of the hit: what is left for dst
     bool squad_cleanse(Unit& dst, std::uint32_t src_id, StatusKind k);  // proc 8: an ally's passive cleanses dst of the cc that just landed
     void scent_hit(const Unit& src, Unit& dst);  // [avl-b5] [U-719] a passive's reveal_ms: an enemy champion src hurt is shown to src's team
+    // ---- [avl-b6] [U-719] Avatar Legends batch 6 (legends.cpp): E5 passengers
+    void board_passengers(Unit& u, const SkillDef& d, std::int32_t ms);  // allies near u get on for ms (SkillDef passengers)
+    void passenger_step(Unit& p);                               // every tick: moved with the carrier, flying when it flies; off when over
+    void get_off(Unit& p);                                      // a passenger steps down where it is
+    void momentum_step(Unit& u, const SkillDef& p);             // every tick: a passive's momentum builds or is lost
     // ---- [U-473] League of Legends mechanics (game/mechanics/lol.cpp): vamp, crits, on-hit, fear
     void lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, bool physical);
     void lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, bool physical);

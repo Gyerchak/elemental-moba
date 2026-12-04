@@ -275,7 +275,8 @@ struct SkillDef {
     //   [U-594] League section: 5 = a champion takedown of mine (kill or assist), 6 = a champion kill of mine (these also give the
     //   passive's own stat changes "self" and its cooldown reset of cd_reset_slots); [avl-b4] [U-719] 8 = an enemy's crowd control lands
     //   on an ally champion within range (0 = 600): it is cleansed of it at once (and healed proc_heal_ally); every proc also puts the
-    //   passive's self_cc on me; [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
+    //   passive's self_cc on me; [avl-b6] 10 = full speed of its momentum (momentum_ms);
+    //   [avl-b5] 9 = a dash or blink of mine (every proc also empowers my next autoattacks by the passive's
     //   empower_*; a passive with `needs` procs only while what it needs is near; nor while one of its `refuse` rows holds; its "hit"
     //   stat changes land on the enemy the proc hit)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
@@ -813,6 +814,17 @@ struct SkillDef {
     //  a summon skill with proc_every N: every N-th hit of each summon puts the skill's cc on what it hits; an ally shield gives its
     //  "hit" stat changes to the allies it shields; a condition `ally <name>` of a champion not built in is found by its name in the match;
     //  a passive's scale counts for every skill hit of mine, like its damage rows (conditions.cpp))
+    // ---- [avl-b6] [U-719] Avatar Legends batch 6 (core, everywhere: mechanics/legends.cpp, combat.cpp, world.cpp)
+    // E5 passengers: casting it takes up to `passengers` allied champions within passenger_range (0 = 250) of me along for the skill's
+    // time (a Dash: its way): they ride on me (moved with me, flying when I fly or ride water: ground skills miss them).
+    // passenger_cast 0 = they only ride, 1 = they cast, 2 = they cast and autoattack. On the ground a rider's move click steps off.
+    std::uint8_t passengers = 0, passenger_cast = 0;
+    std::int16_t passenger_range = 0;
+    // momentum (a passive): running on in one direction builds a haste up to momentum_pct % over momentum_ms (a turn of more than 45°
+    // halves it, standing loses it); reaching full speed is its proc 10 (its empower_* on my next autoattacks: a charge at speed)
+    std::int32_t momentum_ms = 0;
+    std::int16_t momentum_pct = 0;
+    // (a passive's proc_heal_ally / proc_shield_ally with a radius go to EVERY ally champion within it, not the nearest one)
 };
 inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most a stored-damage blast adds to one unit, % of its max health
 // [sec-vision] [U-688] stealth_rules bits
@@ -880,6 +892,8 @@ enum class CondIf : std::uint8_t {
     Vital,        // [fin-kits] the target carries my side mark `value` (0 = any of mine; SkillDef mark_sides) and I stand on that side of it
     MySummon,     // [fin-kits] the unit is a summon of mine; a cast picks the one nearest the aimed point within range ({my_summon : dash_to})
     MyForm,       // [avl-b5] [U-719] my own form is on: a Transform, a Magic Stance, the Avatar State ({not my_form : refuse} = only in it)
+    Fighting,     // [avl-b6] [U-719] I hurt or was hurt by an enemy (or hit an enemy champion) in the last `value` ms (0 = 5 s)
+                  // ({fighting : refuse} on a passive = only out of combat)
     Count
 };
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
@@ -920,12 +934,13 @@ enum class ScaleBy : std::uint8_t {
 enum class SkyIs : std::uint8_t { Day, Night, FullMoon, NewMoon, Eclipse, Comet, Alignment, Count };
 inline constexpr std::int32_t kRecentHitMs = 4'000;  // [U-602] how long a hit counts for HitBy / Hits / ScaleBy::Hits
 inline constexpr std::int32_t kAllyNear = 1'000;     // [U-602] an ally "present" = this close to me
+inline constexpr std::int32_t kPassengerReach = 250;  // [avl-b6] [U-719] E5: how near an ally boards when passenger_range is 0
 // names in the .champ file (and the champion maker), index = the enum value
 inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit_by", "hits", "facing", "element", "role", "group", "unit",
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
                                                   "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
-                                                  "vital", "my_summon", "my_form"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form)
+                                                  "vital", "my_summon", "my_form", "fighting"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form; [avl-b6] fighting)
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",
@@ -1178,6 +1193,9 @@ struct ChampionDef {
     // ---- [U-698] (core-config) its own hand-written base stats in each stat system (.champ "<system>.<key> = value": league.hp,
     // dota.strength …; game/champions/stat_systems.hpp); unset ones come from the conversion
     std::array<ProfileValues, std::size_t(StatSystem::Count)> sys_stats{unset_profile(), unset_profile(), unset_profile(), unset_profile()};
+    // ---- [avl-b6] [U-719] a spirit that is never shown killed (.champ spirit_return = 1; the Ocean and the Moon): the feed and the
+    // banners say it returns to the Spirit World, its body does not lie dead but sinks away into a glow of water (client)
+    bool spirit_return = false;
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

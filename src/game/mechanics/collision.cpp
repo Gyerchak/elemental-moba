@@ -221,6 +221,7 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(m & kCollStructure) : !(m & o.collide & kCollUnit)) continue;  // [U-367] both must collide
         if (!structure && (u.flying() || o.flying() || !targetable(o))) continue;
+        if (!structure && (o.ride_on || u.ride_on)) continue;  // [avl-b6] [U-719] E5 a passenger sits on its carrier: no body on the ground
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618] dashing through this kind
         if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758] a deadlock with an ally: through it
         const std::int64_t gap = em::edge_gap(body, move_shape(o));
@@ -248,7 +249,7 @@ bool World::walkable_at(const Unit& u, std::int32_t xs, std::int32_t ys, std::ui
 }
 
 void World::resolve_overlaps(Unit& u) {
-    if (u.is_structure() || u.kind == UnitKind::Inhibitor || u.flying() || !u.alive || u.riding) return;
+    if (u.is_structure() || u.kind == UnitKind::Inhibitor || u.flying() || !u.alive || u.riding || u.ride_on) return;  // ([avl-b6] E5 a passenger)
     const std::int64_t reach = move_reach(u);  // ([U-712] the walking bodies)
     const Shape me = move_shape(u);
     for (Unit& o : units) {
@@ -258,6 +259,7 @@ void World::resolve_overlaps(Unit& u) {
         const bool structure = o.is_structure() || o.kind == UnitKind::Inhibitor;
         if (structure ? !(collide_mask(u) & kCollStructure) : !(collide_mask(u) & o.collide & kCollUnit)) continue;  // [U-367][U-471]
         if (!structure && (o.flying() || !targetable(o) || !targetable(u))) continue;
+        if (!structure && o.ride_on) continue;  // [avl-b6] [U-719] E5 (a passenger pushes nobody)
         if (!structure && u.pass_cats_until > now_ms && (u.pass_cats & cat_bit(o.category()))) continue;  // [U-618]
         if (!structure && u.pass_allies_until > now_ms && o.team == u.team) continue;  // [U-758]
         const std::int64_t gap = em::edge_gap(me, move_shape(o));

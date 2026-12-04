@@ -157,6 +157,7 @@ enum class StatKey : std::uint8_t {
     AdaptiveResource, AdaptiveDamage, AdaptiveSpeed, AdaptivePen, AdaptiveLethality,       // [fin-sections] [U-317]
     UltimateHaste, BasicHaste, PhysicalPen, PhysicalLethality,
     ElementalStrength,                                                                      // [fin-bending] [U-314]
+    ResistWater, ResistEarth, ResistFire, ResistAir,                                        // [avl-b6] [U-719] less damage of one element (100 = 1 %, max 60 %)
     Count
 };
 inline constexpr const char* kStatKeyNames[] = {
@@ -175,7 +176,8 @@ inline constexpr const char* kStatKeyNames[] = {
     "on_hit_skills", "chain_damage", "double_hit", "mana",
     "adaptive_resource", "adaptive_damage", "adaptive_speed", "adaptive_penetration", "adaptive_lethality",  // [fin-sections] [U-317]
     "ultimate_haste", "basic_haste", "physical_pen", "physical_lethality",  // (physical_pen: the name physical_penetration is the Smite mechanic's)
-    "elemental_strength"};  // ([fin-bending] [U-314])
+    "elemental_strength",  // ([fin-bending] [U-314])
+    "resist_water", "resist_earth", "resist_fire", "resist_air"};  // ([avl-b6] [U-719] as the items' resists)
 static_assert(std::size(kStatKeyNames) == std::size_t(StatKey::Count));
 constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
     switch (k) {
@@ -281,6 +283,10 @@ constexpr void add_stat(Stats& s, StatKey k, std::int32_t v) {
         case StatKey::PhysicalPen: s.physical_pen += v; break;
         case StatKey::PhysicalLethality: s.physical_lethality += v; break;
         case StatKey::ElementalStrength: s.elemental_strength += v; break;  // [fin-bending] [U-314]
+        case StatKey::ResistWater: s.resist_water += v; break;  // [avl-b6] [U-719] (capped where it counts: after_element_resist)
+        case StatKey::ResistEarth: s.resist_earth += v; break;
+        case StatKey::ResistFire: s.resist_fire += v; break;
+        case StatKey::ResistAir: s.resist_air += v; break;
         case StatKey::Count: break;
     }
 }
@@ -392,6 +398,10 @@ constexpr std::int64_t stat_value(const Stats& s, StatKey k) {
         case StatKey::PhysicalPen: return s.physical_pen;
         case StatKey::PhysicalLethality: return s.physical_lethality;
         case StatKey::ElementalStrength: return s.elemental_strength;  // [fin-bending] [U-314]
+        case StatKey::ResistWater: return s.resist_water;  // [avl-b6] [U-719]
+        case StatKey::ResistEarth: return s.resist_earth;
+        case StatKey::ResistFire: return s.resist_fire;
+        case StatKey::ResistAir: return s.resist_air;
         case StatKey::Count: return 0;
     }
     return 0;
