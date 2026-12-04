@@ -215,6 +215,9 @@ template <class F> void each_skill(F&& f) {
         for (const ChampionDef::Combo& k : c.combos)  // ([U-641] every combination and combined ability's skill)
             if (f(&k.skill, i++)) return;
     }
+    for (const ChampionDef& c : champions())  // [U-734] the parts of skills: after all the others (the numbers above stay)
+        for (const SkillDef& s : c.parts)
+            if (f(&s, i++)) return;
 }
 }  // namespace
 int skill_ref(const SkillDef* d) {

@@ -98,6 +98,34 @@ Any existing skill works too: `w = Fire Whip`.
 - **Look** [U-459] — `vis.colour vis.fill vis.glow vis.trail vis.flash vis.particles vis.mark_ms`, the picture `vis.sheet vis.frames
   vis.fps vis.mode`, `vis.size` (how big it looks, %); [U-763] per cast of a multicast: `stageN.vis.<key>` (Multicast above).
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
+- **Damage numbers** [U-734] — `popup = Usual / Small / Big / Quiet / None`: how the numbers of this skill's hits show
+  (a part's own: `part1.popup`). Champion maker: page "What it is", section "Damage numbers".
+
+### 3a. Parts (phases) [U-734] (champion maker: tab Skills, row "Part 1 … Part 4")
+
+A skill can be made of parts: up to 4 more skills (`part1` … `part4`), each with its own kind, element, numbers, shape,
+crowd control, look (`partN.vis.*`, `partN.stageN.vis.*`) and damage numbers. A part is cast by itself when the cast of its
+key's skill ends, at its own time after it: these are the phases of the skill. The parts are cast on the server, in a fixed
+order (deterministic).
+
+    w = @bolt
+    part1 = @circle_blast    # a part starts from a skill too …
+    part1.key = W            # … the key whose cast sets it off (P Q W E R T Y F G)
+    part1.at_ms = 600        # its time after that cast (0 … 30 000)
+    part1.from = aim         # where it starts: caster (default) or aim (the aimed point)
+    part1.sub = Fire
+    part1.dmg = 90
+
+| Key | What it does |
+|---|---|
+| `partN = <skill>` | the part starts as that skill (a template `@…` or a skill name); its key, time and start stay |
+| `partN.key` | the key whose skill sets it off: a part with a kind and no key is an error |
+| `partN.at_ms` | its time after the key's cast ends, in ms; two parts at 0 and 400 = two phases |
+| `partN.from = caster / aim` | cast from the caster toward the aim, or from the aimed point on, in the same direction |
+| `partN.<field>` | every skill field of §3 (`part2.dmg`, `part2.cc`, `part2.vis.colour` …) |
+
+A multicast (`casts`) sets its parts off on its first cast only; a combo skill does not set them off. The parts keep the
+key's rank. The check `dump_content --check-champ file.champ` prints each part (`part1 Name: kind … on key W at 600 ms …`).
 
 ### 3b. More kit mechanics [U-614] (champion maker page "Marks, summons, evolution"; examples: `custom_champions/kit_*.champ`)
 

@@ -317,6 +317,8 @@ NetFx net_fx(const World& W, const Effect& e) {
             const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
             for (std::uint8_t q = 0; q < 9; ++q)
                 if (list[q] == e.def || (list[q]->name == e.def->name && !e.def->name.empty())) n.vchamp = std::int16_t(ow->champ), n.vslot = q;
+            for (std::uint8_t q = 0; q < cd.parts.size(); ++q)  // [U-734] a skill's part: vslot 10 … 13
+                if (&cd.parts[q] == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(10 + q);
         }
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
@@ -545,7 +547,7 @@ void Server::send_snapshot(Player& p) {
         if (h.ms <= p.hits_sent_ms) continue;
         const Unit* d = W.find(h.dst);
         if (h.src != p.unit && h.dst != p.unit && (!d || !W.visible_to(team, *d))) continue;
-        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags), h.ms});
+        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags | h.popup << 8), h.ms});  // ([U-734] the high byte: its look)
     }
     p.hits_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(hs.size(), 400)));

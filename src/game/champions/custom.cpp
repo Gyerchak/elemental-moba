@@ -1081,6 +1081,7 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
         return &out.form[std::string_view("qwer").find(k[5])];
     if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)  // [fin-kits] evolved.q.dmg = …
         return &out.evolved[std::string_view("qwer").find(k[8])];
+    if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.') return &out.parts[std::size_t(k[4] - '1')];  // [U-734] part1.dmg = …
     return nullptr;
 }
 
@@ -1455,6 +1456,31 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 ok = number(x, 1);
                 cb.any_order = x != 0;
             }
+        } else if (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') {  // [U-734] part1 = <a skill> (its key and time stay)
+            const SkillDef* s = find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            SkillDef& pt = out.parts[std::size_t(k[4] - '1')];
+            const SkillDef was = pt;
+            pt = *s;
+            pt.part_key = was.part_key, pt.part_at_ms = was.part_at_ms, pt.part_from = was.part_from;
+        } else if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.' &&
+                   (k.substr(6) == "key" || k.substr(6) == "at_ms" || k.substr(6) == "from")) {
+            // [U-734] a part's phase: part1.key = W (the key whose cast sets it off), part1.at_ms = 400 (after that cast), part1.from = caster / aim
+            SkillDef& pt = out.parts[std::size_t(k[4] - '1')];
+            const std::string f = k.substr(6);
+            std::int32_t x = 0;
+            if (f == "key") {
+                const std::size_t at = v.size() == 1 ? kKeyLetters.find(char(std::toupper(static_cast<unsigned char>(v[0])))) : std::string_view::npos;
+                if (at == std::string_view::npos) return std::format("line {}: {} = one of P Q W E R T Y F G", n, k);
+                pt.part_key = std::uint8_t(at + 1);
+            } else if (f == "from") {
+                if (v != "caster" && v != "aim") return std::format("line {}: {} = caster / aim", n, k);
+                pt.part_from = v == "aim" ? 1 : 0;
+            } else if (!number(x, 1)) {
+                return std::format("line {}: '{}' is not a valid number", n, v);
+            } else {
+                pt.part_at_ms = std::clamp(x, 0, 30'000);
+            }
         } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
             SkillDef& sk = *skp;
@@ -1510,6 +1536,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 const int e = enum_of(kSubs, v);
                 if (e < 0) return std::format("line {}: unknown sub-element '{}'", n, v);
                 sk.sub = SubElement(e);
+            } else if (f == "popup") {  // [U-734] the look of its damage numbers
+                const int e = enum_of(kPopupNames, v);
+                if (e < 0) return std::format("line {}: popup = Usual / Small / Big / Quiet / None", n);
+                sk.popup = std::uint8_t(e);
             } else if (f == "cc" || f == "cc2" || f == "self_cc" || f == "proc_cc" || f == "ally_cc" || f == "turn_cc") {  // ([U-456] cc2, [U-614] self_cc, [U-416] proc_cc, [sec-vision] ally_cc, [sec-roles] turn_cc)
                 const int e = status_index(v);
                 if (e < 0) return std::format("line {}: unknown status '{}'", n, v);
@@ -2254,6 +2284,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         if (out.evolved[i].kind != SkillKind::None && out.evolved[i].name.empty()) out.evolved[i].name = keep(std::format("{} evolved {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
+    for (std::size_t i = 0; i < out.parts.size(); ++i) {  // [U-734] a part needs its key; a part copied from a skill gets its own name
+        SkillDef& pt = out.parts[i];
+        if (pt.kind == SkillKind::None) continue;
+        if (pt.part_key == 0) return std::format("part{}: write the key whose cast sets it off (part{}.key = W)", i + 1, i + 1);
+        if (const SkillDef* same = find_skill(pt.name); pt.name.empty() || same) pt.name = keep(std::format("{} part {}", name, i + 1));
+        if (pt.cd_reset_if == 5) pt.cd_reset_if = 0;  // (now a row)
+    }
     if (name.empty() && !patch) return "no 'name = …'";
     if (!patch && !good_name(name)) return "names: letters, digits, space ' _ - only, at most 24 characters";
     // sane numbers (a file can't break the game) [U-415]
@@ -2265,8 +2302,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         int targeted = 0;
         for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own},
                                 {"form.q", &out.form[0]}, {"form.w", &out.form[1]}, {"form.e", &out.form[2]}, {"form.r", &out.form[3]},
-                                {"evolved.q", &out.evolved[0]}, {"evolved.w", &out.evolved[1]}, {"evolved.e", &out.evolved[2]}, {"evolved.r", &out.evolved[3]}}) {
-            targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") ? 0 : sk->targeted;  // ([U-614] a form skill replaces one; [fin-kits] an evolved one too)
+                                {"evolved.q", &out.evolved[0]}, {"evolved.w", &out.evolved[1]}, {"evolved.e", &out.evolved[2]}, {"evolved.r", &out.evolved[3]},
+                                {"part1", &out.parts[0]}, {"part2", &out.parts[1]}, {"part3", &out.parts[2]}, {"part4", &out.parts[3]}}) {  // ([U-734])
+            // ([U-614] a form skill replaces one; [fin-kits] an evolved one too; [U-734] a part goes with its key's skill)
+            targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") || std::string_view(slot).starts_with("part") ? 0 : sk->targeted;
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
             if (!out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",

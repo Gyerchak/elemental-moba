@@ -68,6 +68,9 @@ constexpr std::string_view kSlots = "pwertyqfg";
 constexpr std::string_view kCombos = "123456";  // [U-579][U-641] key combinations and combined abilities: "combo1" … in the file
 constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
 constexpr std::string_view kEvolved = "HIJK";  // [fin-kits] the evolved Q W E R: "evolved.q" … in the file
+constexpr std::string_view kParts = "LMNO";    // [U-734] the parts of skills (phases): "part1" … in the file
+// [U-734] the settings of a part itself (partN.<key>: its key, time, start); every other partN.<key> is a field of its skill
+[[nodiscard]] bool part_setting(std::string_view k) { return k == "key" || k == "at_ms" || k == "from"; }
 // [U-641] the settings of a combination itself (comboN.<key>); every other comboN.<key> is a field of its skill
 [[nodiscard]] bool combo_setting(std::string_view k) {
     for (std::string_view s : {"keys", "window_ms", "any_order", "meet", "who", "level", "outcome", "label", "effect"})
@@ -102,6 +105,13 @@ std::string draft_text(const Draft& d) {
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second)
                 if (!k.starts_with("_")) t += std::format("evolved.{}.{} = {}\n", key, k, v);
+    }
+    for (std::size_t i = 0; i < kParts.size(); ++i) {  // [U-734]
+        const char s = kParts[i];
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("part{} = {}\n", i + 1, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("part{}.{} = {}\n", i + 1, k, v);
     }
     for (const auto& [k, v] : d.other) t += std::format("{} = {}\n", k, v);
     return t;
@@ -138,6 +148,8 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() == 9 && k.starts_with("evolved.") && std::string_view("qwer").find(k[8]) != std::string_view::npos) d.copy[kEvolved[std::string_view("qwer").find(k[8])]] = v;  // [fin-kits]
         else if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)
             d.skill[kEvolved[std::string_view("qwer").find(k[8])]].push_back({k.substr(10), v});
+        else if (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') d.copy[kParts[std::size_t(k[4] - '1')]] = v;  // [U-734]
+        else if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.') d.skill[kParts[std::size_t(k[4] - '1')]].push_back({k.substr(6), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
         else d.champ.push_back({k, v});
     }
@@ -474,6 +486,8 @@ const std::vector<Page>& skill_pages() {
             SI("elem_all", "All elements at once", elem_all, 0, 4, 1, "For its time every bolt, wave, blast and fan you cast fires this many versions at once, each of another element (Fire, Air, Water, Earth) with its effect"),
             SI("elem_all_pct", "Each version's damage %", elem_all_pct, 0, 200, 5, "Of the skill's damage (0 = 40)"),
             SI("trail_ms", "Trail piece stays (ms)", trail_ms, 0, 30000, 250, "While it lasts you leave a trail of this skill's field behind you (a Field skill is only the trail); each piece stays this long"),
+            SH("Damage numbers"),  // [U-734]
+            Field{"popup", "Damage numbers", FT::Enum, 0, 0, 0, "How the numbers of its damage float up: Usual, Small, Big, Quiet (see-through, short) or None", [](const SkillDef& s) { return int(s.popup); }, {kPopupNames, kPopupNames + std::size(kPopupNames)}},
         }},
         {"Look & sound", {}},  // own page: colour, picture, sound
         {"Ranks & passive", {
@@ -800,6 +814,7 @@ const std::vector<ChampField>& champ_fields() {
     if (s >= '1' && s <= '6') return c.combos[std::size_t(s - '1')].skill;  // [U-579][U-641]
     if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
     if (s >= 'H' && s <= 'K') return c.evolved[std::size_t(s - 'H')];     // [fin-kits]
+    if (s >= 'L' && s <= 'O') return c.parts[std::size_t(s - 'L')];       // [U-734]
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
 }
 
@@ -872,7 +887,7 @@ public:
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 4), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
         if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos ||
-             kEvolved.find(slot) != std::string_view::npos) && slot)  // ([fin-kits] evolved)
+             kEvolved.find(slot) != std::string_view::npos || kParts.find(slot) != std::string_view::npos) && slot)  // ([fin-kits] evolved, [U-734] parts)
             slot_ = slot;
     }
     // a file dropped on the window: by its kind
@@ -918,6 +933,7 @@ private:
     [[nodiscard]] std::int32_t preset_rule(RuleKey k) const;
     void preset_button(float x, float y, float w);
     void system_stats(StatSystem s, float x, float& py, float w);
+    void part_settings(float x, float& y, float w);  // [U-734] a part's key, time and start, and the phases of that key on a line
     std::string tip_, status_;
     std::map<std::string, std::string> typed_;  // text being typed per key
     // preview
@@ -1758,6 +1774,17 @@ void Maker::tab_skills(float x, float& y, float w) {
             y += 22;
         }
     }
+    {   // [U-734] a skill made of parts: each part is a skill of its own (kind, element, numbers, look), cast by its key's skill at its own time
+        const float bw = (w - 8) / float(kParts.size());
+        for (std::size_t i = 0; i < kParts.size(); ++i) {
+            const SkillDef& f = cur_.parts[i];
+            const std::string label = f.kind == SkillKind::None ? trf("Part {}: none", i + 1)
+                                                                : trf("Part {}: {} +{} ms", i + 1, "?PQWERTYFG"[std::min<int>(f.part_key, 9)], f.part_at_ms);
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kParts[i])) slot_ = kParts[i], scroll_ = 0;
+        }
+        y += 30;
+        if (kParts.find(slot_) != std::string_view::npos) part_settings(x, y, w);
+    }
     if (slot_ == 'q' || slot_ == 'f' || slot_ == 'g') {
         text_fit(r, x, y, tr("Its own skill for this key: only this champion can pick it (empty = it uses the shared ones)."), w, {150, 150, 170});
         y += 18;
@@ -1782,11 +1809,14 @@ void Maker::skill_editor(float x, float& y, float w) {
         open_picker(tr("Start from a skill (it can be changed after)"), std::move(items), [this, sl](const std::string& v) {
             const Draft before = d_;
             d_.copy[sl] = v;
-            d_.skill[sl].clear();
+            const bool part = kParts.find(sl) != std::string_view::npos;  // [U-734] a part keeps its key and time (a new one: on W)
+            std::erase_if(d_.skill[sl], [&](const auto& kv) { return !(part && part_setting(kv.first)); });
+            if (part && !get_kv(d_.skill[sl], "key")) d_.skill[sl].push_back({"key", "W"});
             changed(before);
         });
     }
-    if (!combo && button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
+    const bool part = kParts.find(slot_) != std::string_view::npos;  // [U-734]
+    if (!combo && !part && button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
         std::vector<Pick> items;
         for (char s : kSlots)
             if (s != slot_) items.push_back({std::string(1, char(std::toupper(static_cast<unsigned char>(s)))), std::string(1, s), std::string(slot_skill(cur_, s).name)});
@@ -1808,10 +1838,11 @@ void Maker::skill_editor(float x, float& y, float w) {
             slot_ = other;
         });
     }
-    if (button(r, ui, x + (combo ? 196 : 392), y, 120, 26, combo ? tr("Remove it") : tr("Empty this key"))) {
+    if (button(r, ui, x + (combo || part ? 196 : 392), y, 120, 26, combo || part ? tr("Remove it") : tr("Empty this key"))) {
         const Draft before = d_;
         d_.copy.erase(slot_);
-        if (combo) std::erase_if(d_.skill[slot_], [](const auto& kv) { return !combo_setting(kv.first); });  // [U-641] the skill only: the rule stays
+        if (part) d_.skill.erase(slot_);  // [U-734] the whole part
+        else if (combo) std::erase_if(d_.skill[slot_], [](const auto& kv) { return !combo_setting(kv.first); });  // [U-641] the skill only: the rule stays
         else {
             d_.skill[slot_].clear();
             set_kv(d_.skill[slot_], "kind", "None");
@@ -2078,6 +2109,45 @@ void Maker::tab_combined(float x, float& y, float w) {
     text(r, x, y, fit_text(tr(meet ? "Its own skill (cast by this champion where they meet):" : "The skill these keys cast:"), w, 2), {255, 220, 150}, 2);
     y += 26;
     skill_editor(x, y, w);
+}
+
+// ---------------------------------------------------------------- [U-734] a part of a skill (a phase)
+void Maker::part_settings(float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const SkillDef& p = slot_skill(cur_, slot_);
+    const char key = "?PQWERTYFG"[std::min<int>(p.part_key, 9)];
+    text_fit(r, x, y, tr("A part is a skill of its own (type, element, numbers, look): the cast of its key's skill casts it this long after."), w, {150, 150, 170});
+    y += 20;
+    if (button(r, ui, x, y, 190, 24, trf("Set off by key: {}", key))) {
+        std::vector<Pick> items;
+        for (const char k : std::string_view("PQWERTYFG")) items.push_back({std::string(1, k), std::string(1, k), std::string(slot_skill(cur_, char(std::tolower(static_cast<unsigned char>(k)))).name)});
+        open_picker(tr("The key whose cast sets this part off"), std::move(items), [this](const std::string& v) { set_skill("key", v); });
+    }
+    if (hover(ui, x + 196, y, 300, 24)) tip_ = tr("From the caster towards the aimed point, or from the aimed point on along the aim");
+    if (button(r, ui, x + 196, y, 300, 24, p.part_from ? tr("Starts at: the aimed point") : tr("Starts at: the caster"), p.part_from == 1))
+        set_skill("from", p.part_from ? "caster" : "aim");
+    y += 30;
+    int at = p.part_at_ms;
+    if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"))) set_skill("at_ms", std::to_string(at / 50 * 50));
+    y += 30;
+    // the phases of that key on one line: its own cast at 0, then every part of the same key at its time
+    std::int32_t end = 1'000;
+    for (const SkillDef& q : cur_.parts)
+        if (q.kind != SkillKind::None && q.part_key == p.part_key) end = std::max(end, q.part_at_ms + std::max(q.dur_ms, q.delay_ms) + 500);
+    const float lx = x + 120, lw = w - 130;
+    text(r, x, y + 4, trf("Phases of {}", key), {255, 220, 150});
+    fill_rect(r, lx, y + 10, lw, 3, {80, 80, 100, 255});
+    const auto mark = [&](std::int32_t ms, std::int32_t len, const std::string& label, Rgba c) {
+        const float mx = lx + lw * float(ms) / float(end), mw = std::max(4.f, lw * float(len) / float(end));
+        fill_rect(r, mx, y + 6, mw, 11, c);
+        text(r, mx, y + 20, label, c);
+    };
+    mark(0, 60, std::string(1, key), {255, 220, 150, 255});
+    for (std::size_t i = 0; i < cur_.parts.size(); ++i)
+        if (const SkillDef& q = cur_.parts[i]; q.kind != SkillKind::None && q.part_key == p.part_key)
+            mark(q.part_at_ms, std::max({60, q.dur_ms, q.delay_ms}), std::to_string(i + 1), slot_ == kParts[i] ? Rgba{255, 190, 90, 255} : Rgba{150, 200, 255, 255});
+    y += 40;
 }
 
 // ---------------------------------------------------------------- [U-730] presets from a game system

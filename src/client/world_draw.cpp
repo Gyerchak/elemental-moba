@@ -1267,17 +1267,19 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         if (box != pic_box_.end() && !set_.dev_mode) dx = box->second.x + box->second.w / 2, dy = box->second.y + 20;  // (numbers: above the head)
         const bool mine = lh.h.src == net.my_unit, on_me = lh.h.dst == net.my_unit;
         if (!mine && !on_me && dst->u.kind == std::uint8_t(UnitKind::Minion)) continue;  // keep the screen clean
+        const int popup = (lh.h.pad >> 8) & 0xFF;  // [U-734] the skill's own look of its numbers (kPopupNames: 1 small, 2 big, 3 quiet, 4 none)
+        if (popup == 4) continue;
         // big hits are flashier (bigger, bounce) — NOT crits [U-221]
-        const bool big = lh.h.amount * 4 >= dst->u.hp_max / 100 || lh.h.amount >= 300;
+        const bool big = lh.h.amount * 4 >= dst->u.hp_max / 100 || lh.h.amount >= 300 || popup == 2;
         const bool sweet = (lh.h.pad & 1) != 0;
         Rgba c = damage_colour(lh.h);
         if (on_me) c = mixc(c, {255, 60, 60, 255}, 40);
         const std::uint8_t al = std::uint8_t(std::clamp(255.f * (1.f - t / 0.9f), 0.f, 255.f));
         const bool dot = (lh.h.pad & 4) != 0;  // [U-254] damage over time (burn): small, drifts right, no bounce
-        const float scale = dot ? (mine || on_me ? 1.4f : 1.1f) : (big ? 3.f : mine || on_me ? 2.f : 1.5f) * (t < 0.08f ? 1.3f : 1.f);
+        const float scale = (dot ? (mine || on_me ? 1.4f : 1.1f) : (big ? 3.f : mine || on_me ? 2.f : 1.5f) * (t < 0.08f ? 1.3f : 1.f)) * (popup == 1 ? 0.7f : 1.f);
         const float side = dot ? 26.f + 30.f * t : float(int(lh.h.dst + lh.h.amount) % 9 - 4) * 4 * t * 10;
         const bool crit = (lh.h.pad & 8) != 0;  // [U-463] crits: bigger, "!!"
-        if (lh.h.pad & kHitMix) {  // [U-716] a combined ability's hit (kHitMix): quiet and see-through, smaller than a crit, a short life, rising gently
+        if ((lh.h.pad & kHitMix) || popup == 3) {  // [U-716] a combined ability's hit (kHitMix; [U-734] or popup Quiet): quiet and see-through, smaller than a crit, a short life, rising gently
             if (t > 0.7f) continue;
             net::NetHit own = lh.h;  // (in its element's colour even when it crits: the crit red stays the crits' own)
             own.pad = std::int16_t(own.pad & ~8);

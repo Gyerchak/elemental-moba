@@ -1024,6 +1024,7 @@ struct HitEvent {
     std::int64_t ms = 0;
     std::uint8_t is_auto = 0, sub = 0;
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
+    std::uint8_t popup = 0;  // [U-734] the look of its number (SkillDef popup; NetHit pad's high byte)
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)
@@ -1378,6 +1379,7 @@ public:
     std::vector<FeedLine> feed;            // kill feed / events
     std::vector<HitEvent> hits;            // last 1 s of damage [X-103]
     std::uint8_t hit_flags_ = 0;             // flags for the next HitEvent (set around deal_damage)
+    std::uint8_t hit_popup_ = 0;             // [U-734] … and the look of its number
     std::uint8_t dmg_type_ = 0;              // [U-492] for the next deal_damage: 0 normal, 1 true, 2 absolute
     std::int16_t skill_break_ = 0;           // [U-612] for the next deal_damage: the skill's own shield breaking %
     std::int32_t last_pre_ = 0, last_pre_pen_ = 0;  // [U-492] the last hit's pre-mitigation / pre-penetration damage
@@ -1973,6 +1975,16 @@ public:
     std::vector<MixHit> mix_hits_;                   // skill hits of the last kMixWindowMs (same target)
     struct MixOut { std::uint32_t owner = 0; const SkillDef* def = nullptr; std::uint8_t slot = 1; std::int32_t x = 0, y = 0; Dir dir; };
     std::vector<MixOut> mix_outs_;
+    // [U-734] skills made of parts (casting.cpp): each part waits for its time after the cast of its key's skill (ChampionDef parts)
+    struct PartCast {
+        std::uint32_t owner = 0, target = 0;
+        std::uint8_t part = 0, slot = 0;
+        std::int64_t at_ms = 0;
+        std::int32_t x = 0, y = 0, from_x = 0, from_y = 0;  // the aimed point; where the caster stood
+    };
+    std::vector<PartCast> part_casts_;
+    void queue_parts(Unit& u, Slot s);  // finish_cast: the parts of the skill on this key wait for their time
+    void cast_parts();                  // each tick (after the effects): the parts whose time came
     std::uint32_t next_mix_ = 1;
     bool cast_at_ = false;                           // cast_skill from (cast_at_x_, cast_at_y_), not from the caster
     std::int32_t cast_at_x_ = 0, cast_at_y_ = 0;

@@ -327,6 +327,7 @@ void World::effect_hits(Effect& e) {
             very_ = roll_very(*owner, dmg);
         }
         hit_flags_ = std::uint8_t((sweet ? kHitSweet : 0) | (crit || very_ > 10'000 ? kHitCrit : 0) | (e.mix || e.mix_out ? kHitMix : 0));  // ([U-716])
+        hit_popup_ = e.def ? e.def->popup : 0;  // [U-734]
         // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combined ability's outcome
         dmg_tag_ = {e.mix_out ? DmgFrom::Combo : DmgFrom::Skill};
         if (owner && e.def)
@@ -365,7 +366,7 @@ void World::effect_hits(Effect& e) {
             passive_proc(*owner, &o, 2);
             dmg_tag_ = keep;
         }
-        hit_flags_ = 0;
+        hit_flags_ = hit_popup_ = 0;
         dmg_tag_ = {};
         // keystone Fuel the Fire: skill hits on champions return 10 % of the cost / 0.5 s cooldown [U-177]
         if (owner && e.def && o.kind == UnitKind::Champion && keystone_on(*owner, KeystoneId::FuelTheFire))
@@ -1052,6 +1053,7 @@ void World::step_effects() {
         effect_interactions(e, i);  // skill vs skill: see mechanics/interactions.cpp
     }
     cast_mix_outcomes();  // [U-640] the unique outcomes of combined abilities found in the loop
+    cast_parts();         // [U-734] the parts of skills whose time came
 }
 
 }  // namespace em

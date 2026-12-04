@@ -831,7 +831,14 @@ struct SkillDef {
     // a passive with a proc: + this much autoattack range while the proc is ready (its own cooldown passed, not broken): a charged
     // autoattack that reaches farther
     std::int16_t proc_ready_range = 0;
+    // ---- [U-734] champion maker: skills made of parts, their damage numbers (docs/champion-file.md "Parts (phases)")
+    // a part (ChampionDef parts: .champ part1 … part4) is cast by the cast of the skill on key part_key (1 + Slot; 0 = no key) part_at_ms
+    // later, from part_from: 0 the caster (towards the aimed point), 1 the aimed point (on along the aim)
+    std::uint8_t part_key = 0, part_from = 0;
+    std::int32_t part_at_ms = 0;
+    std::uint8_t popup = 0;  // the floating numbers of its damage (kPopupNames): 0 as usual, 1 small, 2 big, 3 quiet, 4 none
 };
+inline constexpr std::string_view kPopupNames[] = {"Usual", "Small", "Big", "Quiet", "None"};  // [U-734] SkillDef popup
 // [U-763] the bits of SkillDef::stage_vis_set, one per look key (vis.colour, vis.fill … vis.mode)
 enum LookBit : std::uint16_t {
     kLookColour = 1, kLookFill = 2, kLookGlow = 4, kLookTrail = 8, kLookFlash = 16, kLookParticles = 32, kLookMarkMs = 64, kLookSize = 128,
@@ -1230,6 +1237,8 @@ struct ChampionDef {
     // ---- [avl-b6] [U-719] a spirit that is never shown killed (.champ spirit_return = 1; the Ocean and the Moon): the feed and the
     // banners say it returns to the Spirit World, its body does not lie dead but sinks away into a glow of water (client)
     bool spirit_return = false;
+    // ---- [U-734] champion maker: the parts of its skills (SkillDef part_key …; .champ part1 … part4; kind None = none)
+    std::array<SkillDef, 4> parts{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas
