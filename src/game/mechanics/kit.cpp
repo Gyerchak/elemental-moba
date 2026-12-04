@@ -389,10 +389,19 @@ bool World::vital_near(Unit& u, const SkillDef& p) {
 const SkillDef* World::own_skill(const Unit& u, std::size_t sl) const {
     if (u.kind != UnitKind::Champion || u.champ < 0) return nullptr;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
-    const bool evolved = sl >= std::size_t(Slot::Q) && sl <= std::size_t(Slot::R) && ((u.evolved >> sl) & 1) &&
-                         c.evolved[sl - std::size_t(Slot::Q)].kind != SkillKind::None;
-    if (const SkillDef* a = aspect_skill(u.champ, int(sl), u.loadout.aspects, evolved)) return a;
-    return evolved ? &c.evolved[sl - std::size_t(Slot::Q)] : champion_skill(c, int(sl));
+    const int step = evolve_step(u, sl);
+    if (step >= 2) return &c.evolved_more[(sl - std::size_t(Slot::Q)) * 2 + std::size_t(step - 2)];  // [U-734] (aspects change the 1st evolution only)
+    if (const SkillDef* a = aspect_skill(u.champ, int(sl), u.loadout.aspects, step == 1)) return a;
+    return step == 1 ? &c.evolved[sl - std::size_t(Slot::Q)] : champion_skill(c, int(sl));
+}
+
+int World::evolve_step(const Unit& u, std::size_t sl) const {
+    if (u.kind != UnitKind::Champion || u.champ < 0 || sl < std::size_t(Slot::Q) || sl > std::size_t(Slot::R) || !((u.evolved >> sl) & 1)) return 0;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    const std::size_t k = sl - std::size_t(Slot::Q);
+    if (c.evolved[k].kind == SkillKind::None) return 0;
+    if (((u.evolved3 >> sl) & 1) && c.evolved_more[k * 2 + 1].kind != SkillKind::None) return 3;
+    return ((u.evolved2 >> sl) & 1) && c.evolved_more[k * 2].kind != SkillKind::None ? 2 : 1;
 }
 
 void World::step_evolution(Unit& u) {
@@ -400,13 +409,16 @@ void World::step_evolution(Unit& u) {
     const ChampionDef& c = champions()[std::size_t(u.champ)];
     if (std::ranges::all_of(c.evolved, [](const SkillDef& d) { return d.kind == SkillKind::None; })) return;
     for (std::size_t k = 0; k < c.evolved.size(); ++k) {
-        const SkillDef& ev = c.evolved[k];
         const std::size_t sl = std::size_t(Slot::Q) + k;
-        if (ev.kind == SkillKind::None || ((u.evolved >> sl) & 1) || (!ev.chakra && !allows(Mech::Evolution))) continue;  // ([avl-b4] [U-719] E8 a chakra: everywhere)
+        const int step = evolve_step(u, sl);  // [U-734] the key's next evolution: evolved, then evolved2, evolved3
+        if (step >= 3) continue;
+        const SkillDef& ev = step == 0 ? c.evolved[k] : c.evolved_more[k * 2 + std::size_t(step - 1)];
+        std::uint8_t& done = step == 0 ? u.evolved : step == 1 ? u.evolved2 : u.evolved3;
+        if (ev.kind == SkillKind::None || (!ev.chakra && !allows(Mech::Evolution))) continue;  // ([avl-b4] [U-719] E8 a chakra: everywhere)
         const bool by_stat = ev.evolve_stat != StatKey::Count && stat_value(u.stats, ev.evolve_stat) >= ev.evolve_at;
         const bool by_level = ev.evolve_level > 0 && u.level >= ev.evolve_level;
         if ((!by_stat && !by_level) || u.lent[sl].on || u.steal_slot == sl) continue;  // (a borrowed or stolen skill on the key: later)
-        u.evolved = std::uint8_t(u.evolved | 1u << sl);
+        done = std::uint8_t(done | 1u << sl);
         // [final-sim] with my aspects on it too (they were lost); a scepter holding the key gives it back after it (it was overwritten)
         const SkillDef* to = own_skill(u, sl);
         if (u.form_on && c.form[k].kind != SkillKind::None) u.form_keep[k] = to;  // (in the second form: after it)

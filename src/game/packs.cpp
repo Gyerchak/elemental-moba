@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "core/json.hpp"
+#include "game/champions/custom.hpp"  // [U-734] expand_saved_skills
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
 
@@ -222,7 +223,7 @@ std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::
         for (const std::string& f : files) {
             std::string name = p + "-" + f;  // (the file name the players save it under: letters, digits, _ - . only)
             std::ranges::replace_if(name, [](char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'); }, '_');
-            out.push_back({std::move(name), read_file(dir / "champions_data" / f)});
+            out.push_back({std::move(name), expand_saved_skills(read_file(dir / "champions_data" / f))});  // ([U-734] its saved skills written out)
         }
     }
     return out;

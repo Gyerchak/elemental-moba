@@ -32,6 +32,13 @@ const char* res_name(ResourceKind k) {
 }
 const char* move_name(CastMove m) { return m == CastMove::Free ? "can move while casting" : m == CastMove::Slowed ? "slowed while casting" : "rooted while casting"; }
 const char* cc_name(StatusKind k) { return k == StatusKind::Count ? "" : status_name(int(k)); }
+// [U-734] the evolution a key's skill d evolves into next (evolved, evolved2, evolved3); d itself when it is the last one
+const SkillDef* next_evolution(const ChampionDef& c, std::size_t k, const SkillDef* d) {
+    const SkillDef* chain[] = {&c.evolved[k], &c.evolved_more[k * 2], &c.evolved_more[k * 2 + 1]};
+    for (std::size_t s = 0; s < 3; ++s)
+        if (d == chain[s]) return s + 1 < 3 && chain[s + 1]->kind != SkillKind::None ? chain[s + 1] : d;
+    return chain[0];
+}
 }  // namespace
 
 // ------------------------------------------------------------------ health bar [U-155][U-166]
@@ -600,7 +607,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->summon_ai == 2) L.push_back(trf("Its summons hide and wait: the first enemy within {} makes them rush there and burst", d->summon_reach > 0 ? d->summon_reach : 300));
         if (d->summon_ai == 3) L.push_back(trf("Its summons slam a line {} long toward the nearest enemy every {} s", d->summon_reach > 0 ? d->summon_reach : 600, sec1(d->summon_every_ms > 0 ? d->summon_every_ms : 3'000)));
         if (d->summon_move) L.push_back(tr("Sends your guarding summons to the point: they hit on the way"));
-        if (const SkillDef* ev = cd && i >= int(Slot::Q) && i <= int(Slot::R) ? &cd->evolved[std::size_t(i - int(Slot::Q))] : nullptr;
+        // ([U-734] an evolved skill with a later evolution: that one)
+        if (const SkillDef* ev = cd && i >= int(Slot::Q) && i <= int(Slot::R) ? next_evolution(*cd, std::size_t(i - int(Slot::Q)), d) : nullptr;
             ev && ev->kind != SkillKind::None && (ev->evolve_stat != StatKey::Count || ev->evolve_level) && (ev->chakra || allows(Mech::Evolution))) {
             const std::string at = ev->evolve_level ? trf("level {}", ev->evolve_level)
                                  : std::format("{} {}", tr(kStatKeyNames[int(ev->evolve_stat)]),

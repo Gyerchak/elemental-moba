@@ -14,6 +14,7 @@
 #include "client/game_view.hpp"
 #include "client/custom_champions.hpp"
 #include "client/item_browser.hpp"
+#include "client/orbit_view.hpp"  // [U-743]
 #include "client/face_track.hpp"
 #include "client/net_client.hpp"
 #include "client/resources.hpp"
@@ -263,6 +264,8 @@ private:
     int info_champ_ = 0;
     std::string skin_nick_edit_;  // [fin-ui][U-98]
     int info_tab_ = 0;  // [U-325] 0 = kit, 1..4 = the magic stance of an element (non-benders)
+    OrbitView info_orbit_ = OrbitView::at(1.5707963f, 0.2f, 0.05f);  // [U-743] the champion page's 3D model: drag turns it, the wheel zooms
+    double info_orbit_t_ = 0;
     ItemBrowser shop_;
     // ---- state
     double match_start_s_ = -1, loading_since_ = -1, over_since_ = -1;

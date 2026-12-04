@@ -74,7 +74,12 @@ void GameView::director_camera(NetClient& net, std::int64_t now_ms) {
         }
         if (net.spectator && k1.speed != net.replay_speed && d.target_ms < 0) net.replay_speed = k1.speed, net.send_spectate();
     } else {
-        d.shown = {float(d.tune.yaw), float(d.tune.pitch), float(d.tune.dist), float(d.tune.fov)};  // [U-706] (the angles as set)
+        // [U-706] the angles as set; [U-743] they glide there (Follow smoothness), the direction the short way round
+        const Director::Angles want{float(d.tune.yaw), float(d.tune.pitch), float(d.tune.dist), float(d.tune.fov)};
+        const float k = d.shown_set && d.cam >= 1 ? glide_k(std::max(d.tune.smooth, 10)) : 1.f;
+        d.shown.yaw += std::remainder(want.yaw - d.shown.yaw, 360.f) * k, d.shown.pitch += (want.pitch - d.shown.pitch) * k;
+        d.shown.dist += (want.dist - d.shown.dist) * k, d.shown.fov += (want.fov - d.shown.fov) * k;
+        d.shown_set = true;
         if (d.follow)
             for (const DrawUnit& u : draw_)
                 if (u.u.id == d.follow) {  // ([U-706] gliding as smoothly as the director's Follow smoothness says)

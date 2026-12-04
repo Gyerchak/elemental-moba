@@ -147,6 +147,15 @@ std::uint8_t stat_sections(StatKey k) {
         default: return k == StatKey::Evasion || k >= StatKey::SkillEvasion ? kSecMargonem : kSecCore;
     }
 }
+std::uint8_t rule_sections(RuleKey k) {  // [U-730] by the blocks of RuleKey
+    const auto in = [k](RuleKey a, RuleKey b) { return k >= a && k <= b; };
+    if (in(RuleKey::DotaEra, RuleKey::DotaCasterVisionRange) || in(RuleKey::DotaFountainDamage, RuleKey::DotaFountainAuraR)) return kSecDota;
+    if (k == RuleKey::SkillCritDamage || k == RuleKey::HardCcImmunityMs || in(RuleKey::LegacyEra, RuleKey::AspectPicks) ||
+        in(RuleKey::SmiteFountainPct, RuleKey::SmiteFountainManaPct))
+        return kSecSmite;
+    if (in(RuleKey::WardEra, RuleKey::LolJungleItemEra) || in(RuleKey::LolFountainDamage, RuleKey::LolFountainManaPct)) return kSecLeague;
+    return kSecCore;
+}
 std::uint8_t thing_sections(int t) { return t < int(StatKey::Count) ? stat_sections(StatKey(t)) : kMechs[std::size_t(t - int(StatKey::Count))].sections; }
 std::string thing_key(int t) { return t < int(StatKey::Count) ? kStatKeyNames[t] : kMechs[std::size_t(t - int(StatKey::Count))].key; }
 

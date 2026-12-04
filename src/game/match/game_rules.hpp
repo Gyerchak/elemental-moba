@@ -456,6 +456,8 @@ enum class Section : std::uint8_t { Core, League, Dota, Smite, Margonem, Count }
 inline constexpr const char* kSectionKeys[] = {"core", "league", "dota", "smite", "margonem"};
 inline constexpr const char* kSectionTitles[] = {"Core (the base game)", "League-like", "Dota-like", "Smite-like", "Margonem-like"};
 inline constexpr std::uint8_t kSecCore = 1, kSecLeague = 2, kSecDota = 4, kSecSmite = 8, kSecMargonem = 16;
+// [U-730] the section a rule value belongs to (kSec* bits: the Dota-like, Smite-like, League-like numbers; the rest core)
+[[nodiscard]] std::uint8_t rule_sections(RuleKey k);
 // the mechanics that are not a stat (Buyback … Glyph: the Feature bits in their order)
 enum class Mech : std::uint8_t {
     SweetSpots, Combos, Marks, Traps, Zones, GroundDrops, Bushes,

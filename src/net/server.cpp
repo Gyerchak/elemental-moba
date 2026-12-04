@@ -44,11 +44,13 @@ void Server::load_custom_champions() {
     namespace fs = std::filesystem;
     std::vector<std::pair<std::string, std::string>> files;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator("custom_champions", ec)) {
-        if (e.path().extension() != ".champ") continue;
-        std::ifstream in(e.path(), std::ios::binary);
-        files.push_back({e.path().filename().string(), std::string((std::istreambuf_iterator<char>(in)), {})});
-    }
+    for (const std::string_view dir : kChampionDirs)  // [U-734] and custom_makers/champions/ (a name in both: the first folder's)
+        for (const auto& e : fs::directory_iterator(dir, ec)) {
+            if (e.path().extension() != ".champ" || std::ranges::any_of(files, [&](const auto& f) { return f.first == e.path().filename().string(); })) continue;
+            std::ifstream in(e.path(), std::ios::binary);
+            // ([U-734] with the saved skills it names written out: the players get the whole champion)
+            files.push_back({e.path().filename().string(), expand_saved_skills(std::string((std::istreambuf_iterator<char>(in)), {}))});
+        }
     std::ranges::sort(files);
     refused_.clear();  // [roster16] (a dedicated server's own files: a hosting client shows its own in its list)
     std::erase_if(files, [&](const auto& f) {  // [U-383][U-425] the .champ limit (sent whole)
