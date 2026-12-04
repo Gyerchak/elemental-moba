@@ -180,7 +180,10 @@ ICON_NOTE_B6 = {"nyla": f"a face with NO EYES and no eyelids at all, only smooth
                         "cold pale icy blue light",
                 "badgermole": "tiny closed eyes, the white stripe over the head",
                 "mecha_tank": "a machine, not a person: the glass cockpit dome with the goggled pilot, the riveted bronze-grey hull",
-                "la": "a koi fish, not a dragon", "tui": "a koi fish, not a dragon"}
+                "la": "a koi fish, not a dragon, no horns: a black body with white swirl markings, not orange, not gold",
+                "tui": "a koi fish, not a dragon, no horns: a pure white body with black swirl markings, not orange, not gold",
+                "dragon": "a dragon's head, not a fox, not a cat, no fur: shining red scales, a long snout with nostrils, golden cat "
+                          "eyes, two horns swept back, long whiskers, a cream beard, small spines down the neck"}
 # the creatures' icons in their own colours (not a non-bender's yellow-green smoke and leather)
 FX_B6 = {"appa": "white fur, brown, clouds and wind",
          "naga": "white fur, snow and pale icy blue",
@@ -227,5 +230,11 @@ SPLASH_NOTE_B6 = {"nyla": ICON_NOTE_B6["nyla"],
 # a picture edited once more (hq_art.py edit <key>: art/raw/<key>.png, the old one kept as art/raw/old/<key>.png): what to change
 EDIT_B6 = {"companion_side/companion_shirshu": "Make the same animal in the same pose and the same picture, but its head has NO EYE at all: "
                                                "no eye, no eye slit and no eyelid line, only smooth violet-grey fur where the eye was; "
-                                               f"its snout a little longer and narrower, {NOSE}; everything else the same"}
+                                               f"its snout a little longer and narrower, {NOSE}; everything else the same",
+           # (the portrait and the splash still drew closed eyelids)
+           **{f"hq/{k}/nyla": "Make the same picture, but the animal has NO EYES: remove the eye bumps, the closed eyelids and the eye "
+                              "lines completely, only smooth flat violet-grey fur on that part of the head, everything else the same"
+              for k in ("icons", "splash")},
+           "hq/splash/june": "Make the same picture, but the violet-grey beast she rides has NO EYES: remove its eye and eyelid "
+                             "completely, only smooth violet-grey fur on that part of its head, everything else the same"}
 NO_MODEL_B6 = {"appa"}

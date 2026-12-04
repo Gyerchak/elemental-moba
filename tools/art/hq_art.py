@@ -320,8 +320,10 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
         # [avl-art] an animal's icon and splash say so (the words "face, hair, clothes" made Geet a cat-eared person in a coat);
         # [avl-art6] a long body (a koi, a dragon) is a creature
         beast = "animal" if quad else "creature"
-        icon_of = (f"Make a close portrait of this same {beast}, an {beast} and not a person: its head fills the picture, the same muzzle, "
-                   f"ears, eyes, fur and colours, no clothes" if kind != "front" else "Make a close portrait bust of this same character: "
+        skin_of = ("muzzle, ears, eyes, fur" if kind != "long" else "mouth, eyes, scales, fins" if champ_kv(cid).get("model.rig") == "koi"
+                   else "snout, horns, eyes, scales")  # [avl-art6] (fur made the dragon a fox, horns a koi a dragon)
+        icon_of = (f"Make a close portrait of this same {beast}, an {beast} and not a person: its head fills the picture, the same "
+                   f"{skin_of} and colours, no clothes" if kind != "front" else "Make a close portrait bust of this same character: "
                    "the head and shoulders fill the picture, the same face, hair, clothes and colours")
         splash_of = (f"Make a full splash art of this same animal on {LEGS_B6.get(cid, 'four')} legs, an animal and not a person: the same fur, colours and "
                      "proportions, no clothes" if quad else "Make a full splash art of this same creature, a creature and not a person: "
@@ -525,7 +527,8 @@ def main():
                 shutil.move(pic, old)
                 w, h = (int(x) for x in subprocess.run(["magick", "identify", "-format", "%w %h", str(old)], capture_output=True,
                                                        text=True, check=True).stdout.split())
-                va.make(old, [(pic, f"{EDIT_B6[key]}, plain flat white background, even lighting, no ground, no shadow, no text", 6900)], w, h, 12)
+                bg = "" if key.startswith("hq/") else ", plain flat white background, even lighting, no ground, no shadow, no text"  # (a reference)
+                va.make(old, [(pic, f"{EDIT_B6[key]}{bg}", 6900)], w, h, 12)
         return
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
