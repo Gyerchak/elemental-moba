@@ -2239,15 +2239,20 @@ void Maker::part_settings(float x, float& y, float w) {
     const float lx = x + 120, lw = w - 130;
     text(r, x, y + 4, trf("Phases of {}", key), {255, 220, 150});
     fill_rect(r, lx, y + 10, lw, 3, {80, 80, 100, 255});
-    const auto mark = [&](std::int32_t ms, std::int32_t len, const std::string& label, Rgba c) {
-        const float mx = lx + lw * float(ms) / float(end), mw = std::max(4.f, lw * float(len) / float(end));
-        fill_rect(r, mx, y + 6, mw, 11, c);
-        text(r, mx, y + 20, label, c);
-    };
-    mark(0, 60, std::string(1, key), {255, 220, 150, 255});
+    struct Mark { std::int32_t ms, len; std::string label; Rgba c; };
+    std::vector<Mark> marks{{0, 60, std::string(1, key), {255, 220, 150, 255}}};
     for (std::size_t i = 0; i < cur_.parts.size(); ++i)
         if (const SkillDef& q = cur_.parts[i]; q.kind != SkillKind::None && q.part_key == p.part_key)
-            mark(q.part_at_ms, std::max({60, q.dur_ms, q.delay_ms}), std::to_string(i + 1), slot_ == kParts[i] ? Rgba{255, 190, 90, 255} : Rgba{150, 200, 255, 255});
+            marks.push_back({q.part_at_ms, std::max({60, q.dur_ms, q.delay_ms}), std::to_string(i + 1), slot_ == kParts[i] ? Rgba{255, 190, 90, 255} : Rgba{150, 200, 255, 255}});
+    std::ranges::stable_sort(marks, {}, &Mark::ms);
+    float label_x = lx - 100;  // (labels at the same time stand side by side)
+    for (const Mark& m : marks) {
+        const float mx = lx + lw * float(m.ms) / float(end), mw = std::max(4.f, lw * float(m.len) / float(end));
+        fill_rect(r, mx, y + 6, mw, 11, m.c);
+        label_x = std::max(mx, label_x);
+        text(r, label_x, y + 20, m.label, m.c);
+        label_x += 14;
+    }
     y += 40;
 }
 
