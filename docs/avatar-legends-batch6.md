@@ -84,8 +84,9 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
 - Hei Bai's Rampage goes through walls and trees (a dash over them) instead of breaking the walls on its way.
 - Wei's and Wing's passives: the "+1 ricochet" (Wei) and "stones fly 15 % farther" (Wing) near the twin are not there (a passive's
   condition rows change damage only); the +10 % is.
-- Pictures and 3D models: not made here (the art worker). The animals use the quadruped rig (Appa with `model.legs = 6`), the
-  koi spirits ask for a rig of their own (`model.rig = koi`), the mecha the broad body.
+- Appa has no model of ours: the fan-made Appa (`models3d/appa.glb`, see CREDITS.txt) is his model; our pipeline made his
+  pictures only (`tools/art/avatar_b6.py NO_MODEL_B6`).
+- Hei Bai's rage monster stands on four legs, not six (the picture edit kept the panda's four; the four-legged rig moves four).
 
 ## How they were made
 
@@ -93,9 +94,36 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   batch-6 rows of `AVATAR_SND`, after the design's sound tags, voice-less). A row's `"death"` entry replaces the fall-and-thud
   death sound: La and Tui fade out with a singing bowl and water.
 - Each `.champ` carries its model keys (`model.height`, `model.body`, `model.rig`, `model.legs`, `model.extras`, `model.accent`,
-  `model.clips` for the twins).
+  `model.clips` for the twins; the art worker added `model.rig = serpent / koi / rigid`, `model.length`, `model.hover`).
+- Pictures (ComfyUI, our own fan rendition from words only: `tools/art/avatar_b6.py`):
+  `python3 tools/art/hq_art.py avatar appa,naga,nyla,dragon,badgermole,la,tui,tui__yue,hei_bai,mecha_tank,wei,wing`, then
+  `python3 tools/art/avl_batch3.py arms_out wei,wing,tui__yue` (the A-pose fronts), `python3 tools/art/views_art.py champions
+  <id>` (back / side views) and `python3 tools/art/hq_art.py install avatar <ids>` (portrait 256, splash 640 × 936, skill icons).
+  The animals (Appa, Naga, Nyla, the Badgermole, Hei Bai) have a SIDE picture as their reference (+ front / back views); Hei Bai's
+  rage form an edit of it (`FORM_B6`); the Dragon, La and Tui a side picture lying level (`SIDE_B6`); the Mecha Tank, the twins and
+  Tui's Yue skin a front picture. Nyla's pictures are the shirshu companion's (one animal, `FROM_B6`); Wing's front is an edit of
+  Wei's (one face and build; Wei: a round necklace and a round buckle; Wing: a pointed necklace and a hexagonal buckle; the
+  arm bands of the design came out as dark bracers on both arms of both). `hq_art.py edit <key>` edits a picture once more
+  (`EDIT_B6`: the shirshu's eye, Nyla's eyelids, the eye of June's Nyla).
+- 3D models (`EM_MODELS3D=resourcepacks/avatar_legends/models3d python3 tools/art/art_models.py <ids>`, Blender through the lock):
+  Naga, Nyla (1.5 m) and the Badgermole on the four-legged rig; Hei Bai two looks in one model (the panda's clips and the
+  monster's as `form_<clip>`; `src/client/world3d.cpp clip_for` falls back within the form when a model has `form_idle`); the
+  Dragon on the new serpent rig (a spine chain, two wings, hovering 0.35 m: `art_model_blender.long_main`), La and Tui on the koi
+  rig (they swim in the air; never shown killed: spirit_return); the Mecha Tank on the rigid-parts rig (each part on one bone, a
+  stomping walk); Wei, Wing and Yue (`tui__yue.glb`, `tui__yue_lod.glb`) on the two-legged rig.
+- Fixes in the same work: the default pack's sky bison (its horizontal seam: `column_depth`), the companion dragon's raised tail
+  (black and white stripes from the front / back: each picture paints only what it sees), the shirshu companion and June's
+  Nyla (eyeless, a star-nosed mole's soft pink feelers; the old shirshu had red eyes and June's splash a boar), the models that
+  `normals_make_consistent` turned inside out (`outward`). The skins' own far models (`<id>__<skin>_lod.glb`): the classic skins'
+  are their old far models; the fan-made skins' from `python3 tools/art/skin_lod.py <id__skin>`.
 
 ## How they were checked (scratch programs, not committed: work folder `avl-b6-scratch/chk/`)
+
+- The art: `em_view3d --check` of both packs (0 problems: one picture each, the origin, the rest pose, idle and walk loop);
+  lineups at the real sizes, front and side, of the twelve models (Appa the fan model) and of each new rig in its clips (the koi
+  and the Dragon in idle, walk, attack, death; Hei Bai in idle and the form clips; the Mecha Tank's attacks); grey renders of the
+  animals (no seam left on the sky bison) and of the companion dragon from the front and the back; the skins next to their far
+  models.
 
 - `dump_content --check-champ`: all eleven files (and Yangchen's) parse (kit rules, 6 aspects each, one ultimate aspect); skill
   names unique (the list of names used twice in the game did not grow), at most 24 letters.

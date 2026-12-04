@@ -295,7 +295,10 @@ from avatar_b4 import AVATAR_B4, FX_B4, ICON_B4  # noqa: E402  [avl-art] batch 4
 AVATAR.update(AVATAR_B4)
 from avatar_b5 import AVATAR_B5, FX_B5, ICON_B5, ICON_NOTE_B5  # noqa: E402  [avl-art] batch 5 (the chiefs, the twins, the air family, Republic City)
 AVATAR.update(AVATAR_B5)
-ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5  # [avl-art] what a portrait must keep
+from avatar_b6 import (AVATAR_B6, FORM_B6, FROM_B6, FX_B6, ICON_B6, ICON_NOTE_B6, NO_MODEL_B6, SIDE_B6,  # noqa: E402  [avl-art6] batch 6
+                       ICON_REF_B6, LEGS_B6, SPLASH_NOTE_B6, SPLASH_REF_B6)
+AVATAR.update(AVATAR_B6)
+ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6  # [avl-art] what a portrait must keep
 AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
@@ -307,27 +310,55 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
     of all its skill icons (instead of each skill's sub-element; "<champion>:<sub>": of its skills of that sub-element; [avl-art]
     "<champion>/<skill>": of that one skill); a skin ("<champion>__<skin>") has no skill icons of its own"""
     import views_art as va
+    raw = ROOT / "art" / "raw"
     for i, (cid, (look, action, place)) in enumerate((table or OWN).items()):
         if only and cid not in only:
             continue
-        front = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
-        quad = champ_file(cid.split("__")[0]).exists() and champ_kv(cid.split("__")[0]).get("model.body") == "quadruped"
-        # [avl-art] an animal's icon and splash say so (the words "face, hair, clothes" made Geet a cat-eared person in a coat)
-        icon_of = ("Make a close portrait of this same animal, an animal and not a person: its head fills the picture, the same muzzle, "
-                   "ears, eyes, fur and colours, no clothes" if quad else "Make a close portrait bust of this same character: the head and "
-                   "shoulders fill the picture, the same face, hair, clothes and colours")
-        splash_of = ("Make a full splash art of this same animal on four legs, an animal and not a person: the same fur, colours and "
-                     "proportions, no clothes" if quad else "Make a full splash art of this same character: the same face, hair, clothes, "
-                     "colours and proportions")
-        if quad:
+        front = raw / "champion_front" / f"{cid}.png"
+        kind = body_kind(cid)
+        quad = kind == "quad"
+        # [avl-art] an animal's icon and splash say so (the words "face, hair, clothes" made Geet a cat-eared person in a coat);
+        # [avl-art6] a long body (a koi, a dragon) is a creature
+        beast = "animal" if quad else "creature"
+        skin_of = ("muzzle, ears, eyes, fur" if kind != "long" else "mouth, eyes, scales, fins" if champ_kv(cid).get("model.rig") == "koi"
+                   else "snout, horns, eyes, scales")  # [avl-art6] (fur made the dragon a fox, horns a koi a dragon)
+        icon_of = (f"Make a close portrait of this same {beast}, an {beast} and not a person: its head fills the picture, the same "
+                   f"{skin_of} and colours, no clothes" if kind != "front" else "Make a close portrait bust of this same character: "
+                   "the head and shoulders fill the picture, the same face, hair, clothes and colours")
+        splash_of = (f"Make a full splash art of this same animal on {LEGS_B6.get(cid, 'four')} legs, an animal and not a person: the same fur, colours and "
+                     "proportions, no clothes" if quad else "Make a full splash art of this same creature, a creature and not a person: "
+                     "the same colours, markings and proportions, no clothes" if kind == "long" else "Make a full splash art of this "
+                     "same character: the same face, hair, clothes, colours and proportions")
+        src = FROM_B6.get(cid, ())
+        if kind != "front":
             # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
-            # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them
-            front = ROOT / "art" / "raw" / "companion_side" / f"{cid}.png"
+            # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them.
+            # [avl-art6] a long body (model.rig = serpent / koi): its side picture alone (SIDE_B6: lying level); FROM_B6 "copy":
+            # another animal's pictures (Nyla = the shirshu companion)
+            front = raw / "companion_side" / f"{cid}.png"
+            if not front.exists() and src[:1] == ("copy",):
+                for v in ("side", "front", "back"):
+                    if (raw / f"companion_{v}" / f"{src[1]}.png").exists():
+                        shutil.copy(raw / f"companion_{v}" / f"{src[1]}.png", raw / f"companion_{v}" / f"{cid}.png")
             if not front.exists():
-                va.make(None, [(front, f"{look}, {va.ANIMAL_LOOK}, {art}", seed + i)], 1024, 768, 12)
-            views = [(ROOT / "art" / "raw" / f"companion_{v}" / f"{cid}.png", p, seed + 100 + i) for v, p in va.ANIMAL_VIEWS.items()]
-            if missing := [x for x in views if not x[0].exists()]:
-                va.make(front, missing, 768, 768, 8)
+                lie = f"{SIDE_B6[cid]}, {va.LOOK.replace(', the same art style', '')}" if cid in SIDE_B6 else va.ANIMAL_LOOK
+                va.make(None, [(front, f"{look}, {lie}, {art}", seed + i)], 1024, 768, 12)
+            if quad and cid not in NO_MODEL_B6:
+                views = [(raw / f"companion_{v}" / f"{cid}.png", p, seed + 100 + i) for v, p in va.animal_views(cid).items()]
+                if missing := [x for x in views if not x[0].exists()]:
+                    va.make(front, missing, 768, 768, 8)
+            if cid in FORM_B6:  # [avl-art6] its second look (the form): an edit of its side picture, then its own front / back views
+                form = raw / "companion_side" / f"{cid}_form.png"
+                if not form.exists():
+                    va.make(front, [(form, f"{FORM_B6[cid]}, {va.LOOK.replace(', the same art style', '')}, {art}", seed + 500 + i)], 1024, 768, 12)
+                views = [(raw / f"companion_{v}" / f"{cid}_form.png", p, seed + 600 + i) for v, p in va.animal_views(cid).items()]
+                if missing := [x for x in views if not x[0].exists()]:
+                    va.make(form, missing, 768, 768, 8)
+        if not front.exists() and src[:1] == ("edit",):  # [avl-art6] an edit of another champion's front (Wing: his twin Wei's)
+            twin = raw / "champion_hands" / f"{src[1]}.png"  # (its front before the A-pose edit: arms down like every new front)
+            twin = twin if twin.exists() else raw / "champion_front" / f"{src[1]}.png"
+            va.make(twin, [(front, f"{src[2]}, plain flat white background, even lighting, no ground, no shadow, no text, {art}", seed + i)],
+                    768, 1024, 12)
         if not front.exists():
             va.make(None, [(front, f"one single figure, full body, front view, standing straight, both arms hanging down a little away from the body with a clear gap between "
                                    f"each arm and the body, both hands visible, {look}, plain flat white "
@@ -336,8 +367,10 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
             va.make(front, [(RAW / "icons" / f"{cid}.png", icon_of + ", " + (ICON_NOTE[cid] + ", " if cid in ICON_NOTE else "")
                              + "a strong rim light, a dark painted background, " + STYLE + ", " + style, seed + 2000 + i)], 768, 768, 12)
         if not (RAW / "splash" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {action}, a dynamic pose in the middle of the action, {place} in the background, " + STYLE + ", "
-                             + style, seed + 3000 + i)], 832, 1216, 12)
+            ref2 = raw / "companion_side" / f"{SPLASH_REF_B6[cid]}.png" if cid in SPLASH_REF_B6 else None  # [avl-art6] (June's shirshu)
+            keep = SPLASH_NOTE_B6[cid] + ", " if cid in SPLASH_NOTE_B6 else ""  # [avl-art6] (Nyla's first splash drew her eyes)
+            va.make(front, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {keep}{action}, a dynamic pose in the middle of the action, {place} in the background, "
+                             + STYLE + ", " + style, seed + 3000 + i)], 832, 1216, 12, src2=ref2)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
         look_of = lambda sid, sub: ((fx or {}).get(f"{cid}/{sid}") or (fx or {}).get(f"{cid}:{sub}") or (fx or {}).get(cid)  # noqa: E731
                                     or OWN_FX.get(sub, OWN_FX["Physical"]))
@@ -345,7 +378,10 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                   "bold readable silhouette, centered, dark vignette background, no text, no letters, " + style, seed + 2400 + i * 10 + j)
                  for j, (sid, what, sub) in enumerate(own_skills(cid) if "__" not in cid else []) if sid not in keep]
         if missing := [x for x in icons if not x[0].exists()]:
-            va.make(None, missing, 512, 512, 12)
+            if cid in ICON_REF_B6:  # [avl-art6] a creature's skills drawn from its side picture (Nyla: no eyes)
+                va.make(raw / "companion_side" / f"{cid}.png", [(o, f"{w}, {ICON_REF_B6[cid]}", sd) for o, w, sd in missing], 512, 512, 12)
+            else:
+                va.make(None, missing, 512, 512, 12)
 
 
 def avatar_install(only=()):
@@ -389,12 +425,24 @@ OWN_ICON = {"aurora_hymn": "a robed water healer with open raised hands under gr
 OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
 OWN_ICON.update(ICON_B4)  # [avl-art] batch 4's
 OWN_ICON.update(ICON_B5)  # [avl-art] batch 5's
+OWN_ICON.update(ICON_B6)  # [avl-art6] batch 6's
 
 
 def champ_file(cid):
     """[U-709] custom_champions/<cid>.champ, else [U-719] the one a pack carries (resourcepacks/<pack>/champions_data/<cid>.champ)"""
     own_file = ROOT / "custom_champions" / f"{cid}.champ"
     return own_file if own_file.exists() else next(iter(sorted(ROOT.glob(f"resourcepacks/*/champions_data/{cid}.champ"))), own_file)
+
+
+def body_kind(cid):
+    """[avl-art6] how a champion's reference pictures are made: "quad" (model.body = quadruped: a side picture and its front / back
+    views), "long" (model.rig = serpent / koi: a side picture alone), else "front" (a front picture; a skin is always a person)"""
+    if "__" in cid or not champ_file(cid).exists():
+        return "front"
+    kv = champ_kv(cid)
+    if kv.get("model.rig") in ("serpent", "koi"):
+        return "long"
+    return "quad" if kv.get("model.body") == "quadruped" else "front"
 
 
 def champ_kv(cid):
@@ -469,9 +517,22 @@ def main():
         return install()
     if "own" in what:  # [U-709] hq_art.py own [id,id]
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))))
+    if "edit" in what:  # [avl-art6] hq_art.py edit <key,key>: a picture of art/raw edited once more (avatar_b6.EDIT_B6; the old one kept in art/raw/old)
+        import views_art as va
+        from avatar_b6 import EDIT_B6
+        for key in filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(",")):
+            pic, old = ROOT / "art" / "raw" / f"{key}.png", ROOT / "art" / "raw" / "old" / f"{key}.png"
+            if not old.exists():
+                old.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(pic, old)
+                w, h = (int(x) for x in subprocess.run(["magick", "identify", "-format", "%w %h", str(old)], capture_output=True,
+                                                       text=True, check=True).stdout.split())
+                bg = "" if key.startswith("hq/") else ", plain flat white background, even lighting, no ground, no shadow, no text"  # (a reference)
+                va.make(old, [(pic, f"{EDIT_B6[key]}{bg}", 6900)], w, h, 12)
+        return
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5 | FX_B6)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

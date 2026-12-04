@@ -25,10 +25,14 @@ body = Slim
 auto_look = WaterOrb
 q1 = Water Whip
 q2 = Mist Bolt
-# the 3D body (tools/art: the game reads no model.* key): a smaller white koi with black swirls and long fins (no rig of its kind
-# yet: model.rig = koi), 1.6 m long, a silver-white glow; the Yue skin: a slender woman with long white hair, a blue-white gown
+# the 3D body (tools/art: the game reads no model.* key): a smaller white koi with black swirls and long fins (the long-body rig:
+# model.rig = koi), 1.6 m long (model.length), its belly 0.6 m over the ground, a silver-white glow; the Yue skin: a slender woman
+# with long white hair, a blue-white gown (a person's body, 1.68 m: model.height.yue)
 model.height = 1.6
 model.rig = koi
+model.length = 1.6
+model.hover = 0.6
+model.height.yue = 1.68
 model.extras = glow_eyes
 model.accent = 101018
 p = @storm_stacks            # Moon's Light: the night belongs to the Moon

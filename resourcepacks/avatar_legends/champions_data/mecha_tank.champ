@@ -33,6 +33,7 @@ autos2.period_pct = 150
 # two thick arms (claws on one, a cannon on the other), stubby legs, dark seams, brass rivets, round green core lights
 model.height = 2.4
 model.body = broad
+model.rig = rigid             # (the rigid-parts rig: every part moves whole on its joint, a machine's stomping walk)
 model.extras = glow_eyes
 model.accent = 40ff80
 p = @storm_stacks            # Armour Plating: platinum plates over the hull

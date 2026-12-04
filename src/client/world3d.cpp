@@ -96,10 +96,14 @@ struct Maker {
 };
 
 // [U-667] a clip of a model for an animation key (client/anim.hpp), falling back the way the sheets did: form_x → x, cast_w2 → cast_w →
-// cast, attack2 / crit → attack, dash → run → walk, swim → walk, emote_x → emote, anything else (held states, recall …) → idle
+// cast, attack2 / crit → attack, dash → run → walk, swim → walk, emote_x → emote, anything else (held states, recall …) → idle;
+// [avl-art6] a model with its own form clips (form_idle: two looks in one body, Hei Bai's rage) falls back within the form
+// (form_dash → form_run → form_walk → form_idle), never to the other look's clips
 int clip_for(const r3d::ModelData& m, std::string key) {
+    const bool own_form = key.starts_with("form_") && m.clip("form_idle") >= 0;
+    if (own_form) key = key.substr(5);
     for (int guard = 0; guard < 8; ++guard) {
-        if (const int c = m.clip(key); c >= 0) return c;
+        if (const int c = m.clip(own_form ? "form_" + key : key); c >= 0) return c;
         if (key.starts_with("form_")) key = key.substr(5);
         else if (key.starts_with("cast_") && std::isdigit(static_cast<unsigned char>(key.back()))) key.pop_back();
         else if (key.starts_with("cast_")) key = "cast";
@@ -110,7 +114,7 @@ int clip_for(const r3d::ModelData& m, std::string key) {
         else if (key == "idle") break;
         else key = "idle";
     }
-    return m.clips.empty() ? -1 : 0;
+    return own_form ? m.clip("form_idle") : m.clips.empty() ? -1 : 0;
 }
 
 constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (tools/art/art_model_blender.py: the arm furthest out at 42 %)
