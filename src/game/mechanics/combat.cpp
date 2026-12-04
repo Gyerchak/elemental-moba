@@ -805,7 +805,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         apply_cc(u.stats, u.id, primary, StatusKind::Burn, 2'000, lol_buff(&u, primary.stats.health.total() / 200));  // 1 %/s over 2 s ([U-484] buff power)
         apply_cc(u.stats, u.id, primary, StatusKind::Slow, 1'000, lol_buff(&u, kEmberSlowPct));
     }
-    const AutoAttackDef& a = champions()[std::size_t(u.champ)].autos;
+    const AutoAttackDef& a = auto_def(u);  // [avl-b6] [U-719] the mode in use: a second mode's shape (Azula's chain, Siege Mode's line) used to fall back to the first
     switch (a.shape) {
         case AutoShape::Single: return;
         case AutoShape::Splash: {
