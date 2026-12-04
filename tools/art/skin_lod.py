@@ -27,6 +27,14 @@ try:
 except ImportError:
     bpy = None
 LOD_TRIS, QUAD_LOD = 4000, 3000  # (art_model_blender: a two-legged body's far model, an animal's)
+LOOPS = ("idle", "walk", "run", "swim", "ride")  # (the clips that loop: the game's asset check wants their end on their start)
+
+
+def fcurves(act):
+    """an action's curves (Blender 5: in its layers' channel bags)"""
+    if hasattr(act, "fcurves"):
+        return list(act.fcurves)
+    return [fc for layer in act.layers for strip in layer.strips for bag in strip.channelbags for fc in bag.fcurves]
 
 
 def gltf_json(path):
@@ -48,7 +56,8 @@ def inside(job):
     """in Blender: import → thin → halve the picture → the tracks → export"""
     import glb_export
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=job["glb"])
+    bpy.context.scene.render.fps = 30  # (the pipeline's keys, art_model_blender.GLB_FPS: at 24 they fell between the frames and
+    bpy.ops.import_scene.gltf(filepath=job["glb"])  # every clip lost its last moment: the Vaatu's walk did not loop)
     sc = bpy.context.scene
     arm = next(o for o in sc.objects if o.type == "ARMATURE")
     meshes = [o for o in sc.objects if o.type == "MESH"]
@@ -69,6 +78,13 @@ def inside(job):
         if act is None:
             print(f"SKIN_LOD missing action {name}", flush=True)
             continue
+        if name.removeprefix("form_") in LOOPS:  # (a loop ends on its first pose: the import moved the fan-made Vaatu's walk 1 % off)
+            fcs = fcurves(act)
+            for fc in fcs:
+                kp = fc.keyframe_points
+                if len(kp) > 1:
+                    kp[-1].co[1] = kp[0].co[1]
+                    fc.update()
         tr = ad.nla_tracks.new()
         tr.name = name
         tr.strips.new(name, 0, act)
