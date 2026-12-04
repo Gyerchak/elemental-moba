@@ -1,0 +1,149 @@
+# [U-719] Avatar Legends pack, batch 6 (a fan rendition): Appa, the sky bison (the Southern Air Temple). A carrier tank: the
+# warm fur the team rests against, the tail slap, the heavy landing from the sky, the lift-off with friends on his back
+# ("yip yip"), the bellow, and the evacuation flights out of Ba Sing Se and the Day of Black Sun. No voice: hooves, tail, wind.
+# Element: Earth as the user's list says (flagged in the design: in the series Appa is the Air Nomads' animal; switching to Air
+# is the element line and the subs of W and E). Design: research/avatar-legends-design.md entry 61.
+# Check: ./build/dump_content --check-champ <this file>
+base = Moss Titan
+name = Appa
+element = Earth
+sub = Physical               # (his paws: no bending in an autoattack)
+role = Tank
+mage = 0
+groups = Beast Spirit
+colour = f0ece0
+resource = None              # (an animal: no resource, every skill costs nothing)
+hp = 680
+attack = 62
+defence = 40
+attack_range = 240           # Paw Swat: a big flat paw sweep (U-762 melee scale: 170 -> 240)
+attack_speed = 58
+move_speed = 330
+body = Beast
+model_size = 30              # (a huge animal: model and hitbox 30 % bigger)
+autos.shape = Splash         # the flat paw sweeps whatever stands round the target
+autos.splash_radius = 120
+autos.splash_pct = 40
+auto_look = Auto
+q1 = Heavy Stone
+q2 = Rock Throw
+# the 3D body (tools/art: the game reads no model.* key): a six-legged flying bison (closest rig: quadruped, with three pairs of
+# legs: model.legs), 2.6 m to the top of the back, white fur, a brown arrow on the head, brown legs, a broad flat tail, short horns
+model.height = 2.6
+model.body = quadruped
+model.legs = 6
+model.extras = horns
+model.accent = 8a5a30
+p = @storm_stacks            # Warm Fur: the lick-and-cuddle healing
+p.name = Warm Fur
+p.proc = 3
+p.proc_cd_ms = 1000
+p.radius = 250
+p.proc_heal_ally = 100
+p.stat1 = attack 0 1000 self
+p.if1 = fighting : refuse
+p.desc = Passive: out of combat (5 s without a hit given or taken) every ally champion within 250 of his warm fur heals 1 % of its max health every second.
+w = @cone                    # Tail Slap: the slap that threw the Fire Nation soldiers away
+w.name = Tail Slap
+w.sub = Earth
+w.melee = 1
+w.range = 320
+w.width = 300
+w.cast_ms = 200
+w.dmg = 60
+w.dmg_rank = 35
+w.ad = 80
+w.knock = 350
+w.cd_ms = 8000
+w.cost = 0
+w.desc = A wide sweep of his flat tail in front of him: the enemies hit are thrown 350 away.
+e = @gilded_rush             # Heavy Landing: a dive down from the sky
+e.name = Heavy Landing
+e.sub = Earth
+e.range = 550
+e.radius = 280
+e.delay_ms = 500
+e.leap_ms = 500
+e.sweet_pct = 0
+e.dmg = 70
+e.dmg_rank = 40
+e.ad = 90
+e.bonus_ad = 0
+e.cc = Airborne
+e.cc_ms = 500
+e.cd_ms = 12000
+e.cost = 0
+e.desc = He jumps up to 550 away over walls and units and lands with his whole weight: the enemies within 280 are hit and knocked up for 0.5 s.
+r = Updraft                  # Yip Yip: up into the sky with his friends on his back
+r.name = Yip Yip
+r.sub = Physical
+r.dur_ms = 5000
+r.cc_val = 20
+r.cast_ms = 0
+r.cd_ms = 16000
+r.cost = 0
+r.passengers = 2
+r.passenger_cast = 0
+r.self_cc = DamageReduction
+r.self_cc_ms = 5000
+r.self_cc_val = 10
+r.desc = He flies for 5 s, 20 % faster, over walls and out of reach of melee and ground skills. Up to 2 ally champions standing within 250 of him ride on his back (they only ride: no casting, and ground skills miss them too); while he flies he takes 10 % less damage.
+t = @cone                    # Bison Bellow: a shockwave, no voice
+t.name = Bison Bellow
+t.sub = Physical
+t.arcane = 1
+t.range = 480
+t.width = 360
+t.cast_ms = 250
+t.sweet_pct = 0
+t.dmg = 40
+t.dmg_rank = 25
+t.ad = 40
+t.knock = 100
+t.cc = Fear
+t.cc_ms = 600
+t.cc_val = 20
+t.cd_ms = 14000
+t.cost = 0
+t.desc = A deep bellow rolls out in front of him as a shockwave: the enemies in it are pushed back and run away in fear for 0.6 s.
+y = Updraft                  # Evacuation Flight: out of Ba Sing Se, away from the Day of Black Sun
+y.name = Evacuation Flight
+y_ultimate = 1
+y.sub = Physical
+y.dur_ms = 8000
+y.cc_val = 45
+y.cast_ms = 500
+y.cd_ms = 100000
+y.cost = 0
+y.passengers = 4
+y.passenger_range = 400
+y.passenger_cast = 1
+y.self_cc = DamageReduction
+y.self_cc_ms = 8000
+y.self_cc_val = 10
+y.desc = Ultimate: after 0.5 s he flies for 8 s, 45 % faster, over everything. Up to 4 ally champions within 400 of him board: they ride on his back, cast their skills from up there and ground skills miss them; he takes 10 % less damage while he carries them.
+aspect1.name = Fur Warmth
+aspect1.desc = Warm Fur heals 1.5 % a second
+aspect1.group = 0
+aspect1.change = p.proc_heal_ally = 150
+aspect2.name = Wide Tail
+aspect2.desc = Tail Slap reaches 80 farther
+aspect2.group = 0
+aspect2.change = w.range = +80
+aspect3.name = Heavy Bison
+aspect3.desc = Heavy Landing shakes 60 wider
+aspect3.group = 0
+aspect3.change = e.radius = +60
+aspect4.name = High Lift
+aspect4.desc = Yip Yip flies 6 s
+aspect4.group = 0
+aspect4.change = r.dur_ms = 6000; r.self_cc_ms = 6000
+aspect5.name = Mighty Bellow
+aspect5.desc = Bison Bellow's fear lasts 0.3 s longer
+aspect5.group = 0
+aspect5.change = t.cc_ms = 900
+aspect6.name = Ferry
+aspect6.desc = Evacuation Flight carries 2 more allies
+aspect6.group = 0
+aspect6.change = y.passengers = 6
+aspect6.ultimate = 1
