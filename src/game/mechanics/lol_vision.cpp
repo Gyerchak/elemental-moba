@@ -70,7 +70,7 @@ bool World::ally_cast(Unit& u, const SkillDef& d, std::uint32_t target) {
     if (!t || !t->alive || t->team != u.team || d.ally) return false;
     if (d.ally_cc != StatusKind::Count && d.ally_cc_ms > 0) {
         const std::int32_t val = d.ally_cc == StatusKind::Shield ? lol_given_shield(&u, d.ally_cc_val * 100) : lol_buff(&u, d.ally_cc_val);
-        t->st.add(d.ally_cc, now_ms + d.ally_cc_ms, val, u.id);
+        t->st.add(d.ally_cc, now_ms + d.ally_cc_ms, val, u.id, status_rule(d));  // ([U-739])
     }
     return d.kind != SkillKind::Dash && d.kind != SkillKind::Blink;
 }

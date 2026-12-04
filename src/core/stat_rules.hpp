@@ -10,7 +10,7 @@
 //  Cast speed:                               cast time × 100 / (100 + cast speed)  — additive
 //  Attack speed:                             base AS × (1 + growth % × (level − 1) + bonus %)  — % additive
 //  Move speed:                               (base + flat bonuses) × (1 + bonus %)  then × slows / hastes
-//                                            (strongest slow only; hastes add up; swimming halves)
+//                                            (the strongest slow and the strongest haste [U-739]; swimming halves)
 //  Health / attack / elemental power:        base + base growth × (level − 1) + flat bonuses — additive
 //  Tenacity:                                 additive, cap 80 %
 //  Element resist / slow resist:             additive, cap 60 % / 80 %
@@ -21,65 +21,129 @@
 //  Sky events (comet, full moon, eclipse):   applied FIRST — environment modifiers [U-237]
 // ======================================================================================
 #include <cstdint>
+#include <iterator>
+#include <span>
 #include <string_view>
 
 
 namespace em {
 
-// How several sources of the same effect combine [U-242].
-enum class StackRule : std::uint8_t {
-    Additive,             // a + b
-    Multiplicative,       // a × b
-    MultiplicativePct,    // (1 + a%) × (1 + b%) − 1
-    DiminishingReturns,   // 1 − (1 − a)(1 − b)   (each source covers part of what is left)
-    Strongest,            // only the biggest one counts
-    None,                 // does not stack: one source only
+// ======================================================================================
+//  [U-739] ONE STACKING RULE for every effect — crowd control, damage over time, shields, buffs, stat changes, areas, auras:
+//  what happens when an effect meets the same effect already on a unit, once for the SAME source and once for OTHER sources.
+//  Each part may be "Usual" (0): the next level decides, part by part:
+//      the skill's / item's own rule  →  the unit's (unit keys)  →  the game version's table (stack.<effect> lines)  →  the game's table
+//  (usual_stack in core/status.hpp: today's behaviour). It replaces [U-242]'s fx_stack / fx_reapply / fx_source and [U-524]'s cc_rule.
+//  In code:   StackRule{.same = Stack::Refresh, .other = Stack::Strongest}
+//  In files:  same_source = Refresh / other_source = Strongest / max_stacks = 3 / source_is = Skill / values = Diminishing
+// ======================================================================================
+enum class Stack : std::uint8_t {
+    Usual,      // the next level decides
+    Refresh,    // one effect: its time starts again (even if that is shorter); the stronger value stays
+    Extend,     // one effect: the new time is added to what is left; the stronger value stays
+    Add,        // the values add up (each application one more stack, at most max_stacks per source); the time is renewed.
+                // An effect without a value (a stun, a root …): the times add up
+    Strongest,  // only the strongest counts (a weaker, longer one takes over when it ends); no value: the longer time
+    Newest,     // the newest replaces the older one(s)
+    First,      // the first stays, the new one is ignored (it still lands: it breaks a cast, shows in the recap)
+    Never,      // the new one does not land at all while one is on (as if immune to it)
+    Count
 };
-// What happens when the same effect is applied again [U-242].
-enum class ReapplyRule : std::uint8_t {
-    Refresh,              // the timer starts again
-    KeepFirst,            // the first one stays (newer ones are ignored)
-    PreferNewest,         // the newest one replaces the older
-    StackPerSource,       // every source (e.g. every different item) stacks; the same source refreshes
-    StackAlways,          // every application stacks
+// how Add combines two values [U-242] (`one` = what 100 % is in these values)
+enum class Combine : std::uint8_t { Usual, Add, Multiply, MultiplyPct, Diminishing, Count };
+struct StackRule {
+    Stack same = Stack::Usual;          // the same source applies it again while it is on
+    Stack other = Stack::Usual;         // another source applies it while one is on
+    std::uint8_t max = 0;               // Add: at most this many stacks per source (0 = the usual: a bleed 5, a stat change its own)
+    std::uint8_t by = 0;                // what one source is: 0 the usual (the unit), 1 the unit that put it, 2 the skill / item that put
+                                        // it (the same skill or item of anyone counts as one source)
+    Combine combine = Combine::Usual;   // how Add combines the values (Usual = they add up)
+    std::uint16_t tag = 0;              // (set by the code, not the makers: the number of the skill / item that put it, for by 2)
+    constexpr bool operator==(const StackRule&) const = default;
 };
-
-// [fin-bending] [U-242] every effect may choose its own rules (SkillDef fx_stack / fx_reapply / fx_source: 0 = the effect's usual):
-// the lists below are what the champion maker and the tooltips show (index = the field's value)
-inline constexpr const char* kStackRuleNames[] = {"Usual", "Add up", "Multiply", "Multiply %", "Diminishing", "Strongest", "No stacking"};
-inline constexpr const char* kStackRuleText[] = {"the effect's usual rule", "values add up", "values multiply", "(1 + a %) × (1 + b %) − 1",
-                                                 "each covers part of what is left", "only the strongest counts", "one value only: the first stays"};
-inline constexpr const char* kReapplyNames[] = {"Usual", "Refresh", "First stays", "Newest replaces", "Per source", "Always a new stack"};
-inline constexpr const char* kReapplyText[] = {"keeps the longer time", "the time starts again", "a new one is ignored while one is on",
-                                               "the newest replaces the older", "every source its own, the same source refreshes",
-                                               "every application stacks"};
-inline constexpr const char* kFxSourceNames[] = {"The unit", "The skill"};  // what one "source" is: the unit that applied it / the same skill of anyone
-// two values of one effect by a StackRule (stack = StackRule + 1; 0 = the usual: the bigger); `one` = what 100 % is in these values
-[[nodiscard]] constexpr std::int64_t combine_values(int stack, std::int64_t a, std::int64_t b, std::int64_t one) {
-    switch (stack) {
-        case 1: return a + b;
-        case 2: return a * b / one;
-        case 3: return (one + a) * (one + b) / one - one;
-        case 4: return one - (one - a) * (one - b) / one;
-        case 6: return a;
-        default: return a > b ? a : b;
-    }
+inline constexpr std::uint8_t kStackByUnit = 1, kStackByThing = 2;
+// the number of a skill / item by its name (StackRule tag: "one source = the skill / item": the same one of anyone) [U-242]
+[[nodiscard]] constexpr std::uint16_t stack_tag(std::string_view name) {
+    std::uint32_t h = 2166136261u;
+    for (const char c : name) h = (h ^ std::uint8_t(c)) * 16777619u;
+    return std::uint16_t(h ^ h >> 16);
 }
-static_assert(combine_values(4, 50, 50, 100) == 75 && combine_values(3, 10, 10, 100) == 21 && combine_values(1, 3, 4, 100) == 7 && combine_values(6, 3, 4, 100) == 3);
-
-[[nodiscard]] constexpr double combine(StackRule r, double a, double b) {
-    switch (r) {
-        case StackRule::Additive: return a + b;
-        case StackRule::Multiplicative: return a * b;
-        case StackRule::MultiplicativePct: return (1 + a) * (1 + b) - 1;
-        case StackRule::DiminishingReturns: return 1 - (1 - a) * (1 - b);
-        case StackRule::Strongest: return a > b ? a : b;
-        case StackRule::None: return a;
-    }
+// a's parts over b's: every part a leaves Usual comes from b
+[[nodiscard]] constexpr StackRule stack_over(StackRule a, const StackRule& b) {
+    if (a.same == Stack::Usual) a.same = b.same;
+    if (a.other == Stack::Usual) a.other = b.other;
+    if (a.max == 0) a.max = b.max;
+    if (a.by == 0) a.by = b.by;
+    if (a.combine == Combine::Usual) a.combine = b.combine;
+    if (a.tag == 0) a.tag = b.tag;
     return a;
 }
-static_assert(combine(StackRule::DiminishingReturns, 0.5, 0.5) == 0.75);
-static_assert(combine(StackRule::MultiplicativePct, 0.1, 0.1) > 0.209 && combine(StackRule::MultiplicativePct, 0.1, 0.1) < 0.211);
+// the names in files and makers (index = the value), and the words of the one-line tooltip
+inline constexpr const char* kStackNames[] = {"Usual", "Refresh", "Extend", "Add", "Strongest", "Newest", "First", "Never"};
+inline constexpr const char* kStackWords[] = {"as usual", "refresh", "extend", "add up", "strongest wins", "newest wins", "first wins", "never"};
+inline constexpr const char* kStackByNames[] = {"Usual", "Unit", "Skill"};  // (an item file may write Item: the same as Skill)
+inline constexpr const char* kCombineNames[] = {"Usual", "Add", "Multiply", "MultiplyPct", "Diminishing"};
+static_assert(std::size(kStackNames) == std::size_t(Stack::Count) && std::size(kCombineNames) == std::size_t(Combine::Count));
+[[nodiscard]] constexpr std::int64_t combine_values(Combine c, std::int64_t a, std::int64_t b, std::int64_t one) {
+    switch (c) {
+        case Combine::Multiply: return a * b / one;
+        case Combine::MultiplyPct: return (one + a) * (one + b) / one - one;
+        case Combine::Diminishing: return one - (one - a) * (one - b) / one;
+        default: return a + b;
+    }
+}
+static_assert(combine_values(Combine::Diminishing, 50, 50, 100) == 75 && combine_values(Combine::MultiplyPct, 10, 10, 100) == 21 &&
+              combine_values(Combine::Usual, 3, 4, 100) == 7);
+// [U-739] one name of a list, any case (−1: none)
+[[nodiscard]] constexpr int stack_name_index(std::span<const char* const> names, std::string_view v) {
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const std::string_view n = names[i];
+        bool eq = n.size() == v.size();
+        for (std::size_t c = 0; eq && c < n.size(); ++c) eq = (n[c] | 32) == (v[c] | 32);
+        if (eq) return int(i);
+    }
+    return -1;
+}
+// [U-739] one key of a stacking rule in a file (.champ skill keys, item keys, unit keys): same_source / other_source = a kStackNames
+// name, max_stacks = 0 … 99, source_is = Usual / Unit / Skill (or Item), values = a kCombineNames name.
+// 0: not a stacking key, 1: set, 2: a bad value
+[[nodiscard]] constexpr int read_stack_key(StackRule& r, std::string_view key, std::string_view v) {
+    if (key == "same_source" || key == "other_source") {
+        const int i = stack_name_index(kStackNames, v);
+        if (i < 0) return 2;
+        (key == "same_source" ? r.same : r.other) = Stack(i);
+        return 1;
+    }
+    if (key == "source_is") {
+        const int i = stack_name_index(kStackByNames, v == "Item" || v == "item" ? std::string_view("Skill") : v);
+        if (i < 0) return 2;
+        r.by = std::uint8_t(i);
+        return 1;
+    }
+    if (key == "values") {
+        const int i = stack_name_index(kCombineNames, v);
+        if (i < 0) return 2;
+        r.combine = Combine(i);
+        return 1;
+    }
+    if (key == "max_stacks") {
+        int n = 0;
+        for (const char c : v) {
+            if (c < '0' || c > '9' || n > 99) return 2;
+            n = n * 10 + (c - '0');
+        }
+        if (v.empty() || n > 99) return 2;
+        r.max = std::uint8_t(n);
+        return 1;
+    }
+    return 0;
+}
+static_assert([] {
+    StackRule r;
+    return read_stack_key(r, "same_source", "refresh") == 1 && r.same == Stack::Refresh && read_stack_key(r, "max_stacks", "3") == 1 && r.max == 3 &&
+           read_stack_key(r, "source_is", "Item") == 1 && r.by == kStackByThing && read_stack_key(r, "other_source", "sometimes") == 2 &&
+           read_stack_key(r, "cc_ms", "1") == 0;
+}());
 
 // [U-248] LoL order: flat reduction, % reduction, % penetration, flat penetration (lethality).
 [[nodiscard]] constexpr double effective_defence(double def, double flat_red, double pct_red, double pct_pen, double flat_pen) {

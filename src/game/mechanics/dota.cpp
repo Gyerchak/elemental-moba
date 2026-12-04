@@ -472,23 +472,24 @@ void World::step_dota() {
             }
         }
         if (aura_tick && u.alive && !u.broken && allows(Mech::Auras)) {  // auras: my stats for the allies around me
-            auto give = [&](std::int32_t range, StatKey key, std::int32_t value, bool pct) {
+            // ([U-739] by the skill's / item's stacking rule, table kStackAura: the usual — every unit's aura adds up)
+            auto give = [&](std::int32_t range, StatKey key, std::int32_t value, bool pct, const StackRule& rule) {
                 if (key == StatKey::Count || value == 0 || range <= 0) return;
                 for (Unit& a : units)
                     if (a.alive && &a != &u && a.team == u.team && a.kind == UnitKind::Champion &&
                         dist2(a.ux(), a.uy(), u.ux(), u.uy()) <= std::int64_t(range) * range) {
                         const auto it = std::ranges::find_if(a.tstats, [&](const Unit::TimedStat& t) { return t.source == u.id && t.key == key && t.pct == pct && (t.value > 0) == (value > 0); });
                         if (it != a.tstats.end() && it->value != value) it->until = 0, step_timed_stats(a);  // (another rank: the old one goes)
-                        add_timed_stat(a, key, value, pct, 1'000, 1, u.id);
+                        add_timed_stat(a, key, value, pct, 1'000, 1, u.id, rule, kStackAura);
                     }
             };
             for (std::size_t sl = 0; sl < u.skill.size(); ++sl)
                 if (const SkillDef* k = u.skill[sl]; k && k->aura > 0 && (sl == std::size_t(Slot::P) || u.ab[sl].rank > 0))
                     for (const SkillDef::Learned& l : k->learned)
-                        give(k->aura, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1), l.pct);
+                        give(k->aura, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1), l.pct, status_rule(*k));
             for (const std::int16_t it : u.items)
                 if (it >= 0 && kItems[std::size_t(it)].aura > 0)
-                    for (const ItemDef::More& m : kItems[std::size_t(it)].more) give(kItems[std::size_t(it)].aura, m.key, m.value, m.pct);
+                    for (const ItemDef::More& m : kItems[std::size_t(it)].more) give(kItems[std::size_t(it)].aura, m.key, m.value, m.pct, item_rule(kItems[std::size_t(it)]));
         }
     }
 }
@@ -1012,9 +1013,9 @@ void World::step_dota_items(Unit& u) {
                 deal_damage(&u, o, d->pv, SubElement::Fire, false, false);
                 dmg_tag_ = keep;
             } else if (p == ItemPassive::EnemyArmorAura) {
-                add_timed_stat(o, StatKey::Defence, -d->pv * 100, false, 1'100, 1, u.id);
+                add_timed_stat(o, StatKey::Defence, -d->pv * 100, false, 1'100, 1, u.id, item_rule(*d), kStackAura);  // ([U-739])
             } else {
-                apply_cc(u.stats, u.id, o, StatusKind::RegenCut, 1'100, d->pv);
+                apply_cc(u.stats, u.id, o, StatusKind::RegenCut, 1'100, d->pv, SubElement::Physical, item_rule(*d));
             }
         }
     }

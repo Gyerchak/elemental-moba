@@ -134,6 +134,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
         std::ranges::replace(nm, '_', ' ');
         L.push_back(m.pct ? std::format("{}+{:g}% {}", stat_icon(m.key), m.value / 100.0, nm) : std::format("{}{:+g} {}", stat_icon(m.key), m.value / 100.0, nm));
     }
+    if (d.stack != StackRule{}) L.push_back(stack_line(d.stack, d.use_shield ? int(StatusKind::Shield) : d.use_haste ? int(StatusKind::Haste) : kStackStat));  // [U-739]
     if (d.scepter) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
     if (d.scepter && allows(Mech::Scepter)) L.push_back(tr("Some ultimates also turn into another skill, or one is added (see the skill)."));  // [fin-sections] [U-657]
     if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]

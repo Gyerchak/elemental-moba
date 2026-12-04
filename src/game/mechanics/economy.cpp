@@ -506,15 +506,15 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
                 if (d.use_ms > 0) o.pot_res_left += d.use_mana, o.pot_res_until = now_ms + d.use_ms;
                 else o.res = std::min(o.res_max, o.res + d.use_mana);
             }
-            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id);
-            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id);
+            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id, item_rule(d));  // ([U-739])
+            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id, item_rule(d));
             if (d.use_cleanse) dota_dispel(o, true, true);
             for (const ItemDef::More& m : d.use_stats)  // (the same drink again renews it, it does not stack)
-                add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id);
+                add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id, item_rule(d));
         } else if (d.use_radius > 0 && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2) {  // the enemies around
             if (const std::int64_t pts = d.use_damage / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.use_dmg_atk / 10'000; pts > 0)
                 deal_damage(&u, o, std::int32_t(pts), SubElement::Physical, true, false);
-            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow);
+            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow, SubElement::Physical, item_rule(d));
         }
     }
     dmg_tag_ = keep;

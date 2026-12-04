@@ -148,6 +148,20 @@ std::string scale_line(const SkillDef& d) {  // [U-607]
     return trf("{:+g}% damage {} (at most {}%)", d.scale_pm / 10.0, tr(kPer[d.scale_by]), d.scale_max);
 }
 
+std::string stack_line(const StackRule& own, int kind) {  // [U-739]
+    const StackRule r = stack_over(own, stack_of(std::clamp(kind, 0, kStackKinds - 1)));
+    std::string out = trf("Stacking: same source {}, other sources {}", tr(kStackWords[std::size_t(r.same)]), tr(kStackWords[std::size_t(r.other)]));
+    if ((r.same == Stack::Add || r.other == Stack::Add) && r.max) out += trf(" (at most {} stacks)", r.max);
+    if (r.by == kStackByThing) out += tr(", one source = the skill or item");
+    return out;
+}
+std::string stack_line(const SkillDef& d) {  // [U-739] its main effect: its crowd control, else its own status, its stat changes, its area
+    const bool stats = std::ranges::any_of(d.stat_changes, [](const SkillDef::StatChange& c) { return c.key != StatKey::Count; });
+    const int kind = d.cc != StatusKind::Count ? int(d.cc) : d.self_cc != StatusKind::Count ? int(d.self_cc) : stats ? kStackStat
+                   : d.kind == SkillKind::Field ? kStackArea : -1;
+    return kind < 0 ? std::string() : stack_line(d.stack, kind);
+}
+
 std::string scaling_text(const SkillDef& d) {  // [U-626]
     std::string out;
     auto add = [&](double pct, const std::string& what) {

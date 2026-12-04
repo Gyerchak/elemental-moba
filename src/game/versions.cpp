@@ -2,6 +2,7 @@
 #include "game/versions.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <format>
@@ -10,6 +11,7 @@
 
 #include "core/numbers.hpp"
 #include "game/content.hpp"
+#include "game/champions/custom.hpp"  // [U-739] stack_kind_by_name
 #include "game/loadout/loadout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/match/maps.hpp"
@@ -215,6 +217,7 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
 //   keys: cost; every number of ItemDef below (points as in the shop: 25 = +25); group = None / Boots / ElementWard / Special;
 //   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed, consumed, mythic = 0 / 1;
 //   [U-614] aura = a range (its other stats go to allies around too), mech = a kMechs name (sold only where it is allowed);
+//   [U-739] same_source / other_source / max_stacks / source_is / values: the stacking rule of what it puts on units;
 //   any other stat by its name (kStatKeyNames), pct_<stat> for "+x % of it".
 namespace {
 struct ItemNumber { const char* key; std::int32_t ItemDef::*field; int scale; };
@@ -278,6 +281,7 @@ std::string item_line(const std::string& name, const std::string& key, const std
         return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow / SpellImmunity / Ward / SentryWard / Cleanse / Sprint / Reveal / Stasis / Blink / Bulwark / Barrier / Use", v);
     }
     if (key == "consumed") return flag(d.consumed), std::string();  // [U-614] used up by its active
+    if (const int st = read_stack_key(d.stack, key, v)) return st == 1 ? std::string() : std::format("{}: '{}' is not one of its names", key, v);  // [U-739]
     if (key == "aura") return d.aura = std::int16_t(std::clamp(std::atoi(v.c_str()), 0, 3'000)), std::string();  // [U-614] its other stats for allies around
     if (key == "mech") {  // [U-614] sold only where this mechanic is allowed (a kMechs name; none = always)
         if (v.empty() || v == "none") return d.mech = 255, std::string();
@@ -517,6 +521,7 @@ std::string apply_unit_line_to(std::vector<UnitTweak>& list, const std::string& 
         t.aggressive = v == "1";
         return {};
     }
+    if (const int st = read_stack_key(t.stack, key, v)) return st == 1 ? std::string() : std::format("{}: '{}' is not one of its names", key, v);  // [U-739]
     if (key.starts_with("post_mitigation_")) {  // [U-764] plain numbers: % dealt / taken (minus = less), the block in points
         const int y = std::atoi(v.c_str());
         if (key == "post_mitigation_pct") t.post_mit_dealt = std::clamp(y, -100, 1000);
@@ -578,6 +583,11 @@ const UnitTweak* tweak_of(const std::string& name) {
             take(16, &UnitTweak::leash), take(17, &UnitTweak::give_up), take(18, &UnitTweak::aggressive);
             take(19, &UnitTweak::collision);  // ([U-764] the [U-761] key was not laid over a map's own line)
             take(20, &UnitTweak::post_mit_dealt), take(21, &UnitTweak::post_mit_taken), take(22, &UnitTweak::post_mit_block);  // [U-764]
+            if (t.set & (1u << 23)) o.stack.same = t.stack.same;  // [U-739] the stacking rule, part by part
+            if (t.set & (1u << 24)) o.stack.other = t.stack.other;
+            if (t.set & (1u << 25)) o.stack.max = t.stack.max;
+            if (t.set & (1u << 26)) o.stack.by = t.stack.by;
+            if (t.set & (1u << 27)) o.stack.combine = t.stack.combine;
             o.set |= t.set;
         }
         const MapRules r = cur_rules();  // the levels over the version (its lines for this map, the mode, the rules, the patches)
@@ -681,6 +691,32 @@ std::vector<std::size_t> holding_table_patches() {
         if (!g_patch_tables[p].empty() && patch_holds(version_patches()[p])) out.push_back(p);
     return out;
 }
+// [U-739] the game's stacking table (core/status.hpp usual_stack)
+std::array<StackRule, kStackKinds> game_stack_table() {
+    std::array<StackRule, kStackKinds> t{};
+    for (int k = 0; k < kStackKinds; ++k) t[std::size_t(k)] = usual_stack(k);
+    return t;
+}
+// [U-739] one version line stack.<effect> = <same> <other> [max stacks] [Unit / Skill / Item] [Add / Multiply / MultiplyPct / Diminishing]:
+// <effect> a status name (Stun, Slow, Burn …) or stat / area / aura; "Usual" for a part keeps the game's. "" or why not
+std::string set_stack_line(std::array<StackRule, kStackKinds>& t, std::string_view effect, std::string_view v) {
+    const int kind = stack_kind_by_name(effect);
+    if (kind < 0) return std::format("stack.{}: not a status name (Stun, Slow, Burn …) nor stat / area / aura", effect);
+    std::istringstream in{std::string(v)};
+    std::string w;
+    StackRule r{};
+    int at = 0;
+    while (in >> w) {
+        const int ok = at == 0 ? read_stack_key(r, "same_source", w) : at == 1 ? read_stack_key(r, "other_source", w)
+                     : !w.empty() && w[0] >= '0' && w[0] <= '9' ? read_stack_key(r, "max_stacks", w)
+                     : read_stack_key(r, "source_is", w) == 1 ? 1 : read_stack_key(r, "values", w);
+        if (ok != 1) return std::format("stack.{}: '{}' (write <same source> <other sources> [max stacks] [Unit / Skill] [values]: Refresh Extend Add Strongest Newest First Never)", effect, w);
+        ++at;
+    }
+    if (at < 2) return std::format("stack.{}: write two rules at least, the same source's and the other sources' (e.g. Refresh Strongest)", effect);
+    t[std::size_t(kind)] = stack_over(r, usual_stack(kind));
+    return {};
+}
 std::vector<std::string> list_words(std::string_view v) {
     std::vector<std::string> out;
     while (!v.empty()) {
@@ -701,6 +737,7 @@ std::string apply_version(const std::string& name, int* changes) {
     set_map_overrides({});                  // [U-578]
     set_version_rule_values({}, {});        // [U-590]
     set_version_allow({});                  // [U-591]
+    stack_table() = game_stack_table();     // [U-739]
     set_version_epic({});                   // [U-689] [sec-epic]
     set_version_patches({});                // [U-698]
     if (changes) *changes = 0;
@@ -714,6 +751,7 @@ std::string apply_version(const std::string& name, int* changes) {
     RuleValues rules;                                          // [U-590] rule.<key> …
     std::vector<std::pair<std::string, RuleValues>> champ_rules;  // … rule.<champion>.<key>
     AllowList allow;                                           // [U-591] allow.<name>
+    std::array<StackRule, kStackKinds> stacks = game_stack_table();  // [U-739] stack.<effect>
     std::vector<Patch> patches;                                // [U-698] the version's patches
     // [U-698] one file's lines: the version itself (version.txt, until its first "[patch <name>]") or one patch (a block / a patches/*.txt)
     auto read_lines = [&](std::istream& file, const std::string& where, Patch* patch) {
@@ -780,6 +818,10 @@ std::string apply_version(const std::string& name, int* changes) {
                     error = std::format("{}: inside a patch write the map setting alone and the map in when.map", at);
                     break;
                 }
+                if (k.starts_with("stack.")) {  // [U-739]
+                    error = std::format("{}: stack.<effect> lines belong to the version itself, not to a patch", at);
+                    break;
+                }
                 if (!patch->champions.empty() && !k.starts_with("rule.") && game_key_index(k) < 0) {
                     error = std::format("{}: a patch for one champion changes only rule.<key> lines and game keys", at);
                     break;
@@ -808,6 +850,14 @@ std::string apply_version(const std::string& name, int* changes) {
             }
             if (k == "resource_pack") {
                 g_linked_pack = v;
+                continue;
+            }
+            if (k.starts_with("stack.")) {  // [U-739] stack.<effect> = <same> <other> [max stacks] [Unit / Skill] [values] (every map)
+                if (const std::string bad = set_stack_line(stacks, k.substr(6), v); !bad.empty()) {
+                    error = std::format("{}: {}", at, bad);
+                    break;
+                }
+                ++n;
                 continue;
             }
             if (k.starts_with("allow.")) {  // [U-591] allow.<section / stat / mechanic> = 0 / 1 (every map)
@@ -941,6 +991,7 @@ std::string apply_version(const std::string& name, int* changes) {
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings
     set_version_rule_values(rules, std::move(champ_rules));  // [U-590]
     set_version_allow(allow);                                // [U-591]
+    stack_table() = stacks;                                  // [U-739]
     set_version_epic(std::move(epic_lines));                 // [U-689] [sec-epic]
     g_applied = holding_table_patches();                     // [U-698]
     (void)apply_tables(g_applied);

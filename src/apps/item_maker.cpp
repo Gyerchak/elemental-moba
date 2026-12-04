@@ -260,6 +260,14 @@ private:
             for (const MechInfo& m : kMechs) mechs.push_back(m.key);
             choice("mech", "Sold only where this is allowed", d.mech < std::size(kMechs) ? kMechs[d.mech].key : "none", mechs);
         }
+        {  // [U-739] how what it puts on units stacks (its use, its low-health shield, its auras, its cuts); Usual: the tables
+            choice("same_source", "Its effects: same source again", kStackNames[std::size_t(d.stack.same)], {std::begin(kStackNames), std::end(kStackNames)});
+            choice("other_source", "Its effects: other sources", kStackNames[std::size_t(d.stack.other)], {std::begin(kStackNames), std::end(kStackNames)});
+            constexpr const char* kBy[] = {"Usual", "Unit", "Item"};
+            choice("source_is", "Its effects: one source is", kBy[std::min<std::size_t>(d.stack.by, 2)], {std::begin(kBy), std::end(kBy)});
+            choice("values", "Its effects: added values", kCombineNames[std::size_t(d.stack.combine)], {std::begin(kCombineNames), std::end(kCombineNames)});
+            number("max_stacks", "Its effects: most stacks (0 = the usual)", d.stack.max, 0, 20, 1003);
+        }
         constexpr const char* kRanges[] = {"Both", "Melee", "Ranged"};  // [U-614]
         choice("for_range", "Its stats count for", kRanges[std::min<std::size_t>(d.for_range, 2)], {kRanges, kRanges + 3});
         const float half = w / 2;

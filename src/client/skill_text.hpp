@@ -13,6 +13,8 @@ namespace em {
 std::vector<std::string> skill_lines(const SkillDef& s);      // all fields that are not default, + the damage formula
 std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if … then …" row in words ("" = none)
 std::string scale_line(const SkillDef& s);                    // [U-607] its scaling in words ("" = none)
+std::string stack_line(const StackRule& own, int kind);      // [U-739] a stacking rule over the table of `kind` (a StatusKind, kStackStat …), one line
+std::string stack_line(const SkillDef& s);                    // [U-739] how what it puts on a unit stacks, one line ("" = it puts nothing)
 std::string scaling_text(const SkillDef& s);                  // [U-626] its damage ratios with the stats' icons ("+60% ⟨EP⟩ +40% ⟨ATK⟩")
 std::string lava_line(const SkillDef& s, int champ = -1);     // [U-658] a lava skill's downside: it hurts you and allies ("" = none)
 std::string backfire_line(const SkillDef& s, int champ = -1);  // [U-672] a combustion skill's downside: a stun / knock-up / silence / displacement while casting blows it up on you ("" = none)
