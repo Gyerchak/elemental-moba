@@ -59,15 +59,29 @@ std::int64_t World::smite_damage(const Unit* src, const Unit& dst, std::int64_t 
             const std::int64_t prot = std::int64_t(rule_value(RuleKey::BackdoorPct)) * (100 - (ig ? ig->backdoor_ignore : 0)) / 100;  // (hundredths of %)
             dmg = dmg * std::max<std::int64_t>(0, 10'000 - prot) / 10'000;
         }
-        // Smite 2's titan: 4 % less damage per own structure still standing
-        if (dst.kind == UnitKind::Nexus) {
-            const std::int32_t per = rule_value(RuleKey::TitanMitigationPct) > 0 ? rule_value(RuleKey::TitanMitigationPct) / 100 : smite_era() == smite::kNow ? 4 : 0;
-            int standing = 0;
-            for (const Unit& s : units) standing += s.alive && s.team == dst.team && (s.kind == UnitKind::Turret || s.kind == UnitKind::Inhibitor);
-            dmg = dmg * std::max(20, 100 - per * standing) / 100;
-        }
+    }
+    // Smite 2's titan: 4 % less damage per own structure still standing ([U-742] or the nexus part's titan: titan_rules)
+    if (const int titan = titan_rules(); dst.kind == UnitKind::Nexus && titan) {
+        const std::int32_t per = rule_value(RuleKey::TitanMitigationPct) > 0 ? rule_value(RuleKey::TitanMitigationPct) / 100
+                                 : titan == 1                               ? 0
+                                 : titan == 2 || smite_era() == smite::kNow ? 4
+                                                                            : 0;
+        int standing = 0;
+        for (const Unit& s : units) standing += s.alive && s.team == dst.team && (s.kind == UnitKind::Turret || s.kind == UnitKind::Inhibitor);
+        dmg = dmg * std::max(20, 100 - per * standing) / 100;
     }
     return dmg;
+}
+
+// [U-742] the titan's own rules (max health lost per fallen building, healing out of a fight, Smite 2: less damage per own building):
+// the Smite-like section's buildings (by its era), or the nexus part's version (nexus.titan: 1 Smite's, 2 Smite 2's, 3 none)
+int World::titan_rules() const {
+    switch (rule_value(RuleKey::NexusTitan) / 100) {
+        case 1: return 1;
+        case 2: return 2;
+        case 3: return 0;
+        default: return allows(Mech::SmiteStructures) ? 3 : 0;  // (3: by the section's era)
+    }
 }
 
 // ---------------------------------------------------------------- structures
@@ -104,12 +118,12 @@ void World::smite_respawned(Unit& u) {
 }
 
 void World::smite_structure_died(Unit& dead) {
-    if (!allows(Mech::SmiteStructures)) return;
-    if (dead.kind == UnitKind::Inhibitor) {
+    if (dead.kind == UnitKind::Inhibitor && allows(Mech::SmiteStructures)) {
         const std::int64_t back = std::int64_t(rule_value(RuleKey::PhoenixRespawnS)) * 10;
         dead.respawn_ms = back > 0 ? now_ms + back : 0;
         dead.phoenix_back = false;
     }
+    if (!titan_rules()) return;  // [U-742] (the section's titan or the nexus part's)
     const std::int32_t loss = dead.kind == UnitKind::Inhibitor ? rule_value(RuleKey::TitanHpPerPhoenix) : dead.kind == UnitKind::Turret ? rule_value(RuleKey::TitanHpPerTower) : 0;
     if (loss > 0)  // the titan was as strong as its structures
         for (Unit& n : units)

@@ -2306,6 +2306,7 @@ public:
     void smite_champion_died(Unit& dead, Unit* killer, Team kt);      // (on_kill) bounty of the curse, buffs fall, tickets, points
     void smite_minion_died(Unit& dead, Team kt);                      // (on_kill) tickets, points
     void smite_structure_died(Unit& dead);                            // (on_kill) the titan loses health
+    [[nodiscard]] int titan_rules() const;                            // [U-742] the titan's rules: 0 none, 1 Smite's, 2 Smite 2's (nexus.titan)
     void smite_give_buff(Unit& c, std::uint8_t buff, const Unit* from);
     [[nodiscard]] bool smite_has_buff(const Unit& u, std::uint8_t buff) const;
     [[nodiscard]] const smite::BuffDef* smite_buff_with(const Unit& u, std::int32_t smite::BuffDef::* field) const;  // the strongest of mine

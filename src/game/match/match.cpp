@@ -54,6 +54,11 @@ void World::step_match() {
             u.aggro = 0;
         }
     }
+    // [U-742] the nexus part's regeneration: nexus.regen health a second, with nexus.regen_ms only when nothing hurt it that long
+    if (const std::int32_t back = rule_value(RuleKey::NexusRegen); back > 0 && tick % cfg.tick_hz == 0)
+        for (Unit& n : units)
+            if (n.kind == UnitKind::Nexus && n.alive && now_ms - n.last_hurt_ms >= rule_value(RuleKey::NexusRegenMs) / 100)
+                n.hp = std::min(n.stats.health.total(), n.hp + back);
     // Spirit Flask revive window ends
 }
 

@@ -118,13 +118,30 @@ std::vector<PartVersion> fountain_versions() {
             {"smite2", "Smite 2", "the same, in 0.2 s ticks", join(smite1, {S(K::SmiteFountainEveryMs, 200)}), {}}};
 }
 
-// ---------------------------------------------------------------- the nexus (W-NX Nexus)
+// ---------------------------------------------------------------- the nexus (W-NX Nexus; LP-B Buildings; SF Titan, S2 Open Beta 3 / 15)
 std::vector<PartVersion> nexus_versions() {
+    const Sets ours = {S(K::NexusShoots, 1), S(K::NexusHp, 0), S(K::NexusRegen, 0), S(K::NexusRegenMs, 0), S(K::NexusGuard, 1), S(K::NexusTitan, 3),
+                       S(K::NexusRange, 0), S(K::NexusRampPct, 0), S(K::NexusRampMaxPct, 0), S(K::NexusCleavePct, 0)};
+    // League: no attack; 5500 health, 20 a second (out of a fight or not: not documented); hurt only with an inhibitor and both nexus
+    // turrets down
+    const Sets lol26 = join(ours, {S(K::NexusShoots, 0), S(K::NexusHp, 5'500), S(K::NexusRegen, 20), S(K::NexusGuard, 3)});
+    // Dota 2: the Ancient has no attack (since 6.04), 4500 health, 12 a second (8 before 7.15), hurt once both tier-4 towers fell
+    const Sets dota42 = join(ours, {S(K::NexusShoots, 0), S(K::NexusHp, 4'500), S(K::NexusRegen, 12), S(K::NexusGuard, 1)});
+    // Smite: the titan fights back (melee: 250 here [approx]), +20 % a hit on the same god; hurt once a phoenix fell; loses max health for
+    // every fallen tower and phoenix and heals out of a fight (the Smite-like section's titan numbers). Smite 2 (OB3): its hits cleave the
+    // enemy minions round the target (50 % [guess]); 0.2 % of its health a second out of a fight (OB15; 8 s [approx]); 4 % less damage
+    // for each own building standing
+    const Sets smite1 = join(ours, {S(K::NexusShoots, 1), S(K::NexusRange, 250), S(K::NexusRampPct, 20), S(K::NexusRampMaxPct, 1'000), S(K::NexusGuard, 2),
+                                    S(K::NexusTitan, 1)});
+    const Sets smite2 = join(smite1, {S(K::NexusTitan, 2), S(K::NexusCleavePct, 50), S(K::NexusCleaveR, 250), S(K::NexusRegen, 11), S(K::NexusRegenMs, 8'000)});
     return {kAuto,
-            {"elemental", "Elemental-Moba", "the Nation Shrine shoots like a turret; it can be hurt when the shrine turrets fell",
-             {S(K::NexusShoots, 1), S(K::NexusHp, 0), S(K::NexusRegen, 0), S(K::NexusGuard, 1), S(K::NexusTitan, 0)}, {}},
-            {"league_2026", "League 2026", "it never attacks; 5500 health, 20 a second back; hurt only with an inhibitor and both nexus turrets down",
-             {S(K::NexusShoots, 0), S(K::NexusHp, 5'500), S(K::NexusRegen, 20), S(K::NexusRegenMs, 0), S(K::NexusGuard, 3), S(K::NexusTitan, 0)}, {}}};
+            {"elemental", "Elemental-Moba", "the Nation Shrine shoots like a turret; it can be hurt when the shrine turrets fell", ours, {}},
+            {"league_2026", "League 2026", "it never attacks; 5500 health, 20 a second back; hurt only with an inhibitor and both nexus turrets down", lol26, {}},
+            {"dota_7.42", "Dota 2 (7.42)", "the Ancient never attacks; 4500 health, 12 a second back; hurt once both tier-4 towers fell", dota42, {}},
+            {"dota_7.14", "Dota 2 (7.14)", "the same with 8 health a second back", join(dota42, {S(K::NexusRegen, 8)}), {}},
+            {"smite_s11", "Smite (season 11): the titan", "it fights back in melee, +20 % a hit; hurt once a phoenix fell; less max health for every fallen building",
+             smite1, {}},
+            {"smite2", "Smite 2: the titan", "as Smite; its hits also cleave minions; 4 % less damage for each own building standing", smite2, {}}};
 }
 
 // ---------------------------------------------------------------- the homeguard (W-HG Homeguard, W-EHG Enchantment:_Homeguard)

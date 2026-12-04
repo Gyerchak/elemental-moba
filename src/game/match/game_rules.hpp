@@ -482,7 +482,7 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("nexus.regen", "The nexus's health back a second", 0, 0, 5'000),
     EM_P("nexus.regen_ms", "The nexus heals only when not hurt for (ms; 0 = always)", 0, 0, 60'000),
     EM_P("nexus.guard", "The nexus can be hurt (0 by the sections, 1 nexus turrets down, 2 an inhibitor down, 3 both, 4 always)", 0, 0, 4),
-    EM_P("nexus.titan", "Titan rules (0 by the section, 1 on: less max health per fallen building, less damage per own building, heals out of a fight)", 0, 0, 1),
+    EM_P("nexus.titan", "Titan rules (0 by the section, 1 Smite's: less max health per fallen building, heals out of a fight, 2 Smite 2's: also less damage per own building, 3 none)", 0, 0, 3),
     EM_P("nexus.range", "The nexus's attack reach (units; 0 = the game's)", 0, 0, 3'000),
     EM_P("nexus.ramp_pct", "The nexus: more damage each shot in a row on a champion % (0 none)", 0, 0, 500),
     EM_P("nexus.ramp_max_pct", "The nexus: more damage on a champion at most %", 0, 0, 1'000),
