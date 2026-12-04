@@ -588,6 +588,45 @@ AVATAR_SND = {
     "huan": ("Earth", 1.0, {"p": ("auto", [("metal", 0.7)]), "w": ("boulder", [("metal", 1), ("rock", 0.5)]),
                             "e": ("bolt", [("metal", 1), ("wind", 0.3)]), "r": ("boulder", [("metal", 1.1), ("rumble", 0.5)]),
                             "t": ("heal", [("metal", 0.6), ("bowl", 0.6)]), "y": ("burst", [("metal", 1.1), ("rumble", 0.7), ("bowl", 0.5)])}),
+    # [avl-b6] [U-719] batch 6 (research/avatar-legends-design.md entries 61 - 71, their part 6; no voice: the animals' paws, fur and
+    # wings, the spirits' bowls and water, the mecha's servos (drone) and arcs (zap); "death": its own death sound instead of the
+    # fall and thud: La and Tui are never shown killed, they return to the Spirit World)
+    "appa": ("Earth", 0.8, {"p": ("heal", [("cloth", 0.6), ("bowl", 0.3)]), "w": ("cone", [("cloth", 1), ("wind", 0.6)]),
+                            "e": ("burst", [("rock", 1.2), ("rumble", 0.8)]), "r": ("tornado", [("wind", 1.1), ("cloth", 0.6)]),
+                            "t": ("burst", [("rumble", 1.2), ("wind", 0.6)]), "y": ("tornado", [("wind", 1.2), ("cloth", 0.6), ("rumble", 0.4)])}),
+    "naga": ("Non-bender", 0.85, {"p": ("dash", [("wind", 0.7), ("rock", 0.3)]), "w": ("cone", [("cloth", 1), ("taps", 0.4)]),
+                                  "e": ("dash", [("wind", 1), ("rock", 0.6)]), "r": ("dash", [("wind", 0.9), ("sand", 0.6)]),
+                                  "t": ("boulder", [("rock", 0.8), ("cloth", 0.7)]), "y": ("dash", [("wind", 1.2), ("rock", 0.7), ("cloth", 0.5)])}),
+    "nyla": ("Non-bender", 1.0, {"p": ("auto", [("taps", 0.5)]), "w": ("bolt", [("cloth", 1), ("pour", 0.4)]),
+                                 "e": ("heal", [("wind", 0.5), ("taps", 0.5)]), "r": ("dash", [("rock", 0.6), ("cloth", 0.8)]),
+                                 "t": ("cone", [("cloth", 1), ("taps", 0.5)]), "y": ("dash", [("rock", 0.8), ("cloth", 0.7), ("wind", 0.6)])}),
+    "dragon": ("Fire", 0.8, {"p": ("auto", [("fire", 0.7)]), "w": ("field", [("fire", 1.2), ("hiss", 0.4)]),
+                             "e": ("cone", [("cloth", 1), ("wind", 0.6)]), "r": ("dash", [("cloth", 0.8), ("fire", 0.7), ("boom", 0.6)]),
+                             "t": ("tornado", [("fire", 1.1), ("wind", 0.4)]), "y": ("cone", [("fire", 1.2), ("boom", 0.8), ("gong", 0.5)])}),
+    "badgermole": ("Earth", 0.8, {"p": ("auto", [("rumble", 0.6), ("taps", 0.3)]), "w": ("dash", [("rumble", 1), ("sand", 0.6)]),
+                                  "e": ("field", [("rock", 0.8), ("sand", 0.8)]), "r": ("burst", [("rock", 1.1), ("rumble", 0.9)]),
+                                  "t": ("heal", [("rock", 0.9), ("sand", 0.4)]), "y": ("burst", [("rumble", 1.3), ("rock", 1), ("sand", 0.6)])}),
+    "la": ("Water", 0.7, {"p": ("heal", [("pour", 0.6), ("bowl", 0.3)]), "w": ("tornado", [("water", 1), ("pour", 0.6)]),
+                          "e": ("wave", [("water", 1.1), ("pour", 0.5)]), "r": ("wave", [("water", 1.2), ("rumble", 0.7)]),
+                          "t": ("tornado", [("water", 1), ("rumble", 0.5)]), "y": ("burst", [("gong", 1), ("rumble", 1), ("water", 0.9)]),
+                          "death": ("field", [("bowl", 0.8), ("pour", 0.7), ("rumble", 0.3)])}),
+    "tui": ("Water", 1.25, {"p": ("heal", [("bowl", 0.8)]), "w": ("wave", [("bowl", 0.6), ("water", 0.7)]),
+                            "e": ("tornado", [("water", 0.9), ("pour", 0.5)]), "r": ("heal", [("pour", 0.6), ("bowl", 0.6)]),
+                            "t": ("heal", [("bowl", 0.9), ("taps", 0.3)]), "y": ("field", [("gong", 0.9), ("bowl", 1), ("pour", 0.5)]),
+                            "death": ("field", [("bowl", 1), ("pour", 0.5)])}),
+    "hei_bai": ("Non-bender", 0.75, {"p": ("heal", [("wind", 0.4), ("bowl", 0.3)]), "w": ("field", [("creak", 0.9), ("rock", 0.4)]),
+                                     "e": ("cone", [("wind", 1.2), ("rumble", 0.8)]), "r": ("steam", [("drone", 0.6), ("bowl", 0.6)]),
+                                     "t": ("burst", [("rumble", 1), ("rock", 0.8)]), "y": ("dash", [("rock", 1.1), ("rumble", 0.9), ("wind", 0.6)])}),
+    "mecha_tank": ("Non-bender", 0.8, {"p": ("auto", [("metal", 0.6), ("drone", 0.3)]), "w": ("bolt", [("boom", 0.6), ("metal", 0.8), ("drone", 0.4)]),
+                                       "e": ("bolt", [("metal", 1), ("drone", 0.4)]), "r": ("field", [("zap", 1), ("drone", 0.5)]),
+                                       "t": ("bolt", [("boom", 0.8), ("wind", 0.5), ("metal", 0.3)]),
+                                       "y": ("burst", [("drone", 1), ("metal", 0.8), ("boom", 0.7)])}),
+    "wei": ("Earth", 1.15, {"p": ("auto", [("metal", 0.6)]), "w": ("bolt", [("metal", 1), ("drone", 0.3)]),
+                            "e": ("heal", [("metal", 0.8), ("taps", 0.4)]), "r": ("bolt", [("metal", 0.8), ("rock", 0.8)]),
+                            "t": ("dash", [("metal", 1), ("wind", 0.4)]), "y": ("tornado", [("metal", 1.1), ("drone", 0.4), ("wind", 0.5)])}),
+    "wing": ("Earth", 0.95, {"p": ("auto", [("rock", 0.6)]), "w": ("boulder", [("rock", 1.2), ("rumble", 0.5)]),
+                             "e": ("burst", [("rock", 1), ("rumble", 0.9)]), "r": ("heal", [("metal", 1), ("rock", 0.3)]),
+                             "t": ("dash", [("wind", 0.9), ("rock", 0.4)]), "y": ("boulder", [("rock", 1.3), ("rumble", 1), ("metal", 0.3)])}),
 }
 
 
@@ -606,7 +645,10 @@ def avatar_sounds(only=None):
             if shape in ("burst", "boulder"):  # an impact at the start
                 k = min(n, 900)
                 x[:k] += lp(np.random.default_rng(seed).standard_normal(k), 1200) * np.exp(-np.arange(k) / 150) * 1.5
-            save(d / f"cast_{slot}.wav", finish(room(x * env(n, att, dec)), 0.75))
+            save(d / ("death.wav" if slot == "death" else f"cast_{slot}.wav"), finish(room(x * env(n, att, dec)), 0.75))
+        if "death" in skills:  # [avl-b6] [U-719] its own death sound (made above): a spirit's return, no fall
+            print("sounds", cid, flush=True)
+            continue
         n = int(1.2 * RATE)  # death: the element falling away, a cloth flap and a thud — no voice
         t = np.arange(n) / RATE
         seed = sum(map(ord, cid)) * 7727 % 2**31
