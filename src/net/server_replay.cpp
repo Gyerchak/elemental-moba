@@ -2,7 +2,9 @@
 // with its tick. The world is deterministic, so playing it back means running the match again; a checksum every 10 s tells when
 // that stopped being true (another build or other own champions). replays/<date>_<map>.emr; the same build plays them.
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <format>
@@ -122,12 +124,21 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
         return false;
     };
     if (data.empty() || r.get<std::uint32_t>() != kHistoryMagic) return fail("this is not a match history file");
-    if (r.get<std::uint16_t>() != kProtocol || r.get<std::uint16_t>() != sizeof(FinalRow)) return fail("recorded with another build of the game");
+    // [roster16] protocol 37 rows are read too: the same size, only the champion was an int8 (byte 5) before the keystone (byte 6)
+    const std::uint16_t proto = r.get<std::uint16_t>();
+    if ((proto != kProtocol && proto != 37) || r.get<std::uint16_t>() != sizeof(FinalRow)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
     const std::uint8_t n = r.get<std::uint8_t>();
     for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(r.get<FinalRow>()), h.names.push_back(r.str());
+    static_assert(offsetof(FinalRow, keystone) == 5 && offsetof(FinalRow, champ) == 6);
+    if (proto == 37)
+        for (FinalRow& row : h.rows) {
+            std::int8_t old[2];  // the champion, the keystone
+            std::memcpy(old, reinterpret_cast<const std::uint8_t*>(&row) + 5, 2);
+            row.champ = old[0], row.keystone = old[1];
+        }
     h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
     for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
     sanitize_rows(h.rows);  // (a file another server sent)
@@ -160,7 +171,8 @@ bool Server::load_replay(std::string* error) {
         return false;
     };
     if (data.empty() || r.get<std::uint32_t>() != kReplayMagic) return fail("this is not a replay file");
-    if (r.get<std::uint16_t>() != kProtocol) return fail("this replay was recorded with another build of the game");
+    // ([roster16] a protocol 37 replay is the same file: champions were int32 in it already; the checksum tells if the match runs otherwise now)
+    if (const std::uint16_t proto = r.get<std::uint16_t>(); proto != kProtocol && proto != 37) return fail("this replay was recorded with another build of the game");
     const std::string version = r.str(), map_id = r.str();
     if (version != cfg_.version) cfg_.version = version;
     const int mi = map_index(map_id);

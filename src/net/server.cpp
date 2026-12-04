@@ -50,7 +50,12 @@ void Server::load_custom_champions() {
         files.push_back({e.path().filename().string(), std::string((std::istreambuf_iterator<char>(in)), {})});
     }
     std::ranges::sort(files);
-    std::erase_if(files, [](const auto& f) { return f.second.size() > 64'000; });  // [U-383][U-425] the .champ limit (sent whole)
+    refused_.clear();  // [roster16] (a dedicated server's own files: a hosting client shows its own in its list)
+    std::erase_if(files, [&](const auto& f) {  // [U-383][U-425] the .champ limit (sent whole)
+        if (f.second.size() <= 64'000) return false;
+        if (cfg_.host_secret == 0) refused_.push_back(champion_refused(f.first, "the file is too big (max 64 000 bytes)"));
+        return true;
+    });
     auto name_of = [](const std::string& text) {
         ChampionDef d;
         return parse_champion_text(text, d).empty() ? std::string(d.name) : std::string();
@@ -59,8 +64,10 @@ void Server::load_custom_champions() {
     if (cfg_.host_secret == 0)  // dedicated server: every valid file. Hosted / practice: only what the host enabled.
         for (auto& [file, text] : files) {
             ChampionDef d;
-            if (parse_champion_text(text, d).empty()) register_champion(d);
+            if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
+            else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
         }
+    own_refused_ = refused_.size();
     custom_files_.clear();
     for (int c = builtin_champion_count(); c < int(champions().size()); ++c)
         for (auto& [file, text] : files)
@@ -77,7 +84,8 @@ void Server::load_custom_champions() {
 // (Msg::CustomChampions), like every other player, so the roster is never changed by two threads.
 void Server::pack_champions(bool register_now) {
     custom_files_.resize(std::min(own_files_, custom_files_.size()));
-    const std::size_t cap = std::size_t(std::max(0, 127 - builtin_champion_count()));  // (the roster's cap: send_custom_champions)
+    refused_.resize(std::min(own_refused_, refused_.size()));  // [roster16]
+    const std::size_t cap = kMaxChampions - std::size_t(builtin_champion_count());  // (the roster's cap: send_custom_champions; [roster16] was 127)
     std::vector<std::string> names;
     for (const auto& [file, text] : custom_files_) {
         ChampionDef d;
@@ -85,7 +93,16 @@ void Server::pack_champions(bool register_now) {
     }
     for (auto& [file, text] : pack_champion_files(split_pack_list(cfg_.packs))) {
         ChampionDef d;
-        if (custom_files_.size() >= cap || text.size() > 64'000 || !parse_champion_text(text, d).empty() || std::ranges::find(names, d.name) != names.end()) continue;
+        // [roster16] a file that stays out says why (it vanished silently: the roster's old cap of 127 left the last files by name out)
+        std::string why = custom_files_.size() >= cap  ? std::format("the roster is full ({} champions at most)", kMaxChampions)
+                          : text.size() > 64'000       ? std::string("the file is too big (max 64 000 bytes)")
+                                                       : parse_champion_text(text, d);
+        const bool parsed = why.empty();
+        if (parsed && std::ranges::find(names, d.name) != names.end()) why = "a champion of that name is already in the roster (an own file or an earlier pack wins)";
+        if (!why.empty()) {
+            refused_.push_back(champion_refused(parsed ? std::format("{} ({})", d.name, file) : file, why));
+            continue;
+        }
         names.emplace_back(d.name);
         custom_files_.push_back({std::move(file), std::move(text)});
     }
@@ -96,7 +113,8 @@ void Server::pack_champions(bool register_now) {
     reset_custom_champions();
     for (const auto& [file, text] : custom_files_) {
         ChampionDef d;
-        if (parse_champion_text(text, d).empty()) register_champion(d);
+        if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
+        else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
     }
 }
 
@@ -164,9 +182,10 @@ void Server::send_custom_maps(Player& p) {
 void Server::send_custom_champions(Player& p) {
     Writer w;
     w.put(Msg::CustomChampions);
-    // the same cap as the roster (127 champions in total) → server and clients number the champions the same way
-    const std::size_t cap = std::size_t(std::max(0, 127 - builtin_champion_count()));
-    w.put<std::uint8_t>(std::uint8_t(std::min(custom_files_.size(), cap)));
+    // the same cap as the roster (kMaxChampions in total) → server and clients number the champions the same way ([roster16] was 127;
+    // the count is a u16 now: more than 255 files fit)
+    const std::size_t cap = kMaxChampions - std::size_t(builtin_champion_count());
+    w.put<std::uint16_t>(std::uint16_t(std::min(custom_files_.size(), cap)));
     for (std::size_t i = 0; i < custom_files_.size() && i < cap; ++i) {
         w.str(custom_files_[i].first);
         w.long_str(custom_files_[i].second);  // [U-425] (was cut at 4 000 bytes → bigger files were dropped)
@@ -408,7 +427,7 @@ void Server::run(std::stop_token stop) {
             for (const Announce& an : world_->announces) {  // [U-263] everybody hears them
                 Writer w;
                 w.put(Msg::Announce);
-                w.put(NetAnnounce{std::uint8_t(an.kind), std::uint8_t(an.team), an.a_kind, an.a_extra, an.a, an.b});
+                w.put(NetAnnounce{std::uint8_t(an.kind), std::uint8_t(an.team), an.a_kind, 0, an.a_extra, 0, an.a, an.b});  // ([roster16] a_extra: u16)
                 broadcast(w, true);
             }
             world_->announces.clear();
@@ -425,7 +444,7 @@ void Server::run(std::stop_token stop) {
                             for (std::size_t i = list->size() - n; i < list->size(); ++i) {
                                 const TakenHit& h = (*list)[i];
                                 w.put(NetRecapHit{std::int32_t(rc.ms - h.ms), h.src, std::uint8_t(h.tag.from), h.tag.slot, h.sub,
-                                                  std::uint8_t(h.physical), h.tag.item, h.src_kind, h.src_extra, h.amount, h.shielded, h.cc, 0,
+                                                  std::uint8_t(h.physical), h.tag.item, h.src_kind, 0, h.src_extra, 0, h.amount, h.shielded, h.cc, 0,
                                                   std::uint16_t(std::clamp(h.cc_ms / 10, 0, 65'535)), h.pre, h.pre_pen, h.dtype, {}});
                             }
                         }

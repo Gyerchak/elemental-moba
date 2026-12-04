@@ -201,7 +201,7 @@ bool World::mix_meet(Effect& a, Effect& b, std::int32_t x, std::int32_t y) {
         mix_outs_.push_back({rule_owner->id, &own_rule->skill, std::uint8_t(sl < rule_owner->skill.size() && sl > 0 ? sl : 1), x, y, mover.dir});
         if (rule->outcome == 1) a.dead = b.dead = true;
     }
-    mix_events.push_back({x, y, now_ms, std::uint8_t(unique ? 1 : 0), std::int8_t(champ), std::uint8_t(index), lv, std::uint8_t(n), fxk, a.team});
+    mix_events.push_back({x, y, now_ms, std::uint8_t(unique ? 1 : 0), ChampId(champ), std::uint8_t(index), lv, std::uint8_t(n), fxk, a.team});
     return true;
 }
 

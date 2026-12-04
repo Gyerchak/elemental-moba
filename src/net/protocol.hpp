@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 #include <span>
 #include <string>
@@ -13,12 +14,14 @@
 
 #include "core/abilities.hpp"  // (kSkillSlots: the header compiles on its own, whatever came before it)
 #include "core/items.hpp"
+#include "game/content.hpp"  // [roster16] ChampId, kMaxChampions
 #include "game/loadout/loadout.hpp"
 
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 37;  // 37: the real 3D world, the section systems (League vision / roles / objectives / modes, Dota, Smite), 2–8 teams, aspects, accounts and friends, waypoints, the game-setup pipeline and packs
+inline constexpr std::uint16_t kProtocol = 38;  // 38: [roster16] champion numbers are int16 (ChampId: lobby picks / bans, the bench, the roster, units, ghosts, mix labels, final rows, kill / recap sources), the own-champion list counts in u16; the loading screen, the pause, the collision box, the batch-3 … 5 unit flags
+//inline constexpr std::uint16_t kProtocol = 37;  // 37: the real 3D world, the section systems (League vision / roles / objectives / modes, Dota, Smite), 2–8 teams, aspects, accounts and friends, waypoints, the game-setup pipeline and packs
 //inline constexpr std::uint16_t kProtocol = 36;  // 36: match accept, match files, loadouts in MatchStart, shop undo, skill upgrades, new statuses / effects / stats of the core, League, Dota and Smite sections
 //inline constexpr std::uint16_t kProtocol = 35;  // 35: snapshots as changes against the last one the client got [U-572]
 //inline constexpr std::uint16_t kProtocol = 34;  // 34: Ground Twist, three more companions [U-560][U-561]
@@ -228,18 +231,22 @@ private:
     bool bad_ = false;
 };
 
+// [roster16] champion numbers go over the wire (and into replays / match history files) as ChampId (game/content.hpp): every
+// champion the roster may hold must fit, −1 (none) too
+static_assert(std::is_signed_v<ChampId> && kMaxChampions <= std::size_t(std::numeric_limits<ChampId>::max()));
+
 // Lobby slot (also used for practice bots).
 struct LobbySlot {
     std::uint8_t id = 0;
     std::string name;
     std::int8_t team = 0;    // 0 Fire Nation, 1 Earth Nation [U-06]
-    std::int8_t champ = -1;  // −1 = not picked
+    ChampId champ = -1;      // −1 = not picked ([roster16] was int8: sent as ChampId)
     std::int8_t q = 0, f = -1, g = -1;
     bool ready = false;
     bool bot = false;
     bool host = false;
     Loadout loadout;           // [U-177]
-    std::int8_t ban = -1;      // [U-181]
+    ChampId ban = -1;          // [U-181] ([roster16] was int8)
     std::uint8_t platform = 0; // [U-213]
     bool has_skin = false;     // [U-200]
     std::int32_t lp = -1;      // [U-276] ranking LP (−1 = not rated: bot / guest / unranked server)
@@ -257,7 +264,8 @@ struct LobbySlot {
 struct FinalRow {
     std::uint32_t unit;
     std::uint8_t team;
-    std::int8_t champ, keystone, pad;
+    std::int8_t keystone;
+    ChampId champ;  // [roster16] was an int8 before keystone (protocol 37 rows: read_match_history converts them)
     std::uint16_t level, kills, deaths, assists, cs, vscore;  // [sec-vision] [U-688] vscore: the vision score × 10 (was padding)
     std::int32_t gold, dmg_champs, dmg_taken, healing, shielding, keystone_impact;
     std::int16_t items[kItemSlots];
@@ -311,8 +319,8 @@ struct NetFalcon {
 };
 struct NetGhost {
     std::uint32_t id;
-    std::int8_t champ;
-    std::uint8_t team, kind, pad;
+    ChampId champ;  // [roster16] was int8 (+ a pad byte)
+    std::uint8_t team, kind;
     std::int32_t x, y;
 };
 
@@ -335,8 +343,8 @@ struct NetPath {
 struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
-    std::int8_t champ;
-    std::uint8_t mtype, body, alive;
+    ChampId champ;  // [roster16] was int8
+    std::uint8_t mtype, body, alive, pad_champ;  // (pad_champ: always 0 — no hidden padding, the XOR deltas compare every byte)
     std::int32_t x, y;
     std::int16_t fx, fy;
     std::uint16_t walk, size_pct, sight, model_pct, pad_model;  // size_pct: the hitbox; [U-536] model_pct: the picture; pad_model: 1 on Ice Surf, [U-710]
@@ -442,7 +450,8 @@ struct NetWave {
 };
 
 struct NetAnnounce {  // [U-263]
-    std::uint8_t kind, team, a_kind, a_extra;  // [U-363] the killer's UnitKind (255 = none) + minion type / monster name / champion
+    std::uint8_t kind, team, a_kind, pad;  // [U-363] the killer's UnitKind (255 = none) …
+    std::uint16_t a_extra, pad2;           // … + minion type / monster name / champion ([roster16] was uint8)
     std::uint32_t a, b;  // killer / victim (or structure)
 };
 struct NetRecapHit {  // [U-262]
@@ -450,7 +459,8 @@ struct NetRecapHit {  // [U-262]
     std::uint32_t src;
     std::uint8_t from, slot, sub, physical;  // DmgFrom, skill slot, sub-element
     std::int16_t item;
-    std::uint8_t src_kind, src_extra;  // [U-302] UnitKind (255 = none) + minion type / monster name id / champion
+    std::uint8_t src_kind, pad1;       // [U-302] UnitKind (255 = none) …
+    std::uint16_t src_extra, pad4;     // … + minion type / monster name id / champion ([roster16] was uint8)
     std::int32_t amount, shielded;
     std::uint8_t cc, pad2;             // [U-343] crowd control (StatusKind, 255 = a damage entry)
     std::uint16_t cc_cs;               //         its time in 1/100 s
@@ -488,8 +498,7 @@ struct NetMix {  // [U-640] skills met (World::MixEvent): a short label at the s
     std::int32_t x, y;
     std::int64_t ms;
     std::uint8_t kind, rule, level, n, fx, pad;  // kind 0 a combination, 1 a unique outcome, 2 an enemy clash (n = % left)
-    std::int8_t champ;                           // whose rule (−1 = the built-in table)
-    std::uint8_t pad2;
+    ChampId champ;                               // whose rule (−1 = the built-in table) ([roster16] was int8 + a pad byte)
 };
 
 // Private state of the player's own champion.

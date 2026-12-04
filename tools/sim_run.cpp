@@ -79,7 +79,8 @@ int main(int argc, char** argv) {
             static std::vector<ChampionDef> keep;  // (register_champion keeps a pointer-stable copy? keep ours alive anyway)
             keep.reserve(64);
             keep.emplace_back();
-            if (parse_champion_text(std::string((std::istreambuf_iterator<char>(in)), {}), keep.back()).empty()) own.push_back(register_champion(keep.back()));
+            if (parse_champion_text(std::string((std::istreambuf_iterator<char>(in)), {}), keep.back()).empty())
+                if (const int c = register_champion(keep.back()); c >= 0) own.push_back(c);  // ([roster16] a refused one (−1, logged) does not play)
         }
         std::println("own champions in this match: {}", own.size());
     }

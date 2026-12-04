@@ -4,6 +4,9 @@
 #include "game/mobs/unit_tweaks.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <format>
+#include <string>
 #include <vector>
 
 #include "game/champions/ember_monk.hpp"
@@ -121,8 +124,7 @@ static_assert(roster_ok());
 }  // namespace
 
 // The roster in use: the built-in champions, then own champions [U-210]. Reserved so pointers stay valid:
-// it NEVER grows past kMaxChampions (the network sends champion numbers as int8 → 127 at most).
-inline constexpr std::size_t kMaxChampions = 127;
+// it NEVER grows past kMaxChampions ([roster16] content.hpp: champion numbers are ChampId, int16).
 static_assert(std::size(kRoster) < kMaxChampions);
 std::vector<ChampionDef>& roster_vec() {
     static std::vector<ChampionDef> v = [] {
@@ -166,12 +168,27 @@ void reset_custom_champions() {
     g_replaced.clear();
     aspects_changed();  // [U-680] [fin-aspects]
 }  // [U-277] (pointers to built-ins stay valid)
-int register_champion(const ChampionDef& c) {
+std::string champion_refused(std::string_view name, std::string_view reason) {  // [roster16]
+    static std::vector<std::string> logged;
+    std::string line = std::format("Champion {} did not join: {}", name, reason);
+    if (std::ranges::find(logged, line) == logged.end()) std::fprintf(stderr, "%s\n", line.c_str()), logged.push_back(line);
+    return line;
+}
+namespace {
+// [roster16] a refused champion: the reason to the caller (who reports it, with its file), else once to stderr — never silently
+int refused(const ChampionDef& c, std::string reason, std::string* why) {
+    if (why) *why = std::move(reason);
+    else (void)champion_refused(c.name, reason);
+    return -1;
+}
+}  // namespace
+int register_champion(const ChampionDef& c, std::string* why) {
     auto& v = roster_vec();
-    if (v.size() >= kMaxChampions) return -1;  // [U-415] was 64 — with 71 built-ins no own champion could register
+    if (v.size() >= kMaxChampions)  // [U-415] was 64 — with 71 built-ins no own champion could register; [roster16] 127 → kMaxChampions
+        return refused(c, std::format("the roster is full ({} champions at most)", kMaxChampions), why);
     Kit kit{to_ability(c.p, Slot::P), to_ability(c.w, Slot::W), to_ability(c.e, Slot::E), to_ability(c.r, Slot::R), to_ability(c.t, Slot::T),
             to_ability(c.y, Slot::Y)};
-    if (!kit_ok(kit, c.mage)) return -1;
+    if (!kit_ok(kit, c.mage)) return refused(c, "its kit breaks the kit rules (targeted skills, scaling)", why);
     // [U-520] its own Q / F / G skills join the tables (same order everywhere: the same files in the same order)
     auto add_own = [&] {
         if (c.q_own.kind != SkillKind::None && g_own_q.size() < kMaxOwnSkills) q_store().push_back(c.q_own), g_own_q.push_back(c.name);
@@ -188,7 +205,7 @@ int register_champion(const ChampionDef& c) {
                 return int(i);
             }
     for (const ChampionDef& o : v)
-        if (o.name == c.name) return -1;
+        if (o.name == c.name) return refused(c, "a champion of that name is already in the roster", why);
     add_own();
     v.push_back(c);
     aspects_changed();  // [U-680] [fin-aspects]

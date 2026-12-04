@@ -231,7 +231,7 @@ struct KeyCache {
     std::array<std::string, std::size_t(GK::Count)> value;
     std::array<Level, std::size_t(GK::Count)> level{};
     std::array<std::vector<std::string>, std::size_t(GK::Count)> list;
-    std::bitset<128> champs;  // champion_available
+    std::bitset<kMaxChampions> champs;  // champion_available ([roster16] was 128: champions past it were never available)
     std::array<bool, std::size_t(LoadoutPart::Count)> parts{};
     // per champion (patches for one champion): index → its values and levels, built when asked (a map: the references stay valid)
     std::map<int, std::array<std::pair<std::string, Level>, std::size_t(GK::Count)>> per_champ;
@@ -264,7 +264,7 @@ KeyCache& key_cache() {
     // the champions available: left to right ("all", "builtin", "own", a name, "-" a name); a list that starts with "-": from all
     c.champs.reset();
     const auto& cl = c.list[std::size_t(GK::Champions)];
-    const int n = std::min<int>(int(champions().size()), 128), built = builtin_champion_count();
+    const int n = std::min<int>(int(champions().size()), int(kMaxChampions)), built = builtin_champion_count();
     if (cl.empty() || cl.front().starts_with('-'))
         for (int i = 0; i < n; ++i) c.champs[std::size_t(i)] = true;
     for (const std::string& w : cl) {
@@ -311,7 +311,7 @@ bool list_has(GK k, std::string_view item, int champ) {
     return std::ranges::contains(key_cache().list[std::size_t(k)], item);
 }
 bool loadout_part_on(LoadoutPart p) { return key_cache().parts[std::size_t(p)]; }
-bool champion_available(int champ) { return champ >= 0 && champ < 128 && key_cache().champs[std::size_t(champ)]; }
+bool champion_available(int champ) { return champ >= 0 && champ < int(kMaxChampions) && key_cache().champs[std::size_t(champ)]; }
 
 Loadout match_loadout(Loadout l) {
     const KeyCache& c = key_cache();

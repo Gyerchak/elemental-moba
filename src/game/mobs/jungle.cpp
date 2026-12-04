@@ -86,7 +86,7 @@ void World::unit_cast_skills(Unit& u) {
     if (!u.casts || !u.alive || u.casting || now_ms < u.next_cast_scan_ms) return;
     u.next_cast_scan_ms = now_ms + 250;
     if (!u.st.can_cast()) return;
-    const std::int8_t keep = u.champ;
+    const ChampId keep = u.champ;
     u.champ = 0;  // (the casting rules read a champion's table: their champion-only parts ask for the kind first)
     for (Slot s : {Slot::R, Slot::E, Slot::W}) {
         const SkillDef* d = u.skill[std::size_t(s)];

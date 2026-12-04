@@ -268,7 +268,9 @@ void App::custom_champions() {
             reset_custom_champions();
             load_custom_champions(set_.custom_champions);
         }
-        text(ren_, 330, y + 8, f.ok ? std::format("{} — {}", f.name, tr("valid")) : f.error, f.ok ? Rgba{140, 230, 140} : Rgba{255, 120, 120});
+        if (f.ok && on && !f.refused.empty())  // [roster16] valid, but it did not join the roster: why
+            text(ren_, 330, y + 8, trf("{} — not in the roster: {}", f.name, f.refused), {255, 180, 110});
+        else text(ren_, 330, y + 8, f.ok ? std::format("{} — {}", f.name, tr("valid")) : f.error, f.ok ? Rgba{140, 230, 140} : Rgba{255, 120, 120});
         y += 30;
     }
     if (y == 80) text(ren_, 20, y, tr("No files yet. Copy custom_champions/example.champ and change it."), {200, 200, 210});

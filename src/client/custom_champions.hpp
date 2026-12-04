@@ -43,6 +43,7 @@ struct CustomChampionFile {
     std::string name;   // champion name (when ok)
     bool ok = false;
     std::string error;  // why it is ignored
+    std::string refused;  // [roster16] valid and enabled, but the roster refused it at the last load: why (the name is taken, the roster is full …)
 };
 
 [[nodiscard]] std::vector<CustomChampionFile> scan_custom_champions();
