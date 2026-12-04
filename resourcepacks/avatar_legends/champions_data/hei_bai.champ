@@ -1,0 +1,124 @@
+# [U-719] Avatar Legends pack, batch 6 (a fan rendition): Hei Bai, the forest spirit (the Spirit World, the burnt forest of the
+# Senlin Village). A spirit tank: the calm panda that heals among the trees, the bamboo it grows, the blast that flattens houses,
+# the doorway it carries people through, the rage of the six-legged monster, and the rampage through the village. No voice: the
+# blast is a shockwave. Design: research/avatar-legends-design.md entry 68. Check: ./build/dump_content --check-champ <this file>
+base = Siege Breaker
+name = Hei Bai
+element = None
+sub = Physical
+role = Tank
+mage = 0
+groups = Spirit Beast
+colour = f2f2ee
+resource = None              # (a spirit: no resource, every skill costs nothing)
+hp = 660
+attack = 64
+defence = 40
+attack_range = 230           # Bamboo Swat: a heavy paw swat (U-762 melee scale: 160 -> 230)
+attack_speed = 62
+move_speed = 340
+body = Beast
+model_size = 25              # (a big spirit)
+auto_look = Auto
+q1 = Chi Strike
+# the 3D body (tools/art: the game reads no model.* key): a large panda-like spirit (quadruped rig), 2.0 m tall, white with black
+# ears, shoulders and legs, black eye patches; its rage form (form_ clips) a six-legged monster with dark fur and a red-lit mask
+model.height = 2.0
+model.body = quadruped
+model.accent = 202020
+p = @storm_stacks            # Calm Panda: at peace among the trees
+p.name = Calm Panda
+p.proc = 3
+p.proc_cd_ms = 1000
+p.needs = Tree Bush
+p.needs_range = 400
+p.proc_heal_max_hp = 200
+p.stat1 = attack 0 1000 self
+p.if1 = fighting : refuse
+p.desc = Passive: out of combat (5 s without a hit given or taken) near trees or bushes (within 400) it heals 2 % of its max health every second.
+w = @grove                   # Bamboo Growth
+w.name = Bamboo Growth
+w.range = 700
+w.radius = 220
+w.cc = Slow
+w.cc_ms = 1500
+w.cc_val = 20
+w.cd_ms = 16000
+w.cost = 0
+w.desc = Bamboo shoots out of the ground at the point, 220 wide: the enemies there are slowed 20 % for 1.5 s, and the grove stands 12 s (a bush: it hides whoever stands in it).
+e = @cone                    # Sonic Blast: the scream that flattens houses (a shockwave, no voice)
+e.name = Sonic Blast
+e.arcane = 1
+e.range = 520
+e.width = 400
+e.cast_ms = 250
+e.sweet_pct = 0
+e.dmg = 60
+e.dmg_rank = 35
+e.ad = 85
+e.knock = 300
+e.cd_ms = 10000
+e.cost = 0
+e.desc = A blast of sound rolls out in front of it, 520 long: the enemies hit are thrown 300 back.
+r = @guardian_leap           # Spirit Doorway: it carries people to and from the Spirit World
+r.name = Spirit Doorway
+r_ultimate = 0
+r.cd_ms = 60000
+r.cost = 0
+r.desc = It opens a doorway through the Spirit World: after 3 s it steps out beside the ally champion nearest the point, anywhere on the map.
+t = @transform               # Rage Shift: the six-legged monster
+t.name = Rage Shift
+t_ultimate = 0
+t.dur_ms = 8000
+t.size_bonus = 5000
+t.buff_attack_pct = 30
+t.buff_heal_pct = 0
+t.cc_val = 20
+t.cast_ms = 300
+t.cd_ms = 20000
+t.cost = 0
+t.desc = It turns into the raging six-legged monster for 8 s: 50 % bigger, 30 % stronger attacks, 20 % faster.
+y = @sweeping_rush           # Rampage: through the village at remarkable speed
+y.name = Rampage
+y_ultimate = 1
+y.range = 750
+y.width = 240
+y.speed = 1800
+y.cast_ms = 300
+y.casts = 2
+y.recast_ms = 4000
+y.dash_terrain = Walls Trees
+y.dmg = 110
+y.dmg_rank = 70
+y.ad = 110
+y.cc = Airborne
+y.cc_ms = 500
+y.knock = 300
+y.cd_ms = 100000
+y.cost = 0
+y.desc = Ultimate: it rampages 750 through walls, trees and enemies, twice within 4 s: the enemies on its way are hit hard, knocked up 0.5 s and carried along.
+aspect1.name = Deep Forest
+aspect1.desc = Calm Panda heals 3 % a second
+aspect1.group = 0
+aspect1.change = p.proc_heal_max_hp = 300
+aspect2.name = Tall Bamboo
+aspect2.desc = Bamboo Growth stands 16 s
+aspect2.group = 0
+aspect2.change = w.bush_ms = 16000
+aspect3.name = Shaking Blast
+aspect3.desc = Sonic Blast throws 100 farther
+aspect3.group = 0
+aspect3.change = e.knock = +100
+aspect4.name = Faster Doorway
+aspect4.desc = Spirit Doorway opens after 2 s
+aspect4.group = 0
+aspect4.change = r.cast_ms = 2000
+aspect5.name = Wrath
+aspect5.desc = Rage Shift lasts 2 s longer
+aspect5.group = 0
+aspect5.change = t.dur_ms = 10000
+aspect6.name = Spirit Rampage
+aspect6.desc = Rampage can be cast 3 times
+aspect6.group = 0
+aspect6.change = y.casts = 3; y.recast_ms = 6000
+aspect6.ultimate = 1
