@@ -837,6 +837,14 @@ struct Unit {
     std::int64_t run_from = 0;         // momentum (SkillDef momentum_ms): I run on in one direction since then (0: I stand) …
     std::int32_t run_x = 0, run_y = 0, run_dx = 0, run_dy = 0;  // … where I was last tick and the way I went (sub-units)
     bool run_full = false;             // … at full speed (its proc came)
+    // ---- [U-740] the last time of events "not been … for a time" asks for (the others: last_hurt_ms, last_victim_ms, last_move_ms,
+    // the skills' last_cast_ms; last_event_ms below)
+    std::int64_t last_cc_ms = -100'000;    // I carried crowd control from another unit (each tick it is on)
+    std::int64_t last_auto_ms = -100'000;  // I made an autoattack
+    std::int64_t last_item_ms = -100'000;  // I used an item's active
+    std::int64_t last_heal_ms = -100'000;  // my health went up by a heal
+    std::array<std::int64_t, 4> elem_hit_ms{-100'000, -100'000, -100'000, -100'000};  // damage of each element hit me (Element order)
+    std::uint16_t quiet_items = 0;         // the item slots whose quiet (ItemDef quiet_ms) holds now: a change recomputes my stats
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -846,6 +854,10 @@ struct Unit {
     }
     [[nodiscard]] bool flying() const { return st.has(StatusKind::Flying); }
 };
+// [U-740] the last time this event happened to / by this unit (conditions.cpp) …
+[[nodiscard]] std::int64_t last_event_ms(const Unit& u, Quiet e);
+// … and: it has not happened for more than ms (or never)
+[[nodiscard]] bool quiet_for(const Unit& u, Quiet e, std::int64_t ms, std::int64_t now_ms);
 
 enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
                                    Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends

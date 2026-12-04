@@ -282,6 +282,20 @@ std::string item_line(const std::string& name, const std::string& key, const std
     }
     if (key == "consumed") return flag(d.consumed), std::string();  // [U-614] used up by its active
     if (const int st = read_stack_key(d.stack, key, v)) return st == 1 ? std::string() : std::format("{}: '{}' is not one of its names", key, v);  // [U-739]
+    if (key == "quiet") {  // [U-740] quiet = <event> [ms]: its stats only while its carrier has not been that for a time (none = always)
+        std::istringstream in(v);
+        std::string ev, ms_text, more;
+        in >> ev >> ms_text >> more;
+        if (ev.empty() || ev == "none") return d.quiet_ms = 0, std::string();
+        const auto at = std::ranges::find(kQuietNames, ev);
+        std::int32_t ms = kQuietMs;
+        if (!ms_text.empty())
+            if (const auto [p, ec] = std::from_chars(ms_text.data(), ms_text.data() + ms_text.size(), ms); ec != std::errc{} || p != ms_text.data() + ms_text.size()) ms = -1;
+        if (at == std::end(kQuietNames) || !more.empty() || ms < 1 || ms > 600'000)
+            return std::format("quiet '{}': <event> [ms 1 … 600 000], the events: combat damaged attacking autoattacking cc casting moving "
+                               "using_item healed hit_by_water hit_by_earth hit_by_fire hit_by_air (none = always)", v);
+        return d.quiet_event = std::uint8_t(at - std::begin(kQuietNames)), d.quiet_ms = ms, std::string();
+    }
     if (key == "aura") return d.aura = std::int16_t(std::clamp(std::atoi(v.c_str()), 0, 3'000)), std::string();  // [U-614] its other stats for allies around
     if (key == "mech") {  // [U-614] sold only where this mechanic is allowed (a kMechs name; none = always)
         if (v.empty() || v == "none") return d.mech = 255, std::string();

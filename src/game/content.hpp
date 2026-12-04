@@ -932,8 +932,31 @@ enum class CondIf : std::uint8_t {
     MyForm,       // [avl-b5] [U-719] my own form is on: a Transform, a Magic Stance, the Avatar State ({not my_form : refuse} = only in it)
     Fighting,     // [avl-b6] [U-719] I hurt or was hurt by an enemy (or hit an enemy champion) in the last `value` ms (0 = 5 s)
                   // ({fighting : refuse} on a passive = only out of combat)
+    NotBeen,      // [U-740] the target has not been <event> (Quiet) for a time: value = event + 64 × ms (ms 0 = 5 s)
+    MeNotBeen,    // [U-740] I have not been <event> for a time ({me_not_been damaged 4000 : damage 20})
     Count
 };
+// [U-740] the events of "not been … for a time" (CondIf NotBeen / MeNotBeen; Unit's last time of each: last_event_ms in world.hpp)
+enum class Quiet : std::uint8_t {
+    Combat,         // hurt something or was hurt (as `fighting`)
+    Damaged,        // took damage (any source; a hit a shield ate too)
+    Attacking,      // damaged an enemy (skills and autoattacks)
+    Autoattacking,  // made an autoattack
+    Cc,             // carried crowd control from another unit
+    Casting,        // cast a skill
+    Moving,         // walked
+    UsingItem,      // used an item's active
+    Healed,         // was healed (health went up; not regeneration)
+    HitByWater, HitByEarth, HitByFire, HitByAir,  // took damage of that element (its sub-elements too)
+    Count
+};
+inline constexpr std::string_view kQuietNames[] = {"combat", "damaged", "attacking", "autoattacking", "cc", "casting", "moving", "using_item",
+                                                   "healed", "hit_by_water", "hit_by_earth", "hit_by_fire", "hit_by_air"};
+static_assert(std::size(kQuietNames) == std::size_t(Quiet::Count) && std::size_t(Quiet::Count) <= 64);
+inline constexpr std::int32_t kQuietMs = 5'000;  // [U-740] the time when a row gives none
+[[nodiscard]] constexpr std::int32_t quiet_value(Quiet e, std::int32_t ms) { return std::int32_t(e) + 64 * ms; }
+[[nodiscard]] constexpr Quiet quiet_event(std::int32_t value) { return (value & 63) < int(Quiet::Count) ? Quiet(value & 63) : Quiet::Combat; }
+[[nodiscard]] constexpr std::int32_t quiet_ms(std::int32_t value) { return value >> 6 > 0 ? value >> 6 : kQuietMs; }
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
 enum class CondDo : std::uint8_t {
     None,
@@ -978,7 +1001,8 @@ inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
                                                   "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
-                                                  "vital", "my_summon", "my_form", "fighting"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form; [avl-b6] fighting)
+                                                  "vital", "my_summon", "my_form", "fighting",  // ([fin-kits] vital, my_summon; [avl-b5] my_form; [avl-b6] fighting)
+                                                  "not_been", "me_not_been"};                    // ([U-740])
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",

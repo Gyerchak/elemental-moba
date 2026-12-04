@@ -861,6 +861,7 @@ void World::recompute_stats(Unit& u) {
     for (std::size_t sl = 0; sl < u.items.size(); ++sl)
         if (const std::int16_t it = u.items[sl]; it >= 0 && !in_backpack(int(sl))) {  // ([sec-dota] [U-692] the backpack's items give nothing)
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
+            if (const ItemDef& q = kItems[std::size_t(it)]; q.quiet_ms > 0 && !quiet_for(u, Quiet(q.quiet_event), q.quiet_ms, now_ms)) continue;  // [U-740]
             add_item(s, kItems[std::size_t(it)]);
             item_pct_bonuses(pcts, kItems[std::size_t(it)]);
             if (kItems[std::size_t(it)].ghost && !u.st.has(StatusKind::Break)) u.collide &= std::uint8_t(~kCollUnit);  // [U-367] ([U-614] Break)

@@ -161,6 +161,19 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         case CondIf::Fighting:  // [avl-b6] [U-719] fighting [ms] (none: 5 s)
             if (!val.empty() && !number(val, c.value)) return std::format("'{}' is not a number", val);
             break;
+        case CondIf::NotBeen: case CondIf::MeNotBeen: {  // [U-740] not_been <event> [ms] (none: 5 s)
+            std::istringstream ws(val);
+            std::string ev, ms_text;
+            ws >> ev >> ms_text;
+            const int e = enum_of(kQuietNames, ev);
+            if (e < 0) return std::format("{}: '{}' is not one of: combat damaged attacking autoattacking cc casting moving using_item healed "
+                                          "hit_by_water hit_by_earth hit_by_fire hit_by_air", word, ev);
+            std::int32_t ms = 0;
+            if (!number(ms_text, ms) || ms < 0 || ms > 600'000) return std::format("{}: '{}' is not a time in ms (0 … 600 000)", word, ms_text);
+            if (ws >> ms_text) return std::format("{}: write <event> [ms]", word);
+            c.value = quiet_value(Quiet(e), ms);
+            break;
+        }
         default:
             if (!number(val, c.value)) return std::format("'{}' is not a number", val);
             break;
@@ -1754,7 +1767,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             }
             else if (f == "needs_range") ok = num(sk.needs_range, 32, 3'000);
             else if (f == "light_ms") ok = num(sk.light_ms, 0, 60'000);
-            else if (const int st = read_stack_key(sk.stack, f, v)) ok = st == 1;  // [U-739] same_source other_source max_stacks source_is values
+            else if (const int st = read_stack_key(sk.stack, f, v)) {  // [U-739] same_source other_source max_stacks source_is values
+                if (st == 2)
+                    return std::format("line {}: {} = {}", n, k, f == "max_stacks" ? "0 … 99" : f == "source_is" ? "Usual / Unit / Skill"
+                                                                : f == "values" ? "Usual / Add / Multiply / MultiplyPct / Diminishing"
+                                                                                : "Usual / Refresh / Extend / Add / Strongest / Newest / First / Never");
+            }
             else if (f == "cc_rule") {  // [U-524] (the older key: 1 adds the times = Extend, 2 starts the time again = Refresh)
                 std::uint8_t c = 0;
                 ok = num(c, 0, 2);
@@ -2507,6 +2525,9 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         case CondIf::Ally: val = c.value < 0 ? std::string(late_ally_name(c.value))  // ([avl-b5] by its name)
                                  : std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
+        case CondIf::NotBeen: case CondIf::MeNotBeen:  // [U-740] <event> [ms]
+            val = std::string(kQuietNames[std::size_t(quiet_event(c.value))]) + (c.value >> 6 ? " " + std::to_string(c.value >> 6) : "");
+            break;
         default: val = c.value ? std::to_string(c.value) : ""; break;
     }
     std::string amt;

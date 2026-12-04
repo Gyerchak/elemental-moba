@@ -55,6 +55,15 @@ const char* kind_name(SkillKind k) {
 }
 }  // namespace
 
+std::string not_been_text(Quiet e, std::int64_t ms, bool target) {  // [U-740]
+    static constexpr const char* kDone[] = {"fought", "taken damage", "damaged an enemy", "autoattacked", "been crowd-controlled", "cast a skill",
+                                            "walked", "used an item", "been healed", "been hit by water", "been hit by earth", "been hit by fire",
+                                            "been hit by air"};
+    static_assert(std::size(kDone) == std::size_t(Quiet::Count));
+    return trf(target ? "the target has not {} for {} s" : "you have not {} for {} s", tr(kDone[std::min<std::size_t>(std::size_t(e), std::size(kDone) - 1)]),
+               double(ms) / 1'000);
+}
+
 // [U-602] one condition row in words: "If the target faces you: Stun instead"
 std::string cond_line(const SkillDef::Cond& c) {
     static constexpr const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
@@ -115,6 +124,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::MySummon: when = tr("it is a summon of yours"); break;
         case CondIf::MyForm: when = tr("your own form is on (a transformation, a magic stance, the Avatar State)"); break;  // [avl-b5] [U-719]
         case CondIf::Fighting: when = trf("you fought in the last {} s", (v > 0 ? v : 5'000) / 1'000); break;  // [avl-b6] [U-719]
+        case CondIf::NotBeen: case CondIf::MeNotBeen: when = not_been_text(quiet_event(v), quiet_ms(v), CondIf(c.what) == CondIf::NotBeen); break;  // [U-740]
         default: return {};
     }
     const int a = c.amount;

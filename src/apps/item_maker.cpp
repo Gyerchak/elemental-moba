@@ -14,6 +14,7 @@
 #include "apps/makers.hpp"
 #include "core/items.hpp"
 #include "core/stats.hpp"
+#include "game/content.hpp"  // [U-740] kQuietNames
 #include "game/match/game_rules.hpp"
 #include "game/versions.hpp"
 
@@ -270,6 +271,17 @@ private:
         }
         constexpr const char* kRanges[] = {"Both", "Melee", "Ranged"};  // [U-614]
         choice("for_range", "Its stats count for", kRanges[std::min<std::size_t>(d.for_range, 2)], {kRanges, kRanges + 3});
+        {  // [U-740] its stats only while its carrier has not been <event> for a time
+            std::vector<const char*> events{"none"};
+            for (const std::string_view n : kQuietNames) events.push_back(n.data());
+            const char* ev = d.quiet_ms > 0 && d.quiet_event < std::size(kQuietNames) ? kQuietNames[d.quiet_event].data() : "none";
+            choice("quiet", "Its stats count only while not been", ev, events);
+            if (d.quiet_ms > 0 && py > y - 30 && py < y + h) {
+                int ms = d.quiet_ms;
+                if (slider(r, ui, 1004, x, py, w, ms, 500, 60'000, tr("... for (ms)")) && ms != d.quiet_ms) set("quiet", std::format("{} {}", ev, ms));
+            }
+            if (d.quiet_ms > 0) py += 26;
+        }
         const float half = w / 2;
         if (py > y - 30 && py < y + h) {
             if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");

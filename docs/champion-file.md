@@ -412,6 +412,85 @@ champion had come along; one whose skill this file replaces (`w = …`) is dropp
 their order (they stack). Check: `./build/dump_content --check-champ <file>` (prints the aspects) and
 `./build/dump_content --check-aspects [-v] [<version>]` (every champion: 6 each for the built-in ones).
 
+### 3d. Stacking: the same effect again [U-739] (champion maker page "Crowd control", section "Stacking"; engine: `src/core/status.hpp`)
+
+ONE rule says what happens when an effect lands on a unit that already has the same effect: a stun, a slow, a burn, a shield, a
+stat change, an area, an aura. It has two parts: the **same source** puts it again, **another source** puts it.
+
+| Rule | What happens |
+|---|---|
+| `Usual` | the next level decides (below) |
+| `Refresh` | one effect: its time starts again (even if shorter); the stronger value stays |
+| `Extend` | one effect: the new time is added to what is left; the stronger value stays |
+| `Add` | the values add up, at most `max_stacks` times one value (a stun, a root …: the times add up); the longer time stays. Damage over time, marks, damage reductions and spell shields of another source: each keeps its own entry |
+| `Strongest` | only the strongest counts (no value: the longer time). Slows, hastes, blinds, fears, nearsight, shield break …: a strong short one and a weak long one stay side by side; the weak one takes over when the strong one ends |
+| `Newest` | the newest replaces the older one(s) |
+| `First` | the first stays; the new one is ignored (it still lands: it breaks a cast and shows in the recap) |
+| `Never` | the new one does not land at all while one is on (as if immune) |
+
+Keys (a skill's, `w.same_source = Refresh`; a part's, `part1.same_source`; an item's, `item.<name>.same_source`; a unit's,
+`unit.<name>.same_source`):
+
+| Key | Value |
+|---|---|
+| `same_source` | a rule above: the same source puts it again |
+| `other_source` | a rule above: another source puts it |
+| `max_stacks` | `Add`: at most this many stacks (0 = the usual: a bleed 5, a stat change its own `max`) |
+| `source_is` | `Unit` (the unit that put it) or `Skill` (`Item` in an item file): the same skill / item of ANY unit counts as one source |
+| `values` | how `Add` combines values: `Add` (the usual), `Multiply`, `MultiplyPct` (two +10 % = +21 %), `Diminishing` (two −50 % = −75 %) |
+
+A skill's rule is for everything it puts (its crowd control, its second one, its self effect, its stat changes, its ally
+effect, its areas, its aura). Each part left `Usual` comes from the next level, part by part:
+
+    the skill's / item's own keys  →  the unit's keys (unit maker)  →  the game version's stack.<effect> lines  →  the game's table
+
+The game's table (today's behaviour):
+
+| Effect | Same source | Other sources | Notes |
+|---|---|---|---|
+| everything not below (Stun, Root, Silence, Slow, Haste, Fear …) | Strongest | Strongest | a stun again: the longer time stays |
+| `Bleed` | Add (5 stacks) | Add | each source its own bleed |
+| `Shield` | Add | Add | every shield adds to one |
+| `Burn`, `FreezingDamage`, `Mark`, `DamageReduction`, `SpellShield` | Strongest | Add | each source its own entry |
+| `stat` (stat changes for a time) | Add (up to its own max) | Add | each source its own change |
+| `area` (two Fields of one skill overlap) | Add | Add | both hit |
+| `aura` (Dota auras) | Add | Add | auras of two units add up |
+
+Examples: two stuns of two units → the longer stays (Strongest); the same slow twice → the stronger value with the longer time;
+two overlapping Fields of one skill with `same_source = First` → only the older one hits; a burn put again → Strongest (the
+stronger, the longer time); two shields of one item with `same_source = Never` → the second does not land. The tooltip (hold
+Alt) shows one line, e.g. *Stacking: same source refresh, other sources strongest wins*. The old keys still load: `cc_rule`
+1 = `Extend`, 2 = `Refresh`; `fx_stack`, `fx_reapply`, `fx_source` → the keys above.
+
+### 3e. "Not been … for a time" [U-740] (conditions; engine: `src/game/mechanics/conditions.cpp`)
+
+Two conditions for every condition row (`if1` … `if4` of a skill, a part, a passive's `refuse` rows, an aspect's `if+`):
+
+| Condition | Passes when |
+|---|---|
+| `me_not_been <event> [ms]` | I have not been / done `<event>` for more than `ms` (none: 5 000; never at all passes too) |
+| `not_been <event> [ms]` | the same for the target |
+
+| Event | What it is |
+|---|---|
+| `combat` | hurt something or was hurt (as `fighting`): `me_not_been combat 5000` = out of combat for 5 s |
+| `damaged` | took damage (any source; a hit a shield ate too) |
+| `attacking` | damaged an enemy (skills and autoattacks) |
+| `autoattacking` | made an autoattack |
+| `cc` | carried crowd control from another unit (the time counts from when the last one ended) |
+| `casting` | cast a skill |
+| `moving` | walked |
+| `using_item` | used an item's active |
+| `healed` | was healed (health went up; not regeneration) |
+| `hit_by_water`, `hit_by_earth`, `hit_by_fire`, `hit_by_air` | took damage of that element (its sub-elements too: ice, lava, lightning …) |
+
+    p.if1 = not me_not_been damaged 4000 : refuse    # a passive that works only after 4 s without damage
+    w.if1 = not_been damaged 3000 : damage 30         # +30 % on a target nobody hurt for 3 s
+    q.if1 = me_not_been cc 6000 : cc_time 50          # +50 % crowd-control time when I was free of it for 6 s
+
+Items: `item.<name>.quiet = <event> [ms]` (item maker: "Its stats count only while not been"): the item's stats count only
+while its carrier has not been `<event>` for that long (out-of-combat boots: `quiet = combat 5000`); `none` = always.
+
 ## 8. Game versions with mods (`versions/<name>/version.txt`)
 
 `mods = lol` switches on content that exists only in that version (items with `.mod = "lol"`: Arcane Codex,
@@ -421,6 +500,10 @@ pack used only while the version is active); `resource_pack = <name>` links a pa
 Aspects [U-680]: `aspect.<champion>.<aspect name>.<key> = value` with the keys of §3c (`name desc change group ultimate`,
 `removed = 1`); `aspect.<champion>.<new name>.place = new` adds one in a free place (6 at most). All of them are checked when
 the version loads. `allow.aspects = 0` (or a map's `allow.aspects 0`) switches aspects off: nobody's picks do anything.
+
+Stacking [U-739]: `stack.<effect> = <same source> <other sources> [max stacks] [Unit / Skill] [values]` changes the game's table
+of §3d for one effect (a status name `Stun`, `Slow`, `Burn` …, or `stat`, `area`, `aura`), e.g. `stack.Stun = Refresh Never`,
+`stack.Slow = Strongest Add 3 Skill Diminishing`. Not inside a patch.
 
 ## 9. Resource packs in order (Options → Graphics)
 

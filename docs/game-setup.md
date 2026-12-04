@@ -48,6 +48,8 @@ map.foggy_swamp.day_night = 0           # … for one map
 hud.stats = attack, defence, haste      # a game key (below), every map; map.<id>.hud.stats = … for one map
 champion.Ember Monk.hp = 560            # numbers (as before)
 unit.Platypus Bear.gold = 150           # a monster / minion line: over the map's own unit lines
+unit.Platypus Bear.same_source = Never  # [U-739] how effects stack on it (champion-file.md §3d)
+stack.Stun = Refresh Strongest          # [U-739] the stacking table of one effect, every map (not in a patch)
 
 [patch Swamp altars]                    # a PATCH: until the next [patch …] or the end of the file
 desc = Twin Altars on the Foggy Swamp: old runes and masteries only, Ember Monk weaker there
@@ -85,6 +87,7 @@ mistake refuses the whole version with the line and the reason (the official num
 unit.Melee_Minion.hp 120        # a unit line ('_' for the spaces of the name: the map file splits at the first space)
 unit.Platypus_Bear.aggressive 0
 unit.Swamp_Monster.respawn 80   # behaviour keys: respawn gold xp sight leash give_up (% of its own), aggressive (0 / 1)
+unit.Swamp_Monster.max_stacks 3 # [U-739] stacking keys: same_source other_source max_stacks source_is values
 hud.stats attack,defence        # any game key
 ```
 

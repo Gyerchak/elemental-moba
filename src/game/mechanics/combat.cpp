@@ -16,6 +16,7 @@ void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp); [sec-modes] the mode's healing rules
     const std::int32_t before = u.hp;
     u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, mode_heal(from, u, lol_given_heal(from, u, hundredths)))));
+    if (u.hp > before) u.last_heal_ms = now_ms;  // [U-740]
     mode_healed(u, from, u.hp - before);
     if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
 }
@@ -65,6 +66,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow || is_cold_slow(k) || k == StatusKind::IceRoot)) ms = ms * 3 / 2;
     if (k == StatusKind::Leash && !dst.st.has(StatusKind::Leash)) dst.leash_x = dst.ux(), dst.leash_y = dst.uy();  // [sec-dota] where the leash holds it
     if (!dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule)) return;  // [U-127] ([U-739] a "never" rule: it did not land)
+    if (is_cc(k) && src_id != dst.id) dst.last_cc_ms = now_ms;  // [U-740] (each tick it stays on: movement.cpp)
     if (is_cc(k) && squad_cleanse(dst, src_id, k)) return;  // [avl-b4] [U-719] an ally's passive (proc 8) cleansed it at once (legends.cpp)
     bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
@@ -424,6 +426,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
+    if (const Element el = base_element(sub); el != Element::None) dst.elem_hit_ms[std::size_t(el)] = now_ms;  // [U-740]
     if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
@@ -667,6 +670,7 @@ void World::update_attack_wall(Unit& u) {
 // One autoattack leaves now: damage, then melee hit at once or a projectile [U-41][U-55][U-56][U-186].
 void World::fire_auto(Unit& u, Unit& target) {
     Unit* t = &target;
+    u.last_auto_ms = now_ms;       // [U-740]
     reveal(u, kStealthKeepAutos);  // [U-478] attacking ends invisibility ([sec-vision] unless the stealth keeps through autoattacks)
     attack_reveal(u, target);      // [sec-vision] [U-688] League: from fog / a bush the attacker is seen 2 s
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;

@@ -501,6 +501,19 @@ void World::step_units() {
         if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
             if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
+        for (int i = 0; i < u.st.size(); ++i)  // [U-740] crowd control from another unit is on (not been cc'd for a time)
+            if (is_cc(u.st[i].kind) && u.st[i].source != u.id) {
+                u.last_cc_ms = now_ms;
+                break;
+            }
+        if (u.kind == UnitKind::Champion) {  // [U-740] items whose stats count only while quiet: they come and go
+            std::uint16_t q = 0;
+            for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+                if (const std::int16_t it = u.items[sl]; it >= 0)
+                    if (const ItemDef& d = kItems[std::size_t(it)]; d.quiet_ms > 0 && quiet_for(u, Quiet(d.quiet_event), d.quiet_ms, now_ms))
+                        q |= std::uint16_t(1u << sl);
+            if (q != u.quiet_items) u.quiet_items = q, recompute_stats(u);
+        }
         if (u.tmp_size_until && u.tmp_size_until <= now_ms) {
             u.tmp_size_until = 0;
             recompute_stats(u);
