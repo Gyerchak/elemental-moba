@@ -23,11 +23,11 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 
 THIS PACK HAS:
   (the pack's folder)/          2 files
-  champions/                    142 files
+  champions/                    166 files
   champions_data/               71 files
   data/                         1 files
-  icons/                        347 files
-  models3d/                     138 files
+  icons/                        413 files
+  models3d/                     169 files
   sounds/                       497 files
   champions it carries: 71
 

@@ -126,6 +126,8 @@ Languages: `lang/<code>.txt` (Polish included). Resource packs: `resourcepacks/<
 python3 tools/art/gen_art.py --comfy-out <ComfyUI output folder>   # ComfyUI must run; skips existing pictures
 python3 tools/art/install_art.py                                    # art/raw → resourcepacks/default (PNG)
 python3 tools/art/art_models.py                                     # champions, monsters, minions, companions from their art → models3d/<id>.glb + <id>_lod.glb
+python3 tools/art/hq_art.py avatar <id>,…                           # the Avatar Legends pack's pictures (ComfyUI; then: install avatar <id>,…)
+python3 tools/art/skin_lod.py <id__skin>,…                          # a skin's own far model <id__skin>_lod.glb from its model (Blender)
 python3 tools/art/make_models.py                                    # the placeholder units without art (Blender) → models3d/<id>.glb
 python3 tools/art/world_models.py                                   # buildings, shops, trees, rocks, icebergs, walls … → models3d/<id>.glb
 python3 tools/art/make_sounds.py                                    # effects (numpy) + announcer EN (piper-tts) / PL (espeak-ng)
