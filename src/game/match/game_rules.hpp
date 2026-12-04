@@ -114,6 +114,9 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     DotaFountainDamage, DotaFountainBatMs, DotaFountainRange, DotaFountainSplashPct, DotaFountainSplashR, DotaFountainStack, DotaFountainHpPct,
     DotaFountainManaPct, DotaFountainAuraR,
     SmiteFountainPct, SmiteFountainEveryMs, SmiteFountainHpPct, SmiteFountainManaPct,
+    // [U-745] the shop: what selling gives back (World::sell_value) — League-like / core (starters and consumables less), the Dota-like
+    // section's (full price for a while after buying), the Smite-like section's
+    SellPct, SellStarterPct, DotaSellPct, DotaSellFullS, SmiteSellPct,
     Count
 };
 struct RuleInfo {
@@ -432,6 +435,13 @@ inline constexpr RuleInfo kRules[] = {
     {"smite_fountain_every_ms", "Smite-like fountain: a tick every (ms)", 20'000, 5'000, 1'000'000},
     {"smite_fountain_hp_pct", "Smite-like fountain: health a second, % of the max", 1'000, 0, 10'000},
     {"smite_fountain_mana_pct", "Smite-like fountain: mana a second, % of the max", 1'000, 0, 10'000},
+    // [U-745] selling [S wiki.leagueoflegends.com Gold: 70 %, 40 % for starters, potions, elixirs; liquipedia.net/dota2/Item_Selling: 50 %,
+    // the full price for 10 s after buying; smite.fandom.com/wiki/Items: 66 %] (research/shop-league.md 6, 13)
+    {"sell_pct", "Selling an item gives back %", 7'000, 0, 10'000},
+    {"sell_starter_pct", "Selling a starter item or a consumable gives back %", 4'000, 0, 10'000},
+    {"dota.sell_pct", "Dota-like: selling an item gives back %", 5'000, 0, 10'000},
+    {"dota.sell_full_s", "Dota-like: the full price back this long after buying (s)", 1'000, 0, 60'000},
+    {"smite_sell_pct", "Smite-like: selling an item gives back %", 6'600, 0, 10'000},
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
 inline constexpr std::int32_t kRuleUnset = INT32_MIN;

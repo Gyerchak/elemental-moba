@@ -172,6 +172,7 @@ void World::move_item(Unit& u, int from, int to) {
     if (!fits(u.items[a], to) || !fits(u.items[b], from)) return refuse(u, "that item cannot go there");
     std::swap(u.items[a], u.items[b]), std::swap(u.item_charges[a], u.item_charges[b]), std::swap(u.item_state[a], u.item_state[b]);
     std::swap(u.item_cd_ms[a], u.item_cd_ms[b]), std::swap(u.item_stack[a], u.item_stack[b]), std::swap(u.item_impact[a], u.item_impact[b]);
+    std::swap(u.bought_ms[a], u.bought_ms[b]);  // [U-745]
     const auto out = [&](std::size_t to_s, std::size_t from_s) {  // out of the backpack: it waits (not in a shop)
         if (u.items[to_s] >= 0 && in_backpack(int(from_s)) && !in_backpack(int(to_s)) && !in_shop(u)) u.bag_ready[to_s] = now_ms + R(K::DotaBackpackSwapMs);
     };

@@ -597,6 +597,11 @@ struct NetMe {
     std::int16_t smite_tickets[2], smite_points[2], smite_shards[2], smite_siege[2];
     std::uint8_t moon_phase, smite_era, smite_pad[2];
     std::int32_t pm_dealt, pm_taken, pm_block;  // [U-764] my post-mitigation damage stats (Stats post_mit_*: %, 100 = 1 %; the block in hundredths)
+    // ---- [U-745] the shop like League's: where I may shop now (ShopAt bits, game/world.hpp), what selling each bag slot pays now (−1: not
+    // here / never), and the undo: the steps it can take back (0: greyed out) and the gold the newest gives back (< 0: it takes gold)
+    std::int32_t sell_gold[kItemSlots];
+    std::int32_t undo_gold;
+    std::uint8_t shop_at, undo_n, shop_pad[2];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

@@ -463,6 +463,17 @@ enum class ItemTier : std::uint8_t { Basic, Epic, Legendary, Mythic };  // ([fin
     return c;
 }
 [[nodiscard]] inline std::int32_t recipe_cost(const ItemDef& d) { return d.cost - parts_cost(d); }
+// [U-745] a part of some other item (the shop's "Builds into")
+[[nodiscard]] inline bool builds_into_any(const ItemDef& d) {
+    for (const ItemDef& o : kItems)
+        for (std::string_view p : o.from)
+            if (p == d.name) return true;
+    return false;
+}
+// [U-745] a starter item (League's Starter tier: Doran's-like): cheap, no parts, a part of nothing; no boots, special or used-up item
+[[nodiscard]] inline bool item_starter(const ItemDef& d) {
+    return d.cost > 0 && d.cost <= 500 && !has_parts(d) && d.group == ItemGroup::None && !d.consumed && !d.charges && !builds_into_any(d);
+}
 
 // What buying `item` costs with these items in the bag: owned parts are used up (also parts of parts),
 // you pay the rest. `used` = bag slots that disappear (true = used up).
@@ -489,6 +500,25 @@ inline std::int32_t take(const Bag& bag, std::array<bool, kItemSlots>& used, int
     BuyPlan b;
     b.price = kItems[std::size_t(item)].cost - detail::take(bag, b.used, item, true);
     return b;
+}
+// [U-261] the next item to buy on the way to `target` (−1 = wait for gold): the whole item when the gold pays the rest after my parts,
+// else the next missing part (and its parts). [U-745] one rule for the bots, the auto-buy and the shop's "buy the next part"
+[[nodiscard]] inline int next_buy(const Bag& bag, int gold, int target) {
+    if (gold >= plan_buy(bag, target).price) return target;
+    std::array<int, 3> need{-1, -1, -1};  // −1 = nothing missing in that part slot (NOT 0: 0 is an item id)
+    for (std::size_t k = 0; k < 3; ++k) {
+        const std::string_view p = kItems[std::size_t(target)].from[k];
+        if (p.empty()) continue;
+        const int pi = item_index(p);
+        int needed = 0, have = 0;
+        for (std::size_t j = 0; j <= k; ++j) needed += kItems[std::size_t(target)].from[j] == p;
+        for (std::int16_t it : bag) have += it == pi;
+        need[k] = needed > have ? pi : -1;
+    }
+    for (int pi : need)
+        if (pi >= 0)
+            if (const int b = next_buy(bag, gold, pi); b >= 0) return b;
+    return -1;
 }
 
 // ([U-656] the Dota-like items: tools/items/dota_items.py checks their parts and recipes — a compile-time check is too long here)

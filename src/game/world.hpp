@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -47,6 +49,26 @@ enum class MinionType : std::uint8_t { Melee, Ranged, Siege, Super };
 inline constexpr std::int32_t kShopHitbox = 170;  // units: a click this close to the building (or on its picture) opens the shop
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> shop_point(Team t);  // units
 [[nodiscard]] Shape shop_body(std::int32_t x, std::int32_t y, bool secret);  // [U-678] the circles of a solid shop standing at x / y (units)
+// [U-745] where a champion may shop now (World::shop_places; the client gets them in NetMe::shop_at): one rule for the sim and the shop window
+enum ShopAt : std::uint8_t {
+    kShopAtMain = 1,       // in the range of my team's shop
+    kShopAtDead = 2,       // dead: buying and selling anywhere (secret items excepted)
+    kShopAtSecret = 4,     // at a secret shop (Dota-like): its own items
+    kShopAtSide = 8,       // at a side shop (old Dota-like patches): the basic items
+    kShopAtCourier = 16,   // alive away from the shop with the courier on: bought into the stash
+    kShopAtAnywhere = 32,  // a mode's shop phase: anywhere into the bag
+    kShopAtForge = 64,     // [U-614] forging out of combat: bought anywhere into the bag (nothing sold)
+    kShopAtClosed = 128,   // [sec-modes] the mode's shop.buy refuses buying now (selling still works where it does)
+};
+inline constexpr std::uint8_t kShopAtSells = kShopAtMain | kShopAtDead | kShopAtSecret | kShopAtSide | kShopAtAnywhere;  // selling, the undo
+// [U-745] where `d` goes when bought from these places: 0 into the bag, 1 into the stash (the courier brings it), −1 not sold here (why)
+[[nodiscard]] int buy_place(const ItemDef& d, std::uint8_t at, std::string_view* why = nullptr);
+// [U-745] the carry limits of a new item (one of it, one of its group, one mythic; "" = fine): `bag` = what I carry (`used`: places that go
+// as its parts and do not count), `coming` = what the stash and my courier hold; `second`: a second one may come (a Lotus Keeper's slot)
+[[nodiscard]] std::string bag_limit(const Bag& bag, std::span<const std::int16_t> coming, int item, const std::array<bool, kItemSlots>& used, bool second = false);
+// [U-745] the bag place a bought item takes (−1: none): boots → the boots slot, special items → the special slot (a trinket swaps a
+// trinket; [U-657] a second relic → an item slot), the rest → slots 1 … 8. (World::bag_slot: the simpler rule of things picked up)
+[[nodiscard]] int buy_slot(const Bag& bag, const ItemDef& d, const std::array<bool, kItemSlots>& used);
 [[nodiscard]] float structure_scale();  // [U-629] the buildings' size (1 = 100 %): the shop grows with it ([U-659] a building drawn like them)
 // [U-649] how tall the map's trees, rocks, icebergs and walls are drawn (1 = 100 %): they grow with the champions' size rule, so
 // they stand as high next to a champion as before the bigger units; only the picture (the game has no heights for them)
@@ -83,6 +105,7 @@ enum class CmdKind : std::uint8_t {
     AimAttack,      // [U-690] (sec-smite) Mech::MouseAttack: an autoattack at x / y (the aim); slot = aim assist 0 off, 1 soft, 2 strong
     // [U-691][U-693] [sec-modes] League mode blocks (lol_modes.cpp): slot = ModeAct, item / target / x / y as each says
     ModeAct,
+    BuyParts,       // [U-745] item: buy what I can afford of it — the whole item, else its parts, the dearest first (League's "Purchase Components")
 };
 // [sec-modes] what a CmdKind::ModeAct does
 enum class ModeAct : std::uint8_t {
@@ -94,7 +117,7 @@ enum class ModeAct : std::uint8_t {
     Use,      // use the battle object `target` (a Wind Gate, a Surge Cannon: x / y = where to land)
     Ready,    // the shop phase: I am ready (it ends sooner when everyone is)
 };
-inline constexpr CmdKind kLastCmdKind = CmdKind::ModeAct;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one ([merge] was Courier: the Dota, Smite and mode orders after it were refused)
+inline constexpr CmdKind kLastCmdKind = CmdKind::BuyParts;  // [final-net2] the server refuses kinds above it (a newer client's): keep it the last one ([merge] was Courier: the Dota, Smite and mode orders after it were refused)
 
 // [U-407] travel companions (see struct Companion)
 enum class CompanionKind : std::uint8_t { SkyBison, PolarBearDog, MonkeyCat, Shirshu, Badgermole, Dragon, RhinoLizard, RunningLizard, DeerCat, Count };  // [U-560] +3
@@ -350,9 +373,12 @@ struct Unit {
     std::uint16_t pass_cats = 0;
     // [U-478] switchable Dota features
     std::int64_t buyback_ready_ms = 0;  // Buyback: its cooldown
-    // [U-619] my last shop buys / sells, newest last: the bag before and after, and the gold the step cost (negative = gained)
-    struct ShopStep { std::array<std::int16_t, kItemSlots> before, after; std::int32_t gold_cost = 0; };
+    // [U-619] my last shop buys / sells, newest last: the bag before and after, and the gold the step cost (negative = gained);
+    // [U-745] the charges before and after (a charged item sold and taken back keeps what was left of it; more charges bought go
+    // again). League's rule: cleared by leaving the shop, by combat (damage dealt to / taken from an enemy), by using an item (World::shop_log_ok)
+    struct ShopStep { std::array<std::int16_t, kItemSlots> before, after; std::array<std::uint8_t, kItemSlots> ch_before{}, ch_after{}; std::int32_t gold_cost = 0; };
     std::vector<ShopStep> shop_log;
+    std::array<std::int64_t, kItemSlots> bought_ms{};  // [U-745] when the item in each bag slot was bought (0: not bought; the Dota-like full sell-back)
     std::int8_t neutral = -1;           // Neutral items: index in kNeutralItems
     bool scepter = false;               // Scepter upgrades: carries a scepter item
     std::array<std::uint8_t, 4> talents{};  // Talents at 10 / 15 / 20 / 25: 0 none, 1 left, 2 right
@@ -2051,6 +2077,13 @@ public:
     [[nodiscard]] std::string carry_limit(const Unit& u, int item, const std::array<bool, kItemSlots>& used, bool second = false) const;
     void shop_step(Unit& u, const std::function<void()>& act);  // [U-619] run a buy / sell and log it for the undo
     void undo_shop(Unit& u);
+    // [U-745] the shop like League's (economy.cpp): where I may shop (ShopAt bits), buying what I can afford of an item (the whole, else
+    // its parts), selling, what selling a bag slot pays now (−1: not here / never; `why`), whether my undo history still holds
+    [[nodiscard]] std::uint8_t shop_places(const Unit& u) const;
+    void buy_parts(Unit& u, int item);
+    void sell(Unit& u, int slot);
+    [[nodiscard]] std::int32_t sell_value(const Unit& u, int slot, std::string_view* why = nullptr) const;
+    [[nodiscard]] bool shop_log_ok(const Unit& u) const;
     void use_item(Unit& u, int slot, std::int32_t target_x = 0, std::int32_t target_y = 0, std::uint32_t target = 0);
     // [U-656][U-657] the item effects every item set shares (economy.cpp; each item only where its own section allows it)
     void item_stack_event(Unit& u, std::uint8_t on);            // a hit (1) / kill (2) / champion takedown (4): item stacks grow

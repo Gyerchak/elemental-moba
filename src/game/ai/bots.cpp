@@ -23,25 +23,7 @@ constexpr std::string_view kMageBuild[] = {"Mercury Treads", "Staff of the Moon 
                                            "Lens of the Four Nations", "Spiritual Water Flask"};
 constexpr std::string_view kFighterBuild[] = {"Mercury Treads", "Dragon Bone Halberd", "Earth King's Bulwark", "Mountain Warden Plate",
                                               "Tidal Bracers"};
-
-// the next item to buy on the way to `target` (−1 = wait for gold)
-int next_buy(const Bag& bag, int gold, int target) {
-    if (gold >= plan_buy(bag, target).price) return target;
-    std::array<int, 3> need{-1, -1, -1};  // −1 = nothing missing in that part slot (NOT 0: 0 is an item id)
-    for (std::size_t k = 0; k < 3; ++k) {
-        const std::string_view p = kItems[std::size_t(target)].from[k];
-        if (p.empty()) continue;
-        const int pi = item_index(p);
-        int needed = 0, have = 0;
-        for (std::size_t j = 0; j <= k; ++j) needed += kItems[std::size_t(target)].from[j] == p;
-        for (std::int16_t it : bag) have += it == pi;
-        need[k] = needed > have ? pi : -1;
-    }
-    for (int pi : need)
-        if (pi >= 0)
-            if (const int b = next_buy(bag, gold, pi); b >= 0) return b;
-    return -1;
-}
+// ([U-745] next_buy, the next item on the way to a target: core/items.hpp, shared with the auto-buy and the shop)
 
 bool offensive(SkillKind k) {
     switch (k) {
