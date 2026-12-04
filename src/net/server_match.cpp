@@ -541,10 +541,10 @@ void Server::send_snapshot(Player& p) {
     sec();
     // damage I can see (or did / took) → floating numbers [X-103]
     std::vector<NetHit> hs;
+    // [U-738] a killing hit goes again for 0.25 s (a snapshot is unreliable: a lost one lost the death; the client takes each once)
     for (const HitEvent& h : W.hits) {
-        if (h.ms <= p.hits_sent_ms) continue;
-        const Unit* d = W.find(h.dst);
-        if (h.src != p.unit && h.dst != p.unit && (!d || !W.visible_to(team, *d))) continue;
+        if (h.ms <= p.hits_sent_ms && !((h.flags & kHitKill) && W.now_ms - h.ms <= 250)) continue;
+        if (h.src != p.unit && h.dst != p.unit && !W.hit_seen(team, h)) continue;
         hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags), h.ms});
     }
     p.hits_sent_ms = W.now_ms;

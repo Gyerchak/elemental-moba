@@ -894,8 +894,9 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     const Unit* const lava_by = own_lava ? killer : nullptr;
     if (own_lava) killer = nullptr;
     // [U-695] who saw a monster die (asked while it is alive): a Smite-like camp's timer is shown only to them (server_match.cpp)
-    if (dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss)
-        dead.death_seen = std::uint8_t((visible_to(Team::FireNation, dead) ? 1 : 0) | (visible_to(Team::EarthNation, dead) ? 2 : 0));
+    // [U-738] a minion's too: who saw it die is told of its killing hit (hit_seen), so its death plays there
+    const bool mob = dead.kind == UnitKind::Minion || dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss;
+    if (mob) dead.death_seen = std::uint8_t((visible_to(Team::FireNation, dead) ? 1 : 0) | (visible_to(Team::EarthNation, dead) ? 2 : 0));
     // [U-695] a hero deny's XP taker: asked while the body is alive and still has its debuffs (both are cleared below)
     Unit* const deny_xp = killer && killer->kind == UnitKind::Champion && killer->team == dead.team && killer != &dead ? hero_deny_by(dead) : nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
@@ -903,6 +904,12 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     dead.alive = false;
     dead.hp = 0;
     dead.casting = false;
+    if (mob) {  // [U-738] its killing hit says so (the client plays the death on it); a death without a hit this tick gets one of 0 HP
+        auto h = hits.rbegin();  // (the newest first: only this tick's)
+        while (h != hits.rend() && h->ms == now_ms && h->dst != dead.id) ++h;
+        if (h != hits.rend() && h->ms == now_ms) h->flags |= kHitKill;
+        else hits.push_back({killer ? killer->id : 0, dead.id, 0, now_ms, 0, std::uint8_t(SubElement::Physical), kHitKill});
+    }
     // [U-508] the body keeps no shields, burns, hastes … (they were drawn on it), a channel dies with its channeller
     dead.st.clear();
     for (const Unit::TimedStat& t : dead.tstats)  // [U-614] (champions: recompute_stats when they come back)

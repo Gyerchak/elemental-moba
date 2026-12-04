@@ -171,6 +171,7 @@ public:
     std::vector<TextLine> feed;
     std::vector<ChatLine> chat;        // all channels, newest last [U-182]
     std::vector<LocalHit> hits;        // [X-103]
+    std::vector<LocalHit> kills;       // [U-738] the killing hits of minions / monsters (kHitKill; each once): their deaths play
     std::vector<LocalReward> rewards;  // [U-159]
     std::vector<LocalMix> mixes;       // [U-640] skills that met: labels at the spot
     std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> skins;  // unit id → BMP [U-200]

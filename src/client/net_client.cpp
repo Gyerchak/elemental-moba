@@ -341,6 +341,7 @@ void NetClient::poll(double now_s) {
     std::erase_if(waves, [&](const LocalWave& w) { return now_s - w.born > 1.6; });
     std::erase_if(feed, [&](const TextLine& t) { return now_s - t.born > 12; });
     std::erase_if(hits, [&](const LocalHit& h) { return now_s - h.born > 0.9; });
+    std::erase_if(kills, [&](const LocalHit& h) { return now_s - h.born > 0.9; });  // [U-738]
     std::erase_if(rewards, [&](const LocalReward& r) { return now_s - r.born > 1.6; });
     std::erase_if(mixes, [&](const LocalMix& m) { return now_s - m.born > 2.2; });
     if (chat.size() > 200) chat.erase(chat.begin(), chat.begin() + std::ptrdiff_t(chat.size() - 200));
@@ -744,7 +745,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 return;
             }
             for (const NetWave& wv : new_waves) waves.push_back({wv, now_s});
-            for (const NetHit& h : new_hits) hits.push_back({h, now_s});
+            for (const NetHit& h : new_hits) {
+                if (h.pad & kHitKill) {  // [U-738] a death (sent again for a moment: taken once; a death without damage shows no number)
+                    if (std::ranges::any_of(kills, [&](const LocalHit& k) { return k.h.dst == h.dst && k.h.ms == h.ms; })) continue;
+                    kills.push_back({h, now_s});
+                }
+                if (h.amount > 0) hits.push_back({h, now_s});
+            }
             for (const NetReward& rw : new_rewards) rewards.push_back({rw, now_s});
             for (const NetMix& m : new_mixes)  // [U-640] (never trust indices: checked where they are drawn)
                 if (mixes.size() < 40) mixes.push_back({m, now_s});

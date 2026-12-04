@@ -468,6 +468,15 @@ bool World::visible_to(Team t, const Effect& e) const {
     return false;
 }
 
+// [U-738] a hit a team is told of: on a unit it sees, or the killing one of a minion / monster it saw die (a dead one is never
+// "visible": its killing hit was dropped, so the client knew of no death and the body just vanished — unless I struck it myself)
+bool World::hit_seen(Team t, const HitEvent& h) const {
+    const Unit* d = find(h.dst);
+    if (!d) return false;
+    if (visible_to(t, *d)) return true;
+    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> (std::size_t(t) & 1)) & 1);
+}
+
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d) return {};

@@ -627,7 +627,7 @@ struct Unit {
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
     bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
-    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers
+    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers ([U-738] a minion's too: its killing hit)
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
@@ -1027,6 +1027,9 @@ struct HitEvent {
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)
+// [U-738] the hit that killed a minion / monster (the client plays its death on it); a death without damage (an execute, a drained health)
+// gets a hit of 0 HP with only this flag
+inline constexpr std::uint8_t kHitKill = 64;
 // [U-640] skills met (a combination, a unique outcome, an enemy clash): a short label at the spot on the client
 struct MixEvent {
     std::int32_t x = 0, y = 0;  // game units
@@ -1231,6 +1234,7 @@ public:
     [[nodiscard]] const Unit* find(std::uint32_t id) const;
     [[nodiscard]] bool visible_to(Team t, const Unit& u) const;
     [[nodiscard]] bool visible_to(Team t, const Effect& e) const;
+    [[nodiscard]] bool hit_seen(Team t, const HitEvent& h) const;  // [U-738] a team sees this hit (its target, or the death it dealt)
     [[nodiscard]] Shape hitbox(const Unit& u) const;
     [[nodiscard]] std::int32_t kind_size_pct(const Unit& u) const;  // [U-629] the base size of its kind (rule values), in %
     [[nodiscard]] std::int32_t size_pct(const Unit& u) const;   // the hitbox
