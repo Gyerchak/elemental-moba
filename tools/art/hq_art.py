@@ -296,7 +296,7 @@ AVATAR.update(AVATAR_B4)
 from avatar_b5 import AVATAR_B5, FX_B5, ICON_B5, ICON_NOTE_B5  # noqa: E402  [avl-art] batch 5 (the chiefs, the twins, the air family, Republic City)
 AVATAR.update(AVATAR_B5)
 from avatar_b6 import (AVATAR_B6, FORM_B6, FROM_B6, FX_B6, ICON_B6, ICON_NOTE_B6, NO_MODEL_B6, SIDE_B6,  # noqa: E402  [avl-art6] batch 6
-                       ICON_REF_B6, SPLASH_NOTE_B6, SPLASH_REF_B6)
+                       ICON_REF_B6, LEGS_B6, SPLASH_NOTE_B6, SPLASH_REF_B6)
 AVATAR.update(AVATAR_B6)
 ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6  # [avl-art] what a portrait must keep
 AVATAR_KEEP_ICON |= KEEP_ICON_B2
@@ -323,7 +323,7 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
         icon_of = (f"Make a close portrait of this same {beast}, an {beast} and not a person: its head fills the picture, the same muzzle, "
                    f"ears, eyes, fur and colours, no clothes" if kind != "front" else "Make a close portrait bust of this same character: "
                    "the head and shoulders fill the picture, the same face, hair, clothes and colours")
-        splash_of = ("Make a full splash art of this same animal on four legs, an animal and not a person: the same fur, colours and "
+        splash_of = (f"Make a full splash art of this same animal on {LEGS_B6.get(cid, 'four')} legs, an animal and not a person: the same fur, colours and "
                      "proportions, no clothes" if quad else "Make a full splash art of this same creature, a creature and not a person: "
                      "the same colours, markings and proportions, no clothes" if kind == "long" else "Make a full splash art of this "
                      "same character: the same face, hair, clothes, colours and proportions")
@@ -339,7 +339,7 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                     if (raw / f"companion_{v}" / f"{src[1]}.png").exists():
                         shutil.copy(raw / f"companion_{v}" / f"{src[1]}.png", raw / f"companion_{v}" / f"{cid}.png")
             if not front.exists():
-                lie = f"{SIDE_B6[cid]}, {va.LOOK.replace(', the same art style', '')}" if kind == "long" else va.ANIMAL_LOOK
+                lie = f"{SIDE_B6[cid]}, {va.LOOK.replace(', the same art style', '')}" if cid in SIDE_B6 else va.ANIMAL_LOOK
                 va.make(None, [(front, f"{look}, {lie}, {art}", seed + i)], 1024, 768, 12)
             if quad and cid not in NO_MODEL_B6:
                 views = [(raw / f"companion_{v}" / f"{cid}.png", p, seed + 100 + i) for v, p in va.animal_views(cid).items()]

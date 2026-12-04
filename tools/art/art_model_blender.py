@@ -441,11 +441,13 @@ def relief(front, prof, piece, depth=None):
     return v, faces, np.array(of)
 
 
-def column_depth(mask, half, scale, aspect, p=0.6):
+def column_depth(mask, half, scale, aspect, p=0.6, k=4):
     """[avl-art6] a body seen from the SIDE as round slices: each column's run of cells is an ellipse across, its half width the
-    profile's `half` of the row but at most `aspect` × the run's half height (a head or a tail is as round as it is tall) → each
-    cell's half depth (metres). Smooth along the body and up it: the rows' own thickest cells (relief's profile) made steps where
-    the outline bends, horizontal seams down a long body (the sky bison's)"""
+    profile's `half` of the row (the front picture's width, smoothed over `k` rows each way) but at most `aspect` × the run's half
+    height (a head or a tail is as round as it is tall) → each cell's half depth (metres). Smooth along the body and up it: the
+    rows' own thickest cells (relief's profile) and the width's one-cell steps row by row made horizontal seams down a long body
+    (the sky bison's)"""
+    hs = np.convolve(np.pad(half, k, mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), "valid")
     d = np.zeros(mask.shape)
     for c in np.nonzero(mask.any(axis=0))[0]:
         edges = np.flatnonzero(np.diff(np.concatenate(([0], mask[:, c].astype(int), [0]))))
@@ -453,8 +455,10 @@ def column_depth(mask, half, scale, aspect, p=0.6):
             hh = (b - a) / 2
             r = np.arange(a, b)
             u = (r + 0.5 - a - hh) / hh
-            d[r, c] = np.minimum(half[r], aspect * hh * scale) * np.sqrt(np.clip(1 - u * u, 0, 1)) ** p
-    return d
+            d[r, c] = np.minimum(hs[r], aspect * hh * scale) * np.sqrt(np.clip(1 - u * u, 0, 1)) ** p
+    ker = np.ones(2 * k + 1)  # (and smoothed along the body over its own cells: a run's ends step by a cell from column to column)
+    along = lambda a: np.apply_along_axis(lambda q: np.convolve(q, ker, "same"), 1, a)  # noqa: E731
+    return np.where(mask, along(d) / np.maximum(along(mask.astype(float)), 1), 0.0)
 
 
 def apart_cells(m, cx):
@@ -1035,7 +1039,9 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
             d = Vector((0.0, way, 0.0))
             for i in np.nonzero((w > 0.003) & ~out)[0]:
                 out[i] = bvh.ray_cast(Vector(v[i]) + d * 0.004, d)[0] is not None
-            ws[out] = np.maximum(ws[out], w[out])  # (what it does not see is the side picture's)
+            ws[out] = np.maximum(ws[out], w[out])  # (what it does not see is the side picture's, read inside its outline like a leg)
+            sh = out & ~leg & (lk == li)
+            v_side[sh, 1] -= n[sh, 1] * 2 * inset
             w[out] = 0.0
         wf[leg], wb[leg], ws[leg] = 0.0, 0.0, 1.0
         sel = [{"front": wf, "back": wb, "side": ws}[name] for name in pics]
@@ -1185,6 +1191,50 @@ def mech_pose(anim, t):
     return body_pose(anim, t)
 
 
+def outward(me):
+    """[avl-art6] every closed piece of the mesh turned outward: its signed volume positive (normals_make_consistent guesses each
+    piece's way from the face farthest out: on the thin edge of a snout it turned a whole sky bison inside out, and its front
+    picture was painted on its back) → how many faces were turned"""
+    import bmesh
+    lv = np.empty(len(me.loops), np.int64)
+    me.loops.foreach_get("vertex_index", lv)
+    ls, lt = np.empty(len(me.polygons), np.int64), np.empty(len(me.polygons), np.int64)
+    me.polygons.foreach_get("loop_start", ls)
+    me.polygons.foreach_get("loop_total", lt)
+    co = np.empty(3 * len(me.vertices))
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    poly = np.repeat(np.arange(len(ls)), lt)
+    lab = np.arange(len(co))  # (the pieces: each vertex takes the smallest label of its faces until nothing changes)
+    while True:
+        pm = np.full(len(ls), len(co))
+        np.minimum.at(pm, poly, lab[lv])
+        new = lab.copy()
+        np.minimum.at(new, lv, pm[poly])
+        new = new[new]
+        if (new == lab).all():
+            break
+        lab = new
+    vol = np.zeros(len(ls))
+    for k in range(1, int(lt.max()) - 1):  # (each face as a fan of triangles)
+        ok = lt > k + 1
+        a, b, c = co[lv[ls[ok]]], co[lv[ls[ok] + k]], co[lv[ls[ok] + k + 1]]
+        vol[ok] += np.einsum("ij,ij->i", a, np.cross(b, c))
+    piece = lab[lv[ls]]
+    per = np.zeros(len(co))
+    np.add.at(per, piece, vol)
+    bad = np.nonzero(per[piece] < 0)[0]
+    if len(bad):
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.reverse_faces(bm, faces=[bm.faces[int(i)] for i in bad])
+        bm.to_mesh(me)
+        bm.free()
+        me.update()
+    return len(bad)
+
+
 def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0, seen=None, looks=None,
                look=None):
     """[U-667] the shared rest of every body made from pictures: the mesh (each vertex's piece), thinned to `tris`, painted from the
@@ -1211,6 +1261,8 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.mesh.normals_make_consistent(inside=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+    if turned := outward(ob.data):  # [avl-art6]
+        print(f"OUTWARD {turned} faces turned", flush=True)
     ob = glb_export.thinned(ob, tris)  # (thinned where the surface is flat: the outline and the folds keep their detail)
     for p in ob.data.polygons:
         p.use_smooth = True
@@ -1478,7 +1530,9 @@ def quad_look(job, H):
     half_w = float(np.median(prof["half"][body_rows])) if body_rows.any() else 0.15 * H
     # [avl-art] the body keeps the band its legs go up into (no notches where they meet); [avl-art6] its slices round (column_depth)
     body = np.where((piece == 0) | ((piece > 0) & (z_rows[:, None] >= belly)), 0, -1)
-    parts = [relief(S, prof, body, depth=column_depth(S["mask"] & (body == 0), prof["half"], scale, QUAD_ASPECT))]
+    # (its slices centred: the front picture's middle row by row moved them by a cell this way and that, seams down the body)
+    parts = [relief(S, {**prof, "yc": np.zeros_like(prof["yc"])}, body,
+                    depth=column_depth(S["mask"] & (body == 0), prof["half"], scale, QUAD_ASPECT))]
     tags = [np.zeros(len(parts[0][0]), int)]
     leg_x = {}
     for k, end in ((1, "front"), (3, "hind")):  # each leg group twice: right (relief +y = the body's −x) and left

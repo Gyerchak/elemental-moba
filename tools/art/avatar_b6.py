@@ -6,7 +6,8 @@
     FX_B6           a champion's one look for its skill icons ("<champion>:<sub>": only those of that sub-element;
                     "<champion>/<skill>": that one skill)
     SIDE_B6         the reference picture of a long body (model.rig = serpent / koi: tools/art/art_model_blender.py long_main):
-                    how it lies in its side picture (art/raw/companion_side/<id>.png, facing left)
+                    how it lies in its side picture (art/raw/companion_side/<id>.png, facing left); an animal's side picture
+                    when "standing on four legs" is wrong (Appa's six); LEGS_B6: its legs in the splash words
     FROM_B6         a champion whose reference pictures come from another one: ("copy", <pictures' id>) the same pictures (Nyla =
                     the shirshu companion: one animal), ("edit", <id>, words) an edit of that champion's front picture (Wing =
                     his twin Wei's, so the two share a face and a build)
@@ -172,6 +173,9 @@ ICON_B6 = {
 NOSE = ("a long narrow mole-like snout whose tip is a star-nosed mole's nose: a ring of many short soft plump pink fleshy finger-like "
         "feelers round the nostrils, soft, not spikes, not thorns, not a pig's snout")
 ICON_NOTE_B6 = {"nyla": f"a face with NO EYES and no eyelids at all, only smooth violet-grey fur where eyes would be, {NOSE}",
+                "appa": "a huge bison's broad flat round face, not a dog, not a goat, not a cow: the big brown arrow marking on the "
+                        "forehead pointing down to the nose, two short curved pale horns, small ears out to the sides, a wide flat nose, "
+                        "thick white fur",
                 "naga": "pure snow-white fur (not beige, not tan, not a wolf), a broad bear-like head with small round ears, a black nose, "
                         "cold pale icy blue light",
                 "badgermole": "tiny closed eyes, the white stripe over the head",
@@ -193,6 +197,9 @@ FX_B6 = {"appa": "white fur, brown, clouds and wind",
          "wing": "brown rock, grey metal, dust"}
 # a long body's side picture: the creature lies level, so its spine runs along the picture (art_model_blender.long_main)
 SIDE_B6 = {
+    "appa": "full body side view of one huge six-legged bison facing left, standing, SIX legs: three short thick legs on the near "
+            "side (a front, a middle and a hind leg) and three on the far side, a round fluffy body as big as a house, the broad flat "
+            "tail behind, the whole animal visible",
     "dragon": "full body side view of one long dragon facing left, flying level, its long serpent body stretched out horizontally in a "
               "gentle wave, its two wings raised straight up above its back close together, its four short legs tucked under the body, "
               "its tail stretched out behind, the whole dragon visible",
@@ -211,6 +218,7 @@ FORM_B6 = {"hei_bai": "Make the same spirit in its rage form: a huge hunched six
                       "pairs, long shaggy black and dark grey fur, a long body, a pale white mask-like face with glowing red eyes and a "
                       "wide dark mouth, the same size in the picture, full body side view facing left, the whole monster visible"}
 SPLASH_REF_B6 = {"june": "companion_shirshu"}
+LEGS_B6 = {"appa": "six"}  # (an animal's splash: on four legs, else these)
 # skill icons drawn from the creature's side picture (the words alone gave the shirshu eyes and a wolf's head): what to keep
 ICON_REF_B6 = {"nyla": f"the same animal as in the picture: NO EYES at all, smooth violet-grey fur where eyes would be, {NOSE}"}
 # what a splash must keep (June's shirshu kept getting eyes and a boar's snout)
