@@ -1,0 +1,10 @@
+Title:        Iroh
+Author:       scoobyhax (@scoobyhax) - https://sketchfab.com/scoobyhax
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/iroh-7bce598ebe8e4745a32be68dbe971983
+Sketchfab uid: 7bce598ebe8e4745a32be68dbe971983
+Used as:      iroh
+File:         iroh-7bce598e.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+

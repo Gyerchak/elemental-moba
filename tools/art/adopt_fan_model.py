@@ -61,7 +61,7 @@ FIT = {
     "aang": {"props": [GLIDER]},
     "toph_beifong": {"paint": {"body_skin": "f0c8a0", "skin": "f0c8a0", "ponpon": "eee4b8", "iris": "d6dbd2", "hair": "1d1c22"}},
     # (the file: one robe, the hair and beard light grey, the skin, the shoes; no picture)
-    "iroh": {"paint": {"Material_94.009": "7d2a1f", "Material_94.007": "e4e2da"}, "arm_down": 26.0},
+    "iroh__dragon_of_the_west": {"paint": {"Material_94.009": "7d2a1f", "Material_94.007": "e4e2da"}, "arm_down": 26.0},
     # (the file: every material white; its names are Spanish: piel skin, cabello hair, hombreras shoulder pads, cinturon belt …)
     "azula": {"paint": {"piel": "f2d3b8", "cabello": "141216", "pestanas1": "141216", "detalle_cabello": "d6a93a", "ojos": "c9a24a",
                         "cuello": "3b1110", "hombreras": "2c2a30", "cinturon": "b88f2e", "detalle_cinturon": "d6a93a", "mangas": "6e1a14",
@@ -770,8 +770,8 @@ def pictures(job, ob, arm):
     sc.world = sc.world or bpy.data.worlds.new("w")
     sc.world.color = (0.08, 0.08, 0.09)
     glow = GLOW.get(job.get("style", "None"), GLOW["None"])
-    for name, kind, energy, colour, rot in (("key", "SUN", 3.2, (1.0, 0.97, 0.92), (0.75, 0.0, -0.55)),
-                                            ("fill", "SUN", 1.0, (0.85, 0.9, 1.0), (1.2, 0.0, 0.9)),
+    for name, kind, energy, colour, rot in (("key", "SUN", 2.2, (1.0, 0.97, 0.92), (0.75, 0.0, -0.55)),
+                                            ("fill", "SUN", 0.6, (0.85, 0.9, 1.0), (1.2, 0.0, 0.9)),
                                             ("rim", "SUN", 4.0, glow, (-1.1, 0.0, 2.8))):
         lt = bpy.data.objects.new(name, bpy.data.lights.new(name, kind))
         lt.data.energy, lt.data.color = energy, colour
@@ -832,10 +832,10 @@ def pictures(job, ob, arm):
             return Vector((lo + hi) / 2), max(hi - lo) / 2
         pb = arm.pose.bones["head"]
         h0, h1 = arm.matrix_world @ pb.head, arm.matrix_world @ pb.tail
-        return (h0 + h1) / 2 - Vector((0, 0, 0.12 * (h1 - h0).length)), 0.95 * max((h1 - h0).length, 0.12 * job["height"])
+        return (h0 + h1) / 2 - Vector((0, 0, 0.45 * (h1 - h0).length)), max((h1 - h0).length, 0.12 * job["height"])
     n = int(bpy.data.actions[clip].frame_range[1]) if clip else 0
     shoot(os.path.join(job["pictures"], "splash.png"), 640, 935, (clip, int(0.5 * n)), whole, 1.12, 24)
-    shoot(os.path.join(job["pictures"], "icon.png"), 256, 256, ("idle" if "idle" in bpy.data.actions else None, 0), head, 1.1, 14)
+    shoot(os.path.join(job["pictures"], "icon.png"), 256, 256, ("idle" if "idle" in bpy.data.actions else None, 0), head, 1.75, 14)
 
 
 # ---- the whole job
