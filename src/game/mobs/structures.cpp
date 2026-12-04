@@ -1,5 +1,7 @@
-// Structures [X-07][U-144]: spawning + turret targeting.
+// Structures [X-07][U-144]: spawning + turret targeting. [U-742] The turret part's rules (targets, calls for help, plates, fortification)
+// and the nexus part's (does it shoot, its health and reach, the titan's heat and cleave): rule values turret.*, nexus.* (setup_parts.hpp).
 #include <algorithm>
+#include <format>
 #include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
@@ -43,7 +45,10 @@ void World::spawn_structures() {
     // Nation Shrine; the last value repeats): the old 3v3 mode's turrets had about 55 % of ours
     const auto& hp_pct = mode_rules().list(ML::StructHpPct);
     const bool scaled = mode_on(MB::Match) && !hp_pct.empty();
-    const auto spawn_unit = [this, scaled](Unit u) {
+    const std::int32_t nexus_hp = rule_value(RuleKey::NexusHp), nexus_range = rule_value(RuleKey::NexusRange) / 100;  // [U-742] (0: the game's)
+    const auto spawn_unit = [this, scaled, nexus_hp, nexus_range](Unit u) {
+        if (u.kind == UnitKind::Nexus && nexus_hp > 0) u.stats.health.base = nexus_hp, u.hp = u.stats.health.total();
+        if (u.kind == UnitKind::Nexus && nexus_range > 0) u.attack_range = nexus_range;
         if (u.attack_range > 0) u.attack_range = std::max<std::int32_t>(0, u.attack_range - (body_reach(*u.body, size_pct(u)) - body_reach(*u.body, 100)));
         if (scaled) {
             const int row = u.kind == UnitKind::Nexus ? 6 : u.kind == UnitKind::Inhibitor ? 5 : std::clamp<int>(u.tier, 1, 4);
@@ -72,9 +77,11 @@ void World::spawn_structures() {
 void World::step_turret(Unit& u) {
     unit_cast_skills(u);  // [U-546]
     if (u.kind == UnitKind::Inhibitor && !allows(Mech::SmiteStructures)) return;  // ([U-690] (sec-smite) a phoenix shoots)
+    if (u.kind == UnitKind::Nexus && !rule_value(RuleKey::NexusShoots)) return;   // [U-742] League's nexus, Dota's ancient: no attack
     Unit* cur = find(u.order.target);
     const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur) && edge_gap(u, *cur) <= u.attack_range &&
                     visible_to(u.team, *cur);
+    if (u.aggro && u.aggro_until && now_ms > u.aggro_until) u.aggro = 0;  // [U-742] a call for help that holds turret.help_ms
     Unit* ag = find(u.aggro);
     if (ag && ag->alive && targetable(*ag) && edge_gap(u, *ag) <= u.attack_range && visible_to(u.team, *ag)) {
         u.order = {OrderKind::Attack, ag->id};
@@ -82,11 +89,20 @@ void World::step_turret(Unit& u) {
         u.aggro = 0;
         std::uint32_t best = 0;
         std::int64_t bd = INT64_MAX;
+        // [U-742] whom it takes (turret.target): 0 minions first (ours, Smite's), 1 League: summons > siege / super > melee > casters >
+        // champions, 2 Dota: heroes and creeps alike, siege creeps last; then the closest
+        const std::int32_t rule = rule_value(RuleKey::TurretTarget) / 100;
+        const auto rank = [rule](const Unit& o) -> std::int64_t {
+            const bool minion = o.kind == UnitKind::Minion;
+            if (rule == 1) return o.master ? 0 : !minion ? 5 : o.mtype == MinionType::Siege || o.mtype == MinionType::Super ? 1 : o.mtype == MinionType::Melee ? 2 : 3;
+            if (rule == 2) return minion && o.mtype == MinionType::Siege ? 1 : 0;
+            return minion ? 0 : 1;
+        };
         for (const Unit& o : units) {
             if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || o.is_structure() || o.kind == UnitKind::Inhibitor)
                 continue;
             if (edge_gap(u, o) > u.attack_range || !visible_to(u.team, o)) continue;
-            const std::int64_t score = (o.kind == UnitKind::Minion ? 0 : 1) * 10'000'000 + dist2(o.ux(), o.uy(), u.ux(), u.uy());
+            const std::int64_t score = rank(o) * 10'000'000 + dist2(o.ux(), o.uy(), u.ux(), u.uy());
             if (score < bd) {
                 bd = score;
                 best = o.id;
@@ -97,6 +113,18 @@ void World::step_turret(Unit& u) {
     if (u.order.kind == OrderKind::Attack) {
         const std::int64_t was = u.attack_ready_ms;
         update_attack(u);
+        // [U-742] the titan's cleave (Smite 2): each shot also hits the enemy minions round its target (nexus.cleave_pct of the attack)
+        if (const std::int32_t cleave = rule_value(RuleKey::NexusCleavePct) / 100; u.attack_ready_ms != was && u.kind == UnitKind::Nexus && cleave > 0)
+            if (const Unit* t = find(u.order.target)) {
+                const std::int64_t r = rule_value(RuleKey::NexusCleaveR) / 100, tx = t->ux(), ty = t->uy();
+                const std::int32_t hit = std::max(1, u.stats.attack.total() / 100 * cleave / 100);
+                std::vector<std::uint32_t> near;
+                for (const Unit& o : units)
+                    if (o.alive && o.id != t->id && o.kind == UnitKind::Minion && o.team != u.team && o.team != Team::Neutral && dist2(o.ux(), o.uy(), tx, ty) <= r * r)
+                        near.push_back(o.id);
+                for (const std::uint32_t id : near)
+                    if (Unit* o = find(id); o && o->alive) deal_damage(&u, *o, hit, SubElement::Physical, true, false);
+            }
         // [sec-dota] [U-692] while the glyph is up, a turret hits several targets with each shot (rule dota.glyph_shots) [M]
         if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) {
             int more = dota_rule(RuleKey::DotaGlyphShots) - 1;
@@ -105,6 +133,36 @@ void World::step_turret(Unit& u) {
                     o.kind != UnitKind::Inhibitor && edge_gap(u, o) <= u.attack_range && visible_to(u.team, o))
                     fire_auto(u, o), --more;
         }
+    }
+}
+
+// [U-742] the turret part's fortification: a turret of tiers 1 … turret.fortify_tiers takes turret.fortify_pct less damage until
+// turret.fortify_s (League V6.9 … V25.04: from every source)
+std::int32_t World::turret_fortified(const Unit& t, std::int32_t hund) const {
+    const std::int64_t until = rule_value(RuleKey::TurretFortifyS) / 100, pct = rule_value(RuleKey::TurretFortifyPct) / 100;
+    if (until <= 0 || pct <= 0 || now_ms >= until * 1'000 || t.tier < 1 || t.tier > rule_value(RuleKey::TurretFortifyTiers) / 100) return hund;
+    return std::int32_t(std::int64_t(hund) * (100 - pct) / 100);
+}
+
+// [U-742] turret plating: a turret of tiers 1 … turret.plate_tiers has turret.plates plates; plate k breaks when k / plates of its health
+// is lost (the last one with the turret) and pays turret.plate_gold, shared by the living enemy champions within turret.plate_range;
+// at turret.plates_until_s they fall (no more gold)
+void World::turret_plates(Unit& t) {
+    const std::int32_t plates = rule_value(RuleKey::TurretPlates) / 100;
+    if (plates <= 0 || t.team == Team::Neutral || t.tier < 1 || t.tier > rule_value(RuleKey::TurretPlateTiers) / 100) return;
+    if (const std::int64_t until = rule_value(RuleKey::TurretPlatesUntilS) / 100; until > 0 && now_ms >= until * 1'000) return;
+    const std::int64_t mx = std::max(1, t.stats.health.total()), lost = std::clamp<std::int64_t>(mx - t.hp, 0, mx);
+    const int broken = int(std::min<std::int64_t>(plates, lost * plates / mx));
+    const std::int64_t r = rule_value(RuleKey::TurretPlateRange) / 100;
+    while (t.plates_lost < broken) {
+        ++t.plates_lost;
+        std::vector<Unit*> near;
+        for (Unit& c : units)
+            if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != t.team && c.team != Team::Neutral && dist2(c.ux(), c.uy(), t.ux(), t.uy()) <= r * r)
+                near.push_back(&c);
+        const std::int32_t gold = rule_value(RuleKey::TurretPlateGold) / 100;
+        for (Unit* c : near) c->gold += gold / std::int32_t(near.size());
+        if (!near.empty()) add_feed(std::format("A turret plate broke: {} gold", gold));
     }
 }
 

@@ -54,7 +54,7 @@ std::int64_t World::smite_damage(const Unit* src, const Unit& dst, std::int64_t 
     if (sb) dmg = dmg * (100 + sb->structure_pct) / 100;
     if (allows(Mech::SmiteStructures)) {
         // backdoor protection: no minion of the attacker's team near the structure ([merge] the test is sec-dota's, enemy_minion_near)
-        if (!enemy_minion_near(dst, smite::kBackdoorRange)) {
+        if (!enemy_minion_near(dst, smite::kBackdoorRange) && !rule_value(RuleKey::TurretBackdoorPct)) {  // ([U-742] or the turret part's: dota_world.cpp)
             const smite::BuffDef* ig = smite_buff_with(*champ, &smite::BuffDef::backdoor_ignore);
             const std::int64_t prot = std::int64_t(rule_value(RuleKey::BackdoorPct)) * (100 - (ig ? ig->backdoor_ignore : 0)) / 100;  // (hundredths of %)
             dmg = dmg * std::max<std::int64_t>(0, 10'000 - prot) / 10'000;

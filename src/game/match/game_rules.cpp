@@ -9,6 +9,7 @@
 #include "game/match/dota_rules.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/versions.hpp"        // [U-698] version_context_changed
 
 namespace em {
@@ -47,8 +48,8 @@ const Levels& levels() {
                 break;
             }
         // [U-591][U-698] lowest first: the map, the version (every map, this map), the mode preset, the rules (the lobby's rule set,
-        // the blocks the owner switched, the server's lines), the active patches
-        const AllowList* lv[] = {&m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &g_match_allow, &lobby_block_allow(),
+        // the blocks the owner switched, the server's lines), the active patches ([U-742] under them all: the setup parts' versions)
+        const AllowList* lv[] = {&part_allow_level(), &m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &g_match_allow, &lobby_block_allow(),
                                  &server_rule_level().allow, &patch_rules().allow};
         c.allowed = resolve_allowed(lv);
     }
@@ -100,7 +101,9 @@ std::int32_t rule_value(RuleKey k, int champ) {  // [U-698] the pipeline's order
     for (const RuleValues* r : {&l.vmap, &l.vall})
         if ((*r)[k] != kRuleUnset) return (*r)[k];
     if (one && roster[std::size_t(champ)].rules[k] != kRuleUnset) return roster[std::size_t(champ)].rules[k];  // the champion's own
-    return l.map_level[k] != kRuleUnset ? l.map_level[k] : era_default(k, l.era);
+    if (l.map_level[k] != kRuleUnset) return l.map_level[k];
+    if (const std::int32_t p = part_rule_default(k); p != kRuleUnset) return p;  // [U-742] the setup parts' versions (under every level)
+    return era_default(k, l.era);
 }
 
 // [U-698] the version's own lines of the rule values and allow lists (every map), and for one champion (the trace)

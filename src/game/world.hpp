@@ -484,6 +484,8 @@ struct Unit {
     std::int8_t mob = -1;              // [U-308] index in kMonsters (game/mobs/monsters.hpp), −1 = not a monster
     std::uint32_t turret_last = 0;     // [U-309] turrets: the champion of the last shot …
     std::int32_t turret_streak = 0;    //         … and how many shots in a row
+    std::int64_t turret_heat_ms = 0;   // [U-742] … the time of that shot (the heat ends turret.ramp_ms after it)
+    std::uint8_t plates_lost = 0;      // [U-742] a turret: plates broken (each paid its gold: turret.plates)
     std::int64_t dried_ms = -1;        // [U-344] the moment a fire hit dried me (no burn from that hit)
     std::int64_t stat_dmg_from_champs = 0;  // [U-296] damage taken from champions (decides the random element)
     std::uint8_t magic_sub = 0;        //         its SubElement
@@ -2243,6 +2245,10 @@ public:
     std::int32_t dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical);  // apply_hit (dota_item_hurt): ethereal, idols, banners …
     void dota_monster_died(Unit* killer, Unit& dead, Team kt);  // on_kill: camps, the Colossus's drops, an Idol's gifts, Spirit Stones
     [[nodiscard]] bool backdoor_protected(const Unit& s) const;
+    [[nodiscard]] std::int32_t backdoor_cut_pct() const;  // [U-742] the turret part's backdoor protection, else the Dota-like section's
+    [[nodiscard]] std::int32_t backdoor_regen() const;
+    [[nodiscard]] std::int32_t turret_fortified(const Unit& t, std::int32_t hund) const;  // [U-742] turret.fortify_*: what is left of a hit
+    void turret_plates(Unit& t);                                                           // [U-742] turret.plates: broken plates pay
     [[nodiscard]] bool enemy_minion_near(const Unit& s, std::int64_t r) const;  // [merge] an enemy lane minion within r (both backdoor rules)
     [[nodiscard]] bool minion_pulls(const Unit& minion, const Unit& monster) const;  // a lane minion fights a neutral that fights its team
     [[nodiscard]] bool neutral_asleep(const Unit& m) const;

@@ -18,8 +18,17 @@ std::int64_t rule_plain(RuleKey k) { return rule_value(k) / 100; }  // (a value 
 std::int32_t champ_reach() { return body_reach(kHumanoidBody, rule_value(RuleKey::SizeChampion) / 100); }
 }  // namespace
 
-// the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off
+// the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off. [U-742] The
+// fountain part's version picks one outright (rule fountain.kind: 1 the spirit, 2 League's, 3 Dota's, 4 Smite's, 5 only the heal).
 FountainKind World::fountain_kind() {
+    switch (rule_value(RuleKey::FountainKind) / 100) {
+        case 1: return FountainKind::Spirit;
+        case 2: return FountainKind::League;
+        case 3: return FountainKind::Dota;
+        case 4: return FountainKind::Smite;
+        case 5: return FountainKind::None;
+        default: break;
+    }
     if (allows(Mech::LolFountain)) return FountainKind::League;
     if (allows(Mech::DotaFountain)) return FountainKind::Dota;
     if (allows(Mech::SmiteFountain)) return FountainKind::Smite;

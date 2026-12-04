@@ -45,6 +45,8 @@ enum class GK : std::uint8_t {
     TurnSystem,    // turn.system     [U-715] how units turn: auto core league dota smite (World::turn_towards)
     HitboxCollision,  // hitbox.collision [U-761] the Elemental-Moba hitboxes' collision box: on (what blocks is a box of collision_size %
                       //                  of the hitbox: 50 by default) / off (the whole hitbox blocks, as before)
+    // [U-742] the setup parts (match/setup_parts.hpp): ONE version id of the part, or auto (as before)
+    PartTurret, PartFountain, PartNexus, PartHomeguard, PartSpawns, PartMinions,  // turret fountain nexus homeguard spawns minions
     Count
 };
 struct GameKeyInfo {
@@ -56,6 +58,8 @@ inline constexpr GameKeyInfo kGameKeys[] = {
     {"tooltip.stats", "Stats the tooltips show"},        {"stats.system", "Stat system of the champions"},
     {"hitbox.system", "Hitbox system of the units"},     {"turn.system", "Turn-rate system of the units"},  // [U-712][U-715]
     {"hitbox.collision", "Collision box of the Elemental-Moba hitboxes"},                                  // [U-761]
+    {"turret", "Turret behaviour"}, {"fountain", "Fountain"}, {"nexus", "Nexus / ancient / titan"},          // [U-742]
+    {"homeguard", "Homeguard"}, {"spawns", "Spawn times of minions and camps"}, {"minions", "Minion behaviour"},
 };
 static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
 struct GameKeys {
@@ -68,6 +72,8 @@ struct GameKeys {
 // false: a bad value (an unknown part / stat / system); champion names are checked where champions are known (check_champion_list)
 bool set_game_key(GameKeys& g, std::string_view key, std::string_view value);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g);
+// [U-742] a game key as the levels set it, without the defaults (the setup parts: "" = auto; safe while the allow lists are built)
+[[nodiscard]] std::string picked_game_key(GK k);
 [[nodiscard]] std::string check_champion_list(std::string_view value);  // "" = every name is a champion, else the first unknown one
 
 enum class LoadoutPart : std::uint8_t { Keystone, Tree, Shards, Runes, Quints, Masteries, Aspects, Count };
