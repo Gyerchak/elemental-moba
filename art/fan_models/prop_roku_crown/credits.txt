@@ -1,0 +1,10 @@
+Title:        Avatar Roku Prince Crown
+Author:       jaxamme (@jaxamme) - https://sketchfab.com/jaxamme
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/avatar-roku-prince-crown-8613675e83a34dbea7b0c3ac2922809b
+Sketchfab uid: 8613675e83a34dbea7b0c3ac2922809b
+Used as:      prop_roku_crown
+File:         prop_roku_crown-8613675e.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+
