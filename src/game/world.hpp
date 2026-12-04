@@ -486,6 +486,9 @@ struct Unit {
     std::int32_t turret_streak = 0;    //         … and how many shots in a row
     std::int64_t turret_heat_ms = 0;   // [U-742] … the time of that shot (the heat ends turret.ramp_ms after it)
     std::uint8_t plates_lost = 0;      // [U-742] a turret: plates broken (each paid its gold: turret.plates)
+    std::int64_t hg_left_ms = -1;      // [U-742] the homeguard part (homeguard.*): a champion last stood in its fountain with it then …
+    std::int64_t hg_lock_until = 0;    // … none until (a hit dealt or taken) …
+    std::int64_t deathguard_ms = -1;   // … its respawn with the Deathguard (−1: none)
     std::int64_t dried_ms = -1;        // [U-344] the moment a fire hit dried me (no burn from that hit)
     std::int64_t stat_dmg_from_champs = 0;  // [U-296] damage taken from champions (decides the random element)
     std::uint8_t magic_sub = 0;        //         its SubElement
@@ -1815,6 +1818,12 @@ public:
     void spirit_strike(FountainSpirit& s, Unit& body, Unit& target);
     void fountain_hit(Unit* src, Unit& dst, std::int32_t points, SubElement sub, bool physical, std::uint8_t dtype, bool is_auto = false);
     void fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;  // per second, hundredths: the own fountain's heal
+    // [U-742] the homeguard part (fountains.cpp): its move speed bonus now (hundredths of %), the step that grants it in the fountain, its
+    // end on a hit dealt or taken, the Deathguard on a respawn
+    [[nodiscard]] std::int32_t homeguard_pct(const Unit& u) const;
+    void homeguard_step(Unit& u);
+    void homeguard_hit(Unit& a, Unit& b);
+    void homeguard_respawn(Unit& u);
     void lol_fountain();
     [[nodiscard]] bool lol_fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const;
     void dota_fountain();
@@ -2043,6 +2052,8 @@ public:
     void spawn_wave();
     void step_minion(Unit& u);
     [[nodiscard]] rules::MinionPriority minion_priority(const Unit& me, const Unit& enemy) const;
+    [[nodiscard]] int minion_rank(const Unit& me, const Unit& enemy) const;  // [U-742] … in the minions part's order (minion.priority)
+    [[nodiscard]] bool siege_wave(int n) const;                             // [U-742] wave n brings a siege minion (minion.*, the map's)
     void step_turret(Unit& u);
     void step_monster(Unit& u);
     std::int64_t give_xp(Unit& u, std::int64_t xp);  // returns XP really gained (sky boosts)
@@ -2244,6 +2255,9 @@ public:
     [[nodiscard]] bool scan_found(Team t) const;        // my team's Spirit Sight finds enemy champions now
     std::int32_t dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool physical);  // apply_hit (dota_item_hurt): ethereal, idols, banners …
     void dota_monster_died(Unit* killer, Unit& dead, Team kt);  // on_kill: camps, the Colossus's drops, an Idol's gifts, Spirit Stones
+    [[nodiscard]] std::int64_t wave_period_ms() const;            // [U-742] the time to the next minion wave (match.cpp)
+    [[nodiscard]] bool minute_camps() const;                      // [U-742] the camps come on the minute (the section's, or spawns.minute_camps)
+    [[nodiscard]] std::int64_t camp_time_s(const Unit& u, bool first) const;  // [U-742] the spawns part's first / respawn time of a camp (0 none)
     [[nodiscard]] bool backdoor_protected(const Unit& s) const;
     [[nodiscard]] std::int32_t backdoor_cut_pct() const;  // [U-742] the turret part's backdoor protection, else the Dota-like section's
     [[nodiscard]] std::int32_t backdoor_regen() const;

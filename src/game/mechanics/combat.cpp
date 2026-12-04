@@ -437,6 +437,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     dst.hp -= hund;
     if (dst.kind == UnitKind::Turret) turret_plates(dst);  // [U-742] plates that broke pay their gold (structures.cpp)
     dst.last_hurt_ms = now_ms;
+    if (src && src->team != dst.team) homeguard_hit(*src, dst);  // [U-742] a hit ends the homeguard (fountains.cpp)
     if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
@@ -685,7 +686,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
     // damage: physical attack, or elemental auto [U-56]
     std::int32_t dmg = (elemental ? elemental_auto_damage(u.stats) : u.stats.attack.total()) / 100;
-    if (u.kind == UnitKind::Minion && t->kind == UnitKind::Champion) dmg = dmg * rules::kMinion.damage_to_champions_pct / 100;  // [U-156]
+    if (u.kind == UnitKind::Minion && t->kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;  // [U-156] ([U-742] minion.champ_pct)
     if (u.kind == UnitKind::Turret) {  // [U-309] turret rules ([U-742] rule values turret.*: the turret part's version)
         if (t->kind == UnitKind::Minion) {
             if (const std::int32_t pct = turrets::minion_hit_pct(std::size_t(t->mtype)); pct > 0) dmg = t->stats.health.total() / 100 * pct / 100;
@@ -1200,6 +1201,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
             dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000) * (tw ? tw->respawn : 100) / 100;
+            if (const std::int64_t part = camp_time_s(dead, false); part > 0) dead.respawn_ms = now_ms + part * 1'000;  // [U-742] the spawns part's
             ++dead.deaths;  // [U-365] the next one grows
             if (boss) announce(AnnounceKind::BossSlain, kc ? kc->id : 0, dead.id, kt);  // [U-263] objective taken
             if (md && md->buff != JungleBuff::None && kc) {  // [U-366] the killer carries the buff

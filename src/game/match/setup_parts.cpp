@@ -202,6 +202,18 @@ std::vector<PartVersion> spawn_versions() {
     const Sets lol13 = join(lol15, {S(K::SpawnSmallFirstS, 125), S(K::SpawnBigFirstS, 125), S(K::SpawnSmallRespawnS, 50), S(K::SpawnBigRespawnS, 50)});
     // V1.0.0.130 … V3.7 (Season 2): buffs 1:55, every other camp 1:40; wraiths back after 50 s, wolves and golems after 60 s
     const Sets lol11 = join(lol15, {S(K::SpawnSmallFirstS, 100), S(K::SpawnBigFirstS, 100), S(K::SpawnSmallRespawnS, 50), S(K::SpawnBigRespawnS, 60)});
+    // Dota 2 (LP-LC, LP-N): creeps at 0:00 of its clock, which starts at -1:30 (our 1:30 [approx]), every 30 s; the camps on every minute
+    // from 1:00 (our 2:30) while their box is empty (stacking); 7.00 … 7.05: every 2 minutes; 6.55 … 6.88: the first at 0:30
+    const Sets dota42 = join(ours, {S(K::SpawnFirstWaveS, 90), S(K::SpawnWaveEveryS, 30), S(K::SpawnMinuteCamps, 1), S(K::DotaCampFirstS, 150),
+                                    S(K::DotaCampEveryS, 60)});
+    // Smite (SF Jungle, S1 v11.4): waves from 1:00 (S6.1, was 1:30), every 30 s; buffs 0:10 / 2:00, the back harpies 0:30 / 1:00, the mid
+    // harpies 1:00 / 2:30; the Gold Fury 5:00 / 5:00, the Fire Giant 15:00 / 5:00 (the Smite-like jungle's own rule values). Smite 2 (AW1,
+    // OB16): buffs 3:00 [approx], the back harpies 1:30, the mid harpies 4:00
+    const Sets smite1 = join(ours, {S(K::SpawnFirstWaveS, 60), S(K::SpawnWaveEveryS, 30), S(K::SpawnBuffFirstS, 10), S(K::SpawnBuffRespawnS, 120),
+                                    S(K::SpawnSmallFirstS, 30), S(K::SpawnSmallRespawnS, 60), S(K::SpawnBigFirstS, 60), S(K::SpawnBigRespawnS, 150),
+                                    S(K::FuryFirstS, 300), S(K::FuryRespawnS, 300), S(K::GiantFirstS, 900), S(K::GiantRespawnS, 300),
+                                    S(K::BuffCampRespawnS, 120)});
+    const Sets smite2 = join(smite1, {S(K::SpawnBuffFirstS, 180), S(K::SpawnSmallFirstS, 90), S(K::SpawnBigFirstS, 240)});
     return {kAuto,
             {"elemental", "Elemental-Moba", "waves and camps by the map and each monster's own times", ours, {}},
             {"league_2026", "League 2026 (V26.01)", "waves 0:30, every 30 s (25 s from 14:00, 20 s from 30:00); buffs 0:55, outer camps 0:55, inner camps 1:07", lol26, {}},
@@ -210,7 +222,12 @@ std::vector<PartVersion> spawn_versions() {
             {"league_2016", "League 2016 (V6.22)", "waves 1:15; buffs and outer camps 1:37, inner camps 1:52", lol16, {}},
             {"league_2015", "League 2015 (V4.20)", "waves 1:30; every camp at 1:55; camps back after 100 s", lol15, {}},
             {"league_2013", "League 2013 (V3.10)", "waves 1:30; buffs 1:55, the other camps 2:05, back after 50 s", lol13, {}},
-            {"league_2011", "League 2011 (V1.0.0.130)", "waves 1:30; buffs 1:55, the other camps 1:40, back after 50 / 60 s", lol11, {}}};
+            {"league_2011", "League 2011 (V1.0.0.130)", "waves 1:30; buffs 1:55, the other camps 1:40, back after 50 / 60 s", lol11, {}},
+            {"dota_7.42", "Dota 2 (7.42)", "creeps 1:30 (Dota's 0:00), every 30 s; every camp comes on the minute from 2:30 while its spot is empty", dota42, {}},
+            {"dota_7.00", "Dota 2 (7.00)", "the same; the camps every 2 minutes", join(dota42, {S(K::DotaCampEveryS, 120)}), {}},
+            {"dota_6.88", "Dota 2 (6.88)", "the same; the first camps at 2:00 (Dota's 0:30)", join(dota42, {S(K::DotaCampFirstS, 120)}), {}},
+            {"smite_s11", "Smite (season 11)", "waves 1:00 every 30 s; buffs 0:10, back harpies 0:30, mid harpies 1:00; Gold Fury 5:00, Fire Giant 15:00", smite1, {}},
+            {"smite2", "Smite 2", "waves 1:00; buffs 3:00, back harpies 1:30, mid harpies 4:00; Fire Giant 15:00", smite2, {}}};
 }
 
 // ---------------------------------------------------------------- minions (W Minion and its old copies, patch notes)
@@ -232,13 +249,32 @@ std::vector<PartVersion> minion_versions() {
     const Sets lol15 = join(lol19, {S(K::MinionChampPct, 60), S(K::MinionSiege2S, 1'200), S(K::MinionSiegeAllS, 2'100)});
     // 2011 … V4.19: every 3rd wave, every 2nd from 35:00, never every wave
     const Sets lol11 = join(lol15, {S(K::MinionSiege2S, 2'100), S(K::MinionSiegeAllS, 0)});
+    // Dota 2 (LP-LC): 3 melee + 1 ranged every 30 s; a siege creep every 10th wave from wave 11 (5:00, 7.06), every 5th from 30:00 (7.42);
+    // the closest target, but an attack on a hero pulls the creeps within 500 for 2.3 s; full damage on heroes; acquisition 500 [guess];
+    // super creeps where the lane's barracks fell; denies
+    const Sets dota42 = {S(K::MinionPriority, 2), S(K::MinionAcquire, 500), S(K::MinionHelpRange, 500), S(K::MinionHelpMs, 2'300), S(K::MinionChampPct, 100),
+                         S(K::MinionMelee, 3), S(K::MinionRanged, 1), S(K::MinionSiegeEvery, 10), S(K::MinionFirstSiege, 11), S(K::MinionSiege2S, 1'800),
+                         S(K::MinionSiege2Every, 5), S(K::MinionSiegeAllS, 0), S(K::MinionSuper, 1), S(K::MinionSuperAll, 1), S(K::MinionSuperReplaces, 0)};
+    // Smite (SF-M): 3 melee + 3 archers every 30 s; a brute (our siege minion) every 3rd wave, every 2nd from 6:00, every wave from 10:30
+    // (2 and 3 from 15:00 / 20:00: one here [approx]); minions take buildings, then minions, then gods, but a god hurting a god pulls them;
+    // 40 % less damage to gods. Smite 2 (OB40): a brute every 3rd wave until 15:00, then in every wave
+    const Sets smite1 = {S(K::MinionPriority, 3), S(K::MinionAcquire, 650), S(K::MinionHelpRange, 900), S(K::MinionHelpMs, 2'000), S(K::MinionChampPct, 60),
+                         S(K::MinionMelee, 3), S(K::MinionRanged, 3), S(K::MinionSiegeEvery, 3), S(K::MinionFirstSiege, 3), S(K::MinionSiege2S, 360),
+                         S(K::MinionSiege2Every, 2), S(K::MinionSiegeAllS, 630), S(K::MinionSuper, 1), S(K::MinionSuperAll, 1), S(K::MinionSuperReplaces, 0)};
     return {kAuto,
             {"elemental", "Elemental-Moba", "the 7-step target list, 650 reach; 60 % damage on champions; waves by the map", ours, {}},
             {"league_2026", "League 2026 (V26.10)", "6-step list, 500 reach; 55 % on champions; cannons every 3rd wave, every 2nd from 14:00, all from 25:00", lol26, {}},
             {"league_2025", "League 2025 (V25.S1.1)", "7-step list; 55 % on champions; first cannon in wave 4, every 2nd from 15:00, all from 25:00", lol25, {}},
             {"league_2019", "League 2019 (V8.23)", "7-step list; 50 % on champions; cannons every 3rd wave, every 2nd from 15:00, all from 25:00", lol19, {}},
             {"league_2015", "League 2015 (V4.20)", "7-step list; 60 % on champions; cannons every 3rd wave, every 2nd from 20:00, all from 35:00", lol15, {}},
-            {"league_2011", "League 2011", "7-step list; 60 % on champions; cannons every 3rd wave, every 2nd from 35:00", lol11, {}}};
+            {"league_2011", "League 2011", "7-step list; 60 % on champions; cannons every 3rd wave, every 2nd from 35:00", lol11, {}},
+            {"dota_7.42", "Dota 2 (7.42)", "3 melee + 1 ranged; the closest, a hero hitting a hero first (500, 2.3 s); full damage on heroes; siege every 10th wave, every 5th from 30:00",
+             dota42, {{"denies", 1}}},
+            {"dota_7.05", "Dota 2 (7.05)", "the same; a siege creep every 7th wave", join(dota42, {S(K::MinionSiegeEvery, 7), S(K::MinionFirstSiege, 7), S(K::MinionSiege2S, 0)}),
+             {{"denies", 1}}},
+            {"smite_s11", "Smite (season 11)", "3 + 3; buildings, then minions, then gods (a god hurting a god first); 40 % less on gods; a brute every 3rd wave, every wave from 10:30",
+             smite1, {}},
+            {"smite2", "Smite 2", "the same; a brute every 3rd wave, every wave from 15:00", join(smite1, {S(K::MinionSiege2S, 0), S(K::MinionSiegeAllS, 900)}), {}}};
 }
 
 const std::array<std::vector<PartVersion>, std::size_t(Part::Count)>& all_versions() {

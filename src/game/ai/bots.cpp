@@ -100,7 +100,7 @@ std::int64_t auto_hit(const World& w, const Unit& a, const Unit& t) {
         sub = SubElement(a.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), w.sky).power_pm() / 1000;
     }
-    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * rules::kMinion.damage_to_champions_pct / 100;
+    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;  // ([U-742] minion.champ_pct)
     if (sub == SubElement::Physical) {
         std::int64_t def = t.stats.defence.total();
         if (t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;

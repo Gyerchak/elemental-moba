@@ -514,7 +514,7 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("spawns.big_first_s", "Aggressive camps (and the portal spirits) first at (s; 0 = their own)", 0, 0, 3'600),
     EM_P("spawns.big_respawn_s", "Aggressive camps back after (s; 0 = their own)", 0, 0, 3'600),
     EM_P("spawns.minute_camps", "Camps come on the minute while their spot is empty: stacking (0 / 1; dota.camp_first_s, dota.camp_every_s)", 0, 0, 1),
-    EM_P("minion.priority", "Minion targets (0 the 7-step list, 1 League V26.10: 6 steps, 2 Dota-like: the closest, a champion hurting a champion first)", 0, 0, 2),
+    EM_P("minion.priority", "Minion targets (0 the 7-step list, 1 League V26.10: 6 steps, 2 Dota-like: the closest, a champion hurting a champion first, 3 Smite-like: buildings, minions, champions)", 0, 0, 3),
     EM_P("minion.acquire", "Minions look for targets this far (units)", 650, 0, 3'000),
     EM_P("minion.help_range", "Minions hear a call for help this far (units)", 900, 0, 3'000),
     EM_P("minion.help_ms", "A minion's call for help holds (ms)", 2'000, 0, 30'000),

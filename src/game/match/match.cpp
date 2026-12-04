@@ -14,6 +14,16 @@ void World::setup_match() {
     if (!rules || mode_rules()[MK::Jungle]) spawn_jungle();
 }
 
+// [U-742] the time to the next wave: the spawns part's by the match time (spawns.wave_every_s; from spawns.wave2_s / wave3_s their own),
+// else the map's
+std::int64_t World::wave_period_ms() const {
+    using K = RuleKey;
+    std::int64_t every = rule_value(K::SpawnWaveEveryS) / 100 * 1'000;
+    for (const auto& [from, own] : {std::pair{K::SpawnWave2S, K::SpawnWave2EveryS}, std::pair{K::SpawnWave3S, K::SpawnWave3EveryS}})
+        if (const std::int64_t at = rule_value(from) / 100 * 1'000, e = rule_value(own) / 100 * 1'000; at > 0 && e > 0 && now_ms >= at) every = e;
+    return every > 0 ? every : cur_map().minions.period_ms;
+}
+
 void World::step_match() {
     // [U-296] the planetary alignment awakens every non-bender (once): Q W E R become a bender's set
     if (sky.real_ms >= WorldClock::kAlignStartMs)
@@ -32,7 +42,7 @@ void World::step_match() {
         }
     if (now_ms >= next_wave_ms) {
         if (!(mode_on(MB::Match) && !mode_rules()[MK::Minions]) && !modes.sudden) spawn_wave();  // ([sec-modes] match.minions, sudden death)
-        next_wave_ms += cur_map().minions.period_ms;  // [U-420] the map's minion config
+        next_wave_ms += wave_period_ms();  // [U-420] the map's minion config ([U-742] or the spawns part's)
     }
     // passive gold ~2 / s from 1:50 [X-11]: [U-691] [sec-modes] now the default numbers of the mode economy ([sec-dota] Dota-like: gold
     // per minute from 0:00 instead, dota_economy.cpp; [merge] the Economy block is core, so it is on in every match: Dota-like wins)

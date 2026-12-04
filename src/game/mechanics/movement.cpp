@@ -17,6 +17,7 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
     if (u.st.has(StatusKind::Polymorph)) ms100 = std::max<std::int64_t>(10'000, ms100 - 6'000);  // [U-484] LoL polymorph: −60 base speed
     ms100 = ms100 * (10'000 + u.stats.move_speed_pct) / 10'000;
     ms100 = ms100 * u.st.move_speed_pct() / 100;
+    if (const std::int32_t hg = homeguard_pct(u); hg > 0) ms100 = ms100 * (10'000 + hg) / 10'000;  // [U-742] the homeguard, the Deathguard
     if (u.surf_until > now_ms) ms100 = ms100 * 165 / 100;  // [U-556] on your own ice
     if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;  // [U-527] the mud of a swamp
         Grid::in_bounds(cx, cy) && grid.at(cx, cy).surface() == Surface::Mud && !u.flying() && !u.st.has(StatusKind::WaterRide))
@@ -520,6 +521,7 @@ void World::step_units() {
             u.lotus_until = 0;
             recompute_stats(u);
         }
+        homeguard_step(u);  // [U-742] the homeguard part (fountains.cpp)
         regen(u);
         if (u.kind == UnitKind::Champion)  // [U-433] charges come back one by one
             for (std::size_t sl = 0; sl < u.skill.size(); ++sl) {
@@ -1330,6 +1332,7 @@ void World::respawn(Unit& u) {
     u.y += std::int32_t(kDirs[u.id % 64].y * 40 / kOne * kSub);
     place_on_walkable(u);
     mode_respawned(u);  // [U-691] [sec-modes] the shop opens again (shop.buy 1), channels end
+    homeguard_respawn(u);  // [U-742] the Deathguard (fountains.cpp)
 }
 
 }  // namespace em

@@ -182,7 +182,7 @@ void World::step_dota_world() {
             default: break;
         }
     }
-    if (allows(Mech::NeutralCamps)) step_camps();
+    if (minute_camps()) step_camps();
     if (!second) return;
     if (allows(Mech::Outposts) && R(K::DotaOutpostXpMin) > 0 && now_ms >= outpost_xp_next) {  // the old outposts' XP (7.23 … 7.32)
         if (outpost_xp_next > 0)
@@ -502,10 +502,14 @@ std::int32_t World::dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool phys
     return hund;
 }
 
+// [U-742] the camps come on the minute while their spot is empty (stacking): the Dota-like section's, or the spawns part's version
+// (spawns.minute_camps, with the dota.camp_* numbers)
+bool World::minute_camps() const { return allows(Mech::NeutralCamps) || rule_value(K::SpawnMinuteCamps) > 0; }
+
 // ---------------------------------------------------------------- a monster died (on_kill)
 void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
     Unit* kc = killer && killer->kind == UnitKind::Champion ? killer : nullptr;
-    if (dead.camp >= 0 && allows(Mech::NeutralCamps)) {
+    if (dead.camp >= 0 && minute_camps()) {
         dead.respawn_ms = 0;  // (the camp brings it back on its minute)
         if (Unit* s = find(dead.stacker); s && s->kind == UnitKind::Champion && s != kc && s->team == kt && kc) {
             const MonsterDef& d = kMonsters[std::size_t(dead.mob)];
