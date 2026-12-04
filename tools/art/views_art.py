@@ -49,7 +49,9 @@ COMPANIONS = {
     "companion_shirshu": "a large star-nosed mole beast with violet-grey fur, a ring of pink feelers round its snout, no eyes, strong claws",
     "companion_badgermole": "a huge badger-mole with brown fur, a white stripe down its head, small eyes and enormous digging claws",
     "companion_rhino_lizard": "a heavy rhino-like lizard with grey-green scales, a horn on its nose, a row of spines on its back and a thick tail",
-    "companion_running_lizard": "a fast lean running lizard with long legs, orange-brown scales, a frill behind its head and a long tail",
+    # [avl-art] standing (its first picture ran with the front legs in the air: the four-legged rig found no front legs)
+    "companion_running_lizard": "a fast lean running lizard with long legs, orange-brown scales, a frill behind its head and a long tail, "
+                                "standing still with all four feet flat on the ground",
     "companion_deer_cat": "a graceful deer-cat with small antlers, tan fur with pale spots, cat paws and a long tail",
     "companion_dragon": "a red eastern dragon with golden horns, a golden mane, a long body, four clawed legs and a long tail",
 }

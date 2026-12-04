@@ -30,8 +30,11 @@ def load_picture(path):
     return img, px.reshape(h, w, 4)[::-1]  # row 0 = the top of the picture
 
 
-def silhouette(px, gw):
-    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept"""
+def silhouette(px, gw, ground=False):
+    """the figure on a grid gw wide: flood fill from the border through background-like pixels, largest piece kept. [avl-art]
+    ground (an animal standing on four legs): a light grey shadow drawn on the ground under it is background too (the shadow joined
+    the paws: the gap under the belly was shut in and taken for body, a slab down to the ground). (A gap still shut in stays body:
+    white fur drawn as flat as the background must not become a hole.)"""
     h, w = px.shape[:2]
     gh = int(gw * h / w)
     ys = (np.arange(gh) + 0.5) * h / gh
@@ -46,6 +49,14 @@ def silhouette(px, gw):
         far = (np.abs(px[..., :3] - bg_col).max(axis=2) >= 0.10).astype(np.int32)
         r0, c0 = (np.arange(gh) * h / gh).astype(int), (np.arange(gw) * w / gw).astype(int)
         near = np.add.reduceat(np.add.reduceat(far, r0, axis=0), c0, axis=1) == 0
+        if ground:  # [avl-art] the shadow: in the lowest 20 % of the figure, cells of light grey (no ink, no colour) and background
+            rows = np.nonzero(far.any(axis=1))[0]
+            rgb = px[..., :3]
+            grey = (far > 0) & (rgb.max(axis=2) - rgb.min(axis=2) < 0.10) & (rgb.max(axis=2) > 0.55)
+            solid = np.add.reduceat(np.add.reduceat((far > 0) & ~grey, r0, axis=0), c0, axis=1)
+            cell_px = np.add.reduceat(np.add.reduceat(np.ones((h, w), np.int32), r0, axis=0), c0, axis=1)
+            band = (r0 >= rows[-1] - 0.20 * (rows[-1] - rows[0]))[:, None]
+            near = near | (band & (solid <= 0.03 * cell_px))
         seen = np.zeros((gh, gw), bool)
         stack = [(y, x) for y in range(gh) for x in (0, gw - 1) if near[y, x]] + [(y, x) for x in range(gw) for y in (0, gh - 1) if near[y, x]]
         while stack:
@@ -57,6 +68,13 @@ def silhouette(px, gw):
                 if 0 <= a < gh and 0 <= b < gw and not seen[a, b]:
                     stack.append((a, b))
         fg = ~seen
+        if ground:  # [avl-art] a gap shut in low down (between two legs, a leg and the tail) of the background's OWN white is a hole
+            pure = np.add.reduceat(np.add.reduceat((np.abs(px[..., :3] - bg_col).max(axis=2) >= 0.03).astype(np.int32), r0, axis=0),
+                                   c0, axis=1) == 0  # (white fur is a shade off it: Geet's 0.93 blue, Ruhi's cream chest)
+            low = (r0 >= rows[0] + 0.45 * (rows[-1] - rows[0]))[:, None]
+            lab, sizes = labels(fg & pure & low)
+            for i in np.nonzero(sizes >= 3)[0]:
+                fg[lab == i] = False
     return silhouette_piece(fg)
 
 
@@ -108,14 +126,29 @@ def distance(mask):
     return d
 
 
-def bleed(img, px, mask, rounds=14):
-    """the background colour must never reach the texture: outside the figure, repeat the nearest figure colours"""
+def bleed(img, px, mask, rounds=14, erode=0, erode_rows=None):
+    """the background colour must never reach the texture: outside the figure, repeat the nearest figure colours. [avl-art] erode
+    (pixels) in the grid rows erode_rows: the figure's edge there is dropped first and grown back from inside (an animal's legs:
+    their fronts are painted from the side picture near the drawn outline, and its black ink and grey edge, grown into the gap
+    between two legs, were black, grey and white rings)"""
     h, w = px.shape[:2]
     gh, gw = mask.shape
     # a little inside the silhouette too: its edge pixels are mixed with the background
     m = mask[(np.arange(h) * gh // h)][:, (np.arange(w) * gw // w)].copy()
     white = px[..., :3].min(axis=2) > 0.9
+    # [avl-art] and the background's white inside the outline's grid cells, pixel by pixel from outside (a cell is ~7 pixels: the
+    # white round an animal's leg and between its claws stayed, and the leg's front, painted from that edge, was white streaks)
+    out = ~m
+    for _ in range(max(4, 2 * h // gh)):
+        near = np.roll(out, 1, 0) | np.roll(out, -1, 0) | np.roll(out, 1, 1) | np.roll(out, -1, 1)
+        out = out | (white & near)
+    m &= ~out
     m &= ~white | np.roll(m, 3, 0) & np.roll(m, -3, 0) & np.roll(m, 3, 1) & np.roll(m, -3, 1)
+    if erode:
+        e = m.copy()
+        for _ in range(erode):
+            e &= np.roll(e, 1, 0) & np.roll(e, -1, 0) & np.roll(e, 1, 1) & np.roll(e, -1, 1)
+        m = np.where(erode_rows[(np.arange(h) * gh // h)][:, None], e, m)
     c = px[..., :3].copy()
     c[~m] = 0
     for _ in range(rounds):
@@ -201,11 +234,11 @@ BONES = {"root": None, "hips": "root", "spine": "hips", "chest": "spine", "neck"
          "armR": "hand_R", "armL": "hand_L"}  # (the fists: no skin, at the fingertips; effects and projectiles start at armR)
 
 
-def cutout(path, gw, centre="feet"):
+def cutout(path, gw, centre="feet", ground=False):
     """a picture → {img, px (row 0 = the top), mask (the figure on a grid gw wide), top / bottom rows, mid: the middle column of
-    the feet, or of the torso for a side view}"""
+    the feet, or of the torso for a side view}; [avl-art] ground: an animal (its shadow and the gaps under it are background)"""
     img, px = load_picture(path)
-    mask = silhouette(px, gw)
+    mask = silhouette(px, gw, ground)
     top, bottom, mid = _box(mask)
     if centre != "feet":
         r0, r1 = int(bottom - 0.75 * (bottom - top)), int(bottom - 0.5 * (bottom - top))
@@ -923,10 +956,14 @@ def clip_pose(name, spec, t, robe=False):
     return body_pose(spec if spec in GLB_SECONDS else name, t, "", robe)
 
 
-def paint(ob, pictures, png, tex_px):
+def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
-    pictures: name ("front", "back", "side") → (image, a function: corner points → u, v)"""
+    pictures: name ("front", "back", "side") → (image, a function: corner points → u, v). [avl-art] side_only: these pieces (the
+    mesh's "piece" attribute) take the side picture alone (an animal's legs: in its front and back pictures two legs drawn close
+    are one block with the gap between them, and that white was painted on the legs); inset (metres): where such a leg faces
+    forward or back, the side picture is read that far inside its outline (the side picture has no front of a leg: read on the
+    drawn outline, it was black and white streaks)"""
     import glb_export
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -942,6 +979,13 @@ def paint(ob, pictures, png, tex_px):
                 ws[i] = 0.0
     else:
         ws[:] = 0.0
+    if side_only and "piece" in me.attributes:
+        pc = np.empty(len(v), np.int32)
+        me.attributes["piece"].data.foreach_get("value", pc)
+        leg = np.isin(pc, side_only)
+        wf[leg], wb[leg], ws[leg] = 0.0, 0.0, 1.0
+        v_side = v.copy()
+        v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
     tot = wf + wb + ws + 1e-6
     col = me.color_attributes.new("wts", "FLOAT_COLOR", "POINT")
     col.data.foreach_set("color", np.stack([wf / tot, wb / tot, ws / tot, np.ones(len(v))], axis=1).astype(np.float32).ravel())
@@ -959,7 +1003,8 @@ def paint(ob, pictures, png, tex_px):
     nt.links.new(wts.outputs["Color"], sep.inputs[0])
     total = None
     for ch, (name, (img, fn)) in enumerate(pictures.items()):
-        me.uv_layers.new(name=name).data.foreach_set("uv", fn(v[loops]).astype(np.float32).ravel())
+        pos = v_side if name == "side" and side_only and "piece" in me.attributes else v
+        me.uv_layers.new(name=name).data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
         uvn = nt.nodes.new("ShaderNodeUVMap")
         uvn.uv_map = name
         tex = nt.nodes.new("ShaderNodeTexImage")
@@ -1031,10 +1076,11 @@ def glb_main(job):
     rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
 
-def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris):
+def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0):
     """[U-667] the shared rest of every body made from pictures: the mesh (each vertex's piece), thinned to `tris`, painted from the
     pictures into one atlas, an armature (bones: name → parent; J: name → (head, tail)), skin weights (weigh(vertices, pieces) → bone →
-    weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles"""
+    weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles; side_only, inset:
+    paint()"""
     from mathutils import Matrix, Vector
     import glb_export
     sc = bpy.context.scene
@@ -1055,7 +1101,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     ob = glb_export.thinned(ob, tris)  # (thinned where the surface is flat: the outline and the folds keep their detail)
     for p in ob.data.polygons:
         p.use_smooth = True
-    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048))
+    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset)
 
     arm_data = bpy.data.armatures.new("rig")
     arm = bpy.data.objects.new("rig", arm_data)
@@ -1145,13 +1191,26 @@ QUAD_BONES = {"root": None, "hips": "root", "spine": "hips", "chest": "spine", "
 LEG_PIECES = {1: ("front", "R"), 2: ("front", "L"), 3: ("hind", "R"), 4: ("hind", "L")}
 
 
+def _rows_split(cells):
+    """[avl-art] two legs drawn touching (one piece of leg as wide as two): each row split at its middle → the front and the back one"""
+    split = np.zeros_like(cells)
+    for r in np.nonzero(cells.any(axis=1))[0]:
+        cs = np.nonzero(cells[r])[0]
+        split[r, :int(np.ceil((cs[0] + cs[-1] + 1) / 2))] = True
+    return [cells & split, cells & ~split]
+
+
 def quad_legs(S, prof, H):
     """the side figure's legs: cells under the belly (the lowest row where the middle of the body is one run again), each group that
-    stands on the ground; the ones before the middle are the front legs (the animal faces left). → piece per cell (0 body, 1 front,
-    3 hind legs, −1 a crumb), the belly's height. [avl-art] Each leg is a piece of its own found strictly under the belly (the band
-    over it joined all legs and a tail curled down to the ground into one slab, set left and right: Geet and Ruhi stood on eight
-    legs); two legs of a group seen: 1 / 3 the right one, 2 / 4 the left one, one (a pair drawn overlapping): 1 / 3 on both sides; a
-    piece behind the body's rump (a tail) stays with the body; each leg goes up into the body by the band (0.03 H)"""
+    stands on the ground. → piece per cell (0 body, 1 / 2 front, 3 / 4 hind legs, −1 a crumb), the belly's height. [avl-art] Each
+    leg is a piece of its own found strictly under the belly (the band over it joined all legs and a tail curled down to the ground
+    into one slab, set left and right: Geet and Ruhi stood on eight legs); a piece of leg 1.6 times as wide as the narrowest is two
+    legs drawn touching, split row by row (Ruhi's two front legs were one thick leg); front and hind by their order along the
+    body: of four the two foremost, of fewer they part at the widest gap (by the body's middle a far hind leg stepping forward was
+    a front leg); two legs of a pair: 1 / 3 the right one, 2 / 4 the left one, one (a pair drawn
+    overlapping): 1 / 3 on both sides; a piece behind the body's rump (a tail) stays with the body; above the shin a leg widens by a
+    cell a row and by its own width at most (a tail hanging beside a hind leg stays with the body); each leg goes up into the body by
+    the band (0.03 H)"""
     m, bottom, cx = S["mask"], S["bottom"], S["mid"]
     z = prof["z"]
     cols = np.nonzero(m.any(axis=0))[0]
@@ -1171,20 +1230,44 @@ def quad_legs(S, prof, H):
     runs = list(zip(edges[::2], edges[1::2] - 1))
     x0, x1 = next(((a, b) for a, b in runs if a <= cx <= b), max(runs, key=lambda ab: ab[1] - ab[0]))
     shin = 0.45 * belly  # (drawn legs touch higher up; the lower legs part)
+    x0 = int(x0 - 0.15 * (x1 - x0))  # [avl-art] (a front leg may step out before the chest: the monkey-cat's had no leg)
     lab, sizes = labels(m & (z[:, None] < shin))
-    legs = []
+    found = []
     for i in range(1, len(sizes)):
         cells = lab == i
         rows, cs = np.nonzero(cells)
         # on the ground (a far paw is drawn a little higher) and under the body: a leg; behind the rump: a tail curled down
         if sizes[i] >= 6 and z[rows.max()] <= 0.15 * H and x0 <= cs.mean() <= x1:
-            legs.append((sizes[i], cs.mean(), cells))
-    for k, group in ((1, [g for g in legs if g[1] < (x0 + x1) / 2]), (3, [g for g in legs if g[1] >= (x0 + x1) / 2])):
-        two = sorted(sorted(group, key=lambda g: -g[0])[:2], key=lambda g: g[1])  # (the two biggest, front to back: right, left)
-        for _size, mx, cells in group:  # (a smaller one joins the nearer)
+            rs = cells[np.unique(rows)]
+            two = float(np.mean(np.sum(rs[:, 1:] & ~rs[:, :-1], axis=1) + rs[:, 0] >= 2))  # (rows where it is two runs)
+            found.append((cells, float(np.median(rs.sum(axis=1))), two))
+    narrow = min((w for _c, w, _t in found), default=0.0)
+    legs = [(int(p.sum()), float(np.nonzero(p)[1].mean()), p) for cells, w, two in found  # [avl-art] or two runs in a quarter of its
+            for p in (_rows_split(cells) if (w >= 1.6 * narrow or two >= 0.25) and len(found) < 4 else [cells])]  # rows (crossing)
+    big = sorted(sorted(legs, key=lambda g: -g[0])[:4], key=lambda g: g[1])  # (the four biggest, front to back)
+    if len(big) == 4:  # front and hind by their order along the body
+        cut = 2
+    else:
+        cut = 1 + int(np.argmax(np.diff([g[1] for g in big]))) if len(big) > 1 else int(bool(big) and big[0][1] < (x0 + x1) / 2)
+    for k, group in ((1, big[:cut]), (3, big[cut:])):
+        two = sorted(sorted(group, key=lambda g: -g[0])[:2], key=lambda g: g[1])  # (front to back: right, left)
+        for _n2, mx, cells in group:  # (a third one joins the nearer)
             piece[cells] = k + min(range(len(two)), key=lambda j: abs(two[j][1] - mx))
-    # up to the belly: a cell takes the leg under it, else (under the body) the nearest leg cell of its run; then up into the body
-    # by the band (0.03 H) only straight over a leg
+    for _n2, mx, cells in legs:  # (a smaller one joins the nearest leg)
+        if big and not any(cells is g[2] for g in big):
+            piece[cells] = piece[min(big, key=lambda g: abs(g[1] - mx))[2]].max()
+    # each leg's columns at the top of its lower part: above the shin it may widen by its own width to each side
+    span = {}
+    for k in range(1, 5):
+        r, c = np.nonzero((piece == k) & (z[:, None] < shin) & (z[:, None] >= shin - 0.04 * H))
+        if c.size:
+            span[k] = (2 * c.min() - c.max() - 1, 2 * c.max() - c.min() + 1)
+    lo = np.array([span.get(k, (0, 0))[0] for k in range(5)])
+    hi = np.array([span.get(k, (0, -1))[1] for k in range(5)])
+    # up to the belly: a cell takes the leg under it, else (under the body) the leg cell beside it in its run; then up into the
+    # body by the band (0.03 H) only straight over a leg
+    cs = np.arange(m.shape[1])
+    under = (cs >= x0) & (cs <= x1)
     for r in range(len(z) - 2, -1, -1):
         if z[r] >= belly + 0.03 * H:
             break
@@ -1192,13 +1275,10 @@ def quad_legs(S, prof, H):
             continue
         row = np.where(m[r] & (piece[r] == 0) & (piece[r + 1] > 0), piece[r + 1], piece[r])
         if z[r] < belly:
-            edges = np.flatnonzero(np.diff(np.concatenate(([0], m[r].astype(int), [0]))))
-            for a, b in zip(edges[::2], edges[1::2]):
-                seg, have = row[a:b], np.flatnonzero(row[a:b] > 0)
-                if have.size:
-                    near = seg[have[np.abs(np.arange(b - a)[:, None] - have[None, :]).argmin(axis=1)]]
-                    under = (np.arange(a, b) >= x0) & (np.arange(a, b) <= x1)
-                    row[a:b] = np.where((seg == 0) & under, near, seg)
+            left, right = np.concatenate(([0], row[:-1])), np.concatenate((row[1:], [0]))
+            grow = np.where(left > 0, left, right).astype(int)
+            ok = (grow > 0) & (cs >= lo[grow]) & (cs <= hi[grow])
+            row = np.where(m[r] & (row == 0) & ok & under, grow, row)
         piece[r] = row
     return piece, belly
 
@@ -1206,9 +1286,9 @@ def quad_legs(S, prof, H):
 def quad_main(job):
     """[U-667] an animal: job picture = its SIDE picture (facing left), front / back = its front and back pictures"""
     H, gw = job["height"], job.get("grid", 160)
-    S = cutout(job["picture"], gw)
-    F = cutout(job["front"], gw)
-    B = cutout(job["back"], gw) if os.path.exists(job.get("back", "")) else None
+    S = cutout(job["picture"], gw, ground=True)
+    F = cutout(job["front"], gw, ground=True)
+    B = cutout(job["back"], gw, ground=True) if os.path.exists(job.get("back", "")) else None
     # the width row by row from the front picture: mirrored, its right is the side picture's near side (the animal's left, +x)
     prof = profile(S, H, {**F, "mask": F["mask"][:, ::-1].copy(), "mid": F["mask"].shape[1] - F["mid"]})
     piece, belly = quad_legs(S, prof, H)
@@ -1243,9 +1323,10 @@ def quad_main(job):
     v = np.concatenate(verts)
     v = np.stack([-v[:, 1], v[:, 0], v[:, 2]], axis=1)  # (side-picture space → the model: the front −y, the left +x)
     tag = np.concatenate(tags)
-    for pic in (S, F, B):
+    for pic in (F, B):
         if pic:
             bleed(pic["img"], pic["px"], pic["mask"])
+    bleed(S["img"], S["px"], S["mask"], erode=6, erode_rows=z_rows < belly + 0.03 * H)  # [avl-art] (the legs: bleed())
     pictures = {"front": (F["img"], _proj(F, 0, 1, H)), "back": (B["img"], _proj(B, 0, -1, H)) if B else (F["img"], _proj(F, 0, 1, H)),
                 "side": (S["img"], _proj(S, 1, 1, H))}
     # the skeleton along the body (the middle height of the body at a place along it)
@@ -1295,7 +1376,8 @@ def quad_main(job):
         W["spine"] = trunk - W["chest"] - W["hips"]
         return {k_: np.clip(w, 0, 1) for k_, w in W.items()}
     clips = {anim: (secs, lambda t, a=anim: quad_pose(a, t)) for anim, secs in QUAD_SECONDS.items()}
-    rigged_glb(job, v, faces, tag, pictures, QUAD_BONES, J, weigh, clips, QUAD_TRIS, QUAD_LOD)
+    rigged_glb(job, v, faces, tag, pictures, QUAD_BONES, J, weigh, clips, QUAD_TRIS, QUAD_LOD, side_only=(1, 2, 3, 4),
+               inset=2.0 * scale)
 
 
 def quad_pose(anim, t):
