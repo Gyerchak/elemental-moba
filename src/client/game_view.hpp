@@ -430,6 +430,23 @@ private:
     [[nodiscard]] bool world3d_ready();             // the renderer is up (made the first time it is asked)
     void draw_world3d(NetClient& net, double now_s, gfx::Ui& ui);
     SDL_Texture* layer_target(SDL_Texture*& t, int& tw, int& th, int w, int h);  // a clear target texture of this size
+    // [U-747] hover info (tooltips) over everything: while a TipLayer lives, drawing goes into tip_rt_, shown at the very end of the frame
+    // (flush_tips). The kill feed, the kill banners, the announcements and the panels drawn after a tooltip used to hide it.
+    SDL_Texture* tip_rt_ = nullptr;
+    int tip_w_ = 0, tip_h_ = 0;
+    bool tip_used_ = false;  // something went into it this frame (the first tooltip clears it)
+    class TipLayer {
+    public:
+        explicit TipLayer(GameView& g);
+        ~TipLayer() { SDL_SetRenderTarget(g_.r_, old_); }
+        TipLayer(const TipLayer&) = delete;
+        TipLayer& operator=(const TipLayer&) = delete;
+
+    private:
+        GameView& g_;
+        SDL_Texture* old_;
+    };
+    void flush_tips();
     // the models: an id → the renderer's model, read from the packs' models3d/<id>.glb the first time (-1: none there); what has no
     // model yet stands as a placeholder made in code (never a picture)
     enum class Ph : int { Body, Tower, Box, Crystal, Lump, Grass, Count };

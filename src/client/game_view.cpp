@@ -93,6 +93,7 @@ GameView::~GameView() {
     SDL_DestroyTexture(map_tex_);
     SDL_DestroyTexture(fog_tex_);
     SDL_DestroyTexture(layer_rt_), SDL_DestroyTexture(top_rt_);  // [U-667]
+    SDL_DestroyTexture(tip_rt_);  // [U-747]
 }
 
 // [U-669] a cell of the minimap's ground: its colour mixed with the mean colour of the texture the 3D ground draws it with (render3d
@@ -1005,6 +1006,7 @@ float GameView::preload(NetClient& net, double now_s) {
 // ------------------------------------------------------------------ frame
 void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     ui_ = &ui;
+    tip_used_ = false;  // [U-747] (a frame that ended early never showed its tooltips: they are not this frame's)
     frame_ms_ = (now_s - last_frame_) * 1000;
     last_frame_ = now_s;
     int w = 0, h = 0;
@@ -1385,6 +1387,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
+    flush_tips();  // [U-747] the hover info over everything drawn this frame
     if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
     else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
     cam3d_was_ = cam3d_.on;
@@ -1750,6 +1753,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             cx += cw + 4;
         }
         if (hov) {
+            const TipLayer on_top(*this);  // [U-747] (the kill feed right under it hid it)
             const float tw = text_w(hov->detail) + 12;
             const float tx = std::min(hov_x, W - tw - 4);
             fill_rect(r_, tx, 62, tw, 18, {0, 0, 0, 235});

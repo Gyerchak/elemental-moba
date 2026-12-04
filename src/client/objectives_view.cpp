@@ -141,6 +141,7 @@ int GameView::draw_objective_bar(NetClient& net, const Ui& ui, float x, float y,
 // [U-749] hovering a drake in Tab: what its Dragon Slayer stack gives (with the era's numbers) and what its soul does
 void GameView::draw_drake_tip(const net::NetObjectives& o, int kind, float x, float y) {
     if (kind < 0 || kind >= 6) return;
+    const TipLayer on_top(*this);  // [U-747]
     std::int64_t slayer_set = 0, soul_set = 0;
     if (const auto& eras = epic_eras(); o.era < eras.size())
         for (const EraSet& s : eras[o.era].set) {
