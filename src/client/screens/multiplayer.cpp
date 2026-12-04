@@ -229,6 +229,7 @@ void App::host(bool dedicated) {
         set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), set_.save();
     y += 30;
     toggle(tr("Players' own emotes are passed on (separate from skins)"), own_emotes_);  // [U-414]
+    toggle(tr("Shared development data: players send their makers' files here and download them (lobby only)"), dev_share_);  // [U-735]
     // [U-420] the map (the lobby owner can still change it in the lobby)
     if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Map"), maps()[std::size_t(std::clamp(set_.map, 0, int(maps().size()) - 1))].name), false))
         set_.map = (std::clamp(set_.map, 0, int(maps().size()) - 1) + 1) % int(maps().size()), set_.save();
@@ -274,6 +275,7 @@ void App::host(bool dedicated) {
         c.queue_mode = dedicated && queue_mode_;                    // [U-423]
         c.match_accept = match_accept_, c.pick_timeout_ends = pick_ends_;  // [U-623]
         c.allow_own_emotes = own_emotes_;                          // [U-414]
+        c.dev_share = dev_share_;                                  // [U-735]
         c.bans = bans_;
         c.ranked = ranked_;
         c.matchmaking = ranked_ && matchmaking_;

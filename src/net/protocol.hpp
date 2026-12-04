@@ -106,6 +106,9 @@ enum class Msg : std::uint8_t {
     LoadState,     // server → players: u8 LoadPhase, u16 time since the loading began (0.1 s), u16 min s, u16 max s, u8 n + n × (u32 unit,
                    //   u8 %); LoadPhase::Disbanded: then u8 m + m × str name (who did not load in time)
     PauseState,    // [U-722] server → player: NetPause (its numbers seen by that player), str the name of who paused
+    // [U-735] shared development data (net/dev_share.hpp: u8 DevOp, then what it carries)
+    DevShare,      // client → server: list the collection, upload my makers' files, ask for some
+    DevShareInfo,  // server → client: the collection's list, a file, the result of an op
 };
 enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
 // [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told

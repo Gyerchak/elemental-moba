@@ -92,7 +92,8 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     no_acks_ = SDL_getenv("EM_NO_ACK") != nullptr;
     cnonce_ = random16(), account_key_got.clear(), account_name.clear();  // [U-103]
     friends_online.clear(), friend_requests.clear(), friend_events.clear();  // [U-182] (another server)
-    thread_ = std::jthread([this](std::stop_token st) { net_loop(st); });
+    dev_share = false, dev = {};  // [U-735] (the new server says its own)
+    thread_ =std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
 }
 
@@ -117,6 +118,7 @@ void NetClient::disconnect() {
     inbox_.clear();
     outbox_.clear();
     state = State::Idle;
+    dev.job = DevJob::None, dev_want_.clear(), dev_chunk_.clear(), dev_own_.clear();  // [U-735] a job left unfinished stops here
     if (maps_from_server) {  // [U-518] back to my own maps
         maps_from_server = false;
         load_custom_maps();
@@ -411,6 +413,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             set_match_ruleset(ruleset);               // [U-591] the client hides what is not allowed, as the server does
             own_emotes_allowed = r.get<std::uint8_t>() != 0;  // [U-414]
             use_map(r.get<std::uint8_t>());                   // [U-420]
+            dev_share = r.get<std::uint8_t>() != 0;           // [U-735] (an older server sends none: off)
+            dev_file_max = r.get<std::uint32_t>(), dev_upload_max = r.get<std::uint32_t>();
+            if (r.bad()) dev_share = false;
             if (state != State::Match) state = State::Lobby;
             break;
         case Msg::Reject: {
@@ -951,8 +956,157 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             notice = r.str();
             ++notice_seq;
             break;
+        case Msg::DevShareInfo: {  // [U-735] the collection's list, a file of it, the end of an op (never trusted: names and sizes checked)
+            const DevOp op = r.get<DevOp>();
+            if (op == DevOp::List) {
+                std::vector<DevFile> list(std::min<std::size_t>(r.get<std::uint16_t>(), kDevMaxFiles));
+                for (DevFile& f : list) f.kind = r.get<DevKind>(), f.name = r.str(), f.size = r.get<std::uint32_t>(), f.hash = r.get<std::uint64_t>(), f.sender = r.str();
+                if (r.bad()) break;
+                std::erase_if(list, [](const DevFile& f) { return !dev_name_problem(f.kind, f.name).empty(); });
+                dev.list = std::move(list), dev.listed = true;
+                dev_on_list();
+            } else if (op == DevOp::File) {
+                const DevKind k = r.get<DevKind>();
+                const std::string name = r.str(), sender = r.str(), bytes = r.long_str();
+                const auto asked = std::ranges::find_if(dev_chunk_, [&](const DevFile& f) { return f.kind == k && f.name == name; });
+                if (r.bad() || asked == dev_chunk_.end() || !dev_name_problem(k, name).empty() || bytes.size() > kDevKinds[std::size_t(k)].max_bytes) break;
+                dev_chunk_.erase(asked);
+                const auto own = std::ranges::find_if(dev_own_, [&](const DevFile& f) { return f.kind == k && f.name == name; });
+                std::error_code ec;
+                std::filesystem::path to = dev_new_path(k, name);
+                if (dev.job == DevJob::Missing && (own != dev_own_.end() || std::filesystem::exists(to, ec))) break;  // (never overwritten)
+                if (own != dev_own_.end()) {  // a full sync: mine moves to the backup first, the new one takes its place
+                    if (!dev_to_backup(own->path, dev_backup_)) {
+                        ++dev.failed;
+                        break;
+                    }
+                    ++dev.backed, to = own->path;
+                }
+                if (dev_write(to, bytes)) {
+                    ++dev.files, dev.bytes += bytes.size();
+                    if (k == DevKind::Champion) dev.new_champions.push_back(name);
+                } else {
+                    ++dev.failed;
+                }
+                if (k == DevKind::Map) maps_from_server = true;  // (my maps changed on disk: loaded again when I leave)
+            } else if (op == DevOp::Done) {
+                const DevOp what = r.get<DevOp>();
+                const DevRefuse why = r.get<DevRefuse>();
+                const int done = r.get<std::uint16_t>(), refused = r.get<std::uint16_t>();
+                const std::uint32_t bytes = r.get<std::uint32_t>();
+                if (r.bad() || dev.job == DevJob::None) break;
+                if (why != DevRefuse::Ok) {
+                    dev.refused += refused;
+                    dev_finish(why);
+                } else if (what == DevOp::End) {
+                    dev.files = done, dev.refused += refused, dev.bytes = bytes;
+                    dev_finish(why);
+                } else if (what == DevOp::Get) {
+                    dev.refused += int(dev_chunk_.size());  // (asked for, did not come: gone from the collection meanwhile)
+                    dev_chunk_.clear();
+                    if (done > 0 && !dev_want_.empty()) dev_next_get();
+                    else dev.refused += int(dev_want_.size()), dev_want_.clear(), dev_finish(DevRefuse::Ok);
+                }
+            }
+            break;
+        }
         default: break;
     }
+}
+
+// ---------------------------------------------------------------- [U-735] shared development data: my side of the jobs
+void NetClient::dev_start(DevJob job) {
+    if (dev.job != DevJob::None || !dev_share || state != State::Lobby || lobby_in_match) return;
+    const int seq = dev.seq;
+    std::vector<DevFile> list = std::move(dev.list);
+    dev = {}, dev.seq = seq, dev.list = std::move(list), dev.job = job;
+    dev_want_.clear(), dev_chunk_.clear(), dev_backup_.clear();
+    Writer w;  // every job starts from the collection's list
+    w.put(Msg::DevShare);
+    w.put(DevOp::List);
+    send_raw(w, true);
+}
+
+void NetClient::dev_on_list() {
+    if (dev.job == DevJob::None) return;
+    dev_own_ = dev_own_files();
+    const auto in = [](const std::vector<DevFile>& v, const DevFile& f) {
+        return std::ranges::find_if(v, [&](const DevFile& o) { return o.kind == f.kind && o.name == f.name; });
+    };
+    if (dev.job == DevJob::Send) {  // mine that are new or changed, up to the server's limits
+        std::vector<std::pair<const DevFile*, std::string>> up;
+        std::uint64_t total = 0;
+        for (const DevFile& f : dev_own_) {
+            if (const auto it = in(dev.list, f); it != dev.list.end() && it->hash == f.hash && it->size == f.size) {
+                ++dev.same;
+                continue;
+            }
+            std::ifstream file(f.path, std::ios::binary);
+            std::string bytes((std::istreambuf_iterator<char>(file)), {});
+            if (bytes.size() > std::min(dev_file_max, kDevKinds[std::size_t(f.kind)].max_bytes) || total + bytes.size() > dev_upload_max) {
+                ++dev.refused;
+                continue;
+            }
+            total += bytes.size();
+            up.push_back({&f, std::move(bytes)});
+        }
+        if (up.empty()) return dev_finish(DevRefuse::Ok);
+        Writer b;
+        b.put(Msg::DevShare);
+        b.put(DevOp::Begin);
+        b.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(up.size(), 65'535))), b.put<std::uint32_t>(std::uint32_t(total));
+        send_raw(b, true);
+        for (const auto& [f, bytes] : up) {  // one packet per file (as the server's version download)
+            Writer w;
+            w.put(Msg::DevShare);
+            w.put(DevOp::File);
+            w.put(f->kind), w.str(f->name), w.long_str(bytes);
+            send_raw(w, true);
+        }
+        Writer e;
+        e.put(Msg::DevShare);
+        e.put(DevOp::End);
+        send_raw(e, true);
+        return;
+    }
+    if (dev.job == DevJob::Full) {  // mine that the collection does not have: to the backup now; the changed ones when the new one comes
+        dev_backup_ = dev_backup_dir();
+        for (const DevFile& f : dev_own_)
+            if (in(dev.list, f) == dev.list.end()) {
+                if (dev_to_backup(f.path, dev_backup_)) ++dev.backed;
+                else ++dev.failed;
+            }
+    }
+    for (const DevFile& f : dev.list) {
+        const auto own = in(dev_own_, f);
+        if (own == dev_own_.end()) dev_want_.push_back(f);
+        else if (dev.job == DevJob::Full && (own->hash != f.hash || own->size != f.size)) dev_want_.push_back(f);
+        else ++dev.same;
+    }
+    if (dev_want_.empty()) return dev_finish(DevRefuse::Ok);
+    dev_next_get();
+}
+
+void NetClient::dev_next_get() {  // the next part: files up to one upload's size (at least one)
+    std::uint64_t total = 0;
+    std::size_t n = 0;
+    while (n < dev_want_.size() && n < 65'535 && (n == 0 || total + dev_want_[n].size <= dev_upload_max)) total += dev_want_[n++].size;
+    dev_chunk_.assign(dev_want_.begin(), dev_want_.begin() + std::ptrdiff_t(n));
+    dev_want_.erase(dev_want_.begin(), dev_want_.begin() + std::ptrdiff_t(n));
+    Writer w;
+    w.put(Msg::DevShare);
+    w.put(DevOp::Get);
+    w.put<std::uint16_t>(std::uint16_t(n));
+    for (const DevFile& f : dev_chunk_) w.put(f.kind), w.str(f.name);
+    send_raw(w, true);
+}
+
+void NetClient::dev_finish(DevRefuse why) {
+    // (what came is used when I leave this server: my own champions and maps are loaded again then)
+    dev.why = why, dev.last = dev.job, dev.job = DevJob::None;
+    if (dev.backed > 0) dev.backup = dev_backup_.generic_string();
+    dev_want_.clear(), dev_chunk_.clear(), dev_own_.clear();
+    ++dev.seq;
 }
 
 // ---------------------------------------------------------------- server list ping [U-212]

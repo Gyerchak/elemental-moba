@@ -13,6 +13,7 @@ server.cfg
 resourcepacks/_maker/
 tools.cfg
 replays/
+sync_backup/
 resourcepacks/**/.recast
 __pycache__/
 # [U-667] the Metal shaders are made by the macOS CI (tools/build_shaders.py --msl)

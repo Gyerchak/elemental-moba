@@ -253,6 +253,7 @@ bool Server::start(std::string* error) {
     pack_champions(true);  // [U-719] (the lobby's packs at the start)
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
     if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
+    if (cfg_.dev_share) dev_.open("server_data/shared_dev");  // [U-735]
     ENetAddress addr{};
     addr.host = cfg_.loopback_only ? ENET_HOST_ANY : ENET_HOST_ANY;
     if (cfg_.loopback_only) enet_address_set_host(&addr, "127.0.0.1");

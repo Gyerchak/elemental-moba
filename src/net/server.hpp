@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "game/world.hpp"
+#include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
 
 struct _ENetHost;
@@ -96,6 +97,10 @@ struct ServerConfig {
     bool pauses = true;
     int pause_cooldown_s = 300, pause_team_s = 600;
     bool chat_system = true;  // [U-737] the server's own chat view (em_server, the console) shows the system messages (the game client: hidden by default)
+    // [U-735] sharing development data (off by default): players send their makers' files to the collection (server_data/shared_dev/)
+    // and download them, in the lobby while no match runs. Limits: per file, per upload (one press of Send), the whole collection
+    bool dev_share = false;
+    int dev_share_file_kb = 16'000, dev_share_upload_mb = 64, dev_share_total_mb = 1'024;
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -198,6 +203,11 @@ private:
         bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
         std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
         bool unpause_vote = false;         // [U-722] it asked to unpause this pause
+        struct DevUpload {                 // [U-735] its upload of development files now (Begin … End)
+            bool open = false;
+            std::uint64_t bytes = 0;
+            std::uint16_t stored = 0, refused = 0;
+        } dev_up;
         // a new match (or a new connection): whole snapshots again, and every "sent until" mark from 0 (the match clock
         // starts again: the marks of the last match hid the hits, waves, rewards, notices and lights of the next one)
         void new_match() {
@@ -290,6 +300,10 @@ private:
     std::vector<LogLine> log_;
     [[nodiscard]] bool champion_banned(int champ) const;
     void end_bans();  // [U-636]
+    // [U-735] server_devshare.cpp: the shared development data (the collection; the players' lists, uploads, downloads)
+    DevCollection dev_;
+    void on_dev_share(Player& p, Reader& r);
+    void dev_done(Player& p, DevOp op, DevRefuse why, int done, int refused, std::uint64_t bytes);
     // server_match.cpp
     void start_match();
     void send_match_start(Player& p);

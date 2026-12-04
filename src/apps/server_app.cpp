@@ -274,6 +274,7 @@ void draw_panel(tool::Window& win, Panel& p) {
     toggle(tr("Force server-only textures"), p.cfg.force_server_textures);
     toggle(tr("Own champions: their files are sent to everyone who joins"), p.cfg.allow_custom_champions);
     toggle(tr("Players' own emotes are passed on (separate from skins)"), p.cfg.allow_own_emotes);
+    toggle(tr("Shared development data: players send their makers' files here and download them (lobby only)"), p.cfg.dev_share);  // [U-735]
     toggle(tr("People may join to watch"), p.cfg.allow_spectators);
     toggle(tr("Save a replay of every match (replays folder)"), p.cfg.record_replays);
     text(r, x, y + 6, tr("Allowed systems:"), {200, 200, 210});

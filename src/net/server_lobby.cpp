@@ -68,6 +68,7 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Friend: on_friend(p, r); break;  // [U-182]
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
+        case Msg::DevShare: on_dev_share(p, r); break;  // [U-735]
         case Msg::SnapAck: {  // [U-572]
             const std::uint64_t t = r.get<std::uint64_t>();
             // (0: the client lost its base — whole snapshots again). Only a snapshot sent in this match counts: a late ack of
@@ -394,6 +395,9 @@ void Server::join(int pid, Hello h) {
         w.put<std::uint8_t>(cfg_.ruleset);                  // [U-416]
         w.put<std::uint8_t>(cfg_.allow_own_emotes ? 1 : 0); // [U-414]
         w.put<std::uint8_t>(std::uint8_t(cfg_.map));        // [U-420]
+        // [U-735] (at the end: older clients stop before it) shared development data here, its limits per file and per upload
+        w.put<std::uint8_t>(cfg_.dev_share ? 1 : 0);
+        w.put<std::uint32_t>(std::uint32_t(cfg_.dev_share_file_kb) << 10), w.put<std::uint32_t>(std::uint32_t(cfg_.dev_share_upload_mb) << 20);
         send(to.peer, w, true);
         send_custom_maps(to);      // [U-518]
         send_custom_champions(to);  // [U-277] before any lobby state that names champions
