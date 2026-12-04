@@ -1,0 +1,10 @@
+Title:        Avatar the last air bender Fire Nation Tank
+Author:       vslite (@vslite) - https://sketchfab.com/vslite
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/avatar-the-last-air-bender-fire-nation-tank-6f50131b516444f089673cc14d7672fd
+Sketchfab uid: 6f50131b516444f089673cc14d7672fd
+Used as:      prop_fire_nation_tank
+File:         prop_fire_nation_tank-6f50131b.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+

@@ -17,12 +17,16 @@ Inside Blender (this same file: blender -b -P adopt_fan_model.py -- job.json):
     of its feet at the origin, thinned to GLB_TRIS (QUAD_TRIS for an animal)
  3. its colours → ONE atlas: a file with one picture keeps it and its UVs; else each material's colour (its picture × factor, or a
     flat colour; FIT "paint": material name → colour) is baked into a new atlas
- 4. the skeleton (art_model_blender BONES, QUAD_BONES for an animal, FIT "rig" spirit / vehicle: a body of its own) from the file's own
-    rig when it has one (RIGS: Mixamo, Rigify, Advanced Skeleton, 3ds Max Biped; its skin weights summed onto our bones), else found in
-    the mesh standing in a T- or A-pose (weights: art_model_blender.skin_weights); arms held out wider than ARM_DOWN are turned down to
-    it first (the rest pose our clips are made for)
+ 4. the skeleton (art_model_blender BONES) from the file's own rig when it has one (RIGS: Mixamo, Rigify, Advanced Skeleton; its skin
+    weights summed onto our bones), else found in the mesh standing in a T- or A-pose (weights: art_model_blender.skin_weights); arms
+    held out wider than ARM_DOWN are turned down to it (the rest pose our clips are made for), a robe or a long skirt hangs from the
+    hips (skirt), wide sleeves follow the arms. An animal (model.body = quadruped): QUAD_BONES found from its feet on the ground (six
+    legs: a middle pair), FIT "fly": a flying clip and take-off casts. FIT "rig": "spirit" (a flat spirit: our bones laid on it,
+    leaned back, hovering), "vehicle" (four wheels on our bones, rolling), "ours" (a model of our pipeline: its skeleton and clips
+    kept, only the props added; the first run keeps its first version in the work folder, so a prop is never added twice)
  5. FIT "props" (other fan models: a glider, a sword, a crown) set on a bone, their colours in a strip under the atlas
  6. art_model_blender.rig_export: our clips, the .glb and the far model
+ 7. --pictures (a skin): its icon.png and splash.png rendered from the new model
 """
 import json
 import math
@@ -57,8 +61,19 @@ GLIDER = {"src": "prop_airbender_glider", "axis": "+y", "fold": (0.07, 1.0, 1.0)
 # colour hex; "*" every one), height (metres; else the champion's model.height), rig ("quad", "spirit", "vehicle"; else by the
 # champion's body), props (above), robe (True / False: a robe or a long skirt over the legs; else found in the mesh), arm_down
 # (degrees: the arms' rest; else ARM_DOWN)
+SWORD = {"src": "prop_sokka_meteor_sword", "axis": "-x", "bone": "chest", "at": 1.0, "off": (-0.09, 0.13, 0.03), "dir": (0.45, 0.0, -1.0),
+         "roll": 90.0, "length": 0.92, "grip": 0.13}  # (on his back, the hilt over the right shoulder)
+GOLD = {"*": "d4a937"}
 FIT = {
     "aang": {"props": [GLIDER]},
+    # our own models (rig "ours": their skeleton and clips kept) with a fan-made prop
+    "jinora": {"rig": "ours", "props": [{**GLIDER, "length": 1.5}]},
+    "sokka": {"rig": "ours", "props": [SWORD]},
+    "kyoshi": {"rig": "ours", "props": [{"src": "prop_kyoshi_crown", "axis": "+z", "bone": "head", "at": 0.55, "off": (0.0, -0.035, 0.0),
+                                        "dir": (0.0, 0.0, 1.0), "length": 0.2, "grip": 0.0, "paint": GOLD}]},
+    "roku": {"rig": "ours", "props": [{"src": "prop_roku_crown", "axis": "+z", "keep": (-30, 30, -1e9, 1e9, -1e9, 1e9), "bone": "head",
+                                      "at": 0.92, "off": (0.0, 0.03, -0.03), "dir": (0.0, 0.0, 1.0), "length": 0.13, "grip": 0.0,
+                                      "paint": GOLD}]},
     "appa": {"fly": ["cast_r", "cast_y"]},  # (Yip Yip, Evacuation Flight: he takes off)
     "unavaatu__vaatu": {"rig": "spirit", "height": 2.9, "hover": 0.35, "lean": 30.0, "icon": "body"},
     "mecha_tank__fire_nation_tank": {"rig": "vehicle", "height": 1.45, "icon": "body", "splash": "cast"},
@@ -159,6 +174,10 @@ def main():
                 shutil.copy(pack / "champions" / cid / "base" / pic, pack / "champions" / cid / "skins" / keep_as / pic)
     work = mm.WORK / "fan" / out_id
     work.mkdir(parents=True, exist_ok=True)
+    if fit.get("rig") == "ours":  # (the model as the pipeline made it, kept from the first run: a prop is never added twice)
+        if not (work / "ours.glb").exists():
+            shutil.copy(src, work / "ours.glb")
+        src = work / "ours.glb"
     job = {"src": str(src), "id": out_id, "glb": str(dest), "lod": "" if skin else str(models3d / f"{cid}_lod.glb"), "work": str(work),
            "height": float(fit.get("height", body.get("height", am.HEIGHT))), "child": body.get("child", False),
            "rig": fit.get("rig", "quad" if body.get("quadruped") else "human"), "clips": body.get("clips", {}),
@@ -207,7 +226,7 @@ def load(src, fit, prop=False):
     from mathutils import Vector
     if not prop:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-    before = set(bpy.data.objects)
+    before, acts = set(bpy.data.objects), set(bpy.data.actions)
     ext = src.lower().rsplit(".", 1)[-1]
     if ext in ("glb", "gltf"):
         bpy.ops.import_scene.gltf(filepath=src)
@@ -244,7 +263,7 @@ def load(src, fit, prop=False):
     for o in obs:
         if o not in keep:
             bpy.data.objects.remove(o, do_unlink=True)
-    for act in list(bpy.data.actions):  # (the file's own animations: only our clips go into the game model)
+    for act in [a for a in bpy.data.actions if a not in acts]:  # (the file's own animations: only our clips go into the game model)
         bpy.data.actions.remove(act)
     select(keep, max(keep, key=lambda o: len(o.data.vertices)))
     bpy.ops.object.make_single_user(object=True, obdata=True)
@@ -385,7 +404,7 @@ def atlas(ob, job, gm, paint, px):
         nt.links.new(emit.outputs[0], outn.inputs["Surface"])
     if not mats:
         me.materials.append(bpy.data.materials.new("grey"))
-        return atlas(ob, job, gm, {"*": "b0b0b0"}, px)
+        return atlas(ob, job, gm, {"*": paint.get("*", "b0b0b0")}, px)
     glb_export.bake_emit(ob, px, os.path.join(job["work"], "atlas.png"))
     return ob.data.materials[0].node_tree.nodes["Image Texture"].image
 
@@ -741,7 +760,7 @@ def add_props(ob, W, J, job, img):
     out.pixels.foreach_set(c.ravel())
     out.filepath_raw, out.file_format = os.path.join(job["work"], "atlas.png"), "PNG"
     out.save()
-    me.materials[0].node_tree.nodes["Image Texture"].image = out
+    next(n for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE").image = out
     which = np.empty(len(me.vertices), np.int64)
     me.attributes["prop"].data.foreach_get("value", which)
     me.attributes.remove(me.attributes["prop"])
@@ -998,7 +1017,7 @@ def spirit_clips(job):
             P["dz"] = 0.5 * P.get("dz", 0.0) + 0.012 * math.sin(2 * math.pi * t)
             return P
         return at
-    return {name: (secs, floating(pose)) for name, (secs, pose) in amb.body_clips(job, False).items()}
+    return {name: (secs, floating(pose)) for name, (secs, pose) in body_clips(job, False).items()}
 
 
 def vehicle_rig(ob, H, fit):
@@ -1098,6 +1117,162 @@ def vehicle_clips(job):
     for c in job.get("clips", {}):
         names.setdefault(c, amb.GLB_SECONDS["cast"])
     return {a: (secs, lambda t, a=a: vehicle_pose(a, t)) for a, secs in names.items()}
+
+
+def ours(job):
+    """FIT rig "ours": a model this pipeline made (our skeleton and clips already) gets FIT "props": imported, the props joined on
+    their bones (their colours in a strip under its atlas), exported again with all its clips, and its far model"""
+    import numpy as np
+    import art_model_blender as amb
+    import glb_export
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.context.scene.render.fps = amb.GLB_FPS  # (the clips' keys stay on their frames: no clip gets shorter, a loop stays a loop)
+    bpy.ops.import_scene.gltf(filepath=job["src"])
+    arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+    ob = max((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: (o.parent == arm, len(o.data.vertices)))  # (not a bone shape)
+    if arm.animation_data:
+        arm.animation_data.action = None  # (every clip is on its own track; the rest pose)
+    select([ob])
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    tris = amb.GLB_TRIS - PROP_TRIS * len(job["fit"].get("props", []))
+    ob.data.calc_loop_triangles()
+    if len(ob.data.loop_triangles) > tris:  # (room for the props; its vertex groups are carried)
+        glb_export.thinned(ob, tris)
+        select([ob])
+        if ob.data.has_custom_normals:
+            bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        for poly in ob.data.polygons:
+            poly.use_smooth = True
+    W = weights_of(ob)
+    for g in list(ob.vertex_groups):
+        ob.vertex_groups.remove(g)
+    mw = arm.matrix_world
+    J = {}  # (a .glb keeps no bone tails: a bone runs to its first child; the head to the top of the mesh it moves)
+    for b in arm.data.bones:
+        J[b.name] = (mw @ b.head_local, mw @ (b.children[0].head_local if b.children else b.tail_local))
+    v = verts(ob)
+    if "head" in J and "head" in W and (W["head"] > 0.5).any():
+        J["head"] = (J["head"][0], J["head"][0].copy())
+        J["head"][1].z = float(v[W["head"] > 0.5, 2].max())
+    me = ob.data
+    for extra in list(me.uv_layers)[1:]:
+        me.uv_layers.remove(extra)
+    me.uv_layers[0].name = "atlas"
+    img = next(n for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE").image
+    ob, W, img = add_props(ob, W, J, job, img)
+    total = sum(W.values())
+    for name, w in W.items():
+        w = np.where(total > 0, w / np.maximum(total, 1e-9), 0)
+        vg = ob.vertex_groups.new(name=name)
+        for i in np.nonzero(w > 0.004)[0]:
+            vg.add([int(i)], float(w[i]), "REPLACE")
+    say("OURS", ", ".join(a.name for a in bpy.data.actions))
+    glb_export.export(job["glb"], ob, arm)
+    if job.get("lod"):
+        img.scale(img.size[0] // 2, img.size[1] // 2)
+        glb_export.export(job["lod"], glb_export.thinned(ob, amb.LOD_TRIS), arm)
+
+
+# ---- our clips and the export (step 6)
+def body_clips(job, robe):
+    """every clip of a body as art_model_blender.glb_main makes them: GLB_SECONDS in the casting style job "style", then the
+    champion's own (job "clips": cast_w … cast_y, idle, attack …) → name → (seconds, pose(t))"""
+    import art_model_blender as amb
+    style = job.get("style", "")
+    clips = {anim: (secs, lambda t, a=anim: amb.narrowed(amb.body_pose(a, t, style, robe))) for anim, secs in amb.GLB_SECONDS.items()}
+    for name, spec in job.get("clips", {}).items():
+        secs = amb.POSE_SECONDS.get(spec, amb.GLB_SECONDS.get(name, amb.GLB_SECONDS["cast"]))
+        if name in ("idle", "attack", "attack2", "crit"):
+            secs = amb.GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
+        clips[name] = (secs, lambda t, n=name, sp=spec: amb.narrowed(amb.clip_pose(n, sp, t, robe)))
+    return clips
+
+
+def rig_export(job, ob, bones, J, weigh, clips, lod_tris):
+    """step 6: the finished mesh (one atlas, its "piece" attribute) → the armature (bones: name → parent; J: name → (head, tail)), skin
+    weights (weigh(vertices, pieces) → bone → weight), one action per clip (name → (seconds, pose(t))), the .glb (job "glb") and the far
+    model (job "lod") on `lod_tris` triangles — the second half of art_model_blender.rigged_glb (kept here: that file changes often)"""
+    import numpy as np
+    import art_model_blender as amb
+    from mathutils import Matrix, Vector
+    import glb_export
+    sc = bpy.context.scene
+    H = job["height"]
+    arm_data = bpy.data.armatures.new("rig")
+    arm = bpy.data.objects.new("rig", arm_data)
+    sc.collection.objects.link(arm)
+    glb_export.select([arm])
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name in bones:
+        b = arm_data.edit_bones.new(name)
+        b.head, b.tail = Vector(J[name][0]), Vector(J[name][1])
+        if (b.tail - b.head).length < 0.01:
+            b.tail = b.head + Vector((0, 0, 0.05))
+    for name, parent in bones.items():
+        if parent:
+            arm_data.edit_bones[name].parent = arm_data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    vv = np.array([vt.co[:] for vt in ob.data.vertices])
+    pc = np.empty(len(vv), np.int32)
+    ob.data.attributes["piece"].data.foreach_get("value", pc)
+    ob.data.attributes.remove(ob.data.attributes["piece"])
+    for name, wt in weigh(vv, pc).items():
+        vg = ob.vertex_groups.new(name=name)
+        for i in np.nonzero(wt > 0.004)[0]:
+            vg.add([int(i)], float(wt[i]), "REPLACE")
+    ob.parent = arm
+    ob.modifiers.new("rig", "ARMATURE").object = arm
+
+    arm.animation_data_create()  # every animation one action, keyed every 1 / amb.GLB_FPS s (a loop ends on its first pose)
+    sc.render.fps = amb.GLB_FPS
+    rest = {b.name: b.matrix_local.to_3x3() for b in arm_data.bones}
+    dg = bpy.context.evaluated_depsgraph_get()
+
+    def set_pose(pose, lift):
+        for pb in arm.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+            r = Matrix.Identity(3)
+            for axis, deg in pose.get(pb.name, []):
+                r = r @ Matrix.Rotation(math.radians(deg), 3, axis)
+            B = rest[pb.name]
+            pb.rotation_quaternion = (B.inverted() @ r @ B).to_quaternion()
+            pb.location = (0, 0, 0)
+        arm.pose.bones["root"].location = rest["root"].inverted() @ Vector((0, 0, lift))
+    keyed = {}
+    for anim, (secs, pose_at) in clips.items():  # (every pose measured before the rig has any action or track: nothing but the pose moves it)
+        n = max(2, round(secs * amb.GLB_FPS))
+        poses = [pose_at(f / n) for f in range(n + 1)]
+        lifts = []
+        for pose in poses:
+            lift = pose["dz"] * H
+            if pose["floor"]:  # the lowest corner of the posed body onto the ground
+                set_pose(pose, 0.0)
+                dg.update()
+                low = min(vt.co.z for vt in ob.evaluated_get(dg).to_mesh().vertices)
+                ob.evaluated_get(dg).to_mesh_clear()
+                lift = max(lift, -low) if pose["dz"] < 0 else lift - low
+            lifts.append(lift)
+        keyed[anim] = (poses, lifts)
+        print(f"LIFT {anim} {min(lifts):+.3f} … {max(lifts):+.3f} m", flush=True)
+    for anim, (poses, lifts) in keyed.items():
+        act = bpy.data.actions.new(anim)
+        arm.animation_data.action = act
+        for f, (pose, lift) in enumerate(zip(poses, lifts)):
+            set_pose(pose, lift)
+            for pb in arm.pose.bones:
+                pb.keyframe_insert("rotation_quaternion", frame=f)
+            arm.pose.bones["root"].keyframe_insert("location", frame=f)
+        track = arm.animation_data.nla_tracks.new()  # (stored on its own track, so every action is exported)
+        track.name = anim
+        track.strips.new(anim, 0, act)
+        arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.rotation_quaternion, pb.location = (1, 0, 0, 0), (0, 0, 0)
+    glb_export.export(job["glb"], ob, arm)
+    if job.get("lod"):  # the far model: the same skeleton, skin and animations on fewer triangles, half the texture
+        img = ob.data.materials[0].node_tree.nodes["Image Texture"].image
+        img.scale(img.size[0] // 2, img.size[1] // 2)
+        glb_export.export(job["lod"], glb_export.thinned(ob, lod_tris), arm)
 
 
 # ---- a skin's pictures (--pictures)
@@ -1201,6 +1376,8 @@ def adopt(job):
     open(LOG, "w").close()
     if job.get("child"):
         amb.NECK, amb.TORSO, amb.REACH = amb.CHILD_NECK, amb.CHILD_TORSO, amb.CHILD_REACH
+    if fit.get("rig") == "ours":
+        return ours(job)
     ob, bones, kind = load(job["src"], fit)
     bones = stand(ob, bones, H - (fit.get("hover", 0.3) if job["rig"] == "spirit" else 0.0), fit.get("turn", 0.0),
                   "feet" if job["rig"] == "human" else "box")
@@ -1239,7 +1416,7 @@ def adopt(job):
         if robe:
             W = skirt(ob, W, J, H)
         J = arms_down(ob, W, J, fit.get("arm_down", ARM_DOWN))
-        clips, bone_list = amb.body_clips(job, robe), amb.BONES
+        clips, bone_list = body_clips(job, robe), amb.BONES
     elif job["rig"] == "quad":
         J, W, bone_list, six = quad_rig(ob, H, fit)
         clips = quad_clips(job, six)
@@ -1255,7 +1432,7 @@ def adopt(job):
     ob.data.attributes.new("piece", "INT", "POINT")
     total = sum(W.values())
     W = {b: np.where(total > 0, w / np.maximum(total, 1e-9), 0) for b, w in W.items()}
-    amb.rig_export(job, ob, bone_list, {k: (tuple(a), tuple(b)) for k, (a, b) in J.items()}, lambda vv, pc: W, clips,
+    rig_export(job, ob, bone_list, {k: (tuple(a), tuple(b)) for k, (a, b) in J.items()}, lambda vv, pc: W, clips,
                    amb.QUAD_LOD if job["rig"] == "quad" else amb.LOD_TRIS)
     if job.get("pictures"):
         pictures(job, ob, bpy.data.objects["rig"])

@@ -1022,20 +1022,13 @@ def glb_main(job):
     if side:
         on_side = _proj(side, 1, 1, H)
         pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
-    rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), body_clips(job, robe),
-               GLB_TRIS, LOD_TRIS)
-
-
-def body_clips(job, robe):
-    """[U-667] every clip of a body: GLB_SECONDS in the casting style job "style", [U-719] then the champion's own (job "clips":
-    cast_w … cast_y, idle, attack …) → name → (seconds, pose(t))"""
     clips = {anim: (secs, lambda t, a=anim: narrowed(body_pose(a, t, job.get("style", ""), robe))) for anim, secs in GLB_SECONDS.items()}
-    for name, spec in job.get("clips", {}).items():
+    for name, spec in job.get("clips", {}).items():  # [U-719] the champion's own clips (cast_w … cast_y, idle, attack …)
         secs = POSE_SECONDS.get(spec, GLB_SECONDS.get(name, GLB_SECONDS["cast"]))
         if name in ("idle", "attack", "attack2", "crit"):
             secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
         clips[name] = (secs, lambda t, n=name, sp=spec: narrowed(clip_pose(n, sp, t, robe)))
-    return clips
+    rigged_glb(job, v, faces, piece, pictures, BONES, J, lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H), clips, GLB_TRIS, LOD_TRIS)
 
 
 def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris):
@@ -1047,6 +1040,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     glb_export.gpu(sc)  # [U-667]
+    H = job["height"]
     me = bpy.data.meshes.new("body")
     me.from_pydata(v.tolist(), [], faces)
     me.validate()
@@ -1063,17 +1057,6 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
         p.use_smooth = True
     paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048))
 
-    rig_export(job, ob, bones, J, weigh, clips, lod_tris)
-
-
-def rig_export(job, ob, bones, J, weigh, clips, lod_tris):
-    """[fanmodels] a finished mesh (one atlas, its "piece" attribute) → the armature (bones: name → parent; J: name → (head, tail)),
-    skin weights (weigh(vertices, pieces) → bone → weight), one action per clip (name → (seconds, pose(t))), the .glb (job "glb") and
-    the far model (job "lod") on `lod_tris` triangles. Also the end of tools/art/adopt_fan_model.py (a fan-made model on our skeleton)."""
-    from mathutils import Matrix, Vector
-    import glb_export
-    sc = bpy.context.scene
-    H = job["height"]
     arm_data = bpy.data.armatures.new("rig")
     arm = bpy.data.objects.new("rig", arm_data)
     sc.collection.objects.link(arm)
