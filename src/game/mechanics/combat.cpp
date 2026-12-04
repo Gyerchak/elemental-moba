@@ -16,6 +16,7 @@ void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp); [sec-modes] the mode's healing rules
     const std::int32_t before = u.hp;
     u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, mode_heal(from, u, lol_given_heal(from, u, hundredths)))));
+    if (u.hp > before) u.last_heal_ms = now_ms;  // [U-740]
     mode_healed(u, from, u.hp - before);
     if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
 }
@@ -35,7 +36,7 @@ bool World::blocks_effect(const Unit& dst, Block what, bool by_enemy, StatusKind
 }
 
 void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
-                     std::int32_t value, SubElement sub, int rule) {
+                     std::int32_t value, SubElement sub, StackRule rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
     if (dst.is_structure()) return;
     if (dst.spirit_body && src_id != dst.id) {  // [avl-b2] [U-719] E1 a left body: an enemy's crowd control wakes its spirit and holds it
@@ -64,7 +65,8 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     // [U-190] swimming: freezing / slowing CC lasts 50 % longer
     if (dst.st.has(StatusKind::Swimming) && (k == StatusKind::Frozen || k == StatusKind::Slow || is_cold_slow(k) || k == StatusKind::IceRoot)) ms = ms * 3 / 2;
     if (k == StatusKind::Leash && !dst.st.has(StatusKind::Leash)) dst.leash_x = dst.ux(), dst.leash_y = dst.uy();  // [sec-dota] where the leash holds it
-    dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule);  // [U-127][U-524]
+    if (!dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule)) return;  // [U-127] ([U-739] a "never" rule: it did not land)
+    if (is_cc(k) && src_id != dst.id) dst.last_cc_ms = now_ms;  // [U-740] (each tick it stays on: movement.cpp)
     if (is_cc(k) && squad_cleanse(dst, src_id, k)) return;  // [avl-b4] [U-719] an ally's passive (proc 8) cleansed it at once (legends.cpp)
     bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
@@ -190,7 +192,7 @@ void World::step_tethers() {
             pull_toward(*d, t.ax, t.ay, t.pull, 0, t.def ? t.def->grapple_speed : 1'600, t.src);  // [U-600]
             if (Unit* s = find(t.src); s && t.dmg > 0) deal_damage(s, *d, t.dmg, t.sub, t.physical, false);
             if (t.def && t.def->cc2 != StatusKind::Count && d->alive)
-                if (const Unit* s = find(t.src)) apply_cc(s->stats, t.src, *d, t.def->cc2, t.def->cc2_ms, 0, t.def->sub);
+                if (const Unit* s = find(t.src)) apply_cc(s->stats, t.src, *d, t.def->cc2, t.def->cc2_ms, 0, t.def->sub, status_rule(*t.def));
         }
         return true;
     });
@@ -424,6 +426,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
     dst.last_hurt_ms = now_ms;
+    if (const Element el = base_element(sub); el != Element::None) dst.elem_hit_ms[std::size_t(el)] = now_ms;  // [U-740]
     if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
@@ -667,6 +670,7 @@ void World::update_attack_wall(Unit& u) {
 // One autoattack leaves now: damage, then melee hit at once or a projectile [U-41][U-55][U-56][U-186].
 void World::fire_auto(Unit& u, Unit& target) {
     Unit* t = &target;
+    u.last_auto_ms = now_ms;       // [U-740]
     reveal(u, kStealthKeepAutos);  // [U-478] attacking ends invisibility ([sec-vision] unless the stealth keeps through autoattacks)
     attack_reveal(u, target);      // [sec-vision] [U-688] League: from fog / a bush the attacker is seen 2 s
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
@@ -788,14 +792,14 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (p->proc_shield > 0) u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield, 30'000)), u.id);  // [U-484]
     if (p->empower_hits) empower_autos(u, *p);  // [avl-b5] [U-719] its proc empowers my next autoattacks (Bumi II's charge after a dash)
     if (p->self_cc != StatusKind::Count && p->self_cc_ms > 0)  // [avl-b4] [U-719] its own status on me at every proc (a spell shield every 10 s)
-        u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id);
+        u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id, status_rule(*p));  // ([U-739])
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
         for (const SkillDef::StatChange& c : p->stat_changes) {
-            if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+            if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(*p));
             // [avl-b5] [U-719] its "hit" stat changes land on the enemy the proc hit (Huan sees the weak points)
             if (c.key != StatKey::Count && c.how == 0 && target && target->alive && target->team != u.team)
-                add_timed_stat(*target, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+                add_timed_stat(*target, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(*p));
         }
 }
 

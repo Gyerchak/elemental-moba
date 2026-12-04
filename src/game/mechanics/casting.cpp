@@ -423,9 +423,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
-        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub, status_rule(d, d.self_cc));  // ([U-242])
+        apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub, status_rule(d));  // ([U-242][U-739])
     for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
-        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(d));
     // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes
     // ([U-622] e.g. to the nearest enemy with my mark), more copies. Skill / Kind first: they decide what the rest acts on.
     roll_pick_ = dota_roll_row(d);  // [U-614] Dota-like random effects: the one "random" row of this cast (dota.cpp)
@@ -683,7 +683,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     legends_cast(u, d, px, py, dur_ms);  // [avl-b2] [U-719] E1 projection, E2 giving bending back, E7 giant form (legends.cpp)
     if (kind == SkillKind::Dash || kind == SkillKind::Blink) passive_proc(u, nullptr, 9);  // [avl-b5] [U-719] a passive on my dash
-    const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id); };  // the speed of hastes, flights, forms
+    const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id, status_rule(d)); };  // the speed of hastes, flights, forms ([U-739])
     switch (kind) {
         case SkillKind::Bolt:
         case SkillKind::Wave: {
@@ -886,15 +886,15 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Shield: {
             const std::int32_t sh = lol_given_shield(&u, std::int32_t(r.damage * 100));  // [U-484]
             auto give = [&](Unit& o) {
-                if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id);  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally)
+                if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id, status_rule(d));  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally; [U-739])
                 if (d.bailout_ms > 0 && allows(Mech::Bailout)) o.bailout_until = now_ms + std::max(dur_ms, 500);  // [U-614] saved from death
                 if (d.gold_give && &o != &u) give_gold(u, o, d);  // [U-614]
                 o.shield_sub = std::uint8_t(d.sub);  // shown on the HP bar [U-155]
                 if (d.cc != StatusKind::Count && cc_group(d.cc) == 0)  // [U-614] a buff in the cc slot goes with the shield
-                    apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub);
+                    apply_cc(u.stats, u.id, o, d.cc, cc_ms, status_value(d.cc, cc_val, d.cc_groups), d.sub, status_rule(d));
                 if (&o != &u)  // [avl-b5] [U-719] an ally shield's "hit" stat changes go to the allies it shields (Hakoda's charge)
                     for (const SkillDef::StatChange& c : d.stat_changes)
-                        if (c.key != StatKey::Count && c.how == 0) add_timed_stat(o, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+                        if (c.key != StatKey::Count && c.how == 0) add_timed_stat(o, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(d));
                 u.stat_shielding += sh / 100;
             };
             if (!d.ally) give(u);
@@ -986,7 +986,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         case SkillKind::Bloodbend: {  // [U-78] targeted, full moon only
             Unit* t = find(target);
-            if (t && t->alive && t->team != u.team) apply_cc(u.stats, u.id, *t, StatusKind::Bloodbound, cc_ms, d.puppet);  // ([avl-b2] E3 a puppet)
+            if (t && t->alive && t->team != u.team) apply_cc(u.stats, u.id, *t, StatusKind::Bloodbound, cc_ms, d.puppet, d.sub, status_rule(d));  // ([avl-b2] E3 a puppet)
             break;
         }
         case SkillKind::Boulder: {  // [U-27] cast 1 = raise, cast 2 = push
@@ -1087,7 +1087,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 for (Unit& o : units)
                     if (o.alive && o.team != u.team && !o.is_structure() && (!d.hits || (d.hits & cat_bit(o.category()))) &&
                         dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r.radius * r.radius)
-                        apply_cc(u.stats, u.id, o, d.cc, cc_ms, cc_val);
+                        apply_cc(u.stats, u.id, o, d.cc, cc_ms, cc_val, d.sub, status_rule(d));
             break;
         case SkillKind::MoveWater: {  // [U-398] the water is MOVED: taken from the source, laid down at the target
             const std::int32_t rad = std::int32_t(std::max<std::int64_t>(48, r.radius));

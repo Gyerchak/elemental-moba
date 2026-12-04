@@ -9,6 +9,7 @@
 
 #include "core/elements.hpp"
 #include "core/stats.hpp"
+#include "core/stat_rules.hpp"  // [U-739]
 
 namespace em {
 
@@ -234,7 +235,21 @@ struct ItemDef {
     std::int16_t bolt_pct = 0, bolt_range = 0;
     // ---- [U-699] a League mode's own item (the old 3v3 mode's): sold only where the mode lists it (shop.extra, match/modes.hpp)
     bool mode_only = false;
+    // ---- [stacking] [U-739] the stacking rule (core/stat_rules.hpp) of what it puts on units: its use (shields, hastes, slows, stat
+    // changes), its low-health shield, its auras, its cuts. Item keys same_source, other_source, max_stacks, source_is (Item: one
+    // source = this item, whoever carries it; two of it on one champion are the same source either way), values
+    StackRule stack{};
+    // ---- [U-740] its stats count only while its carrier has not been quiet_event (game/content.hpp Quiet: combat, damaged …) for
+    // quiet_ms (0 = always): out-of-combat boots. Item key quiet = <event> [ms]
+    std::uint8_t quiet_event = 0;
+    std::int32_t quiet_ms = 0;
 };
+// [U-739] the stacking rule of what this item puts on a unit, with its number (for "one source = the item")
+[[nodiscard]] constexpr StackRule item_rule(const ItemDef& d) {
+    StackRule r = d.stack;
+    r.tag = stack_tag(d.name);
+    return r;
+}
 
 inline constexpr std::array kBuiltinItems = {
     // [X-84] basics

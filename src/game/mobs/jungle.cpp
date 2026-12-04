@@ -74,6 +74,7 @@ void World::apply_unit_tweak(Unit& u) {
     if (t->post_mit_dealt) u.stats.post_mit_dealt = t->post_mit_dealt * 100;  // [U-764] (% → 100 = 1 %)
     if (t->post_mit_taken) u.stats.post_mit_taken = t->post_mit_taken * 100;
     if (t->post_mit_block) u.stats.post_mit_block = t->post_mit_block * 100;  // (points → hundredths)
+    u.st.set_own(t->stack);  // [U-739] how effects stack on it
     u.stats.resource = ResourceKind::None;  // (its skills cost nothing)
     static constexpr Slot kSlots[] = {Slot::W, Slot::E, Slot::R};
     for (std::size_t i = 0; i < t->skills.size(); ++i)

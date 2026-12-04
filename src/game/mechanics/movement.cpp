@@ -501,6 +501,19 @@ void World::step_units() {
         if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
             if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
+        for (int i = 0; i < u.st.size(); ++i)  // [U-740] crowd control from another unit is on (not been cc'd for a time)
+            if (is_cc(u.st[i].kind) && u.st[i].source != u.id) {
+                u.last_cc_ms = now_ms;
+                break;
+            }
+        if (u.kind == UnitKind::Champion) {  // [U-740] items whose stats count only while quiet: they come and go
+            std::uint16_t q = 0;
+            for (std::size_t sl = 0; sl < u.items.size(); ++sl)
+                if (const std::int16_t it = u.items[sl]; it >= 0)
+                    if (const ItemDef& d = kItems[std::size_t(it)]; d.quiet_ms > 0 && quiet_for(u, Quiet(d.quiet_event), d.quiet_ms, now_ms))
+                        q |= std::uint16_t(1u << sl);
+            if (q != u.quiet_items) u.quiet_items = q, recompute_stats(u);
+        }
         if (u.tmp_size_until && u.tmp_size_until <= now_ms) {
             u.tmp_size_until = 0;
             recompute_stats(u);
@@ -921,40 +934,51 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
 
 // [U-614] a stat change for a time. The same source, stat and sign again: one more stack (up to max_stacks) and the time
 // starts again. Champions: recompute_stats takes them in the stat order; other units get the amount added now.
+// [U-739] the stacking rule (the same stat change of the same source / of another): the usual (table kStackStat / kStackAura) is
+// "add" for both — the same source one more stack, another source its own change. A stronger one under refresh / extend / strongest
+// replaces the change; refresh / extend keep the stronger one and renew its time
 void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
-                           std::uint8_t stack, std::uint8_t reapply) {
+                           StackRule rule, int kind) {
     if (key == StatKey::Count || value == 0 || ms <= 0 || !u.alive || u.is_structure()) return;
-    // [fin-bending] [U-242] a skill's own rule meets the same stat change of ANY source: the first stays (2), the newest replaces (3),
-    // the strongest (5) / one value only (6), values multiply / diminish (2 … 4: one change of the combined value), every
-    // application stacks whatever its source (reapply 5)
+    const StackRule r = stack_over(rule, stack_over(u.st.own(), stack_of(kind)));
+    if (r.by == kStackByThing) source = 0x8000'0000u | r.tag;  // one source = the skill / item, whoever put it
+    if (r.max) max_stacks = r.max;
     const auto same = [&](const Unit::TimedStat& t) { return t.key == key && t.pct == pct && (t.value < 0) == (value < 0); };
     const auto drop = [&](auto at) {
         if (u.kind != UnitKind::Champion) add_stat(u.stats, at->key, -at->applied);
         return u.tstats.erase(at);
     };
-    if (stack || reapply)
-        if (auto any = std::ranges::find_if(u.tstats, same); any != u.tstats.end()) {
-            if (reapply == 2) return;
-            const bool stronger = std::abs(value) > std::abs(any->value);
-            if (reapply == 3 || (stack == 5 && stronger)) {
-                drop(any);
-            } else if (stack == 5 || stack == 6) {
-                any->until = now_ms + ms;
-                return;
-            } else if (stack >= 2 && stack <= 4) {
-                const std::int64_t one = pct ? 10'000 : 100;
-                const std::int64_t sign = value < 0 ? -1 : 1;  // (a debuff: its size combines, the sign stays: −50 % and −50 % diminishing = −75 %)
-                const auto combined = std::int32_t(sign * combine_values(stack, std::abs(std::int64_t(any->value) * any->stacks), std::abs(value), one));
-                drop(any);
-                max_stacks = 1, value = combined;
-            } else if (reapply == 5) {
-                source = any->source;  // every application stacks onto the one change, whoever put it
-            }
-        }
     auto it = std::ranges::find_if(u.tstats, [&](const Unit::TimedStat& t) { return t.source == source && same(t); });
+    std::int64_t until = now_ms + ms;
+    if (const auto at = it != u.tstats.end() ? it : std::ranges::find_if(u.tstats, same); at != u.tstats.end()) {
+        const bool own = at == it;
+        const Stack how = own ? r.same : r.other;
+        const bool stronger = std::abs(value) > std::abs(at->value);
+        if (how == Stack::Never || how == Stack::First) return;
+        if (how == Stack::Add && r.combine != Combine::Add && r.combine != Combine::Usual) {
+            // [U-242] the values multiply / diminish: one change of the combined value (a debuff: its size combines, the sign stays:
+            // −50 % and −50 % diminishing = −75 %)
+            const std::int64_t one = pct ? 10'000 : 100, sign = value < 0 ? -1 : 1;
+            value = std::int32_t(sign * combine_values(r.combine, std::abs(std::int64_t(at->value) * at->stacks), std::abs(value), one));
+            drop(at);
+            max_stacks = 1, it = u.tstats.end();
+        } else if (how == Stack::Newest) {  // every change it meets goes (all of mine, or all of the others')
+            for (auto i = u.tstats.begin(); i != u.tstats.end();) i = same(*i) && (i->source == source) == own ? drop(i) : std::next(i);
+            it = u.tstats.end();
+        } else if (how != Stack::Add) {  // refresh / extend / strongest
+            if (how == Stack::Extend) until = std::max(at->until, now_ms) + ms;
+            if (!stronger) {  // the stronger one stays (strongest: only an equal one renews its time)
+                if (how != Stack::Strongest) at->until = until;
+                else if (std::abs(value) == std::abs(at->value)) at->until = std::max(at->until, until);
+                return;
+            }
+            drop(at);
+            it = u.tstats.end();
+        }
+    }
     const bool more = it == u.tstats.end() || it->stacks < std::max<std::uint8_t>(1, max_stacks);
     if (it == u.tstats.end()) it = u.tstats.insert(u.tstats.end(), {key, value, pct, 0, 0, source, 0});
-    it->until = now_ms + ms;
+    it->until = until;
     if (!more) return;
     ++it->stacks;
     if (u.kind == UnitKind::Champion) {

@@ -279,6 +279,15 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
 
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y, std::uint32_t target) {
     if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
+    struct Used {  // [U-740] the item was used (its cooldown, charges or the item itself changed): last_item_ms
+        Unit& u;
+        std::size_t s;
+        std::int64_t now, cd = u.item_cd_ms[s];
+        std::int32_t item = u.items[s], charges = u.item_charges[s];
+        ~Used() {
+            if (u.item_cd_ms[s] != cd || u.items[s] != item || u.item_charges[s] != charges) u.last_item_ms = now;
+        }
+    } used{u, std::size_t(slot), now_ms};
     // [U-508] the rider cannot act, a stunned / hexed champion cannot drink or throw anything (only the cast path checked this)
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
@@ -506,15 +515,15 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
                 if (d.use_ms > 0) o.pot_res_left += d.use_mana, o.pot_res_until = now_ms + d.use_ms;
                 else o.res = std::min(o.res_max, o.res + d.use_mana);
             }
-            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id);
-            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id);
+            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id, item_rule(d));  // ([U-739])
+            if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id, item_rule(d));
             if (d.use_cleanse) dota_dispel(o, true, true);
             for (const ItemDef::More& m : d.use_stats)  // (the same drink again renews it, it does not stack)
-                add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id);
+                add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id, item_rule(d));
         } else if (d.use_radius > 0 && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2) {  // the enemies around
             if (const std::int64_t pts = d.use_damage / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.use_dmg_atk / 10'000; pts > 0)
                 deal_damage(&u, o, std::int32_t(pts), SubElement::Physical, true, false);
-            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow);
+            if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow, SubElement::Physical, item_rule(d));
         }
     }
     dmg_tag_ = keep;

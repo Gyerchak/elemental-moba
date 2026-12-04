@@ -27,5 +27,10 @@ inline constexpr std::string_view kChampionDirs[] = {"custom_champions", "custom
 void reload_saved_skills();  // read the skill files again (the champion maker saved one)
 // [avl-b5] [U-719] the champion of a condition `ally <name>` that is not built in (value −1 − i: found by this name in the match); "" = none
 [[nodiscard]] std::string_view late_ally_name(std::int32_t value);
+// [U-739] a status by its .champ name (Stun, Slow, ChiBlock …; −1 = none), and a stacking table's effect by its name: a status, then
+// stat / area / aura (kStackKindExtra)
+[[nodiscard]] int status_by_name(std::string_view name);
+[[nodiscard]] int stack_kind_by_name(std::string_view name);
+[[nodiscard]] std::string_view stack_kind_name(int kind);
 
 }  // namespace em

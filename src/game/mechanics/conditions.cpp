@@ -24,9 +24,39 @@ std::int32_t hp_pct(const Unit& u) { return std::int32_t(std::int64_t(std::max(0
 bool about_me(CondIf c) {
     return c == CondIf::Ally || c == CondIf::AllyElement || c == CondIf::AllyRole || c == CondIf::Sky || c == CondIf::Level || c == CondIf::MyHpBelow ||
            c == CondIf::MeOnGround || c == CondIf::Random || c == CondIf::Takedown || c == CondIf::Kill || c == CondIf::MyForm ||
-           c == CondIf::Fighting;  // ([avl-b6] fighting)
+           c == CondIf::Fighting || c == CondIf::MeNotBeen;  // ([avl-b6] fighting; [U-740])
 }
 }  // namespace
+
+bool quiet_for(const Unit& u, Quiet e, std::int64_t ms, std::int64_t now_ms) {  // [U-740]
+    const std::int64_t at = last_event_ms(u, e);
+    return at <= -100'000 || now_ms - at > ms;
+}
+
+std::int64_t last_event_ms(const Unit& u, Quiet e) {  // [U-740] (−100 000 or less: never)
+    switch (e) {
+        case Quiet::Combat: return std::max(u.last_hurt_ms, u.last_victim_ms);
+        case Quiet::Damaged: return u.last_hurt_ms;
+        case Quiet::Attacking: return u.last_victim_ms;
+        case Quiet::Autoattacking: return u.last_auto_ms;
+        case Quiet::Cc: return u.last_cc_ms;
+        case Quiet::Casting: {
+            std::int64_t at = -100'000;
+            for (const AbilityRt& a : u.ab)
+                if (a.last_cast_ms >= 0) at = std::max(at, a.last_cast_ms);  // (−1: never cast)
+            return at;
+        }
+        case Quiet::Moving: return u.last_move_ms;
+        case Quiet::UsingItem: return u.last_item_ms;
+        case Quiet::Healed: return u.last_heal_ms;
+        case Quiet::HitByWater: return u.elem_hit_ms[std::size_t(Element::Water)];
+        case Quiet::HitByEarth: return u.elem_hit_ms[std::size_t(Element::Earth)];
+        case Quiet::HitByFire: return u.elem_hit_ms[std::size_t(Element::Fire)];
+        case Quiet::HitByAir: return u.elem_hit_ms[std::size_t(Element::Air)];
+        case Quiet::Count: break;
+    }
+    return -100'000;
+}
 
 bool World::sky_is(int what) const {
     switch (SkyIs(what)) {
@@ -137,6 +167,8 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
         case CondIf::MyForm: return me.transform_until > now_ms || me.magic_until > now_ms || me.avatar_until > now_ms;  // [avl-b5] [U-719]
         case CondIf::Fighting:  // [avl-b6] [U-719] hurt, or hurting something, lately
             return now_ms - std::max(me.last_hurt_ms, me.last_victim_ms) <= (c.value > 0 ? c.value : 5'000);
+        case CondIf::NotBeen: return t && quiet_for(*t, quiet_event(c.value), quiet_ms(c.value), now_ms);  // [U-740]
+        case CondIf::MeNotBeen: return quiet_for(me, quiet_event(c.value), quiet_ms(c.value), now_ms);
         case CondIf::Count: break;
     }
     return false;

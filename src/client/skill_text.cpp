@@ -55,6 +55,15 @@ const char* kind_name(SkillKind k) {
 }
 }  // namespace
 
+std::string not_been_text(Quiet e, std::int64_t ms, bool target) {  // [U-740]
+    static constexpr const char* kDone[] = {"fought", "taken damage", "damaged an enemy", "autoattacked", "been crowd-controlled", "cast a skill",
+                                            "walked", "used an item", "been healed", "been hit by water", "been hit by earth", "been hit by fire",
+                                            "been hit by air"};
+    static_assert(std::size(kDone) == std::size_t(Quiet::Count));
+    return trf(target ? "the target has not {} for {} s" : "you have not {} for {} s", tr(kDone[std::min<std::size_t>(std::size_t(e), std::size(kDone) - 1)]),
+               double(ms) / 1'000);
+}
+
 // [U-602] one condition row in words: "If the target faces you: Stun instead"
 std::string cond_line(const SkillDef::Cond& c) {
     static constexpr const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
@@ -115,6 +124,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::MySummon: when = tr("it is a summon of yours"); break;
         case CondIf::MyForm: when = tr("your own form is on (a transformation, a magic stance, the Avatar State)"); break;  // [avl-b5] [U-719]
         case CondIf::Fighting: when = trf("you fought in the last {} s", (v > 0 ? v : 5'000) / 1'000); break;  // [avl-b6] [U-719]
+        case CondIf::NotBeen: case CondIf::MeNotBeen: when = not_been_text(quiet_event(v), quiet_ms(v), CondIf(c.what) == CondIf::NotBeen); break;  // [U-740]
         default: return {};
     }
     const int a = c.amount;
@@ -146,6 +156,20 @@ std::string scale_line(const SkillDef& d) {  // [U-607]
                                            "per 0.1 s it waited", "per pickup of yours taken"};  // ([fin-kits] the last two)
     static_assert(std::size(kPer) == std::size(kScaleNames));
     return trf("{:+g}% damage {} (at most {}%)", d.scale_pm / 10.0, tr(kPer[d.scale_by]), d.scale_max);
+}
+
+std::string stack_line(const StackRule& own, int kind) {  // [U-739]
+    const StackRule r = stack_over(own, stack_of(std::clamp(kind, 0, kStackKinds - 1)));
+    std::string out = trf("Stacking: same source {}, other sources {}", tr(kStackWords[std::size_t(r.same)]), tr(kStackWords[std::size_t(r.other)]));
+    if ((r.same == Stack::Add || r.other == Stack::Add) && r.max) out += trf(" (at most {} stacks)", r.max);
+    if (r.by == kStackByThing) out += tr(", one source = the skill or item");
+    return out;
+}
+std::string stack_line(const SkillDef& d) {  // [U-739] its main effect: its crowd control, else its own status, its stat changes, its area
+    const bool stats = std::ranges::any_of(d.stat_changes, [](const SkillDef::StatChange& c) { return c.key != StatKey::Count; });
+    const int kind = d.cc != StatusKind::Count ? int(d.cc) : d.self_cc != StatusKind::Count ? int(d.self_cc) : stats ? kStackStat
+                   : d.kind == SkillKind::Field ? kStackArea : -1;
+    return kind < 0 ? std::string() : stack_line(d.stack, kind);
 }
 
 std::string scaling_text(const SkillDef& d) {  // [U-626]

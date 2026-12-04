@@ -303,8 +303,7 @@ struct SkillDef {
     std::array<std::int8_t, 48> poly{};  // Geo::Custom: forward, side pairs in % of radius (at most 24 corners; [U-536] they can be drawn with the mouse)
     std::uint8_t npoly = 0;
     std::uint16_t needs = 0;       // kNeed… bits
-    // ---- [U-524]
-    std::uint8_t cc_rule = 0;      // the same CC again: 0 keeps the longer time, 1 adds the times, 2 starts the time again
+    // ---- [U-524] ([U-739] the same CC again: the stacking rule `stack`, at the end)
     std::int16_t sleep_delay_ms = 0, drowsy_slow = 40;  // Sleep: first drowsy this long (slowed by this %), then asleep
     std::uint8_t grapple = 0;      // a Bolt that catches the first wall or unit: 1 pulls me to it, 2 pulls it to me (units), 3 both meet
     std::int16_t grapple_speed = 1'600;  // ([U-600] also the speed of chains' and skills' pulls)
@@ -669,12 +668,7 @@ struct SkillDef {
                                      // of the skill's radius at the point for dur_ms (it blocks sight; the skill's hits: a weak blind)
     std::int16_t bend_strength = 0;  // [U-314] the heaviest wall it can bend (push), 100 = weight 1.00 = a standard wall; 0 = 100.
                                      // × the caster's elemental strength for the skills it covers (World::bend_power)
-    // [U-242] how its NON-crowd-control effects (its status when it is no crowd control: shields, hastes, burns, bleeding, healing
-    // cuts, damage reduction …; on the target, on me, on catching its thing; and its stat changes) meet the same effect already on
-    // the unit — core/stat_rules.hpp, 0 = the effect's usual rule:
-    std::uint8_t fx_stack = 0;    // the values: 1 + StackRule (1 add up, 2 multiply, 3 multiply %, 4 diminishing, 5 the strongest, 6 no stacking)
-    std::uint8_t fx_reapply = 0;  // the time and sources: 1 + ReapplyRule (1 refresh, 2 the first stays, 3 the newest replaces, 4 per source, 5 always a new stack)
-    std::uint8_t fx_source = 0;   // one source is: 0 the unit that put it, 1 the skill (the same skill cast by anyone counts as one source)
+    // ([U-242] how its effects meet the same effect already on the unit: [U-739] `stack`, at the end)
     // ---- [fin-world] [U-686] drawn moving skills (control 1, a Bolt / Wave: effects.cpp). draw_speed 0 = steered (it turns toward the
     // cursor at steer_turn); 1 = drawn at a fixed speed: while the key is held its head follows the path the mouse draws, always at the
     // skill's own speed; 2 = drawn at a changeable speed: it follows the mouse as fast as the mouse moves, at most draw_cap units a second
@@ -837,6 +831,11 @@ struct SkillDef {
     std::uint8_t part_key = 0, part_from = 0;
     std::int32_t part_at_ms = 0;
     std::uint8_t popup = 0;  // the floating numbers of its damage (kPopupNames): 0 as usual, 1 small, 2 big, 3 quiet, 4 none
+    // ---- [stacking] [U-739] ONE stacking rule (core/stat_rules.hpp) for everything this skill puts on a unit: its crowd control and
+    // other statuses (on the target, on me, on allies, on catching its thing), its stat changes, its overlapping areas (a Field of it
+    // again), its aura. .champ: same_source, other_source, max_stacks, source_is, values. Usual parts: the unit's, the version's table,
+    // the game's table (core/status.hpp usual_stack). Replaces cc_rule [U-524] and fx_stack / fx_reapply / fx_source [U-242].
+    StackRule stack{};
 };
 inline constexpr std::string_view kPopupNames[] = {"Usual", "Small", "Big", "Quiet", "None"};  // [U-734] SkillDef popup
 // [U-763] the bits of SkillDef::stage_vis_set, one per look key (vis.colour, vis.fill … vis.mode)
@@ -879,15 +878,13 @@ inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattack
 }
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
-[[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) {
-    std::uint32_t h = 2166136261u;
-    for (const char c : d.name) h = (h ^ std::uint8_t(c)) * 16777619u;
-    return std::uint16_t(h ^ h >> 16);
-}
-// [fin-bending] [U-242] the `rule` for World::apply_cc of this skill's status k: the CC rule (cc_rule) or its own effect rule
-[[nodiscard]] constexpr int status_rule(const SkillDef& d, StatusKind k) {
-    if (is_cc(k)) return d.cc_rule;
-    return d.fx_stack || d.fx_reapply ? pack_fx_rule(d.fx_stack, d.fx_reapply, d.fx_source == 1, skill_tag(d)) : 0;
+[[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) { return stack_tag(d.name); }  // ([U-739] core/stat_rules.hpp)
+// [U-739] the stacking rule of what this skill puts on a unit (World::apply_cc, StatusSet::add, add_timed_stat): its own, with its
+// number for "one source = the skill"
+[[nodiscard]] constexpr StackRule status_rule(const SkillDef& d) {
+    StackRule r = d.stack;
+    r.tag = skill_tag(d);
+    return r;
 }
 // [U-588] the effects of a skill hit a chance (SkillDef::Chance::on) or an evasion can take away
 inline constexpr std::uint8_t kFxDamage = 1, kFxCc = 2, kFxMove = 4, kFxStats = 8, kFxMark = 16, kFxDispel = 32, kFxAll = 63;
@@ -935,8 +932,31 @@ enum class CondIf : std::uint8_t {
     MyForm,       // [avl-b5] [U-719] my own form is on: a Transform, a Magic Stance, the Avatar State ({not my_form : refuse} = only in it)
     Fighting,     // [avl-b6] [U-719] I hurt or was hurt by an enemy (or hit an enemy champion) in the last `value` ms (0 = 5 s)
                   // ({fighting : refuse} on a passive = only out of combat)
+    NotBeen,      // [U-740] the target has not been <event> (Quiet) for a time: value = event + 64 × ms (ms 0 = 5 s)
+    MeNotBeen,    // [U-740] I have not been <event> for a time ({me_not_been damaged 4000 : damage 20})
     Count
 };
+// [U-740] the events of "not been … for a time" (CondIf NotBeen / MeNotBeen; Unit's last time of each: last_event_ms in world.hpp)
+enum class Quiet : std::uint8_t {
+    Combat,         // hurt something or was hurt (as `fighting`)
+    Damaged,        // took damage (any source; a hit a shield ate too)
+    Attacking,      // damaged an enemy (skills and autoattacks)
+    Autoattacking,  // made an autoattack
+    Cc,             // carried crowd control from another unit
+    Casting,        // cast a skill
+    Moving,         // walked
+    UsingItem,      // used an item's active
+    Healed,         // was healed (health went up; not regeneration)
+    HitByWater, HitByEarth, HitByFire, HitByAir,  // took damage of that element (its sub-elements too)
+    Count
+};
+inline constexpr std::string_view kQuietNames[] = {"combat", "damaged", "attacking", "autoattacking", "cc", "casting", "moving", "using_item",
+                                                   "healed", "hit_by_water", "hit_by_earth", "hit_by_fire", "hit_by_air"};
+static_assert(std::size(kQuietNames) == std::size_t(Quiet::Count) && std::size_t(Quiet::Count) <= 64);
+inline constexpr std::int32_t kQuietMs = 5'000;  // [U-740] the time when a row gives none
+[[nodiscard]] constexpr std::int32_t quiet_value(Quiet e, std::int32_t ms) { return std::int32_t(e) + 64 * ms; }
+[[nodiscard]] constexpr Quiet quiet_event(std::int32_t value) { return (value & 63) < int(Quiet::Count) ? Quiet(value & 63) : Quiet::Combat; }
+[[nodiscard]] constexpr std::int32_t quiet_ms(std::int32_t value) { return value >> 6 > 0 ? value >> 6 : kQuietMs; }
 // [U-602] what a passing row does. Hit: on each unit hit. Cast: when it is cast. Flight: once, when the moving skill passes.
 enum class CondDo : std::uint8_t {
     None,
@@ -981,7 +1001,8 @@ inline constexpr std::string_view kCondNames[] = {"none", "status", "mark", "hit
                                                   "ranged", "ally", "ally_element", "ally_role", "sky", "level", "target_level", "hp_below",
                                                   "hp_above", "my_hp_below", "isolated", "grouped", "farther", "on_ground", "me_on_ground",
                                                   "over_ground", "in_field", "alone", "random", "takedown", "kill", "ally_unit",
-                                                  "vital", "my_summon", "my_form", "fighting"};  // ([fin-kits] vital, my_summon; [avl-b5] my_form; [avl-b6] fighting)
+                                                  "vital", "my_summon", "my_form", "fighting",  // ([fin-kits] vital, my_summon; [avl-b5] my_form; [avl-b6] fighting)
+                                                  "not_been", "me_not_been"};                    // ([U-740])
 inline constexpr std::string_view kCondDoNames[] = {"none", "damage", "cc", "cc_time", "knock", "cd_reset", "kind", "skill", "dash_to",
                                                     "recast", "refuse", "copies", "speed", "size", "throw"};  // ([fin-kits] throw)
 inline constexpr std::string_view kScaleNames[] = {"none", "moon", "sun", "hits", "level", "marks", "missing_hp", "my_missing_hp",

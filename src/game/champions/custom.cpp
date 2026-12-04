@@ -161,6 +161,19 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
         case CondIf::Fighting:  // [avl-b6] [U-719] fighting [ms] (none: 5 s)
             if (!val.empty() && !number(val, c.value)) return std::format("'{}' is not a number", val);
             break;
+        case CondIf::NotBeen: case CondIf::MeNotBeen: {  // [U-740] not_been <event> [ms] (none: 5 s)
+            std::istringstream ws(val);
+            std::string ev, ms_text;
+            ws >> ev >> ms_text;
+            const int e = enum_of(kQuietNames, ev);
+            if (e < 0) return std::format("{}: '{}' is not one of: combat damaged attacking autoattacking cc casting moving using_item healed "
+                                          "hit_by_water hit_by_earth hit_by_fire hit_by_air", word, ev);
+            std::int32_t ms = 0;
+            if (!number(ms_text, ms) || ms < 0 || ms > 600'000) return std::format("{}: '{}' is not a time in ms (0 … 600 000)", word, ms_text);
+            if (ws >> ms_text) return std::format("{}: write <event> [ms]", word);
+            c.value = quiet_value(Quiet(e), ms);
+            break;
+        }
         default:
             if (!number(val, c.value)) return std::format("'{}' is not a number", val);
             break;
@@ -1754,7 +1767,17 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             }
             else if (f == "needs_range") ok = num(sk.needs_range, 32, 3'000);
             else if (f == "light_ms") ok = num(sk.light_ms, 0, 60'000);
-            else if (f == "cc_rule") ok = num(sk.cc_rule, 0, 2);          // [U-524]
+            else if (const int st = read_stack_key(sk.stack, f, v)) {  // [U-739] same_source other_source max_stacks source_is values
+                if (st == 2)
+                    return std::format("line {}: {} = {}", n, k, f == "max_stacks" ? "0 … 99" : f == "source_is" ? "Usual / Unit / Skill"
+                                                                : f == "values" ? "Usual / Add / Multiply / MultiplyPct / Diminishing"
+                                                                                : "Usual / Refresh / Extend / Add / Strongest / Newest / First / Never");
+            }
+            else if (f == "cc_rule") {  // [U-524] (the older key: 1 adds the times = Extend, 2 starts the time again = Refresh)
+                std::uint8_t c = 0;
+                ok = num(c, 0, 2);
+                if (ok && c) sk.stack.same = sk.stack.other = c == 1 ? Stack::Extend : Stack::Refresh;
+            }
             else if (f == "sleep_delay_ms") ok = num(sk.sleep_delay_ms, 0, 8'000);
             else if (f == "drowsy_slow") ok = num(sk.drowsy_slow, 0, 95);
             else if (f == "grapple") ok = num(sk.grapple, 0, 3);
@@ -2094,9 +2117,25 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "pickup_max") ok = num(sk.pickup_max, 0, 20);
             else if (f == "bend_strength") ok = num(sk.bend_strength, 0, 2'000);  // [fin-bending] [U-314]
             else if (f == "snow_bend") ok = num(sk.snow_bend, 0, 1);            // [fin-bending] [U-247]
-            else if (f == "fx_stack") ok = num(sk.fx_stack, 0, 6);              // [fin-bending] [U-242]
-            else if (f == "fx_reapply") ok = num(sk.fx_reapply, 0, 5);
-            else if (f == "fx_source") ok = num(sk.fx_source, 0, 1);
+            else if (f == "fx_stack" || f == "fx_reapply" || f == "fx_source") {  // [fin-bending] [U-242] the older keys, as [U-739]'s rule
+                std::uint8_t o = 0;
+                ok = num(o, 0, f == "fx_source" ? 1 : f == "fx_stack" ? 6 : 5);
+                StackRule& r = sk.stack;
+                const auto both = [&](Stack h) { r.same = r.other = h; };
+                if (!ok || o == 0) {
+                } else if (f == "fx_source") {
+                    r.by = kStackByThing;
+                } else if (f == "fx_stack") {  // 1 add up, 2 multiply, 3 multiply %, 4 diminishing, 5 the strongest, 6 no stacking
+                    if (o <= 4) both(Stack::Add), r.combine = Combine(o);
+                    else both(o == 5 ? Stack::Strongest : Stack::First);
+                } else if (o == 4) {  // per source: the same source refreshes, every other source its own
+                    if (r.same != Stack::Add) r.same = Stack::Refresh;
+                    r.other = Stack::Add;
+                } else if (o != 1 || r.same != Stack::Add) {  // 1 refresh, 2 the first stays, 3 the newest replaces, 5 always a new stack
+                    constexpr Stack kAs[] = {Stack::Usual, Stack::Refresh, Stack::First, Stack::Newest, Stack::Add, Stack::Add};
+                    both(kAs[o]);
+                }
+            }
             else if (f == "base_dirs") {
                 ok = num(sk.base_dirs, 0, 8);
                 if (ok && sk.base_dirs != 0 && sk.base_dirs != 4 && sk.base_dirs != 8) return std::format("line {}: base_dirs = 0, 4 or 8", n);
@@ -2486,6 +2525,9 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         case CondIf::Ally: val = c.value < 0 ? std::string(late_ally_name(c.value))  // ([avl-b5] by its name)
                                  : std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
+        case CondIf::NotBeen: case CondIf::MeNotBeen:  // [U-740] <event> [ms]
+            val = std::string(kQuietNames[std::size_t(quiet_event(c.value))]) + (c.value >> 6 ? " " + std::to_string(c.value >> 6) : "");
+            break;
         default: val = c.value ? std::to_string(c.value) : ""; break;
     }
     std::string amt;
@@ -2502,6 +2544,20 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
         default: amt = std::to_string(c.amount); break;
     }
     return std::format("{}{}{}{} : {}{}{}", c.negate ? "not " : "", kCondNames[c.what], val.empty() ? "" : " ", val, kCondDoNames[c.then], amt.empty() ? "" : " ", amt);
+}
+
+int status_by_name(std::string_view name) {  // [U-739]
+    const int i = status_index(name);
+    return i >= 0 && i < int(StatusKind::Count) ? i : -1;
+}
+int stack_kind_by_name(std::string_view name) {
+    for (int i = 0; i < int(std::size(kStackKindExtra)); ++i)
+        if (name == kStackKindExtra[i]) return kStackStat + i;
+    return status_by_name(name);
+}
+std::string_view stack_kind_name(int kind) {
+    if (kind >= kStackStat && kind < kStackKinds) return kStackKindExtra[kind - kStackStat];
+    return kind >= 0 && kind < int(StatusKind::Count) ? kStatuses[std::size_t(kind)] : std::string_view{};
 }
 
 std::string_view late_ally_name(std::int32_t value) {  // [avl-b5] [U-719]

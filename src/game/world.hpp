@@ -837,6 +837,14 @@ struct Unit {
     std::int64_t run_from = 0;         // momentum (SkillDef momentum_ms): I run on in one direction since then (0: I stand) …
     std::int32_t run_x = 0, run_y = 0, run_dx = 0, run_dy = 0;  // … where I was last tick and the way I went (sub-units)
     bool run_full = false;             // … at full speed (its proc came)
+    // ---- [U-740] the last time of events "not been … for a time" asks for (the others: last_hurt_ms, last_victim_ms, last_move_ms,
+    // the skills' last_cast_ms; last_event_ms below)
+    std::int64_t last_cc_ms = -100'000;    // I carried crowd control from another unit (each tick it is on)
+    std::int64_t last_auto_ms = -100'000;  // I made an autoattack
+    std::int64_t last_item_ms = -100'000;  // I used an item's active
+    std::int64_t last_heal_ms = -100'000;  // my health went up by a heal
+    std::array<std::int64_t, 4> elem_hit_ms{-100'000, -100'000, -100'000, -100'000};  // damage of each element hit me (Element order)
+    std::uint16_t quiet_items = 0;         // the item slots whose quiet (ItemDef quiet_ms) holds now: a change recomputes my stats
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
@@ -846,6 +854,10 @@ struct Unit {
     }
     [[nodiscard]] bool flying() const { return st.has(StatusKind::Flying); }
 };
+// [U-740] the last time this event happened to / by this unit (conditions.cpp) …
+[[nodiscard]] std::int64_t last_event_ms(const Unit& u, Quiet e);
+// … and: it has not happened for more than ms (or never)
+[[nodiscard]] bool quiet_for(const Unit& u, Quiet e, std::int64_t ms, std::int64_t now_ms);
 
 enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
                                    Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
@@ -1339,9 +1351,9 @@ public:
     // [U-764] the post-mitigation damage modifiers (Stats post_mit_*) on what is left of a hit (hundredths); dot: damage over time (no block)
     [[nodiscard]] std::int64_t post_mitigation(const Unit* src, const Unit& dst, std::int64_t hund, bool dot) const;
     // [U-614] a stat change for a time on u (stacks up to max_stacks, each new one refreshes the time)
-    // ([fin-bending] [U-242] stack / reapply: a skill's own rule, SkillDef fx_stack / fx_reapply; 0 = per source, up to max_stacks, refreshed)
+    // ([U-739] rule: the skill's / item's stacking rule; its Usual parts: u's own, then the table of `kind`: kStackStat, kStackAura)
     void add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, std::int32_t ms, std::uint8_t max_stacks, std::uint32_t source,
-                        std::uint8_t stack = 0, std::uint8_t reapply = 0);
+                        StackRule rule = {}, int kind = kStackStat);
     void step_timed_stats(Unit& u);
     [[nodiscard]] bool zone_protects(const Unit* src, const Unit& dst) const;  // [U-614] Field zones (SkillDef zone)
     void grow_bushes(std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t ms);  // [U-614] units
@@ -1596,7 +1608,7 @@ public:
     }
     void heal(Unit& u, std::int32_t hundredths, const Unit* from = nullptr);  // [U-484] from = who gives it
     void apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
-                  std::int32_t value, SubElement sub = SubElement::Physical, int rule = 0);
+                  std::int32_t value, SubElement sub = SubElement::Physical, StackRule rule = {});  // ([U-739] its stacking rule)
     bool knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int32_t dist_units, std::uint32_t src_id = 0);  // [U-614] true: a wall stopped it
     static constexpr std::int32_t kKnockSpeed = 1'200;  // [U-368] units / s: a displacement holds the unit dist / speed
     static constexpr std::uint8_t kCcDisplaced = 254;   // [U-368] TakenHit::cc marker for a displacement
@@ -1956,6 +1968,8 @@ public:
     std::vector<std::int64_t> erupt_next_;  // when each volcano (and its mirror) erupts next
     std::int64_t erupt_every_ms_ = 0;       // (the map's rule; 0 = no eruptions)
     void effect_hits(Effect& e);
+    // [U-739] another area (Field) of the same skill also on o: by the skill's stacking rule (table kStackArea) only one of them hits
+    [[nodiscard]] bool area_hits(const Effect& e, const Unit& o) const;
     [[nodiscard]] bool stops_at(const Effect& e, const Unit& o) const;  // [U-312] a bolt / boulder that hit o ends there
     // ---- [U-658] lava hurts everyone it touches: its caster and allies too (the rule value lava_friendly_pct)
     [[nodiscard]] std::int32_t own_lava_pct(std::uint32_t maker) const;    // the % (hundredths) for the maker's own team

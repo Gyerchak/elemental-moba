@@ -34,7 +34,7 @@ void World::pick_up(Effect& e, Unit& by) {
     if (by.team == e.team) lol_picked(e, by);  // [U-614] League: healing, a picked-up skill ([avl-b4] [U-719] an ally it lets take it, too)
     if (by.id != e.owner) return;  // [U-614] caught by me: its buff, and I hold it again (empowered autoattacks)
     if (e.def->drop_buff != StatusKind::Count && e.def->drop_buff_ms > 0)
-        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub, status_rule(*e.def, e.def->drop_buff));  // ([U-242])
+        apply_cc(by.stats, by.id, by, e.def->drop_buff, e.def->drop_buff_ms, e.def->drop_buff_val, e.def->sub, status_rule(*e.def));  // ([U-242][U-739])
     if (e.def->empower_hits > 0) empower_autos(by, *e.def);
 }
 
@@ -127,7 +127,28 @@ bool World::give_ally_cc(const Effect& e, Unit& a) {
     if (const Mech m = status_mech(d->ally_cc); m != Mech::Count && !allows(m)) return false;  // (as apply_cc: [U-591])
     const Unit* by = find(e.owner);
     const std::int32_t val = d->ally_cc == StatusKind::Shield ? lol_given_shield(by, d->ally_cc_val * 100) : lol_buff(by, d->ally_cc_val);
-    a.st.add(d->ally_cc, now_ms + d->ally_cc_ms, status_value(d->ally_cc, val, d->cc_groups), e.owner);
+    a.st.add(d->ally_cc, now_ms + d->ally_cc_ms, status_value(d->ally_cc, val, d->cc_groups), e.owner, status_rule(*d));  // ([U-739])
+    return true;
+}
+
+// [U-739] two areas (Fields) of the same skill on one unit: "add" (the usual, table kStackArea) — each hits at its own ticks; any other
+// rule — only one of them hits it: "newest wins" the newest, "strongest wins" the one dealing the most (equal: the oldest), the others the
+// oldest (the first). The same source = the same owner (or, by the skill, any owner); other sources = another owner's area of the skill
+bool World::area_hits(const Effect& e, const Unit& o) const {
+    const StackRule r = stack_over(status_rule(*e.def), stack_over(o.st.own(), stack_of(kStackArea)));
+    if (r.same == Stack::Add && r.other == Stack::Add) return true;
+    for (const Effect& f : fx) {
+        if (&f == &e || f.dead || f.kind != FxKind::Field || !f.def || f.team != e.team || now_ms < f.arm_ms) continue;
+        if (f.def != e.def && skill_tag(*f.def) != r.tag) continue;  // (another skill)
+        const Stack how = r.by == kStackByThing || f.owner == e.owner ? r.same : r.other;
+        if (how == Stack::Add) continue;
+        const bool f_first = how == Stack::Newest ? f.id > e.id : how == Stack::Strongest && f.damage != e.damage ? f.damage > e.damage : f.id < e.id;
+        if (!f_first) continue;
+        const bool poly = geo_is_poly(Geo(f.geo));
+        if (poly ? touches(fx_poly(f.kind, f.ux(), f.uy(), f.radius, f.width, f.length, f.dir, Geo(f.geo), f.def->poly.data(), f.def->npoly), hitbox(o))
+                 : touches(shape_of(f), hitbox(o)))
+            return false;
+    }
     return true;
 }
 
@@ -192,6 +213,7 @@ void World::effect_hits(Effect& e) {
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
         }
         if (e.def && e.def->hits && !(e.def->hits & cat_bit(o.category()))) continue;  // [U-311] not a unit this skill hits
+        if (e.kind == FxKind::Field && e.def && !area_hits(e, o)) continue;  // [U-739] areas of one skill that overlap: their stacking rule
         if (own_lava) {  // [U-658] its damage and burn only; a thrown lump of lava ends on the ally like on an enemy
             mark_hit(e, o.id);
             lava_on_own(e, owner, o);
@@ -399,10 +421,9 @@ void World::effect_hits(Effect& e) {
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
                 if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
-                    // ([fin-bending] [U-242] the skill's own stacking rule; one source = the unit, or the skill)
-                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.def->fx_source == 1 ? 0x8000'0000u | skill_tag(*e.def) : e.owner,
-                                   e.def->fx_stack, e.def->fx_reapply);
-                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, e.def->fx_stack, e.def->fx_reapply);
+                    // ([fin-bending] [U-242][U-739] the skill's stacking rule; one source = the unit, or the skill)
+                    add_timed_stat(o, c.key, c.how == 2 ? -std::abs(c.value) : c.value, c.pct, c.ms, c.stacks, e.owner, status_rule(*e.def));
+                    if (c.how == 2 && owner && owner->alive) add_timed_stat(*owner, c.key, std::abs(c.value), c.pct, c.ms, c.stacks, o.id, status_rule(*e.def));
                 }
         if (owner && e.def && o.team != e.team && !e.auto_shot) dota_skill_hit(*owner, o, *e.def);  // [U-614] skill stealing, mana burn (dota.cpp)
         if (owner && e.def && e.def->summoner == std::uint8_t(Summoner::IceSeeker) && o.team != e.team && !o.still) snowball_hit(*owner, o);  // [sec-modes]
@@ -433,10 +454,10 @@ void World::effect_hits(Effect& e) {
             apply_cc(e.src, e.owner, o, StatusKind::Drowsy, e.def->sleep_delay_ms, e.def->drowsy_slow, e.sub);
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
-            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def, cc) : 0);  // ([fin-bending] [U-242] non-CC: its own rule)
+            apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def) : StackRule{});  // ([U-739] its stacking rule)
             // [avl-b2] [U-719] a second crowd control on every hit (cc2 / cc2_ms; a chain keeps its cc2 for the pull, cards for the picked card)
             if (e.def && e.def->cc2 != StatusKind::Count && e.def->cc2_ms > 0 && !e.def->tether_ms && !e.def->cycle_ms && o.alive && o.team != e.team)
-                apply_cc(e.src, e.owner, o, e.def->cc2, e.def->cc2_ms, 0, e.sub);
+                apply_cc(e.src, e.owner, o, e.def->cc2, e.def->cc2_ms, 0, e.sub, status_rule(*e.def));
         }
         unavoid_cc_ = false;
         // [U-241] water soaks, fire dries

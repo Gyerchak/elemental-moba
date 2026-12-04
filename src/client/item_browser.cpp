@@ -134,9 +134,11 @@ std::vector<std::string> item_lines(const ItemDef& d) {
         std::ranges::replace(nm, '_', ' ');
         L.push_back(m.pct ? std::format("{}+{:g}% {}", stat_icon(m.key), m.value / 100.0, nm) : std::format("{}{:+g} {}", stat_icon(m.key), m.value / 100.0, nm));
     }
+    if (d.stack != StackRule{}) L.push_back(stack_line(d.stack, d.use_shield ? int(StatusKind::Shield) : d.use_haste ? int(StatusKind::Haste) : kStackStat));  // [U-739]
     if (d.scepter) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
     if (d.scepter && allows(Mech::Scepter)) L.push_back(tr("Some ultimates also turn into another skill, or one is added (see the skill)."));  // [fin-sections] [U-657]
     if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
+    if (d.quiet_ms > 0) L.push_back(trf("Its stats count only while {}.", not_been_text(Quiet(d.quiet_event), d.quiet_ms, false)));  // [U-740]
     if (d.true_sight) L.push_back(std::format("{}{} {}", stat_icon(StatIcon::TrueSight), tr("True sight: sees invisible enemies within"), d.true_sight));
     if (d.active == ItemActive::Shadow) L.push_back(tr("Active: invisible for 10 s, +20% speed (attacking or casting ends it). Cooldown 25 s."));
     // [U-614] worker dota: the Dota-like / Smite-like actives, auras, used-up items

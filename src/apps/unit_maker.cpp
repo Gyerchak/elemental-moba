@@ -7,6 +7,7 @@
 #include <format>
 #include <memory>
 #include <print>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -206,6 +207,32 @@ private:
                     if (slider(r, ui, id++, x, y, w, n, pm.lo, pm.hi, tr(pm.label)) && n != was) put(pm.key, std::to_string(n));
                     y += 28;
                 }
+            }
+            {  // [U-739] how effects stack ON it (under the effect's own skill / item rule; Usual: the version's table, then the game's)
+                struct Pick { const char* key; const char* label; int value; std::span<const char* const> names; const char* tip; };
+                const Pick picks[] = {
+                    {"same_source", "Same source again", int(v.stack.same), kStackNames, "An effect on it meets the same effect of the same source"},
+                    {"other_source", "Other sources", int(v.stack.other), kStackNames, "An effect on it meets the same effect of another source"},
+                    {"source_is", "One source is", v.stack.by, kStackByNames, "The unit that put it, or the skill / item (the same one of anyone)"},
+                    {"values", "Added values", int(v.stack.combine), kCombineNames, "How 'Add' combines the values"}};
+                const float half = w / 2;
+                for (std::size_t i = 0; i < std::size(picks); ++i) {
+                    const Pick& pk = picks[i];
+                    const float bx = x + float(i % 2) * half;
+                    if (hover(ui, bx, y, half - 4, 26)) tip_ = tr(pk.tip);
+                    if (button(r, ui, bx, y, half - 4, 26, fit_text(std::format("{}: {}", tr(pk.label), tr(pk.names[std::size_t(std::clamp<int>(pk.value, 0, int(pk.names.size()) - 1))])), half - 16))) {
+                        std::vector<makers::Pick> items;
+                        for (const char* n : pk.names) items.push_back({tr(n), n, ""});
+                        const std::string key = pk.key;
+                        picker_.open(win, tr(pk.label), std::move(items), [this, key](const std::string& val) { put(key, val); });
+                    }
+                    if (i % 2) y += 30;
+                }
+                int n = v.stack.max;
+                const int was = n;
+                if (hover(ui, x, y, w, 26)) tip_ = tr("Add: at most this many stacks per source (0 = the usual)");
+                if (slider(r, ui, id++, x, y, w, n, 0, 20, tr("Most stacks")) && n != was) put("max_stacks", std::to_string(n));
+                y += 28;
             }
             y += 6;
             const std::string body = !v.body ? "Usual" : v.body == &kHumanoidBody ? "Humanoid" : v.body == &kSlimBody ? "Slim" : v.body == &kBroadBody ? "Broad" : "Beast";

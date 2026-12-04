@@ -83,6 +83,22 @@ inline constexpr int kBleedStacks = 5;  // [fin-bending] [U-614] a source's blee
 // [fin-bending] damage over time that keeps one entry per source (and is ticked by the World)
 [[nodiscard]] constexpr bool is_dot(StatusKind k) { return k == StatusKind::Burn || k == StatusKind::FreezingDamage || k == StatusKind::Bleed; }
 
+// [U-739] what a stacking rule (core/stat_rules.hpp) is for: every status, then the stat changes for a time, the areas of one skill
+// that overlap, and the auras
+inline constexpr int kStackStat = int(StatusKind::Count), kStackArea = kStackStat + 1, kStackAura = kStackStat + 2, kStackKinds = kStackStat + 3;
+inline constexpr const char* kStackKindExtra[] = {"stat", "area", "aura"};  // their names after the statuses' (version lines stack.<effect>)
+// [U-508][U-739] magnitudes of which only the strongest counts (StatusSet::value): under "strongest wins" a strong short one and a weak
+// long one live side by side, each ends at its own time
+[[nodiscard]] constexpr bool graded(StatusKind k) {
+    return k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy ||
+           k == StatusKind::Cooling || k == StatusKind::Freezing || k == StatusKind::Nearsight || k == StatusKind::ShieldBreak;
+}
+// [U-739] effects where every entry counts by itself (damage over time, marks, damage reductions that multiply, spell shields that each
+// block one skill): under "add" another source keeps its own entry (its own time and its own credit); other effects merge into one
+[[nodiscard]] constexpr bool apart(StatusKind k) {
+    return is_dot(k) || k == StatusKind::Mark || k == StatusKind::DamageReduction || k == StatusKind::SpellShield;
+}
+
 [[nodiscard]] constexpr bool is_cc(StatusKind k) {
     switch (k) {
         case StatusKind::Stun: case StatusKind::Root: case StatusKind::Slow: case StatusKind::Silence:
@@ -141,109 +157,125 @@ struct Status {
     std::int64_t until_ms = 0;
     std::int32_t value = 0;
     std::uint32_t source = 0;  // unit id
-    std::uint16_t tag = 0;     // [fin-bending] [U-242] the skill that put it (skill_tag), for "one source = one skill"
+    std::uint16_t tag = 0;     // [fin-bending] [U-242] the skill / item that put it (StackRule tag), for "one source = one skill"
 };
-// [fin-bending] [U-242] a NON-crowd-control effect's own rule (SkillDef fx_*), packed into StatusSet::apply's `rule`
-inline constexpr int kFxRule = 1 << 30;
-[[nodiscard]] constexpr int pack_fx_rule(int stack, int reapply, bool per_skill, std::uint16_t tag) {
-    return kFxRule | (stack & 15) | (reapply & 15) << 4 | (per_skill ? 256 : 0) | int(tag) << 12;
+
+// [U-739] THE GAME'S TABLE: how each effect stacks when nothing else says (today's behaviour). Everything not listed: one effect,
+// the strongest wins, from the same source and from others (a stun again keeps the longer time; slows: graded above)
+[[nodiscard]] constexpr StackRule usual_stack(int kind) {
+    StackRule r{.same = Stack::Strongest, .other = Stack::Strongest, .max = 0, .by = kStackByUnit, .combine = Combine::Add};
+    switch (kind) {
+        case int(StatusKind::Bleed): r.same = Stack::Add, r.other = Stack::Add, r.max = kBleedStacks; break;  // a source's hits up to 5 ×, every source its own
+        case int(StatusKind::Shield): r.same = Stack::Add, r.other = Stack::Add; break;                       // every shield adds to one
+        case int(StatusKind::Burn): case int(StatusKind::FreezingDamage):                                     // every source its own burn
+        case int(StatusKind::Mark): case int(StatusKind::DamageReduction): case int(StatusKind::SpellShield):  // every source its own
+            r.other = Stack::Add;
+            break;
+        case kStackStat: case kStackArea: case kStackAura: r.same = Stack::Add, r.other = Stack::Add; break;  // (a stat change: up to its
+                                                                                                             // own stacks; areas: each hits)
+        default: break;
+    }
+    return r;
+}
+// the table in use: the game's, with the game version's stack.<effect> lines over it (versions.cpp; the official version: the game's)
+[[nodiscard]] inline std::array<StackRule, kStackKinds>& stack_table() {
+    static std::array<StackRule, kStackKinds> t = [] {
+        std::array<StackRule, kStackKinds> a{};
+        for (int k = 0; k < kStackKinds; ++k) a[std::size_t(k)] = usual_stack(k);
+        return a;
+    }();
+    return t;
+}
+[[nodiscard]] constexpr StackRule stack_of(int kind) {
+    if consteval {
+        return usual_stack(kind);
+    } else {
+        return stack_table()[std::size_t(kind)];
+    }
 }
 
 class StatusSet {
 public:
     static constexpr int kMax = 16;
 
-    // [U-127] CC durations scaled by attacker CC amplify and target tenacity.
-    // Same kind again: keep the longer time and the stronger value.
-    // [U-524] rule: 0 the usual: keeps the longer time; 1 STACK: the new time is added to what is left;
-    //               2 REFRESH: the time starts again, even if that makes it shorter
-    constexpr void apply(StatusKind k, std::int64_t now_ms, std::int64_t base_ms, std::int32_t value,
-                         std::uint32_t source, const Stats& attacker, const Stats& target, int rule = 0) {
+    // [U-127] CC durations scaled by attacker CC amplify and target tenacity, then [U-739] the stacking rule (add).
+    // false: it did not land (a "never" rule)
+    constexpr bool apply(StatusKind k, std::int64_t now_ms, std::int64_t base_ms, std::int32_t value,
+                         std::uint32_t source, const Stats& attacker, const Stats& target, StackRule rule = {}) {
         const std::int64_t ms = is_cc(k) ? cc_duration_ms(base_ms, attacker, target, ignores_tenacity(k)) : base_ms;
-        if (rule & kFxRule) return apply_rule(k, now_ms + ms, value, source, rule);  // [fin-bending] [U-242]
-        if (rule != 0)
-            for (int i = 0; i < n_; ++i)
-                if (s_[i].kind == k) {
-                    s_[i].until_ms = rule == 1 ? std::max(s_[i].until_ms, now_ms) + ms : now_ms + ms;
-                    s_[i].value = std::max(s_[i].value, value), s_[i].source = source;
-                    return;
-                }
-        add(k, now_ms + ms, value, source);
+        now_ = now_ms;
+        return add(k, now_ms + ms, value, source, rule);
     }
-    constexpr void add(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source) {
+    // [U-739] ONE place where an effect meets the same effect on this unit: `rule` (the skill's / item's own; its Usual parts come from
+    // the unit's own rule, then the table in use). The same source's entry meets rule.same, else another's meets rule.other.
+    // "The same effect": the same kind; a mask that is a key (immunities, spell shields, damage reductions, unsensed) or a mark: the
+    // same value too. false: it did not land (never)
+    constexpr bool add(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source, StackRule rule = {}) {
         if (k == StatusKind::Shield && value > 0)  // [U-612] shield breaking: a new shield loses that part at once
             if (const std::int32_t b = this->value(StatusKind::ShieldBreak); b > 0) {
                 const std::int32_t lost = std::int32_t(std::int64_t(value) * std::min(b, 100) / 100);
                 value -= lost, broken_ += lost;
-                if (value <= 0) return;
+                if (value <= 0) return true;
             }
-        // [U-508] graded statuses: a strong short one and a weak long one live side by side (the strongest counts, each
-        // ends at its own time). Before, they merged, so 99 % for 0.2 s + 10 % for 5 s made 99 % for 5 s.
-        const bool graded = k == StatusKind::Slow || k == StatusKind::Haste || k == StatusKind::Blind || k == StatusKind::Fear || k == StatusKind::Drowsy ||
-                            is_cold_slow(k);  // ([fin-bending] [U-59])
-        for (int i = 0; i < n_; ++i)
-            if (s_[i].kind == k && (!is_dot(k) || s_[i].source == source) &&  // ([fin-bending] every damage over time: one per source)
-                (k != StatusKind::Mark || (s_[i].source == source && s_[i].value == value)) &&  // [U-622] each source's own marks
-                (!keyed(k) || s_[i].value == value)) {  // [U-614] masks do not merge into the biggest number
-                if (graded && s_[i].value != value && (s_[i].value > value) != (s_[i].until_ms > until_ms) && s_[i].until_ms != until_ms)
-                    continue;
-                s_[i].until_ms = std::max(s_[i].until_ms, until_ms);
-                // [U-508] chi block: value = a mask of elements (0 = all): two blocks add their elements, "all" stays all
-                if (k == StatusKind::Mute) s_[i].value = s_[i].value == 0 || value == 0 ? 0 : s_[i].value | value;
-                // [fin-bending] [U-614] bleeding stacks: a new hit of the same source adds its value (max kBleedStacks of it)
-                else if (k == StatusKind::Bleed) s_[i].value = std::max(s_[i].value, std::min(s_[i].value + value, value * kBleedStacks));
-                else s_[i].value = k == StatusKind::Shield ? s_[i].value + value : std::max(s_[i].value, value);
-                return;
-            }
-        if (n_ < kMax) s_[n_++] = {k, until_ms, value, source};
-        else if (is_cc(k)) {  // [U-508] full: crowd control must not get lost, the status ending first gives way
-            int first = 0;
-            for (int i = 1; i < n_; ++i)
-                if (s_[i].until_ms < s_[first].until_ms) first = i;
-            s_[first] = {k, until_ms, value, source};
-        }
-    }
-    // [fin-bending] [U-242] an effect with its own rule (pack_fx_rule): `stack` how the values meet (1 + StackRule, 0 = the bigger;
-    // shields add up), `reapply` what the time and the sources do (1 + ReapplyRule, 0 = keeps the longer time); one source = the
-    // unit, or (per_skill) the skill that put it
-    constexpr void apply_rule(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source, int rule) {
-        const int stack = rule & 15, re = rule >> 4 & 15;
-        const bool per_skill = (rule & 256) != 0;
-        const auto tag = std::uint16_t(rule >> 12);
-        // [final-sim] the usual of a damage over time stays: one per source (another source's bleed merged into it and took its credit),
-        // and a bleed never grows past kBleedStacks × one hit (with "add up" it grew without end; "always a new stack" filled the
-        // whole set with bleeds, pushing shields and slows out)
-        int at = -1, mine = 0, oldest = -1;
-        for (int i = 0; i < n_; ++i) {
-            if (s_[i].kind != k) continue;
-            if (at < 0 && (re == 4 ? (per_skill ? s_[i].tag == tag : s_[i].source == source) : !is_dot(k) || s_[i].source == source)) at = i;
-            if (k == StatusKind::Bleed && s_[i].source == source) {
-                ++mine;
-                if (oldest < 0 || s_[i].until_ms < s_[oldest].until_ms) oldest = i;
-            }
-        }
-        if (re == 5 && mine >= kBleedStacks) {  // (a bleed's stacks are full: the oldest starts again)
-            s_[oldest] = {k, until_ms, value, source, tag};
-            return;
-        }
-        if (at < 0 || re == 5) {  // the first one, or every application its own stack
-            if (n_ < kMax) s_[n_++] = {k, until_ms, value, source, tag};
-            return;
-        }
+        const StackRule r = stack_over(rule, stack_over(own_, stack_of(int(k))));
+        const auto match = [&](const Status& s) { return s.kind == k && ((!keyed(k) && k != StatusKind::Mark) || s.value == value); };
+        const auto mine = [&](const Status& s) { return r.by == kStackByThing ? s.tag == r.tag : s.source == source; };
+        const auto how_to = [&](const Status& s) { return mine(s) ? r.same : r.other; };
+        const Status fresh{k, until_ms, value, source, r.tag};
+        int at = -1;  // the first of mine, else the first of another's
+        for (int i = 0; i < n_ && !(at >= 0 && mine(s_[at])); ++i)
+            if (match(s_[i]) && (at < 0 || mine(s_[i]))) at = i;
+        if (at < 0) return push(fresh);
+        const bool own = mine(s_[at]);
         Status& s = s_[at];
-        if (re == 2) return;  // the first stays
-        if (re == 3) {        // the newest replaces it
-            s = {k, until_ms, value, source, tag};
-            return;
+        const std::int64_t ms = std::max<std::int64_t>(0, until_ms - now_);
+        switch (how_to(s)) {
+            case Stack::Never: return false;
+            case Stack::First: return true;
+            case Stack::Newest: {  // every entry it meets goes (all of mine, or all of the others')
+                int w = 0;
+                for (int i = 0; i < n_; ++i)
+                    if (!match(s_[i]) || mine(s_[i]) != own) s_[w++] = s_[i];
+                n_ = std::uint8_t(w);
+                return push(fresh);
+            }
+            case Stack::Refresh:
+            case Stack::Extend:
+                s.until_ms = how_to(s) == Stack::Refresh ? until_ms : std::max(s.until_ms, now_) + ms;
+                s.value = stronger(k, s.value, value), s.source = source, s.tag = r.tag;
+                return true;
+            case Stack::Add: {
+                if (!own && apart(k)) return push(fresh);  // another source: its own entry
+                const std::int64_t most = r.max;           // (0: no limit)
+                if (s.value == 0 && value == 0) {          // no value: the times add up (at most `most` times this one)
+                    s.until_ms = std::max(s.until_ms, now_) + ms;
+                    if (most) s.until_ms = std::min(s.until_ms, now_ + ms * most);
+                    return true;
+                }
+                const std::int64_t sum = k == StatusKind::Mute ? stronger(k, s.value, value) : combine_values(r.combine, s.value, value, 100);
+                s.value = std::int32_t(std::clamp<std::int64_t>(most ? std::max<std::int64_t>(s.value, std::min(sum, std::int64_t(value) * most)) : sum,
+                                                                -2'000'000'000, 2'000'000'000));
+                s.until_ms = std::max(s.until_ms, until_ms);
+                return true;
+            }
+            default: {  // Strongest
+                if (graded(k)) {  // [U-508] each one it meets by "strongest": a strong short one and a weak long one live side by side
+                    for (int i = 0; i < n_; ++i) {
+                        Status& c = s_[i];
+                        if (!match(c) || how_to(c) != Stack::Strongest) continue;
+                        if (c.value != value && (c.value > value) != (c.until_ms > until_ms) && c.until_ms != until_ms) continue;
+                        c.until_ms = std::max(c.until_ms, until_ms), c.value = std::max(c.value, value);
+                        return true;
+                    }
+                    return push(fresh);
+                }
+                s.until_ms = std::max(s.until_ms, until_ms), s.value = stronger(k, s.value, value);
+                return true;
+            }
         }
-        s.until_ms = re == 0 ? std::max(s.until_ms, until_ms) : until_ms;
-        const std::int32_t was = s.value;
-        s.value = std::int32_t(stack == 0 && k == StatusKind::Shield ? std::int64_t(s.value) + value : combine_values(stack, s.value, value, 100));
-        if (k == StatusKind::Bleed)  // [final-sim] (the usual: hits add up; any rule: at most kBleedStacks × one hit, like add)
-            s.value = std::max(was, std::min(stack == 0 ? was + value : s.value, value * kBleedStacks));
-        s.source = source, s.tag = tag;
     }
     constexpr void expire(std::int64_t now_ms) {
+        now_ = now_ms;  // [U-739] (add's "now" for extend / add)
         int w = 0;
         for (int i = 0; i < n_; ++i)
             if (s_[i].until_ms > now_ms && !(s_[i].kind == StatusKind::Shield && s_[i].value <= 0)) s_[w++] = s_[i];
@@ -370,11 +402,31 @@ public:
     }
     [[nodiscard]] constexpr int size() const { return n_; }
     [[nodiscard]] constexpr const Status& operator[](int i) const { return s_[i]; }
+    // [U-739] the unit's own stacking rule for every effect that lands on it (unit keys same_source …; Usual parts: the table)
+    constexpr void set_own(StackRule r) { own_ = r; }
+    [[nodiscard]] constexpr const StackRule& own() const { return own_; }
 
 private:
+    // [U-739] the stronger of two values of one effect (chi block: the elements of both, 0 = all of them)
+    [[nodiscard]] static constexpr std::int32_t stronger(StatusKind k, std::int32_t a, std::int32_t b) {
+        if (k == StatusKind::Mute) return a == 0 || b == 0 ? 0 : a | b;
+        return std::max(a, b);
+    }
+    constexpr bool push(const Status& s) {
+        if (n_ < kMax) s_[n_++] = s;
+        else if (is_cc(s.kind)) {  // [U-508] full: crowd control must not get lost, the status ending first gives way
+            int first = 0;
+            for (int i = 1; i < n_; ++i)
+                if (s_[i].until_ms < s_[first].until_ms) first = i;
+            s_[first] = s;
+        }
+        return true;
+    }
     std::array<Status, kMax> s_{};
     std::uint8_t n_ = 0;
     std::int32_t broken_ = 0;  // [U-612]
+    std::int64_t now_ = 0;     // [U-739] the last apply / expire
+    StackRule own_{};          // [U-739]
 };
 
 static_assert([] {
@@ -430,34 +482,62 @@ static_assert([] {  // [fin-bending] [U-59] every root holds the feet; [U-614] a
     s.add(StatusKind::Cooling, 2'000, 30, 3);
     return s.value(StatusKind::Bleed) == 500 && s.size() == 4 && s.move_speed_pct() == 70;
 }());
-static_assert([] {  // [fin-bending] [U-242] own rules: values add up + refresh; the first stays; per source; diminishing
+static_assert([] {  // [fin-bending] [U-242] own rules: values add up; the first stays; per source; diminishing ([U-739] as StackRule)
     StatusSet s;
     Stats a;
-    const int add = pack_fx_rule(1, 1, false, 7), first = pack_fx_rule(0, 2, false, 7), per = pack_fx_rule(1, 4, false, 7), dim = pack_fx_rule(4, 1, false, 7);
-    s.apply(StatusKind::Haste, 0, 1'000, 20, 1, a, a, add);
-    s.apply(StatusKind::Haste, 500, 1'000, 20, 2, a, a, add);
+    s.apply(StatusKind::Haste, 0, 1'000, 20, 1, a, a, {.same = Stack::Add, .other = Stack::Add});
+    s.apply(StatusKind::Haste, 500, 1'000, 20, 2, a, a, {.same = Stack::Add, .other = Stack::Add});
     if (s.value(StatusKind::Haste) != 40 || s.size() != 1 || s[0].until_ms != 1'500) return false;
-    s.apply(StatusKind::Grievous, 0, 1'000, 30, 1, a, a, first);
-    s.apply(StatusKind::Grievous, 0, 3'000, 60, 2, a, a, first);
+    s.apply(StatusKind::Grievous, 0, 1'000, 30, 1, a, a, {.same = Stack::First, .other = Stack::First});
+    s.apply(StatusKind::Grievous, 0, 3'000, 60, 2, a, a, {.same = Stack::First, .other = Stack::First});
     if (s.value(StatusKind::Grievous) != 30) return false;
-    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
-    s.apply(StatusKind::Burn, 0, 1'000, 100, 2, a, a, per);
-    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, per);
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, {.same = Stack::Add});
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 2, a, a, {.same = Stack::Add});
+    s.apply(StatusKind::Burn, 0, 1'000, 100, 1, a, a, {.same = Stack::Add});
     if (s.size() != 4 || s.value(StatusKind::Burn) != 200) return false;
-    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, dim);
-    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 2, a, a, dim);
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, {.same = Stack::Add, .combine = Combine::Diminishing});
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 50, 1, a, a, {.same = Stack::Add, .combine = Combine::Diminishing});
     return s.value(StatusKind::DamageReduction) == 75;
 }());
-static_assert([] {  // [final-sim] a bleed under its own rules: still one per source, still at most 5 × one hit
+static_assert([] {  // [final-sim] a bleed under its own rules: still one per source, still at most 5 × one hit ([U-739] or its max_stacks)
     StatusSet s;
     Stats a;
-    const int add = pack_fx_rule(1, 1, false, 7), usual = pack_fx_rule(0, 1, false, 7), always = pack_fx_rule(0, 5, false, 7);
-    for (int i = 0; i < 8; ++i) s.apply(StatusKind::Bleed, 0, 1'000, 100, 1, a, a, add);
-    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a, usual);
-    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a, usual);
+    for (int i = 0; i < 8; ++i) s.apply(StatusKind::Bleed, 0, 1'000, 100, 1, a, a, {.same = Stack::Add, .other = Stack::Add});
+    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a);
+    s.apply(StatusKind::Bleed, 0, 1'000, 100, 2, a, a);
     if (s.size() != 2 || s.value(StatusKind::Bleed) != 500 || s[1].value != 200) return false;
-    for (int i = 0; i < 12; ++i) s.apply(StatusKind::Bleed, i, 1'000, 100, 3, a, a, always);
-    return s.size() == 2 + kBleedStacks;
+    for (int i = 0; i < 12; ++i) s.apply(StatusKind::Bleed, i, 1'000, 100, 3, a, a, {.max = 3});
+    return s.size() == 3 && s[2].value == 300;
+}());
+static_assert([] {  // [U-739] same source / other sources: refresh, extend, newest, never, add without a value, one source = the skill
+    StatusSet s;
+    Stats a;
+    s.apply(StatusKind::Stun, 0, 2'000, 0, 1, a, a);
+    s.apply(StatusKind::Stun, 100, 500, 0, 1, a, a, {.same = Stack::Refresh});  // the time starts again, even shorter
+    if (s[0].until_ms != 600) return false;
+    s.apply(StatusKind::Stun, 200, 1'000, 0, 2, a, a, {.other = Stack::Extend});  // another source: + its time
+    if (s[0].until_ms != 1'600 || s[0].source != 2 || s.size() != 1) return false;
+    s.apply(StatusKind::Slow, 0, 1'000, 50, 1, a, a);
+    s.apply(StatusKind::Slow, 0, 3'000, 20, 2, a, a, {.other = Stack::Newest});  // the newest replaces the 50 %
+    if (s.value(StatusKind::Slow) != 20) return false;
+    if (!s.apply(StatusKind::Root, 0, 1'000, 0, 1, a, a) || s.apply(StatusKind::Root, 0, 1'000, 0, 2, a, a, {.other = Stack::Never})) return false;
+    for (int i = 0; i < 3; ++i) s.apply(StatusKind::Silence, 0, 1'000, 0, 1, a, a, {.same = Stack::Add, .max = 2});  // times add, at most 2 ×
+    for (int i = 0; i < s.size(); ++i)
+        if (s[i].kind == StatusKind::Silence && s[i].until_ms != 2'000) return false;
+    s.apply(StatusKind::Haste, 0, 1'000, 30, 7, a, a, {.same = Stack::Add, .by = kStackByThing, .tag = 9});
+    s.apply(StatusKind::Haste, 0, 1'000, 30, 8, a, a, {.same = Stack::Add, .by = kStackByThing, .tag = 9});  // another unit's cast of the same skill
+    return s.value(StatusKind::Haste) == 60 && usual_stack(int(StatusKind::Bleed)).max == kBleedStacks;
+}());
+static_assert([] {  // [U-739] a unit's own rule (unit keys) under the skill's; two sources' equal damage reductions both count now
+    StatusSet s;
+    Stats a;
+    s.set_own({.other = Stack::Never});
+    s.apply(StatusKind::Stun, 0, 1'000, 0, 1, a, a);
+    if (s.apply(StatusKind::Stun, 0, 1'000, 0, 2, a, a) || !s.apply(StatusKind::Stun, 0, 1'000, 0, 2, a, a, {.other = Stack::Refresh})) return false;
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 20, 3, a, a);
+    s.set_own({});
+    s.apply(StatusKind::DamageReduction, 0, 1'000, 20, 4, a, a);
+    return s.size() == 3;
 }());
 static_assert([] {
     StatusSet s;

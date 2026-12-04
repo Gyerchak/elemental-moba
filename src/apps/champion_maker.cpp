@@ -346,7 +346,17 @@ const std::vector<Page>& skill_pages() {
             SI("cc_val", "Strength", cc_val, 0, 2000, 5, "Slow %, burn hundredths of HP per second, blind %, chi block mask (1 water 2 earth 4 fire 8 air, 0 all)"),
             SI("cc_val_rank", "Strength per rank", cc_val_rank, -200, 200, 5, ""),
             SB("cc_sweet_only", "Only on the sweet spot", cc_sweet_only, "The effect and the knock happen only when the sweet spot hits"),
-            Field{"cc_rule", "The same effect again", FT::Enum, 0, 0, 0, "Keeps the longer time, adds the times together, or starts the time again", [](const SkillDef& s) { return int(s.cc_rule); }, {"Keeps the longer", "Adds up", "Starts again"}, {}, false},
+            // [U-739] one stacking rule for everything it puts on a unit (CC, other statuses, stat changes, its areas, its aura)
+            SH("Stacking (the same effect again)"),
+            Field{"same_source", "Same source again", FT::Enum, 0, 0, 0, "Its effect meets the same effect it put before: Refresh, Extend (add the time), Add (stack), Strongest, Newest, First, Never (Usual: the game's table)",
+                  [](const SkillDef& s) { return int(s.stack.same); }, {std::begin(kStackNames), std::end(kStackNames)}},
+            Field{"other_source", "Other sources", FT::Enum, 0, 0, 0, "Its effect meets the same effect of another source (Usual: the game's table, e.g. stuns: the longer, burns: each its own)",
+                  [](const SkillDef& s) { return int(s.stack.other); }, {std::begin(kStackNames), std::end(kStackNames)}},
+            SI("max_stacks", "Add: most stacks", stack.max, 0, 20, 1, "Add: at most this many stacks per source (0 = the usual: bleeding 5, a stat change its own)"),
+            Field{"source_is", "One source is", FT::Enum, 0, 0, 0, "The unit that put it, or the skill (the same skill of anyone counts as one source)",
+                  [](const SkillDef& s) { return int(s.stack.by); }, {std::begin(kStackByNames), std::end(kStackByNames)}},
+            Field{"values", "Add: values", FT::Enum, 0, 0, 0, "How Add combines the values: add up, multiply, multiply % ((1 + a) × (1 + b) − 1), diminishing (each takes part of what is left)",
+                  [](const SkillDef& s) { return int(s.stack.combine); }, {std::begin(kCombineNames), std::end(kCombineNames)}},
             SH("Sleep"),
             SI("sleep_delay_ms", "Sleep: drowsy first (ms)", sleep_delay_ms, 0, 5000, 50, "Effect Sleep: slowed this long, then asleep; a hit wakes it"),
             SI("drowsy_slow", "Sleep: drowsy slow %", drowsy_slow, 0, 95, 5, ""),
@@ -399,7 +409,7 @@ const std::vector<Page>& skill_pages() {
         // [U-602][U-607][U-603] "if … then …" rows, scaling, marked ground
         {"Conditions", {
             Field{"if1", "If 1", FT::Text, 0, 0, 0, "[not] condition [value] : effect [amount], e.g. mark 1 : dash_to / hp_below 30 : damage 100 / not facing : cc Slow 40", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[0]); }},
-            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon my_form fighting", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
+            Field{"if2", "If 2", FT::Text, 0, 0, 0, "Conditions: status mark hit_by hits facing element role group unit ranged ally ally_element ally_role sky level target_level hp_below hp_above my_hp_below isolated grouped farther on_ground me_on_ground over_ground in_field alone random takedown kill ally_unit vital my_summon my_form fighting not_been me_not_been (<event> [ms]: combat damaged attacking autoattacking cc casting moving using_item healed hit_by_water hit_by_earth hit_by_fire hit_by_air)", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[1]); }},
             Field{"if3", "If 3", FT::Text, 0, 0, 0, "Effects: damage % / cc Status [strength] / cc_time % / knock / cd_reset / kind Dash / skill Q / dash_to / recast / refuse / copies N / speed % / size % / throw N", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[2]); }},
             Field{"if4", "If 4", FT::Text, 0, 0, 0, "Two rows with the same condition, one with 'not', give if … else …", {}, {}, [](const SkillDef& s) { return cond_row_text(s.conds[3]); }},
             Field{"scale", "Damage scales with", FT::Text, 0, 0, 0, "moon / sun / hits / level / marks / missing_hp / my_missing_hp / waited (per 0.1 s) / pickups, then % per step and the most %, e.g. moon 2.5 30", {}, {}, [](const SkillDef& s) { return scale_text(s); }},
@@ -712,17 +722,10 @@ const std::vector<Page>& skill_pages() {
             Field{"pickup_at", "Map pickups: where", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.pickup_at); }, {"Anywhere on the map", "By my fountain"}, {}, false},
             SI("pickup_max", "Map pickups: at most", pickup_max, 0, 20, 1, "0 = 1. Taking one gives this passive's Caught: I get, heal, gold, XP and Empowers my next skills"),
         }},
-        {"Bending", {  // [fin-bending] [U-314][U-247][U-242]
+        {"Bending", {  // [fin-bending] [U-314][U-247] ([U-242] stacking: page Crowd control, [U-739])
             SI("bend_strength", "Bend strength (100 = weight 1.00)", bend_strength, 0, 2000, 10,
                "The heaviest wall it can push: 100 = a standard wall (3 pieces 66 thick); × your elemental strength for earth (ice for waterbenders); 0 = 100"),
             SB("snow_bend", "Bends snow", snow_bend, "Air: takes snow near you (a snow cloud, glacier, ice) and leaves a snow cloud where it lands (Range in 'needs range')"),
-            SH("Its effects again (stacking)"),
-            Field{"fx_stack", "Its effects again: values", FT::Enum, 0, 0, 0, "Its non-CC status (shield, haste, burn, bleeding …) and stat changes meeting the same effect: how the values combine",
-                  [](const SkillDef& s) { return int(s.fx_stack); }, {std::begin(kStackRuleNames), std::end(kStackRuleNames)}, {}, false},
-            Field{"fx_reapply", "Its effects again: time / sources", FT::Enum, 0, 0, 0, "Refresh the time, keep the first, the newest replaces, every source its own, every application a stack",
-                  [](const SkillDef& s) { return int(s.fx_reapply); }, {std::begin(kReapplyNames), std::end(kReapplyNames)}, {}, false},
-            Field{"fx_source", "One source is", FT::Enum, 0, 0, 0, "For 'per source': the unit that put it, or the skill (the same skill of anyone = one source)",
-                  [](const SkillDef& s) { return int(s.fx_source); }, {std::begin(kFxSourceNames), std::end(kFxSourceNames)}, {}, false},
             SH("Spirit projection, bending loss, puppets"),
             // [avl-b2] [U-719] Avatar Legends: spirit projection, bending loss, puppets (game/mechanics/legends.cpp)
             SI("project_ms", "Spirit projection (ms)", project_ms, 0, 30000, 250,
@@ -1524,7 +1527,7 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
                 std::vector<Pick> items;
                 for (std::string_view n : f.names) items.push_back({tr(n), std::string(n), ""});
                 const std::string key = f.key;
-                // [U-621] a field the file holds as a number (names_in_file off: cc_rule, grapple, heat, cd_reset_if) gets the index
+                // [U-621] a field the file holds as a number (names_in_file off: grapple, heat, cd_reset_if) gets the index
                 const bool by_index = !f.names_in_file;
                 const std::vector<std::string_view> names = f.names;
                 open_picker(tr(f.label), std::move(items), [this, key, by_index, names](const std::string& val) {

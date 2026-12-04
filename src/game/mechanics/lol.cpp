@@ -75,8 +75,8 @@ void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, 
     if (item_fx(u))  // [U-656] items: slow, % of the target's current health, the armed spellblade
         each_item(u, [&](std::size_t s, const ItemDef& d) {
             extra += std::int64_t(std::max(0, target.hp)) / 100 * d.on_hit_cur_hp / 10'000;
-            if (d.on_hit_slow > 0) apply_cc(u.stats, u.id, target, StatusKind::Slow, 2'000, d.on_hit_slow);
-            if (d.on_hit_shred > 0 && !target.is_structure()) add_timed_stat(target, StatKey::Defence, -d.on_hit_shred, true, 6'000, 6, u.id);
+            if (d.on_hit_slow > 0) apply_cc(u.stats, u.id, target, StatusKind::Slow, 2'000, d.on_hit_slow, SubElement::Physical, item_rule(d));  // ([U-739])
+            if (d.on_hit_shred > 0 && !target.is_structure()) add_timed_stat(target, StatKey::Defence, -d.on_hit_shred, true, 6'000, 6, u.id, item_rule(d));
             if ((d.blade_dmg || d.blade_atk || d.blade_ap) && u.blade_until > now_ms && u.item_cd_ms[s] <= now_ms) {
                 u.item_cd_ms[s] = now_ms + d.blade_cd_ms, u.blade_until = 0;
                 if (const std::int64_t b = d.blade_dmg / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.blade_atk / 10'000 + std::int64_t(u.stats.elemental_power.total()) / 100 * d.blade_ap / 10'000; b > 0) {
@@ -627,7 +627,7 @@ void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead)
 // a takedown passive (proc 5 / 6): its own buffs ("self" stat changes), the reset of cd_reset_slots, a permanent stack
 void World::lol_proc_self(Unit& u, const SkillDef& p) {
     for (const SkillDef::StatChange& c : p.stat_changes)
-        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id);
+        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(p));
     for (std::size_t sl = 0; sl < u.ab.size(); ++sl)
         if ((p.cd_reset_slots >> sl) & 1) refund_cooldown(u, sl, p.cd_reset_pct, p.cd_reset_ms);
     if ((p.stack_key != StatKey::Count || p.stack_size) && allows(Mech::Stacks)) lol_add_stack(u, p);
@@ -663,7 +663,7 @@ void World::lol_items_step(Unit& u) {
         if (d.low_hp_pct > 0 && u.item_cd_ms[s] <= now_ms && hp_pct100(u) < d.low_hp_pct * 100) {
             u.item_cd_ms[s] = now_ms + d.low_hp_cd_ms;
             const std::int64_t sh = d.low_hp_shield + std::int64_t(u.stats.health.total()) * d.low_hp_shield_pct / 10'000;
-            u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::int32_t(sh)), u.id);
+            u.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::int32_t(sh)), u.id, item_rule(d));  // ([U-739])
         }
         if (d.income > 0 && now_ms >= u.income_next_ms) {
             if (d.quest_gold > 0 && allows(Mech::SupportQuest)) bounty_gold(u, d.income);  // [sec-roles] [U-687] the support quest counts it
@@ -695,7 +695,7 @@ void World::lol_item_hit_taken(Unit& src, Unit& dst, std::int32_t hund, bool is_
         dmg_tag_ = {DmgFrom::Item, 0, dst.items[s]};
         if (const std::int64_t pts = std::int64_t(hund) / 100 * d.reflect_pct / 10'000; pts > 0) deal_damage(&dst, src, std::int32_t(pts), SubElement::Physical, true, false);
         dmg_tag_ = keep;
-        if (d.reflect_grievous > 0 && src.alive && !src.is_structure()) src.st.add(StatusKind::Grievous, now_ms + 3'000, std::int16_t(d.reflect_grievous / 100), dst.id);
+        if (d.reflect_grievous > 0 && src.alive && !src.is_structure()) src.st.add(StatusKind::Grievous, now_ms + 3'000, std::int16_t(d.reflect_grievous / 100), dst.id, item_rule(d));
     });
 }
 
