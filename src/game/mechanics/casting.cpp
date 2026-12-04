@@ -152,7 +152,12 @@ void World::cast_parts() {
         const SkillDef& def = champions()[std::size_t(u->champ)].parts[p.part];
         const ComboOnKey on_key(*u, p.slot, &def);
         std::int32_t tx = p.x, ty = p.y;
-        if (def.part_from == 1) {  // from the aimed point, on along the aim (as far again)
+        // from the aimed point: what is placed (a blast, a field, a wall, a pillar) lands ON it; what travels (a bolt, a wave,
+        // a cone …) starts there and goes on along the aim (as far again)
+        const bool placed = def.kind == SkillKind::Burst || def.kind == SkillKind::Field || def.kind == SkillKind::Wall || def.kind == SkillKind::Pillar;
+        if (def.part_from == 1 && placed) {
+            cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
+        } else if (def.part_from == 1) {
             cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
             tx = p.x + (p.x - p.from_x), ty = p.y + (p.y - p.from_y);
             if (tx == p.x && ty == p.y) tx += std::int32_t(std::int64_t(u->face.x) * std::max(1, def.range) / kOne), ty += std::int32_t(std::int64_t(u->face.y) * std::max(1, def.range) / kOne);

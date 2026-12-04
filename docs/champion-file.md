@@ -154,7 +154,7 @@ order (deterministic).
 | `partN = <skill>` | the part starts as that skill (a template `@…` or a skill name); its key, time and start stay |
 | `partN.key` | the key whose skill sets it off: a part with a kind and no key is an error |
 | `partN.at_ms` | its time after the key's cast ends, in ms; two parts at 0 and 400 = two phases |
-| `partN.from = caster / aim` | cast from the caster toward the aim, or from the aimed point on, in the same direction |
+| `partN.from = caster / aim` | cast from the caster toward the aim, or from the aimed point: a placed part (Burst, Field, Wall, Pillar) lands on the aimed point, a travelling one (Bolt, Wave, Cone …) starts there and goes on in the same direction |
 | `partN.<field>` | every skill field of §3 (`part2.dmg`, `part2.cc`, `part2.vis.colour` …) |
 
 A multicast (`casts`) sets its parts off on its first cast only; a combo skill does not set them off. The parts keep the
