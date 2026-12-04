@@ -404,6 +404,7 @@ int App::run() {
                 ui_.my = e.button.y;
                 if (e.button.button == SDL_BUTTON_LEFT) ui_.clicked = true, ui_.down = true;
                 if (e.button.button == SDL_BUTTON_RIGHT) ui_.rclicked = true;
+                if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT) cursors_.click(e.button.x, e.button.y, now_s_);  // [U-727]
             }
             if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) ui_.down = false;
             if (e.type == SDL_EVENT_KEY_DOWN) {  // diagnostics: does the keyboard reach the game at all?
@@ -456,6 +457,10 @@ int App::run() {
         if (!sim_frames) net_.poll(now_s_);
         const auto w1 = clock::now();
         frame(now_s_);
+        // [U-727] the mouse cursor: its look (in a match: what a click there would do), the clicks' sparks over everything
+        cursors_.show(res_, win_, screen_ == Screen::Game && view_ && !ingame_menu_ ? view_->cursor_look(net_) : CursorLook::Normal, !set_.system_cursor);
+        cursors_.draw(ren_, res_, now_s_);
+        if (static const bool sheet = SDL_getenv("EM_CURSOR_SHEET") != nullptr; sheet) cursors_.draw_sheet(ren_, res_);  // (a test: every look)
         const auto w2 = clock::now();
         // [U-626] (a test: EM_POSTGAME=<page 0..2> with --autotest --shot: made-up final statistics, then the picture of the post-game screen)
         const char* post_test = SDL_getenv("EM_POSTGAME");

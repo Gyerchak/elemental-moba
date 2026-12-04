@@ -1,0 +1,6 @@
+# [U-727] the hotspot of every look (the fingertip), fractions of the picture: <look> <x> <y>
+normal 0.052 0.034
+attack 0.052 0.034
+ally 0.052 0.034
+aim 0.130 0.120
+unavailable 0.052 0.034

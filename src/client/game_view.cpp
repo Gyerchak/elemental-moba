@@ -2232,6 +2232,23 @@ const GameView::DrawUnit* GameView::me_unit() const {
     return nullptr;
 }
 
+// [U-727] the cursor's look: unavailable (I am dead or held: stunned, frozen, asleep …), aiming a skill, attack (attack-move, or an
+// enemy / a monster under it), ally (one of my team under it), else normal; over the HUD, in the shop or a captured camera: normal
+CursorLook GameView::cursor_look(const NetClient& net) const {
+    if (!ui_ || mouse_on_hud_ || show_shop_ || cam_captured_ || net.my_unit == 0) return CursorLook::Normal;
+    const DrawUnit* me = me_unit();
+    constexpr StatusKind kHeld[] = {StatusKind::Stun, StatusKind::Airborne, StatusKind::Frozen, StatusKind::Bloodbound, StatusKind::Fear,
+                                    StatusKind::Sleep, StatusKind::Charm, StatusKind::Terrify, StatusKind::Stasis};  // (StatusSet::locked)
+    if (!me || !me->u.alive || std::ranges::any_of(kHeld, [&](StatusKind k) { return (net::status_mask(me->u) >> int(k)) & 1; }))
+        return CursorLook::Unavailable;
+    if (pending_ >= 0) return CursorLook::Aim;
+    if (attack_move_) return CursorLook::Attack;
+    const float wx = view_.wx(ui_->mx), wy = view_.wy(ui_->my);
+    if (const DrawUnit* t = unit_at(wx, wy, true, champs_only()); t && t->u.alive && t->u.team != net.my_team) return CursorLook::Attack;
+    if (const DrawUnit* t = unit_at(wx, wy, false); t && t->u.alive && t->u.team == net.my_team && t->u.id != net.my_unit) return CursorLook::Ally;
+    return CursorLook::Normal;
+}
+
 void GameView::play_sounds(NetClient& net) {
     me_id_ = net.my_unit;
     const DrawUnit* me = nullptr;

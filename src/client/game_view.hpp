@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "client/cursor.hpp"
 #include "client/draw.hpp"
 #include "client/modifiers.hpp"
 #include "client/postfx.hpp"
@@ -58,6 +59,7 @@ public:
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
     [[nodiscard]] bool wants_text() const { return chat_open_; }
+    [[nodiscard]] CursorLook cursor_look(const NetClient& net) const;  // [U-727] what a click on the world would do now
     // [U-636] the setup made in champion select for this match (build / levelling / auto-buy) and the champion it is for (−1: none)
     SavedSetup match_setup;
     int match_setup_champ = -1;

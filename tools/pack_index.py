@@ -178,6 +178,8 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
   textures/                     the ground: one picture per surface (grass, sand, lava, bush …; *.png / *.bmp)
   icons/skills|items|stats|…/   icons (<slug>.png: "Fire Lord's Mantle" → fire_lords_mantle)
   screens/                      menu, loading, victory, defeat pictures
+  cursors/                      the mouse cursor (tools/art/cursors.py): <look>_<px>.png (normal, attack, ally, aim, unavailable;
+                                32 48 64 96 px), click_0 … click_3.png (a click's spark), cursors.txt (each look's hotspot)
   sounds/ (fx, ui, world, …)    sound effects (*.wav / *.ogg)
   music/                        menu.wav, match.wav
   fonts/                        *.ttf

@@ -234,6 +234,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "pick_by_picture") pick_by_picture = b;  // [U-616]
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
+        else if (k == "system_cursor") system_cursor = b;  // [U-727]
         else if (k == "companion") companion = std::clamp(to_int(v, 0), 0, int(CompanionKind::Count) - 1);  // [U-560] (was 0..5)
         else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, int(RuleSet::Count) - 1);
         else if (k == "map") map = std::max(0, to_int(v, 0));
@@ -500,7 +501,7 @@ void Settings::save(const std::string& path) const {
     for (int s = 0; s < kSkillSlots; ++s) out << "cast_range_" << s << '=' << cast_range[std::size_t(s)] << '\n';  // [U-654]
     out << "cast_range_items=" << cast_range_items << '\n';
     out << "auto_attack=" << auto_attack << "\npick_by_picture=" << pick_by_picture << "\nchamps_only_toggle=" << champs_only_toggle
-        << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
+        << "\nboth_buttons_center=" << both_buttons_center << "\nshow_attack_range=" << show_attack_range << "\nattack_move_cursor=" << attack_move_cursor << "\nsystem_cursor=" << system_cursor << "\ncompanion=" << companion << "\nruleset=" << ruleset << "\nmap=" << map << "\nshow_other_emotes=" << show_other_emotes
         << "\ncamera_mode=" << camera_mode << "\narrow_move=" << arrow_move << "\nturn_map=" << turn_map << "\nmouse_look=" << mouse_look << "\nturn_speed=" << turn_speed
         << "\nsmite_click_attack=" << smite_click_attack << "\nsmite_aim_assist=" << smite_aim_assist << "\nsmite_hold_attack=" << smite_hold_attack  // [U-690]
         << "\nsmite_flat_aim=" << smite_flat_aim
