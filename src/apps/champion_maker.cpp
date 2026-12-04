@@ -884,6 +884,22 @@ public:
     // [fin-ui] (a test: EM_MAKER_TOUR=<prefix>: a picture of every tab and every skill page (of the skills P and W), each scrolled to the end, as
     //  <prefix>_<tab>_<slot>_<page>_<scroll>.bmp, then it quits; EM_MAKER_TOUR_SLOTS=pw: the slots to go through)
     void tour() {
+        // [U-734] (a test: EM_MAKER_SAVE=<keys>: one more evolution for each of q w e r in it (ww: two on W), then Save, and on W
+        //  Save this skill and Save as a type; it prints where each went and quits)
+        if (static bool saved = false; !saved && SDL_getenv("EM_MAKER_SAVE")) {
+            saved = true;
+            for (const char c : std::string_view(SDL_getenv("EM_MAKER_SAVE")))
+                if (const std::size_t k = std::string_view("qwer").find(c); k != std::string_view::npos) add_evolution(k);
+            save();
+            std::println("{}", status_);
+            slot_ = 'w';
+            save_skill_file(false);
+            std::println("{}", status_);
+            save_skill_file(true);
+            std::println("{}", status_);
+            win.leave();
+            return;
+        }
         static const char* prefix = SDL_getenv("EM_MAKER_TOUR");
         if (!prefix) return;
         static int step = -1, wait = 0;
@@ -1016,6 +1032,12 @@ private:
     std::vector<Pick> pick_items_;
     std::function<void(const std::string&)> pick_done_;
     float pick_scroll_ = 0;
+    // [U-734] saved skills and own types (custom_makers/skills/*.skill, custom_makers/types/*.type: docs/champion-file.md §0b)
+    void start_from(char sl, const std::string& v);                       // the skill on slot sl starts from v (a skill, a template)
+    void apply_skill_file(char sl, const std::string& path, bool as_copy = false);  // … from a saved skill / type (as_copy: named "… copy")
+    void skill_lines(char sl, std::string& from, Pairs& lines) const;    // a skill as its start and its own lines
+    void save_skill_file(bool as_type);                                   // the chosen skill into custom_makers/skills/ or types/
+    [[nodiscard]] std::vector<Pick> skill_files(bool types) const;        // the saved skills / own types, for a picker
     void open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done);
     void draw_picker();
     // ---- work
@@ -1125,7 +1147,7 @@ void Maker::open_builtin(const std::string& name) {
 [[nodiscard]] std::string Maker::unique_name(const std::string& wanted) const {
     const auto taken = [&](const std::string& n) {
         std::error_code ec;
-        if (fs::exists(fs::path("custom_champions") / (n + ".champ"), ec)) return true;
+        if (!champion_file_path(n + ".champ").empty()) return true;  // ([U-734] custom_champions/ or custom_makers/champions/)
         return std::ranges::any_of(champions(), [&](const ChampionDef& c) { return c.name == n; }) ||
                std::ranges::any_of(scan_custom_champions(), [&](const CustomChampionFile& f) { return f.name == n; });
     };
@@ -1158,7 +1180,8 @@ void Maker::overwrite() {
 
 void Maker::open_file(const std::string& file) {
     opened_builtin_.clear();
-    std::ifstream in(fs::path("custom_champions") / file, std::ios::binary);
+    // [U-734] an own champion file from custom_champions/ or custom_makers/champions/ (a path with a folder: that file)
+    std::ifstream in(file.find('/') != std::string::npos ? file : champion_file_path(file), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), {});
     d_ = draft_from_text(text);
     file_ = file;
@@ -1311,9 +1334,11 @@ void Maker::save() {
     }
     reparse();
     // ---- the file
-    fs::create_directories("custom_champions", ec);
-    const std::string file = d_.name + ".champ";
-    std::ofstream out(fs::path("custom_champions") / file, std::ios::binary);
+    // [U-734] back where it is (custom_champions/ or custom_makers/champions/); a new one into custom_makers/champions/
+    const std::string file = d_.name + ".champ", at = champion_file_path(file);
+    const fs::path path = at.empty() ? fs::path(kChampionDirs[1]) / file : fs::path(at);
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary);
     out << draft_text(d_);
     if (!out) {
         status_ = trf("could not write {}", file);
@@ -1321,7 +1346,7 @@ void Maker::save() {
     }
     file_ = file;
     dirty_ = false;
-    status_ = trf("saved custom_champions/{}: switch it on in the game under Own champions", file);
+    status_ = trf("saved {}: switch it on in the game under Own champions", path.generic_string());
 }
 
 void Maker::open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done) {
@@ -1461,6 +1486,21 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
             break;
         }
         case FT::Enum: {
+            if (std::string_view(f.key) == "kind") {  // [U-734] the types: a kind alone, an own type or a standard skill (it sets everything)
+                if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr(f.label), tr(kKindNames[std::size_t(sk().kind)])))) {
+                    std::vector<Pick> items;
+                    for (std::string_view n : f.names) items.push_back({tr(n), std::string(n), tr("Only the kind (the numbers stay)")});
+                    for (Pick& p : skill_files(true)) items.push_back(std::move(p));
+                    for (const auto& [nm, ds] : skill_template_list()) items.push_back({std::string(nm), std::string(nm), tr(ds)});
+                    const char sl = slot_;
+                    open_picker(tr(f.label), std::move(items), [this, sl](const std::string& val) {
+                        if (val.starts_with("file:")) apply_skill_file(sl, val.substr(5));
+                        else if (val.starts_with("@")) start_from(sl, val);
+                        else set_skill("kind", val);
+                    });
+                }
+                break;
+            }
             if (std::string_view(f.key) == "sub") {  // [U-534] every colour of fire by name; the element stays fire
                 if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr(f.label), tr(element_shown(sk().sub, sk().heat))))) {
                     std::vector<Pick> items;
@@ -1836,7 +1876,8 @@ void Maker::skill_editor(float x, float& y, float w) {
     Ui& ui = win.ui;
     const bool combo = kCombos.find(slot_) != std::string_view::npos;
     if (button(r, ui, x, y, 190, 26, tr("Start from a skill"))) {
-        std::vector<Pick> items;
+        std::vector<Pick> items = skill_files(false);  // [U-734] the saved skills and own types first
+        for (Pick& p : skill_files(true)) items.push_back(std::move(p));
         for (const auto& [nm, ds] : skill_template_list()) items.push_back({std::string(nm), std::string(nm), tr(ds)});
         for (const ChampionDef& c : champions())
             for (const SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y})
@@ -1845,13 +1886,8 @@ void Maker::skill_editor(float x, float& y, float w) {
         for (const SkillDef& s : specials()) items.push_back({std::string(s.name), std::string(s.name), tr(s.desc)});
         const char sl = slot_;
         open_picker(tr("Start from a skill (it can be changed after)"), std::move(items), [this, sl](const std::string& v) {
-            const Draft before = d_;
-            d_.copy[sl] = v;
-            const bool part = kParts.find(sl) != std::string_view::npos;  // [U-734] a part keeps its key and time (a new one: on W)
-            const bool evo = evolution_key(sl) >= 0;                       // [U-734] an evolution keeps when it comes
-            std::erase_if(d_.skill[sl], [&](const auto& kv) { return !(part && part_setting(kv.first)) && !(evo && kv.first == "evolve"); });
-            if (part && !get_kv(d_.skill[sl], "key")) d_.skill[sl].push_back({"key", "W"});
-            changed(before);
+            if (v.starts_with("file:")) apply_skill_file(sl, v.substr(5));
+            else start_from(sl, v);
         });
     }
     const bool part = kParts.find(slot_) != std::string_view::npos;  // [U-734]
@@ -1894,6 +1930,24 @@ void Maker::skill_editor(float x, float& y, float w) {
         changed(before);
     }
     y += 34;
+    {   // [U-734] keep this skill as a saved skill or an own type (custom_makers/), or start it as a copy of a type
+        if (hover(ui, x, y, 586, 24)) tip_ = tr("Saved skills and own types are kept in custom_makers/skills and custom_makers/types; Start from a skill and Type list them");
+        if (button(r, ui, x, y, 190, 24, tr("Save this skill"))) save_skill_file(false);
+        if (button(r, ui, x + 196, y, 190, 24, tr("Save as a type"))) save_skill_file(true);
+        if (button(r, ui, x + 392, y, 190, 24, tr("Copy a type"))) {
+            std::vector<Pick> items = skill_files(true);
+            for (const auto& [nm, ds] : skill_template_list()) items.push_back({std::string(nm), std::string(nm), tr(ds)});
+            const char sl = slot_;
+            open_picker(tr("Copy a type (then change it and Save as a type)"), std::move(items), [this, sl](const std::string& v) {
+                if (v.starts_with("file:")) return apply_skill_file(sl, v.substr(5), true);
+                start_from(sl, v);
+                const Draft before = d_;
+                set_kv(d_.skill[sl], "name", std::format("{} copy", v.substr(1)));
+                changed(before);
+            });
+        }
+        y += 30;
+    }
     const auto& pages = skill_pages();
     const float pw = (w - 4) / 5;
     for (std::size_t i = 0; i < pages.size(); ++i) {
@@ -2257,6 +2311,100 @@ void Maker::remove_evolution(std::size_t k) {
     if (slot_skill(base_champ(), from).kind != SkillKind::None) set_kv(d_.skill[from], "kind", "None");  // (the champion it starts from has it)
     changed(before);
     slot_ = evo_slot(k, std::max(1, n - 1)), scroll_ = 0;
+}
+
+// ---------------------------------------------------------------- [U-734] saved skills and own types
+void Maker::start_from(char sl, const std::string& v) {
+    const Draft before = d_;
+    d_.copy[sl] = v;
+    const bool part = kParts.find(sl) != std::string_view::npos;  // a part keeps its key and time (a new one: on W)
+    const bool evo = evolution_key(sl) >= 0;                       // an evolution keeps when it comes
+    std::erase_if(d_.skill[sl], [&](const auto& kv) { return !(part && part_setting(kv.first)) && !(evo && kv.first == "evolve"); });
+    if (part && !get_kv(d_.skill[sl], "key")) d_.skill[sl].push_back({"key", "W"});
+    changed(before);
+}
+
+void Maker::apply_skill_file(char sl, const std::string& path, bool as_copy) {
+    std::ifstream in(path, std::ios::binary);
+    std::string from, name;
+    Pairs lines;
+    for (std::string line; std::getline(in, line);) {
+        if (const auto h = line.find(" #"); h != std::string::npos) line.resize(h);
+        const auto eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
+        auto trim = [](std::string t) {
+            while (!t.empty() && (t.back() == ' ' || t.back() == '\t' || t.back() == '\r')) t.pop_back();
+            return t.substr(std::min(t.size(), t.find_first_not_of(" \t")));
+        };
+        const std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
+        if (k == "skill") from = v;
+        else lines.push_back({k, v});
+        if (k == "name") name = v;
+    }
+    if (from.empty()) {
+        status_ = trf("{} has no line 'skill = …' (what it starts from)", path);
+        return;
+    }
+    start_from(sl, from);
+    const Draft before = d_;
+    for (const auto& [k, v] : lines) set_kv(d_.skill[sl], k, v);
+    if (as_copy) set_kv(d_.skill[sl], "name", std::format("{} copy", name.empty() ? fs::path(path).stem().string() : name));
+    changed(before);
+}
+
+void Maker::skill_lines(char sl, std::string& from, Pairs& lines) const {
+    // (a copy of the evolution before it, evolved2.w = evolved.w: that one's start and lines first)
+    const auto c = d_.copy.find(sl);
+    const int k = evolution_key(sl);
+    if (c != d_.copy.end() && k >= 0 && (c->second == std::format("evolved.{}", "qwer"[k]) || c->second == std::format("evolved2.{}", "qwer"[k])))
+        skill_lines(evo_slot(std::size_t(k), c->second.starts_with("evolved2") ? 2 : 1), from, lines);
+    else
+        from = c != d_.copy.end() ? c->second : std::string_view("pwerty").find(sl) != std::string_view::npos ? std::string(slot_skill(base_champ(), sl).name) : std::string();
+    if (const auto sk = d_.skill.find(sl); sk != d_.skill.end())
+        for (const auto& kv : sk->second)
+            if (!kv.first.starts_with("_") && kv.first != "evolve" && !(kParts.find(sl) != std::string_view::npos && part_setting(kv.first))) set_kv(lines, kv.first, kv.second);
+}
+
+void Maker::save_skill_file(bool as_type) {
+    std::string from;
+    Pairs lines;
+    skill_lines(slot_, from, lines);
+    if (from.empty()) {
+        status_ = tr("This skill is the base champion's own: start it from a skill first");
+        return;
+    }
+    if (!get_kv(lines, "name")) lines.insert(lines.begin(), {"name", std::string(sk().name)});
+    const fs::path dir = as_type ? "custom_makers/types" : "custom_makers/skills";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path path = dir / (id_of(*get_kv(lines, "name")) + (as_type ? ".type" : ".skill"));
+    std::ofstream out(path, std::ios::binary);
+    out << std::format("# {} made with the champion maker (docs/champion-file.md 0b)\nskill = {}\n", as_type ? "a skill type" : "a skill", from);
+    for (const auto& [k, v] : lines) out << std::format("{} = {}\n", k, v);
+    if (!out) {
+        status_ = trf("could not write {}", path.generic_string());
+        return;
+    }
+    out.close();
+    reload_saved_skills();
+    status_ = trf("saved {}", path.generic_string());
+}
+
+std::vector<Maker::Pick> Maker::skill_files(bool types) const {
+    std::vector<Pick> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(types ? "custom_makers/types" : "custom_makers/skills", ec)) {
+        if (e.path().extension() != (types ? ".type" : ".skill")) continue;
+        std::ifstream in(e.path(), std::ios::binary);
+        std::string name = e.path().stem().string(), desc;
+        for (std::string line; std::getline(in, line);) {
+            if (line.starts_with("name = ")) name = line.substr(7);
+            else if (line.starts_with("desc = ")) desc = line.substr(7);
+        }
+        out.push_back({name, "file:" + e.path().generic_string(), types ? trf("Own type: {}", desc) : trf("Saved skill: {}", desc)});
+    }
+    std::ranges::sort(out, {}, &Pick::label);
+    return out;
 }
 
 // ---------------------------------------------------------------- [U-730] presets from a game system

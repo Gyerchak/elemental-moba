@@ -11,7 +11,9 @@
 #include "core/numbers.hpp"
 #include <cmath>
 #include <deque>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <sstream>
 
 #include "game/content.hpp"
@@ -2365,8 +2367,107 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
 }
 }  // namespace
 
-std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(text, out); }
+std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(expand_saved_skills(text), out); }  // ([U-734])
 std::string apply_skill_lines(const std::string& lines, ChampionDef& c) { return parse_text(lines, c, true); }  // [U-680] [fin-aspects]
+
+// ---------------------------------------------------------------- [U-734] own champion files in two folders; saved skills
+namespace fs = std::filesystem;
+
+std::string champion_file_path(std::string_view file) {
+    std::error_code ec;
+    for (const std::string_view dir : kChampionDirs)
+        if (const fs::path p = fs::path(dir) / fs::path(file); fs::is_regular_file(p, ec)) return p.generic_string();
+    return {};
+}
+
+namespace {
+struct SavedSkill {
+    std::string name, from;                                  // its name; what it starts from (skill = …)
+    std::vector<std::pair<std::string, std::string>> lines;  // its own <field> = value lines
+};
+std::string trimmed(std::string_view s) {
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    return std::string(s);
+}
+SavedSkill read_skill_file(const fs::path& p) {
+    SavedSkill s;
+    std::ifstream in(p, std::ios::binary);
+    for (std::string line; std::getline(in, line);) {
+        if (const auto h = line.find(" #"); h != std::string::npos) line.resize(h);
+        const auto eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
+        const std::string k = trimmed(std::string_view(line).substr(0, eq)), v = trimmed(std::string_view(line).substr(eq + 1));
+        if (k == "skill") s.from = v;
+        else s.lines.push_back({k, v});
+        if (k == "name") s.name = v;
+    }
+    if (s.name.empty()) s.name = p.stem().string(), s.lines.insert(s.lines.begin(), {"name", s.name});
+    return s;
+}
+// custom_makers/skills/*.skill, then every pack's skills_data/*.skill (packs and files by name)
+std::vector<SavedSkill> read_saved_skills() {
+    std::vector<SavedSkill> out;
+    std::error_code ec;
+    const auto add_dir = [&](const fs::path& dir) {
+        std::vector<fs::path> here;
+        for (const auto& e : fs::directory_iterator(dir, ec))
+            if (e.is_regular_file() && e.path().extension() == ".skill") here.push_back(e.path());
+        std::ranges::sort(here);
+        for (const fs::path& f : here) out.push_back(read_skill_file(f));
+    };
+    add_dir("custom_makers/skills");
+    std::vector<fs::path> packs;
+    for (const auto& e : fs::directory_iterator("resourcepacks", ec))
+        if (e.is_directory()) packs.push_back(e.path());
+    std::ranges::sort(packs);
+    for (const fs::path& p : packs) add_dir(p / "skills_data");
+    return out;
+}
+std::vector<SavedSkill>& saved_skills() {
+    static std::vector<SavedSkill> v = read_saved_skills();
+    return v;
+}
+// a key that starts a skill: p w e r t y q f g, form.q, evolved.q, evolved2.q, evolved3.q, part1 … part4, combo1 … combo6
+bool starts_skill(std::string_view k) {
+    const auto qwer = [&](std::size_t at) { return k.size() == at + 1 && std::string_view("qwer").find(k[at]) != std::string_view::npos; };
+    return (k.size() == 1 && std::string_view("pwertyqfg").find(k[0]) != std::string_view::npos) || (k.starts_with("form.") && qwer(5)) ||
+           (k.starts_with("evolved.") && qwer(8)) || ((k.starts_with("evolved2.") || k.starts_with("evolved3.")) && qwer(9)) ||
+           (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') || (k.size() == 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '6');
+}
+const SavedSkill* saved_skill(std::string_view name) {
+    if (name.empty() || find_skill(name)) return nullptr;  // (a skill of the game with that name comes first)
+    for (const SavedSkill& s : saved_skills())
+        if (s.name == name) return &s;
+    return nullptr;
+}
+void put_saved(const std::string& k, const SavedSkill& s, std::string& out, int depth) {
+    if (const SavedSkill* inner = depth < 4 ? saved_skill(s.from) : nullptr) put_saved(k, *inner, out, depth + 1);  // (one saved skill on another)
+    else if (!s.from.empty()) out += std::format("{} = {}\n", k, s.from);
+    for (const auto& [f, v] : s.lines) out += std::format("{}.{} = {}\n", k, f, v);
+}
+}  // namespace
+
+std::string expand_saved_skills(const std::string& text) {
+    if (saved_skills().empty()) return text;
+    std::string out;
+    bool any = false;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        std::string body = line;
+        if (const auto h = body.find(" #"); h != std::string::npos) body.resize(h);
+        const auto eq = body.find('=');
+        const std::string k = eq != std::string::npos && !body.starts_with("#") ? trimmed(std::string_view(body).substr(0, eq)) : std::string();
+        if (const SavedSkill* s = starts_skill(k) ? saved_skill(trimmed(std::string_view(body).substr(eq + 1))) : nullptr) {
+            put_saved(k, *s, out, 0), any = true;
+            continue;
+        }
+        out += line, out += '\n';
+    }
+    return any ? out : text;
+}
+
+void reload_saved_skills() { saved_skills() = read_saved_skills(); }
 
 std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of parse_cond
     if (!c.what || c.what >= std::size(kCondNames) || c.then >= std::size(kCondDoNames)) return "";

@@ -13,6 +13,7 @@
 
 #include <fstream>
 #include "client/custom_champions.hpp"
+#include "game/champions/custom.hpp"  // [U-734] champion_file_path
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
 #include "core/modifiers.hpp"
@@ -523,12 +524,13 @@ void GameView::save_practice_sizes() {
     if (file.empty()) {  // a built-in champion: its own tuned copy (the name must stay short)
         const std::string name = std::string(c.name).substr(0, 18) + " Tuned";
         file = name + ".champ";
-        if (!fs::exists(fs::path("custom_champions") / file, ec)) text = std::format("base = {}\nname = {}\n", c.name, name);
+        if (champion_file_path(file).empty()) text = std::format("base = {}\nname = {}\n", c.name, name);
     }
-    std::ofstream out(fs::path("custom_champions") / file, std::ios::app);
+    const std::string at = champion_file_path(file);  // [U-734] the file where it is (custom_champions/ or custom_makers/champions/)
+    std::ofstream out(at.empty() ? fs::path("custom_champions") / file : fs::path(at), std::ios::app);
     out << text << "# saved from the practice tool\n" << lines;
     if (!out) return hint(tr("could not save the sizes"));
-    hint(trf("saved in custom_champions/{} (from the next match)", file));
+    hint(trf("saved in {} (from the next match)", at.empty() ? "custom_champions/" + file : at));
 }
 
 void GameView::cast_key(NetClient& net, int slot, bool from_click) {

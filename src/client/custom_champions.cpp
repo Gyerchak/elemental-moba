@@ -32,18 +32,19 @@ std::vector<std::pair<std::string, std::string>> g_refused;  // [roster16] (file
 std::vector<CustomChampionFile> scan_custom_champions() {
     std::vector<CustomChampionFile> out;
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator("custom_champions", ec)) {
-        if (e.path().extension() != ".champ") continue;
-        CustomChampionFile f;
-        f.file = e.path().filename().string();
-        ChampionDef d;
-        f.error = parse(e.path(), d);
-        f.ok = f.error.empty();
-        if (f.ok) f.name = std::string(d.name);
-        for (const auto& [file, why] : g_refused)  // [roster16]
-            if (file == f.file) f.refused = why;
-        out.push_back(std::move(f));
-    }
+    for (const std::string_view dir : kChampionDirs)  // [U-734] and custom_makers/champions/ (a name in both: the first folder's)
+        for (const auto& e : fs::directory_iterator(dir, ec)) {
+            if (e.path().extension() != ".champ" || std::ranges::any_of(out, [&](const CustomChampionFile& o) { return o.file == e.path().filename().string(); })) continue;
+            CustomChampionFile f;
+            f.file = e.path().filename().string();
+            ChampionDef d;
+            f.error = parse(e.path(), d);
+            f.ok = f.error.empty();
+            if (f.ok) f.name = std::string(d.name);
+            for (const auto& [file, why] : g_refused)  // [roster16]
+                if (file == f.file) f.refused = why;
+            out.push_back(std::move(f));
+        }
     std::ranges::sort(out, {}, &CustomChampionFile::file);
     return out;
 }
@@ -53,7 +54,7 @@ int load_custom_champions(const std::vector<std::string>& enabled) {
     g_refused.clear();
     for (const std::string& file : enabled) {
         ChampionDef d;
-        std::string why = parse(fs::path("custom_champions") / file, d);
+        std::string why = parse(champion_file_path(file), d);  // ([U-734] in either folder)
         if (!why.empty()) (void)champion_refused(file, why);  // any error → ignored ([roster16] logged; the list shows it)
         else if (register_champion(d, &why) >= 0) ++n;
         else (void)champion_refused(std::format("{} ({})", d.name, file), why), g_refused.push_back({file, why});  // [roster16] (the list shows it too)
