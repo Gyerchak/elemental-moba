@@ -972,13 +972,13 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0):
     n = np.array([vt.normal[:] for vt in me.vertices])
     bvh = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get())
     wf, wb, ws = np.maximum(-n[:, 1], 0) ** 3, np.maximum(n[:, 1], 0) ** 3, np.abs(n[:, 0]) ** 3
-    if "side" in pictures:
+    if "side" not in pictures:
+        ws[:] = 0.0
+    elif not side_only:  # [avl-art] (an animal: its legs beside the body hid its flank, and the front picture stretched along it was a dark band)
         for i in np.nonzero(np.abs(n[:, 0]) > 0.15)[0]:  # (an arm beside the body hides its flank from the side picture)
             d = Vector((float(np.sign(n[i, 0])), 0.0, 0.0))
             if bvh.ray_cast(Vector(v[i]) + d * 0.004, d)[0] is not None:
                 ws[i] = 0.0
-    else:
-        ws[:] = 0.0
     if side_only and "piece" in me.attributes:
         pc = np.empty(len(v), np.int32)
         me.attributes["piece"].data.foreach_get("value", pc)
