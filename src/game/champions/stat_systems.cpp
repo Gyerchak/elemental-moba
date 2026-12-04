@@ -108,6 +108,13 @@ int profile_key(std::string_view key) {
     return -1;
 }
 
+std::int32_t profile_value(const StatProfile& p, PK k) {  // [U-730] (the champion maker shows a system's numbers)
+    if (k == PK::Primary) return p.attr;
+    StatProfile copy = p;
+    const std::int32_t* f = field(copy, k);
+    return f ? *f : 0;
+}
+
 StatProfile system_profile(const ChampionDef& c, StatSystem s) {
     StatProfile p = converted(c, s);
     if (s == StatSystem::Dota) {  // hand-written attributes first (they decide the split), then the split, then the other hand numbers

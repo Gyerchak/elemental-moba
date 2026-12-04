@@ -32,6 +32,7 @@
 #include "game/content.hpp"
 #include "game/world.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
+#include "game/match/dota_rules.hpp"     // [U-730] kDotaEras, era_default
 #include "render3d/renderer.hpp"
 
 using namespace em;
@@ -840,6 +841,9 @@ public:
         static std::vector<std::array<int, 3>> plan;  // tab, page, slot index
         static std::string slots = SDL_getenv("EM_MAKER_TOUR_SLOTS") ? SDL_getenv("EM_MAKER_TOUR_SLOTS") : "pw";
         if (plan.empty()) {
+            if (const char* ps = SDL_getenv("EM_MAKER_PRESETS"))  // [U-730] (EM_MAKER_PRESETS=dota 707: the presets of that system and era)
+                for (std::size_t i = 0; i < std::size(kStatSystemKeys); ++i)
+                    if (std::string_view(ps).starts_with(kStatSystemKeys[i])) preset_sys_ = StatSystem(i), preset_era_ = std::atoi(ps + std::string_view(kStatSystemKeys[i]).size());
             plan.push_back({0, 0, 0});
             for (int sl = 0; sl < int(slots.size()); ++sl)
                 for (int pg = 0; pg < int(skill_pages().size()); ++pg) plan.push_back({1, pg, sl});
@@ -905,6 +909,14 @@ private:
     std::vector<std::string> sections_now_, sections_last_;  // drawn this frame / last frame (Open all, Close all)
     bool section(const std::string& id, const std::string& title, float x, float& py, float w, int changed = 0, float right = 0);
     void open_close_all(float x, float& py, float w);
+    // [U-730] the game system the presets come from: the rows of Own rule values and Stats, the preview's hitbox circle. Count = the
+    // game's own (hitbox.system, the lobby's rule set); preset_era_ = a Dota-like era's presets (kDotaEras, 0 = now)
+    StatSystem preset_sys_ = StatSystem::Count;
+    std::int32_t preset_era_ = 0;
+    [[nodiscard]] StatSystem preset_sys() const { return preset_sys_ == StatSystem::Count ? active_hitbox_system() : preset_sys_; }
+    [[nodiscard]] std::int32_t preset_rule(RuleKey k) const;
+    void preset_button(float x, float y, float w);
+    void system_stats(StatSystem s, float x, float& py, float w);
     std::string tip_, status_;
     std::map<std::string, std::string> typed_;  // text being typed per key
     // preview
@@ -2067,6 +2079,81 @@ void Maker::tab_combined(float x, float& y, float w) {
     skill_editor(x, y, w);
 }
 
+// ---------------------------------------------------------------- [U-730] presets from a game system
+std::int32_t Maker::preset_rule(RuleKey k) const {  // the value a rule has in the chosen system (hundredths)
+    if (preset_sys() == StatSystem::Dota && preset_era_ != 0 && (rule_sections(k) & kSecDota))
+        return k == RuleKey::DotaEra ? preset_era_ * 100 : era_default(k, preset_era_);
+    return rule_value(k);
+}
+
+void Maker::preset_button(float x, float y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const StatSystem s = preset_sys();
+    std::string now = tr(kStatSystemTitles[std::size_t(s)]);
+    for (const DotaEraInfo& e : kDotaEras)
+        if (s == StatSystem::Dota && e.era != 0 && e.era == preset_era_) now = trf("Dota-like {}", e.name);
+    if (hover(ui, x, y, w, 28)) tip_ = tr("The game system whose values the rows show when not set (rules, stats) and whose hitbox circle the preview draws");
+    if (button(r, ui, x, y + 2, w, 24, fit_text(trf("Presets from: {}", now), w - 8))) {
+        std::vector<Pick> items;
+        for (std::size_t i = 0; i < std::size(kStatSystemKeys); ++i) {
+            if (StatSystem(i) != StatSystem::Dota) {
+                items.push_back({tr(kStatSystemTitles[i]), kStatSystemKeys[i], ""});
+                continue;
+            }
+            for (const DotaEraInfo& e : kDotaEras)  // a Dota-like patch's own presets (dota.era)
+                items.push_back({e.era ? trf("Dota-like {}", e.name) : tr(kStatSystemTitles[i]), std::format("dota {}", e.era), e.era ? tr("The rules of that patch") : ""});
+        }
+        open_picker(tr("Presets from which game system"), std::move(items), [this](const std::string& v) {
+            preset_era_ = v.starts_with("dota ") ? std::atoi(v.c_str() + 5) : 0;
+            for (std::size_t i = 0; i < std::size(kStatSystemKeys); ++i)
+                if (v.starts_with(kStatSystemKeys[i])) preset_sys_ = StatSystem(i);
+        });
+    }
+}
+
+// the Stats section in another system: its numbers (converted from ours unless written by hand) as "<system>.<key>" lines
+void Maker::system_stats(StatSystem s, float x, float& py, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    struct Row {
+        PK k;
+        const char* label;
+        int lo, hi;  // as the slider shows it: written units, or hundredths where dec
+        bool dec;
+    };
+    static constexpr Row kRows[] = {
+        {PK::Hp, "Health", 100, 5'000, false}, {PK::HpLvl, "Health per level", 0, 300, false}, {PK::Attack, "Attack", 0, 300, false},
+        {PK::AttackLvl, "Attack per level (x 100)", 0, 3'000, true}, {PK::EpLvl, "Elemental power per level (x 100)", 0, 3'000, true},
+        {PK::Def, "Defence", 0, 200, false}, {PK::DefLvl, "Defence per level (x 100)", 0, 2'000, true}, {PK::Edef, "Elemental defence", 0, 200, false},
+        {PK::EdefLvl, "Elemental defence per level (x 100)", 0, 2'000, true}, {PK::As, "Attack speed", 1, 300, false},
+        {PK::AsLvl, "Attack speed per level % (x 100)", 0, 1'000, true}, {PK::Ms, "Move speed", 100, 800, false}, {PK::Range, "Attack range", 0, 1'200, false},
+        // (only the Dota-like system has these)
+        {PK::Primary, "Primary attribute (0 none, 1 str, 2 agi, 3 int, 4 all)", 0, 4, false}, {PK::Str, "Strength (x 100)", 0, 10'000, true},
+        {PK::Agi, "Agility (x 100)", 0, 10'000, true}, {PK::Int, "Intelligence (x 100)", 0, 10'000, true},
+        {PK::StrLvl, "Strength per level (x 100)", 0, 1'000, true}, {PK::AgiLvl, "Agility per level (x 100)", 0, 1'000, true},
+        {PK::IntLvl, "Intelligence per level (x 100)", 0, 1'000, true}, {PK::TurnRate, "Turn rate (x 100)", 0, 1'000, true},
+    };
+    const StatProfile p = system_profile(cur_, s);
+    text_fit(r, x, py + 4, trf("{}: converted from our own numbers unless written here (each row a '{}.<key>' line)", tr(kStatSystemTitles[std::size_t(s)]),
+                               kStatSystemKeys[std::size_t(s)]), w, {150, 150, 170});
+    py += 26;
+    for (const Row& row : kRows) {
+        if (s != StatSystem::Dota && row.k >= PK::Primary) break;
+        const std::size_t ki = std::size_t(row.k);
+        const std::string key = std::format("{}.{}", kStatSystemKeys[std::size_t(s)], kProfileKeys[ki]);
+        const bool own = get_kv(d_.champ, key) != nullptr;
+        if (in_view(py)) {
+            const std::int32_t stored = profile_value(p, row.k);
+            int v = row.dec || kProfileScale[ki] == 1 ? stored : int(std::lround(stored / double(kProfileScale[ki])));
+            if (slider(r, ui, id_for("s" + key), x, py, w - 56, v, row.lo, row.hi, own ? tr(row.label) : trf("{} (converted)", tr(row.label))))
+                set_champ(key, row.dec ? std::format("{:g}", v / 100.0) : std::to_string(v));
+            if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(key, "");
+        }
+        py += 26;
+    }
+}
+
 // ---------------------------------------------------------------- tab: the champion
 void Maker::tab_champion(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
@@ -2178,22 +2265,54 @@ void Maker::tab_champion(float x, float& y, float w) {
         }
     }
     // [U-590] its own rule values (level 2: a game version wins over them, they win over the map and the game)
-    if (section("c.rules", tr("Own rule values"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("rule."); }))) {
+    // [U-730] the button on the title picks the game system the presets come from: the core rules and that system's are listed, a row
+    // not set shows the system's value (a Dota-like era: that patch's), Take writes it
+    const StatSystem ps = preset_sys();
+    const float rules_y = py;
+    const bool rules_open = section("c.rules", tr("Own rule values"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("rule."); }), 280);
+    if (in_view(rules_y)) preset_button(x + w - 272, rules_y, 272);
+    if (rules_open) {
+        const std::uint8_t mine = std::uint8_t(kSecCore | (1u << int(ps)));
+        std::vector<std::size_t> differ;  // the system's presets that are not the game's value now (a Dota-like era)
+        for (std::size_t k = 0; k < std::size(kRules); ++k)
+            if (cur_.rules.v[k] == kRuleUnset && (rule_sections(RuleKey(k)) & mine) && preset_rule(RuleKey(k)) != rule_value(RuleKey(k))) differ.push_back(k);
+        text_fit(r, x, py + 6, trf("The core rules and the {} ones. A row not set shows the preset; Take writes it.", tr(kStatSystemTitles[std::size_t(ps)])),
+                 w - (differ.empty() ? 0.f : 250.f), {150, 150, 170});
+        if (!differ.empty() && button(r, ui, x + w - 244, py, 244, 22, trf("Take the {} that differ", differ.size()))) {
+            const Draft before = d_;
+            for (const std::size_t k : differ) set_kv(d_.champ, std::string("rule.") + kRules[k].key, file_value(std::format("{:g}", preset_rule(RuleKey(k)) / 100.0)));
+            changed(before);
+        }
+        py += 28;
         for (std::size_t k = 0; k < std::size(kRules); ++k) {
             const RuleInfo& ri = kRules[k];
             const bool own = cur_.rules.v[k] != kRuleUnset;
+            if (!own && !(rule_sections(RuleKey(k)) & mine)) continue;  // (another system's rule; one the champion sets is always shown)
             if (in_view(py)) {
                 if (hover(ui, x, py, w, 24)) tip_ = tr("Unset = the map's or the game's value; a game version can change it again");
-                int v = (own ? cur_.rules.v[k] : rule_value(RuleKey(k))) / 100;
-                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)")))
+                const std::int32_t preset = preset_rule(RuleKey(k));
+                int v = (own ? cur_.rules.v[k] : preset) / 100;
+                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : trf("{} (preset)", tr(ri.title))))
                     set_champ(std::string("rule.") + ri.key, std::to_string(v));
                 if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(std::string("rule.") + ri.key, "");
+                if (!own && button(r, ui, x + w - 52, py, 50, 22, tr("Take"))) set_champ(std::string("rule.") + ri.key, std::format("{:g}", preset / 100.0));
             }
             py += 26;
         }
     }
-    const int stats_changed = changed_in([](std::string_view k) { return std::ranges::any_of(champ_fields(), [&](const ChampField& f) { return k == f.key; }); });
-    if (section("c.stats", tr("Stats"), x, py, w, stats_changed)) {
+    const int stats_changed = changed_in([](std::string_view k) {
+        const std::size_t dot = k.find('.');  // [U-730] "<system>.<key>" lines too
+        if (dot != std::string_view::npos && profile_key(k.substr(dot + 1)) >= 0 &&
+            std::ranges::any_of(kStatSystemKeys, [&](std::string_view s) { return k.substr(0, dot) == s; }))
+            return true;
+        return std::ranges::any_of(champ_fields(), [&](const ChampField& f) { return k == f.key; });
+    });
+    if (section("c.stats", ps == StatSystem::Core ? tr("Stats") : trf("Stats: {}", tr(kStatSystemTitles[std::size_t(ps)])), x, py, w, stats_changed)) {
+        if (ps != StatSystem::Core) {  // [U-730] the system's numbers first, then our own (the rest of the champion's numbers are only ours)
+            system_stats(ps, x, py, w);
+            text_fit(r, x, py + 6, tr("Our own numbers (Elemental-Moba):"), w, {255, 220, 150});
+            py += 28;
+        }
         for (const ChampField& f : champ_fields()) {
             if (in_view(py)) {
                 if (hover(ui, x, py, w, 26) && *f.tip) tip_ = tr(f.tip);
@@ -2423,7 +2542,8 @@ void Maker::tab_model(float x, float& y, float w) {
     if (section("m.hitbox", tr("Hitbox"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("body") || k == "hitbox_size" || k == "collision_size"; }))) {
         text_fit(r, x, py, tr("The circles the game hits. Shown on the model in the preview."), w, {170, 170, 190});
         py += 18;
-        if (const StatSystem hs = active_hitbox_system(); hs == StatSystem::Core) {  // [U-712] the setup's hitbox system (game key hitbox.system)
+        // [U-712] the setup's hitbox system (game key hitbox.system); [U-730] the one the presets come from (Champion: Own rule values)
+        if (const StatSystem hs = preset_sys(); hs == StatSystem::Core) {
             text_fit(r, x, py, trf("Hitbox system now: {}", tr(kHitboxSystemTitles[0])), w, {150, 220, 255});
             py += 18;
         } else {
@@ -2696,9 +2816,9 @@ void Maker::preview(float x, float y, float w, float h) {
         const Shape b = mover ? place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, hit_pct) : body;
         fill_shape(r, v, b, {255, 255, 255, 40});  // [U-522] one clean shape
         outline_shape(r, v, b, {255, 230, 80, 255}, 1.5f);
-        if (active_hitbox_system() == StatSystem::Core && game_key(GK::HitboxCollision) != "off")  // [U-761] its collision box, darker
+        if (preset_sys() == StatSystem::Core && game_key(GK::HitboxCollision) != "off")  // [U-761] its collision box, darker ([U-730] by the presets' system)
             fill_shape(r, v, place_body(*cur_.body, std::int32_t(bx), std::int32_t(by), aim, 0, std::max(1, hit_pct * cur_.collision_pct / 100)), {255, 255, 255, 80});
-        if (const StatSystem hs = active_hitbox_system(); hs != StatSystem::Core) {  // [U-712] the circle of the hitbox system on now
+        if (const StatSystem hs = preset_sys(); hs != StatSystem::Core) {  // [U-712] the circle of the hitbox system on now ([U-730] the presets' one)
             Shape c;
             c.add({std::int32_t(bx), std::int32_t(by), kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))].hit});
             outline_shape(r, v, c, {120, 200, 255, 255}, 1.5f);
