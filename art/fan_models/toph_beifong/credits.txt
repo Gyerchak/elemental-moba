@@ -1,0 +1,10 @@
+Title:        free Toph Beifong Rigged only for blender
+Author:       dseker910 (@dseker910) - https://sketchfab.com/dseker910
+Licence:      CC Attribution - http://creativecommons.org/licenses/by/4.0/
+URL:          https://sketchfab.com/3d-models/free-toph-beifong-rigged-only-for-blender-ab5407d19daf4cb0b4ec7b865cfe5ec1
+Sketchfab uid: ab5407d19daf4cb0b4ec7b865cfe5ec1
+Used as:      toph_beifong
+File:         toph_beifong-ab5407d1.glb (glb)
+Downloaded:   2026-12-04
+Terms:        CREDIT REQUIRED: author name + link to the model page + the licence; say if you changed it.
+
