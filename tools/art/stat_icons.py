@@ -863,6 +863,10 @@ STATS = {
     "basic_haste": make(hourglass, "ring"),
     "physical_pen": make(plate_arrow, ("fist", "tr"), "pct"),
     "physical_lethality": make(dagger, ("fist", "tr")),
+    # [U-764] post-mitigation damage (after the defences: the shield mark): dealt %, taken %, the flat block
+    "post_mitigation_pct": make(blade, ("shield", "tr"), "pct"),
+    "post_mitigation_taken_pct": make(broken_heart, ("shield", "tr"), "pct"),
+    "post_mitigation_block": make(buckler, ("shield", "tr"), "down"),
     # the extra numbers (kStatIconExtras)
     "resist_fire": shield_cut(flame, 0.5),
     "resist_water": shield_cut(lambda p, v=255: drop(p, v), 0.5),

@@ -231,6 +231,13 @@ int main(int argc, char** argv) {
             std::println("  {}: kind {} casts {} stages {}/{}/{} tether {} pull {} free {} vis {:06x}", d->name, int(d->kind), d->casts,
                          int(d->stages[0].kind), int(d->stages[1].kind), int(d->stages[2].kind), d->tether_ms, d->pull, d->free_cast,
                          d->vis.colour);
+            for (std::size_t st = 0; d->casts > 1 && st < d->stage_vis.size(); ++st)  // [U-763] a cast's own look (its keys over the skill's)
+                if (d->stage_vis_set[st]) {
+                    const SkillDef::Visual v = stage_look(*d, st);
+                    std::println("    cast {} look: colour {:06x} glow {} fill {} sparks {} mark {} ms sheet {}", st + 1, v.colour, v.glow, v.fill, v.particles, v.mark_ms,
+                                 v.sheet.empty() ? "-" : v.sheet);
+                }
+            if (d->proc_ready_range) std::println("    + {} autoattack range while its proc is ready", d->proc_ready_range);  // [U-763]
         }
         aspect_rows(c);  // [U-680] [fin-aspects]
         return 0;

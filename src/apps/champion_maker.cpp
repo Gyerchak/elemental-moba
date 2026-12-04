@@ -461,6 +461,7 @@ const std::vector<Page>& skill_pages() {
             SI("proc_shield_ally", "Shield the nearest ally", proc_shield_ally, 0, 30000, 100, "Hundredths of HP: a shield for 3 s on the ally champion nearest to you (within 700)"),  // [avl-b5] [U-719]
             SI("proc_hp_pct", "Low HP means under %", proc_hp_pct, 1, 100, 1, ""),
             SI("proc_shield", "Passive shield", proc_shield, 0, 30000, 100, "Hundredths of HP"),
+            SI("proc_ready_range", "+ autoattack range while ready", proc_ready_range, 0, 800, 10, "More autoattack reach while the passive is ready (its cooldown passed): a charged autoattack that reaches farther"),  // [U-763]
             Field{"proc_cc", "Passive effect", FT::Enum, 0, 0, 0, "", [](const SkillDef& s) { return int(s.proc_cc); }, kCcNames},
             SI("proc_cc_ms", "Passive effect lasts (ms)", proc_cc_ms, 0, 8000, 50, ""),
             SI("cc_val", "Passive effect strength", cc_val, 0, 2000, 5, "Slow %, blind % … of the passive effect (the same number as Strength on the Crowd control page; 0: a slow does nothing)"),  // [U-707]
@@ -802,7 +803,8 @@ public:
         std::string ext = fs::path(path).extension().string();
         for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".wav") got_file("sound_" + std::string(1, slot_), path);
-        else if ((tab_ == 1 || tab_ == 3) && (ext == ".png" || ext == ".bmp")) got_file("picture_" + std::string(1, slot_), path);
+        else if ((tab_ == 1 || tab_ == 3) && (ext == ".png" || ext == ".bmp"))  // ([U-763] the cast whose look is edited)
+            got_file("picture_" + std::string(1, slot_) + (look_stage_ ? std::to_string(look_stage_) : std::string()), path);
         else got_file(ext == ".glb" ? "model" : "build", path);  // [U-667] a .glb is the model; a picture or another 3D file: Blender makes one
     }
 
@@ -817,6 +819,7 @@ private:
     // ---- view
     int tab_ = 0, page_ = 0;
     int auto_mode_ = 1;  // [U-614] which autoattack mode the Autoattack section edits (1 … 4)
+    int look_stage_ = 0;  // [U-763] whose look the Look page edits: 0 the skill's, 1 … 3 a cast stage's own (stageN.vis.*)
     char slot_ = 'w';
     float scroll_ = 0, scroll_max_ = 0;
     // [fin-ui] how far the page may scroll: its height measured when it was drawn
@@ -1149,7 +1152,7 @@ void Maker::save() {
             fs::create_directories(pack / "skills", ec);
             const std::string name = std::format("{}_{}.png", id, what.substr(8));
             fs::copy_file(path, pack / "skills" / name, fs::copy_options::overwrite_existing, ec);
-            set_kv(d_.skill[what[8]], "vis.sheet", name);
+            set_kv(d_.skill[what[8]], what.size() > 9 ? std::format("stage{}.vis.sheet", what[9]) : std::string("vis.sheet"), name);  // ([U-763] picture_w2)
         } else if (what == "icon" || what == "splash") {
             fs::create_directories(pack / "champions" / id / "base", ec);
             fs::copy_file(path, pack / "champions" / id / "base" / (what + fs::path(path).extension().string()), fs::copy_options::overwrite_existing, ec);
@@ -1495,10 +1498,22 @@ void Maker::file_row(const std::string& what, const std::string& label, bool pic
 void Maker::page_look(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    const SkillDef::Visual& v = sk().vis;
+    // [U-763] a skill with more casts: each cast may look its own way (stageN.vis.*); what a cast does not set is the skill's look
+    if (sk().casts < 2 || look_stage_ > std::min<int>(3, sk().casts)) look_stage_ = 0;
+    if (sk().casts > 1) {
+        text_fit(r, x, y, tr("The look of: the skill, or one cast (what a cast does not set is the skill's; a 4th cast and later look like the skill)"), w, {150, 150, 170});
+        y += 18;
+        const int n = std::min<int>(3, sk().casts);
+        const float bw = (w - 8) / float(n + 1);
+        for (int i = 0; i <= n; ++i)
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, i == 0 ? tr("The skill") : trf("Cast {}", i), look_stage_ == i)) look_stage_ = i;
+        y += 32;
+    }
+    const std::string pre = look_stage_ ? std::format("stage{}.", look_stage_) : std::string();  // (the keys of the look edited)
+    const SkillDef::Visual v = look_stage_ ? stage_look(sk(), std::size_t(look_stage_ - 1)) : sk().vis;
     auto num = [&](const char* key, const char* label, int val, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
-        if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, val, lo, hi, tr(label))) set_skill(key, std::to_string(val));
+        if (slider(r, ui, id_for(std::string(1, slot_) + pre + key), x, y, w - 56, val, lo, hi, tr(label))) set_skill(pre + key, std::to_string(val));
         y += 28;
     };
     text_fit(r, x, y, tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w, {255, 220, 150});
@@ -1507,7 +1522,7 @@ void Maker::page_look(float x, float& y, float w) {
     {   // colour: R G B
         int cr = int(v.colour >> 16 & 255), cg = int(v.colour >> 8 & 255), cb = int(v.colour & 255);
         bool ch = false;
-        const std::string b(1, slot_);
+        const std::string b = std::string(1, slot_) + pre;
         ch |= slider(r, ui, id_for(b + "cr"), x, y, w - 90, cr, 0, 255, tr("Colour: red"));
         fill_rect(r, x + w - 80, y, 70, 72, hex(v.colour ? v.colour : element_colour(base_element(sk().sub))));
         rect(r, x + w - 80, y, 70, 72, {200, 200, 210, 255});
@@ -1516,8 +1531,8 @@ void Maker::page_look(float x, float& y, float w) {
         y += 24;
         ch |= slider(r, ui, id_for(b + "cb"), x, y, w - 90, cb, 0, 255, tr("Colour: blue"));
         y += 28;
-        if (ch) set_skill("vis.colour", std::format("{:06x}", cr << 16 | cg << 8 | cb));
-        if (button(r, ui, x, y, 200, 22, tr("The element's own colour"))) set_skill("vis.colour", "000000");
+        if (ch) set_skill(pre + "vis.colour", std::format("{:06x}", cr << 16 | cg << 8 | cb));
+        if (button(r, ui, x, y, 200, 22, tr("The element's own colour"))) set_skill(pre + "vis.colour", "000000");
         y += 28;
     }
     num("vis.fill", "Fill strength (0 = usual)", v.fill, 0, 255, "");
@@ -1529,15 +1544,24 @@ void Maker::page_look(float x, float& y, float w) {
     y += 6;
     text_fit(r, x, y, tr("A picture of the skill: it is always stretched to the hitbox"), w, {255, 220, 150});
     y += 18;
-    const std::string pic = "picture_" + std::string(1, slot_);
+    const std::string pic = "picture_" + std::string(1, slot_) + (look_stage_ ? std::to_string(look_stage_) : std::string());  // ([U-763] picture_w2: cast 2's)
     file_row(pic, tr("Pick a picture (PNG)"), true, x, y, w);
     num("vis.frames", "Frames side by side", v.frames, 1, 64, "How many pictures are in a row in the file");
     num("vis.fps", "Frames per second", v.fps, 1, 60, "");
     const char* const modes[] = {"Loops", "Plays once over its life", "Loops and grows with its life"};
     const float mw = (w - 8) / 3;
     for (int i = 0; i < 3; ++i)
-        if (button(r, ui, x + mw * float(i), y, mw - 4, 24, tr(modes[i]), v.mode == i)) set_skill("vis.mode", std::to_string(i));
+        if (button(r, ui, x + mw * float(i), y, mw - 4, 24, tr(modes[i]), v.mode == i)) set_skill(pre + "vis.mode", std::to_string(i));
     y += 34;
+    if (look_stage_) {  // [U-763] this cast's own keys off again
+        if (button(r, ui, x, y, 320, 24, trf("Cast {}: the skill's look again", look_stage_))) {
+            const Draft before = d_;
+            std::erase_if(kv(), [&](const auto& p) { return p.first.starts_with(pre + "vis.") || p.first == pre + "sheet"; });
+            picked_.erase(pic);
+            changed(before);
+        }
+        y += 34;
+    }
     text_fit(r, x, y, tr("Sound when it is cast (WAV)"), w, {255, 220, 150});
     y += 18;
     file_row("sound_" + std::string(1, slot_), tr("Pick a sound"), false, x, y, w);
@@ -1552,7 +1576,7 @@ void Maker::tab_skills(float x, float& y, float w) {
         const char s = kSlots[i];
         const std::string key(1, char(std::toupper(static_cast<unsigned char>(s))));
         const bool sel = slot_ == s;
-        if (button(r, ui, x + cw * float(i), y, cw - 4, 44, "", sel)) slot_ = s, scroll_ = 0;
+        if (button(r, ui, x + cw * float(i), y, cw - 4, 44, "", sel)) slot_ = s, scroll_ = 0, look_stage_ = 0;
         text(r, x + cw * float(i) + 6, y + 6, key, {255, 220, 150}, 2);
         text_fit(r, x + cw * float(i) + 6, y + 28, tr(slot_skill(cur_, s).name), cw - 16, {225, 225, 235}, 1, 0.65f);  // [fin-lang]
     }
@@ -2509,6 +2533,7 @@ void Maker::preview(float x, float y, float w, float h) {
     const double dt = std::clamp(win.now_s - last_t_, 0.0, 0.1);
     last_t_ = win.now_s;
     const SkillDef& d = sk();
+    const SkillDef::Visual lv = look_stage_ ? stage_look(d, std::size_t(look_stage_ - 1)) : d.vis;  // [U-763] the look the Look page edits
     const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
     // ---- the aim
     if (over && show_skill && (ui.down || ui.clicked) && !edit_corners_ && !draw_mode_) aim_x_ = v.wx(ui.mx), aim_y_ = v.wy(ui.my);
@@ -2627,8 +2652,8 @@ void Maker::preview(float x, float y, float w, float h) {
             const Dir t = kDirs[std::size_t((pose.rot * 64 / 360 % 64 + 64) % 64)];
             sd = Dir{std::int32_t((std::int64_t(aim.x) * t.x - std::int64_t(aim.y) * t.y) / kOne), std::int32_t((std::int64_t(aim.x) * t.y + std::int64_t(aim.y) * t.x) / kOne)};
         }
-        const Rgba col = d.vis.colour ? hex(d.vis.colour) : hex(element_colour(base_element(d.sub)));
-        const std::uint8_t alpha = d.vis.fill ? d.vis.fill : fk == FxKind::Field ? 70 : 130;
+        const Rgba col = lv.colour ? hex(lv.colour) : hex(element_colour(base_element(d.sub)));
+        const std::uint8_t alpha = lv.fill ? lv.fill : fk == FxKind::Field ? 70 : 130;
         const float tick_q = float(win.now_s * 128);
         const Shape s = fx_shape(fk, std::int32_t(sx), std::int32_t(sy), radius, width, length, sd, flow_of(d.sub), 7, std::uint32_t(tick_q), std::uint8_t(d.geo), d.inner);
         const bool poly = geo_is_poly(d.geo);
@@ -2638,17 +2663,17 @@ void Maker::preview(float x, float y, float w, float h) {
         const bool armed = (fk != FxKind::Burst || q * life_s * 1000.f >= float(d.delay_ms)) && d.kind != SkillKind::Blink;  // (a blink hurts nobody)
         // its picture: always the size of the hitbox
         bool pictured = false;
-        const auto shown = picked_.find("show_picture_" + std::string(1, slot_));
-        const std::string pic_rel = shown != picked_.end() ? shown->second : std::string(d.vis.sheet);
+        const auto shown = picked_.find("show_picture_" + std::string(1, slot_) + (look_stage_ ? std::to_string(look_stage_) : std::string()));
+        const std::string pic_rel = shown != picked_.end() ? shown->second : std::string(lv.sheet);
         if (!pic_rel.empty() && !mover)
             if (SDL_Texture* pic = res_->texture("skills/" + pic_rel)) {
-                const float grow = d.vis.mode == 2 ? q : 1.f;
+                const float grow = lv.mode == 2 ? q : 1.f;
                 const float hf = (caster ? float(length) / 2 : float(radius)) * grow, hs = (width > 0 ? float(width) / 2 : float(radius)) * grow;
                 const float off = caster ? float(length) / 2 : 0.f;
                 const float ddx = float(sd.x) / kOne, ddy = float(sd.y) / kOne;
-                const int frame = d.vis.mode == 1 ? int(q * float(d.vis.frames)) : int(win.now_s * double(d.vis.fps));
+                const int frame = lv.mode == 1 ? int(q * float(lv.frames)) : int(win.now_s * double(lv.fps));
                 if (poly) {
-                    ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, d.vis.frames);
+                    ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, lv.frames);
                 } else {  // [U-639] as in the game: over the exact hitbox, growing from its start point
                     Shape ps = s;
                     for (int ci = 0; grow < 1.f && ci < ps.n; ++ci) {
@@ -2656,7 +2681,7 @@ void Maker::preview(float x, float y, float w, float h) {
                         c.x = std::int32_t(sx + float(c.x - std::int32_t(sx)) * grow), c.y = std::int32_t(sy + float(c.y - std::int32_t(sy)) * grow);
                         c.r = std::max(1, std::int32_t(float(c.r) * grow));
                     }
-                    fill_shape_picture(r, v, ps, pic, ddx, ddy, frame, d.vis.frames);
+                    fill_shape_picture(r, v, ps, pic, ddx, ddy, frame, lv.frames);
                 }
                 pictured = true;
             }
@@ -2702,7 +2727,7 @@ void Maker::preview(float x, float y, float w, float h) {
             ground_fill(r, v, float(tx), float(ty), 30, hit ? Rgba{255, 70, 60, 200} : Rgba{120, 120, 135, 170}, 16);
             ground_ring(r, v, float(tx), float(ty), 30, {220, 220, 230, 200}, 16);
         }
-        if (const int look = d.vis.size_pct; look != 100) {  // [U-538] how big it looks, around the real hitbox
+        if (const int look = lv.size_pct; look != 100) {  // [U-538] how big it looks, around the real hitbox
             const Shape ls = fx_shape(fk, std::int32_t(sx), std::int32_t(sy), radius * look / 100, width * look / 100, length * look / 100, sd, flow_of(d.sub), 7, std::uint32_t(tick_q), std::uint8_t(d.geo), d.inner * look / 100);
             if (!poly) outline_shape(r, v, ls, {255, 255, 255, 120}, 1.f);
         }

@@ -412,9 +412,8 @@ GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const
         constexpr const char* kSlotKey[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
         const int sl = std::min<int>(u.casting - 1, int(std::size(kSlotKey)) - 1);
         an = std::string("cast_") + kSlotKey[std::max(0, sl)];
-        const ChampionDef* cdp = u.champ >= 0 && u.champ < int(champions().size()) ? &champions()[std::size_t(u.champ)] : nullptr;
-        const SkillDef* sd = cdp && sl >= 0 ? (sl == 0 ? &cdp->p : sl == 2 ? &cdp->w : sl == 3 ? &cdp->e : sl == 4 ? &cdp->r : sl == 5 ? &cdp->t : sl == 6 ? &cdp->y : nullptr) : nullptr;
-        if (sd && sd->casts > 1) an += std::to_string(u.cast_stage + 1);  // cast_w1 / cast_w2 / cast_w3
+        // cast_w1 / cast_w2 / cast_w3 ([U-763] the server says whether the skill being cast has more casts: any key, a Q option, a form's)
+        if (u.cast_stage & net::kCastMulti) an += std::to_string((u.cast_stage & ~net::kCastMulti) + 1);
         t = now_s - am.cast_from, hold = true;
     } else if (now_s - am.attacked < 0.32) {
         an = am.crit ? "crit" : am.attack_n % 2 ? "attack2" : "attack";  // alternating swings, crits their own
@@ -1307,10 +1306,8 @@ void GameView::draw_hits(NetClient& net, double now_s) {
 
 // [U-538] an effect at the size its look is drawn (the developer view: its real size)
 net::NetFx GameView::look_sized(net::NetFx f) const {
-    if (!set_.dev_mode && f.vchamp >= 0 && f.vslot < 9 && std::size_t(f.vchamp) < champions().size()) {  // [U-538] how big it looks; the developer view shows the real size
-        const ChampionDef& cd = champions()[std::size_t(f.vchamp)];
-        const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
-        if (const int look = list[std::min<int>(f.vslot, 8)]->vis.size_pct; look != 100) {
+    if (const SkillDef* d = set_.dev_mode ? nullptr : fx_def(f)) {  // [U-538] how big it looks; the developer view shows the real size
+        if (const int look = fx_look(*d, f).size_pct; look != 100) {  // ([U-763] its cast stage's own size)
             f.radius = decltype(f.radius)(f.radius * look / 100), f.width = decltype(f.width)(f.width * look / 100), f.length = decltype(f.length)(f.length * look / 100);
             f.inner = decltype(f.inner)(f.inner * look / 100);
         }

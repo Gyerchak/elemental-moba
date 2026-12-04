@@ -300,7 +300,8 @@ NetFx net_fx(const World& W, const Effect& e) {
     n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
     n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
     if (e.def) {  // [U-459]
-        const SkillDef::Visual& v = e.def->vis;
+        const SkillDef::Visual v = e.stage ? stage_look(*e.def, e.stage - 1u) : e.def->vis;  // [U-763] its cast's own look
+        n.vstage = e.stage;
         n.vcol = v.colour, n.vfill = v.fill, n.vglow = v.glow, n.vtrail = v.trail, n.vflash = v.flash, n.vpart = v.particles, n.vmark_ms = v.mark_ms;
         n.sfrom = e.def->sweet_from;  // [U-510]
         n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
@@ -418,7 +419,9 @@ void Server::send_snapshot(Player& p) {
         // (u.cast_stage is only set when a cast finishes), unless the window of the last one ran out
         n.cast_stage = 0;
         if (u.casting && u.cast.slot < u.ab.size())
-            if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = mc.casts_used;
+            if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = std::uint8_t(std::min<int>(mc.casts_used, 127));
+        if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot] && u.skill[u.cast.slot]->casts > 1)  // [U-763] any key's skill (a Q
+            n.cast_stage |= kCastMulti;                                                                                // option, a form's …)
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
@@ -961,6 +964,7 @@ void Server::send_snapshot(Player& p) {
         m.neutral = me->neutral;
         m.heal_amp = me->stats.heal_amp;  // [U-481]
         m.elem_strength = me->stats.elemental_strength;  // [fin-bending] [U-314]
+        m.pm_dealt = me->stats.post_mit_dealt, m.pm_taken = me->stats.post_mit_taken, m.pm_block = me->stats.post_mit_block;  // [U-764]
         {  // [sec-roles] [U-687] League: position, trial, jungle, support quest, the role quest slot
             m.position = me->position, m.trial_done = me->trial_done, m.treats = me->treats, m.stored = me->stored, m.smite_stage = me->smite_stage;
             m.pet = me->pet, m.riches = me->riches, m.role_slot = W.lol_role_slot_takes(*me, ItemDef{}) || W.lol_role_slot_takes(*me, ItemDef{.group = ItemGroup::Special});

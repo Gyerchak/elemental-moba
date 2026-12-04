@@ -1461,6 +1461,37 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 field = static_cast<std::remove_reference_t<decltype(field)>>(std::clamp<long long>(apply_num_expr(*e, std::int64_t(field), 1), lo, hi));
                 return true;
             };
+            // [U-459][U-763] one look key (vis.<key>) on a look — the skill's own or a cast stage's: its bit (kLook…), 0 = no look key;
+            // a bad number: ok = false, a bad colour: bad_colour
+            bool bad_colour = false;
+            const auto look_key = [&](SkillDef::Visual& vs, std::string_view g) -> std::uint16_t {
+                if (g == "colour") {  // vis.colour = ff3020
+                    std::uint32_t c = 0;
+                    const auto res = std::from_chars(v.data(), v.data() + v.size(), c, 16);
+                    if (res.ec != std::errc{} || c > 0xffffff) bad_colour = true;
+                    else vs.colour = c;
+                    return kLookColour;
+                }
+                if (g == "sheet") {  // [U-510] a picture on the hitbox: skills/<file>
+                    vs.sheet = keep(v);
+                    return kLookSheet;
+                }
+                const auto n_of = [&](auto& field, long long lo, long long hi, std::uint16_t bit) -> std::uint16_t {
+                    ok = num(field, lo, hi);
+                    return bit;
+                };
+                if (g == "fill") return n_of(vs.fill, 0, 255, kLookFill);
+                if (g == "glow") return n_of(vs.glow, 0, 255, kLookGlow);
+                if (g == "trail") return n_of(vs.trail, 0, 11, kLookTrail);
+                if (g == "flash") return n_of(vs.flash, 0, 1, kLookFlash);
+                if (g == "particles") return n_of(vs.particles, 0, 40, kLookParticles);
+                if (g == "mark_ms") return n_of(vs.mark_ms, 0, 30'000, kLookMarkMs);
+                if (g == "size") return n_of(vs.size_pct, 10, 400, kLookSize);  // [U-538] how big it looks, %
+                if (g == "frames") return n_of(vs.frames, 1, 64, kLookFrames);
+                if (g == "fps") return n_of(vs.fps, 1, 60, kLookFps);
+                if (g == "mode") return n_of(vs.mode, 0, 2, kLookMode);
+                return 0;
+            };
             if (f == "name") {
                 if (!good_name(v)) return std::format("line {}: skill names: letters, digits, space ' _ - (max 24)", n);
                 sk.name = keep(v);
@@ -1544,8 +1575,14 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                     if (e < 0 || v == "None") return std::format("line {}: unknown status '{}'", n, v);
                     st.cc = StatusKind(e);
                 } else if (g == "cc_ms") ok = num(st.cc_ms, 0, 10'000);
-                else if (g == "sheet") sk.stage_sheet[std::size_t(f[5] - '1')] = keep(v);  // [U-639] this stage's own picture: skills/<file>
-                else return std::format("line {}: unknown key '{}'", n, k);
+                else if (g == "sheet" || g.starts_with("vis.")) {  // [U-763] this cast's own look: stage2.vis.glow = 200 ([U-639] stageN.sheet = stageN.vis.sheet)
+                    const std::size_t si = std::size_t(f[5] - '1');
+                    SkillDef::Visual now = look_over(sk.vis, sk.stage_vis[si], sk.stage_vis_set[si]);  // (a relative number: of the look it has now)
+                    const std::uint16_t bit = look_key(now, g == "sheet" ? std::string_view(g) : std::string_view(g).substr(4));
+                    if (!bit) return std::format("line {}: unknown key '{}'", n, k);
+                    if (bad_colour) return std::format("line {}: a colour is 6 hex digits (ff3020)", n);
+                    sk.stage_vis[si] = now, sk.stage_vis_set[si] |= bit;
+                } else return std::format("line {}: unknown key '{}'", n, k);
             }
             // [U-470] growth per rank of any number
             else if (f == "cc_ms_rank") ok = num(sk.cc_ms_rank, -20'000, 20'000);
@@ -1629,24 +1666,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "cc2_ms") ok = num(sk.cc2_ms, 0, 20'000);
             else if (f == "buff_attack_pct") ok = num(sk.buff_attack_pct, 0, 500);  // [U-456] Transform
             else if (f == "buff_heal_pct") ok = num(sk.buff_heal_pct, 0, 500);
-            // [U-459] the look on the exact hitbox: vis.colour = ff3020, vis.glow / fill / particles 0..255, trail 0..11 …
-            else if (f == "vis.colour") {
-                std::uint32_t c = 0;
-                const auto res = std::from_chars(v.data(), v.data() + v.size(), c, 16);
-                if (res.ec != std::errc{} || c > 0xffffff) return std::format("line {}: a colour is 6 hex digits (ff3020)", n);
-                sk.vis.colour = c;
+            // [U-459] the look on the exact hitbox: vis.colour = ff3020, vis.glow / fill / particles 0..255, trail 0..11 … ([U-763] look_key)
+            else if (f.starts_with("vis.") && look_key(sk.vis, std::string_view(f).substr(4))) {
+                if (bad_colour) return std::format("line {}: a colour is 6 hex digits (ff3020)", n);
             }
-            else if (f == "vis.fill") ok = num(sk.vis.fill, 0, 255);
-            else if (f == "vis.glow") ok = num(sk.vis.glow, 0, 255);
-            else if (f == "vis.trail") ok = num(sk.vis.trail, 0, 11);
-            else if (f == "vis.flash") ok = num(sk.vis.flash, 0, 1);
-            else if (f == "vis.particles") ok = num(sk.vis.particles, 0, 40);
-            else if (f == "vis.mark_ms") ok = num(sk.vis.mark_ms, 0, 30'000);
-            else if (f == "vis.size") ok = num(sk.vis.size_pct, 10, 400);  // [U-538]
-            else if (f == "vis.sheet") sk.vis.sheet = keep(v);  // [U-510] a picture on the hitbox: skills/<file>
-            else if (f == "vis.frames") ok = num(sk.vis.frames, 1, 64);
-            else if (f == "vis.fps") ok = num(sk.vis.fps, 1, 60);
-            else if (f == "vis.mode") ok = num(sk.vis.mode, 0, 2);
             else if (f == "sweet_from") ok = num(sk.sweet_from, 0, 100);       // [U-510]
             else if (f == "key_loop_ms") ok = num(sk.key_loop_ms, 0, 60'000);
             else if (f == "key_count") ok = num(sk.nkeys, 0, 6);  // [U-707] fewer keys than the copied skill had (the maker's "Remove the last key")
@@ -2093,6 +2116,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "proc_hp_pct") ok = num(sk.proc_hp_pct, 1, 100);
             else if (f == "proc_shield") ok = num(sk.proc_shield, 0, 100'000);
             else if (f == "proc_cc_ms") ok = num(sk.proc_cc_ms, 0, 20'000);
+            else if (f == "proc_ready_range") ok = num(sk.proc_ready_range, 0, 1'000);  // [U-763] + autoattack range while the proc is ready
             else if (f == "steer_turn") ok = num(sk.steer_turn, 0, 16'000);
             else if (f == "draw_speed") ok = num(sk.draw_speed, 0, 2);   // [fin-world] [U-686] drawn moving skills
             else if (f == "draw_cap") ok = num(sk.draw_cap, 0, 8'000);

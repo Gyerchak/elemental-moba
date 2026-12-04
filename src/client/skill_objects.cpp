@@ -16,21 +16,12 @@ const SkillDef* GameView::fx_def(const net::NetFx& f) const {
     return list[std::min<int>(f.vslot, 8)];
 }
 
-// [U-639] the own picture of an effect (Options: own pictures on): vis.sheet, or its cast stage's own one (stageN.sheet), told apart
-// by the shape the stage makes (geo, then the size nearest to the effect's)
+// [U-639] the own picture of an effect (Options: own pictures on): vis.sheet, or its cast stage's own one ([U-763] stageN.vis.sheet: the
+// effect brings its stage)
 std::string GameView::skill_sheet(const net::NetFx& f) const {
     const SkillDef* d = set_.fx_own_pictures ? fx_def(f) : nullptr;
     if (!d) return {};
-    std::string_view sheet = d->vis.sheet;
-    int best = 1 << 30;
-    for (std::size_t i = 0; i < d->stages.size(); ++i) {
-        const SkillDef::CastStage& st = d->stages[i];
-        if (d->casts < 2 || st.kind == SkillKind::None || d->stage_sheet[i].empty()) continue;
-        if ((st.geo != Geo::Auto ? st.geo : d->geo) != Geo(f.geo)) continue;
-        const int off = std::abs((st.range ? st.range : d->range) - f.length) + std::abs((st.width ? st.width : d->width) - f.width) +
-                        std::abs((st.radius ? st.radius : d->radius) - f.radius);
-        if (off < best) best = off, sheet = d->stage_sheet[i];
-    }
+    const std::string_view sheet = fx_look(*d, f).sheet;
     if (sheet.empty()) return {};
     // the champion's own folder first (champions/<id>/skills/: a champion pack brings its pictures along), then the pack's skills/
     const std::string own = "champions/" + Resources::champion_id(f.vchamp) + "/skills/" + std::string(sheet);
@@ -62,7 +53,8 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         const net::NetUnit& u = du.u;
         const SkillDef* d = u.alive ? cast_skill(u) : nullptr;
         if (!d || d->cast_ms < 150) continue;
-        const SkillDef::CastStage* st = d->casts > 1 && u.cast_stage < d->stages.size() && d->stages[u.cast_stage].kind != SkillKind::None ? &d->stages[u.cast_stage] : nullptr;
+        const std::size_t stage = u.cast_stage & ~net::kCastMulti;  // [U-763] (the flag: a skill with more casts)
+        const SkillDef::CastStage* st = d->casts > 1 && stage < d->stages.size() && d->stages[stage].kind != SkillKind::None ? &d->stages[stage] : nullptr;
         const SkillKind kind = st ? st->kind : d->kind;
         const Geo geo = st && st->geo != Geo::Auto ? st->geo : d->geo;
         if (kind != SkillKind::Cone || geo_is_poly(geo)) continue;
@@ -73,10 +65,12 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         const std::int32_t len = st && st->range ? st->range : d->range, wid = st && st->width ? st->width : d->width;
         const std::int32_t rad = st && st->radius ? st->radius : d->radius, inner = st && st->inner >= 0 ? st->inner : d->inner;
         const Shape s = fx_shape(FxKind::Cone, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, Flow::Plain, 0, 0, std::uint8_t(geo), inner);
-        Windup w{s, {}, d->vis.colour ? hex(d->vis.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255}, q, {}, float(u.fx), float(u.fy),
-                 std::max<int>(1, d->vis.frames)};
+        const SkillDef::Visual look = stage_look(*d, stage);  // [U-763] this cast's own look
+        Windup w{s, {}, look.colour ? hex(look.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255}, q, {}, float(u.fx), float(u.fy),
+                 std::max<int>(1, look.frames)};
         net::NetFx& f = w.f;  // (the effect it will be: its picture)
         f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = std::int16_t(len), f.width = std::int16_t(wid), f.radius = std::int16_t(rad);
+        f.vstage = std::uint8_t(d->casts > 1 && stage < d->stage_vis.size() ? stage + 1 : 0);
         f.vslot = std::uint8_t(u.casting - 1 == int(Slot::P) ? 0 : std::clamp(u.casting - 2, 1, 5));
         const std::int16_t spct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct;
         if (spct > 0) {
