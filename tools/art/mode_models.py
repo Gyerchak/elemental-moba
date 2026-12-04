@@ -13,7 +13,8 @@ great_spirit_core (a greater relic: a floating violet crystal over a plinth), fr
 spirit_lotus (a power flower), geyser_cone (a blast cone with steaming vents), earth_pillar (an arena pillar), wind_gate (a teleport
 pad under a ring of floating stones), surge_cannon (a water-powered launcher), elemental_forge (an anvil station with the four
 element gems), mist_gate (a base gate filled with mist), training_dummy, escort_boat (a boat on wheels to escort; animated: idle,
-walk), star_well (a floating dark sphere in a glowing disc over a cracked plate). Same style as world_models.py (painted low-poly,
+walk), star_well (a floating dark sphere in a glowing disc over a cracked plate); [avl-art] metal_monument (Huan's Monument, a summon
+look of the Avatar Legends pack: three twisted steel ribbons on a stone plinth: PACK_OF puts it into that pack). Same style as world_models.py (painted low-poly,
 glowing parts, the accent / banner / cloth materials take the team colour); the origin at the foot centre, the front to −y.
 """
 import json
@@ -29,7 +30,8 @@ from world_models import GLB_ACTIONS, GLB_TEAM_MATS  # noqa: E402  (the same act
 
 MODELS = ["spirit_seal", "spirit_altar", "life_bloom", "wisp_bloom", "wind_ring", "great_spirit_core", "frost_pup", "spirit_lotus",
           "geyser_cone", "earth_pillar", "wind_gate", "surge_cannon", "elemental_forge", "mist_gate", "training_dummy", "escort_boat",
-          "star_well"]
+          "star_well", "metal_monument"]
+PACK_OF = {"metal_monument": "avatar_legends"}  # [avl-art] a pack's own model: into resourcepacks/<pack>/models3d (not the default pack)
 ANIMATED = {"frost_pup": ["idle", "walk"], "escort_boat": ["idle", "walk"]}  # (the others are still)
 TEX = {mid: 512 for mid in ("life_bloom", "wisp_bloom", "great_spirit_core", "frost_pup", "spirit_lotus", "geyser_cone",
                             "elemental_forge", "training_dummy")}  # (the rest 1024: the big ones)
@@ -749,6 +751,41 @@ def star_well(k):
         k.ball(f"shard_glow{i}", 0.035, (loc[0], loc[1], loc[2] + 0.17), crack, sub=1)
 
 
+def metal_monument(k):
+    """[avl-art] Huan's Monument (the Avatar Legends pack's summon look Metal Monument): three twisted steel ribbons spiralling up
+    from a square stone plinth round each other, a band of green-silver metal holding them, a faceted steel spire on top and small
+    metal shards hanging in the air beside it; a thin green glow along the plinth's edge. About 3.4 m high."""
+    import random
+    rnd = random.Random(60)
+    stone = k.mat("stone", (0.4, 0.4, 0.38), vary=0.2, grain=5, bands=1.5)
+    steel = k.mat("steel", (0.58, 0.6, 0.62), rough=0.3, metal=0.9, vary=0.12, grain=10)
+    green = k.mat("green_metal", (0.36, 0.52, 0.42), rough=0.35, metal=0.8, vary=0.12, grain=8)
+    glow = k.mat("glow", (0.2, 0.55, 0.32), emit=2.2, vary=0.05)
+    k.box("plinth", (1.15, 1.15, 0.34), (0, 0, 0), stone, bevel=0.04)
+    k.box("step", (0.82, 0.82, 0.12), (0, 0, 0.34), green, bevel=0.02)
+    for i, (x, y) in enumerate(((0.58, 0), (-0.58, 0), (0, 0.58), (0, -0.58))):  # the glowing seam round the plinth's top
+        k.box(f"seam{i}", (0.03 if x else 1.1, 1.1 if x else 0.03, 0.025), (x, y, 0.315), glow, bevel=0)
+    z0, z1 = 0.46, 3.0
+    for j in range(3):  # three ribbons turning one and a half times round the middle, closer together as they rise
+        pts, radii = [], []
+        for t in (i / 14 for i in range(15)):
+            a = 2 * math.pi * (j / 3 + 1.5 * t)
+            r = 0.34 * (1 - t) + 0.1 * t + 0.05 * math.sin(6 * math.pi * t)
+            pts.append((math.cos(a) * r, math.sin(a) * r, z0 + (z1 - z0) * t))
+            radii.append(0.085 * (1 - t) + 0.045 * t)
+        k.tube(f"ribbon{j}", pts, radii, steel if j else green, v=6, smooth=False)
+        tip = pts[-1]  # each ribbon curls out at the top
+        k.tube(f"curl{j}", [tip, (tip[0] * 2.4, tip[1] * 2.4, tip[2] + 0.18), (tip[0] * 3.0, tip[1] * 3.0, tip[2] + 0.05)],
+               [0.045, 0.035, 0.012], steel, v=5, smooth=False)
+    k.ring("band", 0.24, 0.045, (0, 0, 1.75), green, seg=20, tube=5)
+    k.cyl("spire", 0.13, 0.0, 0.5, (0, 0, 2.9), steel, v=5, bevel=0, smooth=False)
+    for i in range(5):  # small shards hanging in the air beside it
+        a = rnd.uniform(0, 2 * math.pi)
+        r, z = rnd.uniform(0.55, 0.75), rnd.uniform(1.0, 2.6)
+        sh = k.cyl(f"shard{i}", 0.06, 0.0, rnd.uniform(0.18, 0.3), (math.cos(a) * r, math.sin(a) * r, z), steel, v=4, bevel=0, smooth=False)
+        sh.rotation_euler = (rnd.uniform(-0.6, 0.6), rnd.uniform(-0.6, 0.6), rnd.uniform(0, 3))
+
+
 def build(mid):
     """inside Blender: the model `mid` under world_kit's root; returns its pose function (an animated model) or None"""
     import world_kit as k
@@ -776,7 +813,8 @@ def main():
             continue
         work = mm.WORK / "modes" / mid
         work.mkdir(parents=True, exist_ok=True)
-        job = {"id": mid, "out": str(work), "glb": str(mm.MODELS3D / f"{mid}.glb"), "tex": TEX.get(mid, 1024), "anims": ANIMATED.get(mid, ["idle"])}
+        out = mm.ROOT / "resourcepacks" / PACK_OF[mid] / "models3d" if mid in PACK_OF else mm.MODELS3D  # [avl-art]
+        job = {"id": mid, "out": str(work), "glb": str(out / f"{mid}.glb"), "tex": TEX.get(mid, 1024), "anims": ANIMATED.get(mid, ["idle"])}
         (work / "job.json").write_text(json.dumps(job))
         mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(HERE / "mode_models.py"), "--", str(work / "job.json")], mid)
 

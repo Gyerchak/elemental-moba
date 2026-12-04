@@ -30,6 +30,9 @@ GLB_SOURCES = (("champion_front", "champion"), ("mob_front", "mob"), ("minion_fr
 COMPANION_HEIGHT = {"companion_sky_bison": 2.4, "companion_polar_bear_dog": 1.5, "companion_monkey_cat": 0.7, "companion_shirshu": 1.4,
                     "companion_badgermole": 1.3, "companion_rhino_lizard": 1.4, "companion_running_lizard": 1.2, "companion_deer_cat": 1.4,
                     "companion_dragon": 2.0}
+# [avl-art] a pack's summon look baked from a companion's pictures (the same animal): look → (companion, pack); June's shirshu Nyla
+# (without it the game borrows a two-legged beast)
+PACK_LOOKS = {"shirshu": ("companion_shirshu", "avatar_legends")}
 
 
 def champ_files():
@@ -122,6 +125,14 @@ def main():
         blender({"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
                  "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid),
                  "height": height, "grid": 160, "tex": 2048}, cid)
+    for look, (comp, pack) in PACK_LOOKS.items():  # [avl-art] into resourcepacks/<pack>/models3d
+        pic = raw / "companion_side" / f"{comp}.png"
+        if (only and look not in only) or not pic.exists():
+            continue
+        out = ROOT / "resourcepacks" / pack / "models3d"
+        blender({"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
+                 "glb": str(out / f"{look}.glb"), "lod": str(out / f"{look}_lod.glb"), "work": str(mm.WORK / "glb" / look),
+                 "height": COMPANION_HEIGHT[comp], "grid": 160, "tex": 2048}, look)
 
 
 if __name__ == "__main__":

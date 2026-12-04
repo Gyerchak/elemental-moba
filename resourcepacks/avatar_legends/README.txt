@@ -23,13 +23,13 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 
 THIS PACK HAS:
   (the pack's folder)/          2 files
-  champions/                    100 files
-  champions_data/               48 files
+  champions/                    124 files
+  champions_data/               60 files
   data/                         1 files
-  icons/                        275 files
-  models3d/                     100 files
-  sounds/                       336 files
-  champions it carries: 48
+  icons/                        347 files
+  models3d/                     127 files
+  sounds/                       420 files
+  champions it carries: 60
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
 
@@ -119,8 +119,10 @@ on every skill (Yakone), the condition my_form (Bumi II's glider only after his 
 stand, Desna's tide shield, Gyatso's Undying; Sokka's eclipse haste works now too), a summon whose every 4th bite stuns (Nyla), a
 sculpted wall of a custom shape (Huan), Energy Bending breaking a bloodbending hold (Yakone's). Summon looks: shirshu (June's Nyla)
 and metal_monument (Huan's Monument) (models3d/<look>.glb). Sounds: voice-less, synthesised (tools/art/make_sounds.py --avatar).
-Pictures and models come later (the art worker): Ikki has a child's body (model.body = child). No fan model of these twelve with a
-good licence was looked for yet. Stand-ins: Eska's Betrothal taunts instead of charming (charm works only in League rules); Desna's
+Pictures and models: our own (tools/art/hq_art.py avatar with the words of tools/art/avatar_b5.py; the models from A-pose front
+pictures): Ikki has a child's body (model.body = child); the summon looks are our own too (shirshu: the four-legged rig from the
+default pack's shirshu companion pictures; metal_monument: built in Blender by tools/art/mode_models.py). No fan model of these
+twelve with a good licence was looked for yet. Stand-ins: Eska's Betrothal taunts instead of charming (charm works only in League rules); Desna's
 Spirit Tide shields the allies it passes instead of healing them; Bumi II's charge slows instead of knocking back.
 BATCH 6 (spirits, beasts, the mecha and the twins): Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui (skin: Yue), Hei Bai, the
 Mecha Tank, Wei, Wing (research/avatar-legends-design.md entries 61-71; docs/avatar-legends-batch6.md). The data lines also switch on

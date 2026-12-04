@@ -2,7 +2,8 @@
 
     AVATAR_B4       hq_art.py avatar: (look, the action of the splash, its place) per champion
     ICON_B4         what each skill icon shows (a description has numbers and rules, not a picture)
-    FX_B4           a champion's one look for its skill icons ("<champion>:<sub>": only those of that sub-element)
+    FX_B4           a champion's one look for its skill icons ("<champion>:<sub>": only those of that sub-element;
+                    "<champion>/<skill>": that one skill)
 
 hq_art.py takes these like batch 2's (tools/art/avatar_b2.py). Geet and Ruhi are animals (model.body = quadruped): their reference
 picture is a side view and tools/art/art_models.py builds the four-legged rig. Fan renditions made from these WORDS only
@@ -36,8 +37,11 @@ AVATAR_B4 = {
                "a blue and white waterbender squad uniform with a dark belt and arm guards",
                "laughing as rings of ice snap round a running thief's feet",
                "a canal in a walled city at noon"),
-    "zi": ("Zi from Avatar Seven Havens, an agile young woman of twenty-five, black hair in a tight bun, brown eyes, a plain dark grey and "
-           "black outfit of the Faceless with a cloth mask over the lower half of her face, wrapped arms and shins",
+    # [avl-art] the layered Faceless fighting outfit (a plain "dark outfit" became a black bodysuit)
+    "zi": ("Zi from Avatar Seven Havens, an agile young woman of twenty-five, black hair in a tight bun, brown eyes, the layered fighting "
+           "outfit of the Faceless: a dark charcoal short tunic split at the hips over black trousers, a hood hanging down her back, a "
+           "dark red sash with knotted ends, quilted dark leather shoulder guards and a crossed chest wrap, two dagger sheaths on her "
+           "belt, grey wrappings on her forearms and shins, soft black boots, a grey cloth mask over the lower half of her face",
            "spinning in a kick that throws a ring of fire, two daggers of flame flying from her hands",
            "a dark alley of a walled city at night"),
     "geet": ("Geet the cat monkey from Avatar Seven Havens, a compact strong cat monkey with a patchwork coat of tan, white and brown "
@@ -57,7 +61,8 @@ AVATAR_B4 = {
                 "flying on jets of fire from his fists and feet, one fist forward",
                 "the sky over a harbour full of battleships"),
     "sozin": ("Fire Lord Sozin from Avatar The Last Airbender, a tall sharp-featured man of forty-five, gold eyes, a long black topknot "
-              "with a golden flame crown, a heavy black and red Fire Lord's robe with gold dragons, a long red cape",
+              "held by a small golden hairpiece shaped like a single flame (the Fire Lord's crown: a small metal ornament, no fire, no "
+              "crown band), a heavy black and red Fire Lord's robe with gold dragons, a long red cape",
               "standing wide as a great wave of fire rolls out before him, a huge comet burning in a red sky",
               "a balcony of the Fire Nation palace"),
 }
@@ -119,12 +124,13 @@ ICON_B4 = {
     "strong_grip": "a strong furry paw gripping an arm",
     "outrun_the_anomaly": "a cat monkey sprinting flat out, speed lines streaming behind",
     # Ruhi
-    "loyal_companion": "a cat monkey curled protectively round a child's shoulder",
-    "tether": "a glowing cord tying a cat monkey to a figure",
+    # [avl-art] her icons on four paws (the words "cat monkey" stood her up like an ape)
+    "loyal_companion": "a four-legged cat-like animal on all four paws curled protectively round a sleeping child",
+    "tether": "a glowing cord tying a four-legged cat-like animal, standing on all four paws, to a running figure",
     "riders_seat": "a cat monkey riding on a running figure's shoulder",
     "pounce": "a cat monkey pouncing down with claws out",
-    "shake_it_off": "a cat monkey shaking itself, drops and dust flying off",
-    "hold_fast": "a cat monkey planted wide and low, glaring",
+    "shake_it_off": "a four-legged cat-like animal on all four paws shaking itself like a wet dog, drops and dust flying off",
+    "hold_fast": "a four-legged cat-like animal planted wide and low on all four paws, glaring, fur bristling",
     # Tagah
     "canyon_crawler": "a figure rushing through a narrow canyon on the wind",
     "compressed_bolt": "a tight bolt of pressed air flying like a bullet",
@@ -135,7 +141,7 @@ ICON_B4 = {
     # Iroh II
     "command_presence": "a general's rank badge on a red and black uniform",
     "fire_jet_flight": "a figure flying on jets of fire from fists and feet",
-    "lightning_shot": "a long bolt of lightning shot from two fingers",
+    "lightning_shot": "a long jagged bolt of blue-white lightning shot from two pointed fingers, no fire, no flames",
     "rapid_barrage": "six small fire pellets punched out in a fan",
     "pilots_dash": "a low fast rush on a jet of fire",
     "air_strike": "biplanes diving and a blast falling from the sky",
@@ -144,8 +150,9 @@ ICON_B4 = {
     "blue_dragon_strike": "a blue dragon rushing forward breathing blue fire",
     "heat_redirect": "two hands drawing a stream of heat into the chest",
     "wave_of_fire": "a great wave of fire rolling across the land",
-    "betrayal": "a crowned figure turning away from a friend, a broken bond of light",
+    "betrayal": "a Fire Lord with a small flame-shaped golden hairpiece in his topknot turning away from a friend, a broken bond of light",
     "sozins_comet": "a huge burning comet streaking across a red sky",
 }
 # the animals: their skill icons in fur and motion, not a non-bender's smoke and leather
-FX_B4 = {"geet:Physical": "tan, white and brown fur, quick motion lines", "ruhi:Physical": "black, tan and white fur, a firm stance"}
+FX_B4 = {"geet:Physical": "tan, white and brown fur, quick motion lines", "ruhi:Physical": "black, tan and white fur, a firm stance",
+         "iroh_ii/lightning_shot": "crackling blue-white lightning, no fire"}  # [avl-art] (his Fire sub-element painted it as fire)
