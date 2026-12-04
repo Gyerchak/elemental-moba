@@ -1081,6 +1081,8 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
         return &out.form[std::string_view("qwer").find(k[5])];
     if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)  // [fin-kits] evolved.q.dmg = …
         return &out.evolved[std::string_view("qwer").find(k[8])];
+    if (k.size() > 11 && (k.starts_with("evolved2.") || k.starts_with("evolved3.")) && k[10] == '.' && std::string_view("qwer").find(k[9]) != std::string_view::npos)
+        return &out.evolved_more[std::string_view("qwer").find(k[9]) * 2 + std::size_t(k[7] - '2')];  // [U-734] evolved2.q.dmg = …
     if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.') return &out.parts[std::size_t(k[4] - '1')];  // [U-734] part1.dmg = …
     return nullptr;
 }
@@ -1279,6 +1281,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const SkillDef* s = find_skill(v);
             if (!s) return std::format("line {}: unknown skill '{}'", n, v);
             out.evolved[std::string_view("qwer").find(k[8])] = *s;
+        } else if (k.size() == 10 && (k.starts_with("evolved2.") || k.starts_with("evolved3.")) && std::string_view("qwer").find(k[9]) != std::string_view::npos) {
+            // [U-734] evolved2.q = <a skill>, or the evolution before it in this file (evolved.q, evolved2.q): a copy of it as written so far
+            const std::size_t key = std::string_view("qwer").find(k[9]), step = std::size_t(k[7] - '0');
+            const SkillDef* s = v == std::format("evolved.{}", k[9]) ? &out.evolved[key] : step == 3 && v == std::format("evolved2.{}", k[9]) ? &out.evolved_more[key * 2] : find_skill(v);
+            if (!s) return std::format("line {}: unknown skill '{}'", n, v);
+            if (s->kind == SkillKind::None) return std::format("line {}: write {} above this line", n, v);
+            out.evolved_more[key * 2 + step - 2] = *s;
         } else if (k == "form.size") {  // [U-614] + % model size in the form
             std::int32_t x = out.form_size / 100;
             ok = number(x, 1);
@@ -1484,7 +1493,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         } else if (SkillDef* skp = skill_line_of(k, out)) {
             // [U-415] ANY field of a skill: w.dmg = 80, w.kind = Cone, w.cc = Stun, w.desc = …, w.casts = 3 …
             SkillDef& sk = *skp;
-            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.starts_with("evolved.") ? 10 : k.find('.') + 1);  // ([fin-kits] evolved.q.<field>)
+            const std::string f = k.substr(k.starts_with("form.") ? 7 : k.starts_with("evolved.") ? 10  // ([fin-kits] evolved.q.<field>)
+                                           : k.starts_with("evolved2.") || k.starts_with("evolved3.") ? 11 : k.find('.') + 1);  // ([U-734] evolved2.q.<field>)
             std::int32_t x = 0;
             auto num = [&](auto& field, long long lo, long long hi) {  // [U-482] relative to the field's current value
                 const std::optional<NumExpr> e = parse_num_expr(v);
@@ -2282,6 +2292,17 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         if (out.form[i].kind != SkillKind::None && out.form[i].name.empty()) out.form[i].name = keep(std::format("{} form {}", name, "QWER"[i]));
     for (std::size_t i = 0; i < out.evolved.size(); ++i)  // [fin-kits]
         if (out.evolved[i].kind != SkillKind::None && out.evolved[i].name.empty()) out.evolved[i].name = keep(std::format("{} evolved {}", name, "QWER"[i]));
+    for (std::size_t i = 0; i < out.evolved_more.size(); ++i) {  // [U-734] a later evolution comes after the one before; a copy gets its own name
+        SkillDef& ev = out.evolved_more[i];
+        const std::size_t key = i / 2, step = i % 2 + 2;
+        const SkillDef& before = step == 2 ? out.evolved[key] : out.evolved_more[i - 1];
+        if (ev.kind == SkillKind::None) continue;
+        if (before.kind == SkillKind::None)
+            return std::format("evolved{}.{}: write {}.{} first (each evolution comes after the one before)", step, "qwer"[key], step == 2 ? "evolved" : "evolved2", "qwer"[key]);
+        if (ev.name.empty() || ev.name == out.evolved[key].name || (step == 3 && ev.name == out.evolved_more[i - 1].name))
+            ev.name = keep(std::format("{} evolved {} {}", name, "QWER"[key], step));
+        if (ev.cd_reset_if == 5) ev.cd_reset_if = 0;  // (now a row)
+    }
     for (std::size_t i = 0; i < out.combos.size(); ++i)  // [U-579]
         if (out.combos[i].skill.kind != SkillKind::None && out.combos[i].skill.name.empty()) out.combos[i].skill.name = keep(std::format("{} combination {}", name, i + 1));
     for (std::size_t i = 0; i < out.parts.size(); ++i) {  // [U-734] a part needs its key; a part copied from a skill gets its own name
@@ -2303,7 +2324,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         for (auto [slot, sk] : {std::pair{"p", &out.p}, {"w", &out.w}, {"e", &out.e}, {"r", &out.r}, {"t", &out.t}, {"y", &out.y}, {"q", &out.q_own}, {"f", &out.f_own}, {"g", &out.g_own},
                                 {"form.q", &out.form[0]}, {"form.w", &out.form[1]}, {"form.e", &out.form[2]}, {"form.r", &out.form[3]},
                                 {"evolved.q", &out.evolved[0]}, {"evolved.w", &out.evolved[1]}, {"evolved.e", &out.evolved[2]}, {"evolved.r", &out.evolved[3]},
-                                {"part1", &out.parts[0]}, {"part2", &out.parts[1]}, {"part3", &out.parts[2]}, {"part4", &out.parts[3]}}) {  // ([U-734])
+                                {"part1", &out.parts[0]}, {"part2", &out.parts[1]}, {"part3", &out.parts[2]}, {"part4", &out.parts[3]},  // ([U-734])
+                                {"evolved2.q", &out.evolved_more[0]}, {"evolved3.q", &out.evolved_more[1]}, {"evolved2.w", &out.evolved_more[2]},
+                                {"evolved3.w", &out.evolved_more[3]}, {"evolved2.e", &out.evolved_more[4]}, {"evolved3.e", &out.evolved_more[5]},
+                                {"evolved2.r", &out.evolved_more[6]}, {"evolved3.r", &out.evolved_more[7]}}) {
             // ([U-614] a form skill replaces one; [fin-kits] an evolved one too; [U-734] a part goes with its key's skill)
             targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") || std::string_view(slot).starts_with("part") ? 0 : sk->targeted;
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;

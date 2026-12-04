@@ -218,6 +218,9 @@ template <class F> void each_skill(F&& f) {
     for (const ChampionDef& c : champions())  // [U-734] the parts of skills: after all the others (the numbers above stay)
         for (const SkillDef& s : c.parts)
             if (f(&s, i++)) return;
+    for (const ChampionDef& c : champions())  // [U-734] the 2nd and 3rd evolutions
+        for (const SkillDef& s : c.evolved_more)
+            if (f(&s, i++)) return;
 }
 }  // namespace
 int skill_ref(const SkillDef* d) {

@@ -245,6 +245,13 @@ int main(int argc, char** argv) {
                 std::println("  part{} {}: kind {} on key {} at {} ms from {} dmg {} radius {} range {} popup {}", i + 1, pt.name, int(pt.kind),
                              "?PQWERTYFG"[std::min<int>(pt.part_key, 9)], pt.part_at_ms, pt.part_from ? "aim" : "caster", pt.dmg, pt.radius, pt.range,
                              kPopupNames[std::min<std::size_t>(pt.popup, std::size(kPopupNames) - 1)]);
+        for (std::size_t i = 0; i < c.evolved_more.size(); ++i)  // [U-734] the later evolutions of Q W E R and when they come
+            if (const SkillDef& ev = c.evolved_more[i]; ev.kind != SkillKind::None)
+                std::println("  evolved{}.{} {}: kind {} at {} dmg {} cd {} ms", i % 2 + 2, "qwer"[i / 2], ev.name, int(ev.kind),
+                             ev.evolve_level ? std::format("{} {}", ev.chakra ? "chakra" : "level", ev.evolve_level)
+                             : ev.evolve_stat != StatKey::Count ? std::format("{} {}", kStatKeyNames[int(ev.evolve_stat)], ev.evolve_at)
+                                                                : std::string("never"),
+                             ev.dmg, ev.cd_ms);
         aspect_rows(c);  // [U-680] [fin-aspects]
         return 0;
     }

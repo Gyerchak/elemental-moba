@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -69,6 +70,15 @@ constexpr std::string_view kCombos = "123456";  // [U-579][U-641] key combinatio
 constexpr std::string_view kForms = "ABCD";  // [U-614] the second form's Q W E R: "form.q" … in the file
 constexpr std::string_view kEvolved = "HIJK";  // [fin-kits] the evolved Q W E R: "evolved.q" … in the file
 constexpr std::string_view kParts = "LMNO";    // [U-734] the parts of skills (phases): "part1" … in the file
+constexpr std::string_view kEvolved2 = "STUV";  // [U-734] the 2nd evolution of Q W E R: "evolved2.q" … in the file
+constexpr std::string_view kEvolved3 = "WXYZ";  // [U-734] the 3rd: "evolved3.q" …
+// [U-734] the slot of key k's evolution (1 … 3; k: 0 Q … 3 R), and the key whose evolution a slot is (-1: none)
+[[nodiscard]] char evo_slot(std::size_t k, int step) { return (step == 1 ? kEvolved : step == 2 ? kEvolved2 : kEvolved3)[k]; }
+[[nodiscard]] int evolution_key(char s) {
+    for (const std::string_view set : {kEvolved, kEvolved2, kEvolved3})
+        if (const std::size_t at = set.find(s); at != std::string_view::npos) return int(at);
+    return -1;
+}
 // [U-734] the settings of a part itself (partN.<key>: its key, time, start); every other partN.<key> is a field of its skill
 [[nodiscard]] bool part_setting(std::string_view k) { return k == "key" || k == "at_ms" || k == "from"; }
 // [U-641] the settings of a combination itself (comboN.<key>); every other comboN.<key> is a field of its skill
@@ -105,6 +115,13 @@ std::string draft_text(const Draft& d) {
         if (auto sk = d.skill.find(s); sk != d.skill.end())
             for (const auto& [k, v] : sk->second)
                 if (!k.starts_with("_")) t += std::format("evolved.{}.{} = {}\n", key, k, v);
+    }
+    for (std::size_t i = 0; i < kEvolved2.size() * 2; ++i) {  // [U-734] (after evolved: a copy of the one before refers to it)
+        const char s = (i < 4 ? kEvolved2 : kEvolved3)[i % 4], key = "qwer"[i % 4];
+        if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("evolved{}.{} = {}\n", i / 4 + 2, key, c->second);
+        if (auto sk = d.skill.find(s); sk != d.skill.end())
+            for (const auto& [k, v] : sk->second)
+                if (!k.starts_with("_")) t += std::format("evolved{}.{}.{} = {}\n", i / 4 + 2, key, k, v);
     }
     for (std::size_t i = 0; i < kParts.size(); ++i) {  // [U-734]
         const char s = kParts[i];
@@ -148,6 +165,12 @@ Draft draft_from_text(const std::string& text) {
         else if (k.size() == 9 && k.starts_with("evolved.") && std::string_view("qwer").find(k[8]) != std::string_view::npos) d.copy[kEvolved[std::string_view("qwer").find(k[8])]] = v;  // [fin-kits]
         else if (k.size() > 10 && k.starts_with("evolved.") && k[9] == '.' && std::string_view("qwer").find(k[8]) != std::string_view::npos)
             d.skill[kEvolved[std::string_view("qwer").find(k[8])]].push_back({k.substr(10), v});
+        else if (k.size() >= 10 && (k.starts_with("evolved2.") || k.starts_with("evolved3.")) && std::string_view("qwer").find(k[9]) != std::string_view::npos &&
+                 (k.size() == 10 || k[10] == '.')) {  // [U-734] evolved2.q = …, evolved2.q.<field> = …
+            const char s = (k[7] == '2' ? kEvolved2 : kEvolved3)[std::string_view("qwer").find(k[9])];
+            if (k.size() == 10) d.copy[s] = v;
+            else d.skill[s].push_back({k.substr(11), v});
+        }
         else if (k.size() == 5 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4') d.copy[kParts[std::size_t(k[4] - '1')]] = v;  // [U-734]
         else if (k.size() > 6 && k.starts_with("part") && k[4] >= '1' && k[4] <= '4' && k[5] == '.') d.skill[kParts[std::size_t(k[4] - '1')]].push_back({k.substr(6), v});
         else if (k.starts_with("model.")) d.other.push_back({k, v});
@@ -815,7 +838,18 @@ const std::vector<ChampField>& champ_fields() {
     if (s >= 'A' && s <= 'D') return c.form[std::size_t(s - 'A')];        // [U-614]
     if (s >= 'H' && s <= 'K') return c.evolved[std::size_t(s - 'H')];     // [fin-kits]
     if (s >= 'L' && s <= 'O') return c.parts[std::size_t(s - 'L')];       // [U-734]
+    if (s >= 'S' && s <= 'V') return c.evolved_more[std::size_t(s - 'S') * 2];      // [U-734] evolved2.q …
+    if (s >= 'W' && s <= 'Z') return c.evolved_more[std::size_t(s - 'W') * 2 + 1];  // [U-734] evolved3.q …
     return s == 'p' ? c.p : s == 'w' ? c.w : s == 'e' ? c.e : s == 'r' ? c.r : s == 't' ? c.t : s == 'y' ? c.y : s == 'q' ? c.q_own : s == 'f' ? c.f_own : c.g_own;
+}
+
+// [U-734] when a new evolution comes: after the one before (its level / chakra + 5, its stat x 1.5); the first one at level 6
+[[nodiscard]] std::string next_evolve(const SkillDef* before) {
+    if (!before) return "level 6";
+    if (before->evolve_level) return std::format("{} {}", before->chakra ? "chakra" : "level", std::min(before->evolve_level + 5, 30));
+    if (before->evolve_stat == StatKey::AttackSpeed) return std::format("attack_speed {:g}%", (before->evolve_at - 10'000) / 100.0 * 1.5);
+    if (before->evolve_stat != StatKey::Count) return std::format("{} {:g}", kStatKeyNames[int(before->evolve_stat)], before->evolve_at / 100.0 * 1.5);
+    return "level 11";
 }
 
 // ================================================================ [U-667] the champion's 3D model (a .glb; copied into the pack on Save)
@@ -887,7 +921,8 @@ public:
     void start_at(int tab, int page, char slot) {
         tab_ = std::clamp(tab, 0, 4), page_ = std::clamp(page, 0, int(skill_pages().size()) - 1);
         if ((kSlots.find(slot) != std::string_view::npos || kCombos.find(slot) != std::string_view::npos || kForms.find(slot) != std::string_view::npos ||
-             kEvolved.find(slot) != std::string_view::npos || kParts.find(slot) != std::string_view::npos) && slot)  // ([fin-kits] evolved, [U-734] parts)
+             kEvolved.find(slot) != std::string_view::npos || kParts.find(slot) != std::string_view::npos ||  // ([fin-kits] evolved, [U-734] parts,
+             kEvolved2.find(slot) != std::string_view::npos || kEvolved3.find(slot) != std::string_view::npos) && slot)  // evolutions 2 and 3)
             slot_ = slot;
     }
     // a file dropped on the window: by its kind
@@ -934,6 +969,12 @@ private:
     void preset_button(float x, float y, float w);
     void system_stats(StatSystem s, float x, float& py, float w);
     void part_settings(float x, float& y, float w);  // [U-734] a part's key, time and start, and the phases of that key on a line
+    // [U-734] the evolutions of key k (0 Q … 3 R): how many, the row that sets their number, adding (a copy of the one before) and removing the last
+    [[nodiscard]] int evolutions(std::size_t k) const;
+    void evolution_settings(std::size_t k, float x, float& y, float w);
+    void add_evolution(std::size_t k);
+    void remove_evolution(std::size_t k);
+    [[nodiscard]] const ChampionDef& base_champ() const;  // the champion the draft starts from (base = …)
     std::string tip_, status_;
     std::map<std::string, std::string> typed_;  // text being typed per key
     // preview
@@ -1766,13 +1807,10 @@ void Maker::tab_skills(float x, float& y, float w) {
         for (std::size_t i = 0; i < kEvolved.size(); ++i) {
             const SkillDef& f = cur_.evolved[i];
             const std::string label = f.kind == SkillKind::None ? trf("Evolved {}: none", "QWER"[i]) : std::format("{} {}: {}", tr("Evolved"), "QWER"[i], tr(f.name));
-            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), slot_ == kEvolved[i])) slot_ = kEvolved[i], scroll_ = 0;
+            if (button(r, ui, x + bw * float(i), y, bw - 4, 24, fit_text(label, bw - 14), evolution_key(slot_) == int(i))) slot_ = kEvolved[i], scroll_ = 0;
         }
         y += 30;
-        if (kEvolved.find(slot_) != std::string_view::npos) {
-            text_fit(r, x, y, tr("The key becomes this skill for good when its 'Evolves at' is reached (page Marks, summons, evolution)."), w, {150, 150, 170});
-            y += 22;
-        }
+        if (const int k = evolution_key(slot_); k >= 0) evolution_settings(std::size_t(k), x, y, w);  // [U-734] how many, each one
     }
     {   // [U-734] a skill made of parts: each part is a skill of its own (kind, element, numbers, look), cast by its key's skill at its own time
         const float bw = (w - 8) / float(kParts.size());
@@ -1810,13 +1848,15 @@ void Maker::skill_editor(float x, float& y, float w) {
             const Draft before = d_;
             d_.copy[sl] = v;
             const bool part = kParts.find(sl) != std::string_view::npos;  // [U-734] a part keeps its key and time (a new one: on W)
-            std::erase_if(d_.skill[sl], [&](const auto& kv) { return !(part && part_setting(kv.first)); });
+            const bool evo = evolution_key(sl) >= 0;                       // [U-734] an evolution keeps when it comes
+            std::erase_if(d_.skill[sl], [&](const auto& kv) { return !(part && part_setting(kv.first)) && !(evo && kv.first == "evolve"); });
             if (part && !get_kv(d_.skill[sl], "key")) d_.skill[sl].push_back({"key", "W"});
             changed(before);
         });
     }
     const bool part = kParts.find(slot_) != std::string_view::npos;  // [U-734]
-    if (!combo && !part && button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
+    const int evo_key = evolution_key(slot_);                         // [U-734] an evolution: only the last one can be removed
+    if (!combo && !part && evo_key < 0 && button(r, ui, x + 196, y, 190, 26, tr("Put it on another key"))) {
         std::vector<Pick> items;
         for (char s : kSlots)
             if (s != slot_) items.push_back({std::string(1, char(std::toupper(static_cast<unsigned char>(s)))), std::string(1, s), std::string(slot_skill(cur_, s).name)});
@@ -1838,7 +1878,10 @@ void Maker::skill_editor(float x, float& y, float w) {
             slot_ = other;
         });
     }
-    if (button(r, ui, x + (combo || part ? 196 : 392), y, 120, 26, combo || part ? tr("Remove it") : tr("Empty this key"))) {
+    if (evo_key >= 0) {
+        const int n = evolutions(std::size_t(evo_key));
+        if (button(r, ui, x + 196, y, 120, 26, tr("Remove it"), false, n > 0 && slot_ == evo_slot(std::size_t(evo_key), n))) remove_evolution(std::size_t(evo_key));
+    } else if (button(r, ui, x + (combo || part ? 196 : 392), y, 120, 26, combo || part ? tr("Remove it") : tr("Empty this key"))) {
         const Draft before = d_;
         d_.copy.erase(slot_);
         if (part) d_.skill.erase(slot_);  // [U-734] the whole part
@@ -2148,6 +2191,72 @@ void Maker::part_settings(float x, float& y, float w) {
         if (const SkillDef& q = cur_.parts[i]; q.kind != SkillKind::None && q.part_key == p.part_key)
             mark(q.part_at_ms, std::max({60, q.dur_ms, q.delay_ms}), std::to_string(i + 1), slot_ == kParts[i] ? Rgba{255, 190, 90, 255} : Rgba{150, 200, 255, 255});
     y += 40;
+}
+
+// ---------------------------------------------------------------- [U-734] the evolutions of a key
+int Maker::evolutions(std::size_t k) const {
+    return cur_.evolved[k].kind == SkillKind::None ? 0 : cur_.evolved_more[k * 2].kind == SkillKind::None ? 1 : cur_.evolved_more[k * 2 + 1].kind == SkillKind::None ? 2 : 3;
+}
+
+const ChampionDef& Maker::base_champ() const {
+    const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == d_.base; });
+    return it != champions().end() ? *it : champions().front();
+}
+
+void Maker::evolution_settings(std::size_t k, float x, float& y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const int n = evolutions(k);
+    text(r, x, y + 5, trf("Evolutions of {}: {}", "QWER"[k], n), {255, 220, 150});
+    if (hover(ui, x + 170, y, 62, 24)) tip_ = tr("- removes the last evolution, + adds one: a copy of the one before (or of the key's skill), to change by hand");
+    if (button(r, ui, x + 170, y, 28, 24, "-", false, n > 0)) remove_evolution(k);
+    if (button(r, ui, x + 204, y, 28, 24, "+", false, n < 3)) add_evolution(k);
+    const float bw = (w - 244) / 3;
+    for (int s = 1; s <= n; ++s) {
+        const char sl = evo_slot(k, s);
+        if (button(r, ui, x + 244 + bw * float(s - 1), y, bw - 4, 24, fit_text(std::format("{}: {}", s, tr(slot_skill(cur_, sl).name)), bw - 14), slot_ == sl))
+            slot_ = sl, scroll_ = 0;
+    }
+    y += 30;
+    text_fit(r, x, y, tr("The key becomes each evolution for good when its 'Evolves at' is reached (page Marks, summons, evolution)."), w, {150, 150, 170});
+    y += 22;
+}
+
+void Maker::add_evolution(std::size_t k) {
+    const int n = evolutions(k);
+    if (n >= 3) return;
+    const Draft before = d_;
+    const char key = "qwer"[k], to = evo_slot(k, n + 1);
+    d_.copy.erase(to), d_.skill.erase(to);
+    if (n == 0) {  // the first: the key's skill as it is now (where it starts and its own changes; the key's rank rules stay on the key)
+        const auto c = d_.copy.find(key);
+        // (a file finds the champions' P W E R T Y skills by name, not an own Q)
+        std::string from = c != d_.copy.end() ? c->second : key == 'q' ? std::string() : std::string(slot_skill(base_champ(), key).name);
+        if (from.empty()) from = "@bolt";
+        d_.copy[to] = from;
+        if (const auto sk = d_.skill.find(key); sk != d_.skill.end())
+            for (const auto& kv : sk->second)
+                if (!kv.first.starts_with("_")) d_.skill[to].push_back(kv);
+    } else {  // a copy of the evolution before as the file has it: its later changes go with it, until this one changes them
+        d_.copy[to] = std::format("{}.{}", n == 1 ? "evolved" : "evolved2", key);
+    }
+    std::string name(slot_skill(cur_, key).name);
+    if (name.empty() || name == "Empty") name = std::format("{} {}", d_.name, char(std::toupper(static_cast<unsigned char>(key))));
+    set_kv(d_.skill[to], "name", std::format("{} {}", name, std::array{"II", "III", "IV"}[std::size_t(n)]));
+    set_kv(d_.skill[to], "evolve", next_evolve(n == 0 ? nullptr : &slot_skill(cur_, evo_slot(k, n))));
+    changed(before);
+    slot_ = to, scroll_ = 0;
+}
+
+void Maker::remove_evolution(std::size_t k) {
+    const int n = evolutions(k);
+    if (n == 0) return;
+    const Draft before = d_;
+    const char from = evo_slot(k, n);
+    d_.copy.erase(from), d_.skill.erase(from);
+    if (slot_skill(base_champ(), from).kind != SkillKind::None) set_kv(d_.skill[from], "kind", "None");  // (the champion it starts from has it)
+    changed(before);
+    slot_ = evo_slot(k, std::max(1, n - 1)), scroll_ = 0;
 }
 
 // ---------------------------------------------------------------- [U-730] presets from a game system

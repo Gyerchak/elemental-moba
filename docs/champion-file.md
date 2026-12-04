@@ -9,6 +9,34 @@ With ANY problem (unknown key, bad number) the game ignores the file — the che
 
 [U-709] Twelve finished own champions (core systems only, with their own pictures, 3D models and sounds): `docs/own-champions.md`.
 
+## 0b. The champion maker's folders [U-734]
+
+    custom_makers/
+      champions/<name>.champ   whole champions saved by the champion maker (Save)
+      skills/<name>.skill      single skills (Skills tab: "Save this skill")
+      types/<name>.type        own skill types (the Type list: "Save as a type", "Copy a type")
+
+- **Champions**: the game reads `custom_champions/` and `custom_makers/champions/` as one list (Menu → *Own champions*, the
+  server, the practice tool). A file name in both folders: the one in `custom_champions/` counts. The maker saves a champion it
+  opened from `custom_champions/` back there, a new one into `custom_makers/champions/`.
+- **Skills and types**: the lines of one skill without the key in front, after the line saying what it starts from:
+
+      skill = @bolt            # a template, a game skill, or another saved skill / type
+      name = Spark Bolt
+      dmg = 80
+      vis.colour = 40a0ff
+
+  A `.type` may also have `desc = …` (shown in the maker's Type list). In the maker, picking a saved skill or a type copies its
+  lines into the champion, so a saved champion never needs the skill file.
+- **In champion files** a key may name a saved skill: `w = Spark Bolt` (a skill of the game with that name comes first). The
+  game reads `custom_makers/skills/*.skill`, then every pack's `resourcepacks/<pack>/skills_data/*.skill`, and turns the line
+  into that skill's own lines (`w = @bolt`, `w.name = Spark Bolt`, `w.dmg = 80` …) before anything else; the server sends the
+  champion with those lines, so the players do not need the skill file. Works on `form.q`, `evolved.q`, `evolved2.q`,
+  `part1`, `combo1` the same way.
+- **Packs**: a pack brings champions in `champions_data/<id>.champ` (`docs/making-a-pack.md` §6b) and saved skills in
+  `skills_data/<name>.skill`. To put a maker champion into a pack, copy its file from `custom_makers/champions/` to the pack's
+  `champions_data/`.
+
 ## 0. Writing numbers (everywhere: champion files, game versions)
 
 | Written | Means |
@@ -147,6 +175,7 @@ key's rank. The check `dump_content --check-champ file.champ` prints each part (
 | `geo = Rect` on a `Pillar` with `dent` | [U-719] the dent (a chasm) follows the long hitbox: 2 × `radius` along the aim × `width` |
 | `copy_elem_ms = 4000` (a passive) | [U-719] element copy: an enemy skill with an element that hits you gives your next damaging skill its element and its effect, if you cast it that soon |
 | `evolved.q = <skill>`, `evolved.q.evolve = attack 160` (or `attack_speed 100%`, `level 11`) | the key becomes the evolved skill for good when the stat (or level) is reached (League section) |
+| `evolved2.q = evolved.q`, `evolved2.q.evolve = level 11`, `evolved3.q = evolved2.q` | [U-734] **more evolutions**: up to 3 per key of Q W E R (`evolved.q`, `evolved2.q`, `evolved3.q`). Each comes after the one before, when its own `evolve` is reached. `evolved2.q = evolved.q` starts as a copy of this file's evolved Q as written above it (then only what differs: `evolved2.q.dmg = 200`); any skill works too (`evolved2.q = @cone`). An unnamed copy is called `<champion> evolved Q 2`. Aspects change the 1st evolution only. Champion maker: tab Skills, *Evolved Q* → "Evolutions of Q: N" with − / + (+ adds a copy of the one before, coming 5 levels later) |
 | `pickup_ms pickup_at pickup_max` (a passive) | own pickups on the map (0 anywhere, 1 by the fountain), seen by the team; taking one gives the passive's `drop_buff`, `drop_heal_pct`, `gold_give`, `xp_on_hit`, `empower_skills`; `scale = pickups 4 200` grows with them (League section) |
 
 A Field with `geo = Line`, `follow = 1` and `control = 1` is a beam from you that turns after the cursor while the key is held.

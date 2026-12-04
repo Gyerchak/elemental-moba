@@ -1239,6 +1239,8 @@ struct ChampionDef {
     bool spirit_return = false;
     // ---- [U-734] champion maker: the parts of its skills (SkillDef part_key …; .champ part1 … part4; kind None = none)
     std::array<SkillDef, 4> parts{};
+    // [U-734] the 2nd and 3rd evolution of Q W E R after evolved (.champ evolved2.q, evolved3.q): [key * 2 + evolution - 2]
+    std::array<SkillDef, 8> evolved_more{};
 };
 
 // [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas

@@ -647,6 +647,7 @@ struct Unit {
     std::int64_t summon_next_ms = 0;        // … a striker's next slam
     std::uint32_t summon_on = 0;            // … a trap rushing at this unit
     std::uint8_t evolved = 0;               // bit per key (Slot) that evolved (ChampionDef evolved)
+    std::uint8_t evolved2 = 0, evolved3 = 0;  // [U-734] … and evolved again (ChampionDef evolved_more)
     std::int16_t pickups = 0;               // my map pickups taken (SkillDef pickup_ms, ScaleBy::Pickups)
     std::int64_t pickup_next_ms = 0;        // the next one appears then
     // ---- [fin-bending] [U-59] frostbite and [U-614] bleeding gathered since their last hit (like burn_acc) and their source
@@ -1623,6 +1624,7 @@ public:
     [[nodiscard]] int side_of(const Unit& t, const Unit& from) const;  // the side of t (0 north, 1 east, 2 south, 3 west) from stands on
     void step_evolution(Unit& u);                              // a key evolves (ChampionDef evolved)
     [[nodiscard]] const SkillDef* own_skill(const Unit& u, std::size_t slot) const;  // [final-sim] a key's own skill: evolved, aspects (kit.cpp)
+    [[nodiscard]] int evolve_step(const Unit& u, std::size_t slot) const;              // [U-734] 0 not evolved, 1 evolved, 2 / 3 evolved again
     void effect_ended(const Effect& e);                        // a projectile ended: it splits, bounces on
     bool pop_my_skill(Unit& u, const SkillDef& d);             // pop_recast: my waiting blasts go off, my projectiles split (true: any)
     void throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist);  // CondDo::Throw
