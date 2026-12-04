@@ -53,6 +53,42 @@ Every one has 6 aspects; an aspect of the ultimate only on the ultimate (one eac
   model walks and casts like the others. Batch 1's Korra, Katara and batch 2's Mako, Kuvira were made so; Opal's front picture
   has her wingsuit folded like a cape (spread wings were taken for arms).
 
+## Adopting a fan model
+
+A free fan-made model (a licence that allows it: CC-BY, CC-BY-NC, CC0; never a game rip) becomes a game model on OUR skeleton,
+playing OUR clips (`model.clips`, the casting style), with `tools/art/adopt_fan_model.py` (Blender; the pack's credits:
+`CREDITS.txt`, "FAN-MADE 3D MODELS IN USE"):
+
+```
+python3 tools/art/adopt_fan_model.py <model .glb / .gltf / .fbx / .obj> <id>[__<skin>] [--keep-as <skin>] [--pictures]
+```
+
+1. Put the download in `art/fan_models/<name>/` with a `credits.txt` (title, author, licence and its link, the page). Nothing in it
+   is ever run: only Blender's importers read it.
+2. `<id>` = the champion: the model goes to `models3d/<id>.glb` and `<id>_lod.glb`. `--keep-as classic` keeps the model there now as
+   the skin "classic" (`<id>__classic.glb`, the base pictures copied to `champions/<id>/skins/classic/`). `<id>__<skin>` makes a
+   skin instead (`--pictures`: its `icon.png` and `splash.png` rendered from the model; other players see a skin by its splash).
+3. What it does: imports and cleans the file (helper meshes, lights, its own animations dropped), stands it up at the champion's
+   `model.height` facing the front, thins it to 16k triangles (animals 9k), one texture atlas (a file with one picture keeps it; else
+   each material's colour is baked), then the rig: a Mixamo, Rigify or Advanced Skeleton rig's weights are summed onto our bones;
+   a file without a rig gets the skeleton found in its T- or A-pose. The arms are turned down to 13 degrees (our clips' rest), a
+   robe or long skirt hangs from the hips, wide sleeves follow the arms. Animals (`model.body = quadruped`): our four-legged
+   skeleton found from the feet on the ground (six legs: a middle pair). Its log (`<work>/fan/<id>/adopt.log`): the rig found, a
+   robe, the arms turned, the props.
+4. Per model settings: `FIT` in the script — `paint` (material name → colour: a file whose materials are all white), `turn`,
+   `height`, `robe`, `arm_down` (wide sleeves rest wider), `props` (another fan model on a bone: a glider in the hand, a sword on
+   the back, a crown on the head; its colours in a strip under the atlas), `rig`: `spirit` (a flat spirit like Vaatu: our bones laid
+   on it, leaned back, hovering), `vehicle` (four wheels that roll), `ours` (a model of our pipeline gets props, its clips kept),
+   `fly` (an animal that flies: a `flying` clip and take-off clips for those casts).
+5. Check it: `./build/em_view3d --check`, then look at it: close views of idle, walk and a cast next to ours (the lineup above). The
+   fan model becomes the default only when it is a full body, recognisable, its colours right and the clips look right; else it
+   ships as a skin and ours stays.
+6. Credit it in the pack's `CREDITS.txt` (title, author, licence and link, the page, the changes) and say a share-alike or
+   non-commercial licence there.
+
+Known gaps: the game has no `flying` animation key yet (a flying unit plays walk / idle: Appa's `flying` clip waits for it); the far
+model of every skin is the champion's own `_lod.glb` (a "classic" skin far away looks like the fan model).
+
 ## Stand-ins (what the engine does not have yet)
 
 - Aang's Energybending: an 8 s (+4 s per rank) chi block, not a match-long loss of bending (design E2).
