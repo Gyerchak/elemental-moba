@@ -121,16 +121,16 @@ and metal_monument (Huan's Monument) (models3d/<look>.glb). Sounds: voice-less, 
 Pictures and models come later (the art worker): Ikki has a child's body (model.body = child). No fan model of these twelve with a
 good licence was looked for yet. Stand-ins: Eska's Betrothal taunts instead of charming (charm works only in League rules); Desna's
 Spirit Tide shields the allies it passes instead of healing them; Bumi II's charge slows instead of knocking back.
-BATCH 6 (spirits, beasts, the mecha and the twins): Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui (skin: Yue), Hei Bai,
-the Mecha Tank, Wei, Wing (research/avatar-legends-design.md entries 61-71; docs/avatar-legends-batch6.md). No new data lines (the
-Badgermole's tunnel is a portal: on since batch 3). The engine mechanics made for them work everywhere: passengers (E5: allies ride
-along on a flight, a pillar or a dash, cast or attack from it as the skill says, ground skills miss them; Appa, Naga, La, and
-Yangchen's Air Spouts now lift her companions too), the condition fighting (Appa's and Hei Bai's passives work out of combat),
-a passive's heal for every ally in a radius (Appa, Tui), momentum (Naga), element resists as stats (the Dragon takes half the fire
-damage), and spirit_return: La and Tui are never shown killed, they return to the Spirit World (the feed, the banners, the body
-sinks away in a glow of water). Sounds: voice-less, synthesised (tools/art/make_sounds.py --avatar); La and Tui fade out with a
-singing bowl. Pictures and models come later (the art worker): the animals are four-legged (model.body = quadruped; Appa has
-model.legs = 6), the koi spirits ask for a rig of their own (model.rig = koi), the Mecha Tank is broad. Stand-ins: the Dragon's
-judgment shields the allies it touches instead of healing them; the Badgermole's mountain is a field (slow, shelter); La's pillar
-is an updraft; the Mecha Tank's weakness to lightning is not there, its charged lance is a long line shot (its second autoattack
-mode in Siege Mode); the twins' passives give +10 % damage only.
+BATCH 6 (spirits, beasts, the mecha and the twins): Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui (skin: Yue), Hei Bai, the
+Mecha Tank, Wei, Wing (research/avatar-legends-design.md entries 61-71; docs/avatar-legends-batch6.md). The data lines also switch on
+the leash (the Mecha Tank's Siege Mode holds it where it stands while its cannon fires; the Badgermole's tunnel is a portal: on since
+batch 3). The engine mechanics made for them work everywhere: passengers (E5: allies ride along on a flight, a pillar or a dash, cast
+or attack from it as the skill says, ground skills miss them; Appa, Naga, La, and Yangchen's Air Spouts now lift her companions too),
+the condition fighting (Appa's and Hei Bai's passives work out of combat), a passive's heal for every ally in a radius (Appa, Tui),
+momentum (Naga), element resists as stats (the Dragon takes half the fire damage), and spirit_return: La and Tui are never shown
+killed, they return to the Spirit World (the feed, the banners, the body sinks away in a glow of water). Sounds: voice-less,
+synthesised (tools/art/make_sounds.py --avatar); La and Tui fade out with a singing bowl. Pictures and models come later (the art
+worker): the animals are four-legged (model.body = quadruped; Appa has model.legs = 6), the koi spirits ask for a rig of their own
+(model.rig = koi), the Mecha Tank is broad. Stand-ins: the Dragon's judgment shields the allies it touches instead of healing them; the
+Badgermole's mountain is a field (slow, shelter); La's pillar is an updraft; the Mecha Tank's weakness to lightning is not there, its
+charged lance is a long line shot (its second autoattack mode in Siege Mode); the twins' passives give +10 % damage only.

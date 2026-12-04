@@ -227,8 +227,8 @@
    "id": "champions_data/badgermole",
    "kind": "champion",
    "path": "champions_data/badgermole.champ",
-   "size": 4610,
-   "hash": "3e2a0cb915b9db41"
+   "size": 4741,
+   "hash": "b2658cc3b0f43a97"
   },
   {
    "id": "champions_data/bolin",
@@ -269,8 +269,8 @@
    "id": "champions_data/dragon",
    "kind": "champion",
    "path": "champions_data/dragon.champ",
-   "size": 4885,
-   "hash": "6eae0266e6ca5556"
+   "size": 4894,
+   "hash": "4aca7c61febea24a"
   },
   {
    "id": "champions_data/equalist_chi_blocker",
@@ -423,8 +423,8 @@
    "id": "champions_data/la",
    "kind": "champion",
    "path": "champions_data/la.champ",
-   "size": 5059,
-   "hash": "754f93213a920ed5"
+   "size": 5077,
+   "hash": "2e2e85f8e97d493d"
   },
   {
    "id": "champions_data/lin_beifong",
@@ -451,8 +451,8 @@
    "id": "champions_data/mecha_tank",
    "kind": "champion",
    "path": "champions_data/mecha_tank.champ",
-   "size": 4763,
-   "hash": "9c314230ffedf49c"
+   "size": 4894,
+   "hash": "58e2b0a593e04d1a"
   },
   {
    "id": "champions_data/ming_hua",
@@ -612,8 +612,8 @@
    "id": "champions_data/tui",
    "kind": "champion",
    "path": "champions_data/tui.champ",
-   "size": 4609,
-   "hash": "b9dd502bbf80c4be"
+   "size": 4627,
+   "hash": "e6ba34c3fbbd43b5"
   },
   {
    "id": "champions_data/ty_lee",
@@ -689,8 +689,8 @@
    "id": "data/avatar_legends",
    "kind": "data",
    "path": "data/avatar_legends.txt",
-   "size": 2522,
-   "hash": "22bd7afda414449c"
+   "size": 2727,
+   "hash": "028a9d88f8566899"
   },
   {
    "id": "icons/skills/acrobat_dash",
