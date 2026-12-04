@@ -121,7 +121,8 @@ public:
     [[nodiscard]] constexpr Bush bush() const { return Bush(get<29, 2>()); }
     constexpr void set_bush(Bush b) { set<29, 2>(std::to_underlying(b)); }
     // bit 31 [U-679] (was reserved [U-94]): the tree has lost its leaves (bare). With Tree::Alive its fire was put out (the leaves
-    // grow back soon); with Tree::Burned it still burns (then it falls: Tree::Burned, not bare = a burnt tree)
+    // grow back soon); with Tree::Burned it still burns (then it falls: Tree::Burned, not bare = a burnt tree); [U-741] with
+    // Tree::Destroyed: a young tree regrowing (walked and seen through)
     [[nodiscard]] constexpr bool tree_bare() const { return get<31, 1>() != 0; }
     constexpr void set_tree_bare(bool b) { set<31, 1>(b ? 1u : 0u); }
     // [U-679] a trunk stands here: it stops walkers and skills (a tree with or without its leaves, burning or not); a burnt or a
