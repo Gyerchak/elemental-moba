@@ -67,7 +67,9 @@ GOLD = {"*": "d4a937"}
 FIT = {
     "aang": {"props": [GLIDER]},
     # our own models (rig "ours": their skeleton and clips kept) with a fan-made prop
-    "jinora": {"rig": "ours", "props": [{**GLIDER, "length": 1.5}]},
+    # (our models rest with the arms of their picture, so a staff fixed in the hand tilts in the clips: Jinora carries hers on her back)
+    "jinora": {"rig": "ours", "props": [{**GLIDER, "bone": "chest", "at": 0.4, "off": (0.0, 0.12, 0.0), "dir": (-0.4, 0.0, 1.0),
+                                        "length": 1.4, "grip": 0.5}]},
     "sokka": {"rig": "ours", "props": [SWORD]},
     "kyoshi": {"rig": "ours", "props": [{"src": "prop_kyoshi_crown", "axis": "+z", "bone": "head", "at": 0.55, "off": (0.0, -0.035, 0.0),
                                         "dir": (0.0, 0.0, 1.0), "length": 0.2, "grip": 0.0, "paint": GOLD}]},
