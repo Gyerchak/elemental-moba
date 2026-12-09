@@ -140,6 +140,7 @@ std::string doc_to_blob(const MapDoc& d) {
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
                      d.minions.period_ms, d.features);
     if (d.ground_picture > 0) t += std::format("ground_picture {}\n", d.ground_picture);  // [U-326]
+    for (const std::string& e : d.extra) t += e + '\n';  // [U-718]
     // the cells: pairs of (how many, value), little endian
     std::string bin;
     auto put32 = [&](std::uint32_t v) { for (int i = 0; i < 4; ++i) bin += char((v >> (8 * i)) & 255); };
@@ -268,6 +269,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
             }
             if (d.cells.size() != want) return "the cells of the map are damaged";
             got_cells = true;
+        } else if (!line.empty()) {
+            d.extra.push_back(line);  // [U-718]
         }
     }
     if (!got_cells) return "the map has no cells";

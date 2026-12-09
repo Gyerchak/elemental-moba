@@ -50,7 +50,7 @@ if(WIN32)
   target_link_libraries(em_ui PUBLIC ws2_32)
 endif()
 # [U-529] the makers: programs of their own, and they also open inside the window of the game
-add_library(em_makers STATIC src/apps/champion_maker.cpp src/apps/map_maker.cpp src/apps/item_maker.cpp src/apps/loadout_maker.cpp src/apps/unit_maker.cpp)
+add_library(em_makers STATIC src/apps/champion_maker.cpp src/apps/map_maker.cpp src/apps/item_maker.cpp src/apps/loadout_maker.cpp src/apps/unit_maker.cpp src/apps/rules_ui.cpp)
 target_link_libraries(em_makers PUBLIC em_ui em_render3d)  # [U-667] (the champion maker shows the 3D model)
 add_executable(elemental_moba src/main.cpp ${EM_CLIENT_SRC})
 target_link_libraries(elemental_moba PRIVATE em_makers em_ui em_net em_render3d)  # [U-667] the 3D world
