@@ -43,6 +43,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("ruleset", c.ruleset);
     f("rules", c.rules);                    // [U-698] the server's rule lines (level Rules), ';' between them
     f("packs", c.packs);                    // [U-698] the lobby's resource packs
+    f("parts", c.parts);                    // [U-742] the lobby's setup parts ("turret league_s9; fountain dota_7.42")
     f("lobby_versions", c.lobby_versions);  // [U-698] the lobby owner may switch the game version
     f("mode", c.mode);
     f("map", c.map);

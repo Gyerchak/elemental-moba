@@ -1,6 +1,7 @@
 // [X-01][U-102][U-103] Server core: binding the port, sending, the fixed-tick loop, disconnects.
 // Lobby / draft / chat: server_lobby.cpp. Match / snapshots / statistics: server_match.cpp.
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/packs.hpp"           // [U-698]
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
@@ -248,6 +249,7 @@ bool Server::start(std::string* error) {
         return false;
     }
     set_server_rules(cfg_.rules);
+    set_lobby_parts(cfg_.parts);  // [U-742] the lobby's setup parts (the owner changes them: server_lobby.cpp)
     set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));  // [U-698] the lobby's packs' data
     if (cfg_.allow_custom_champions) load_custom_champions();  // [U-277]
     pack_champions(true);  // [U-719] (the lobby's packs at the start)

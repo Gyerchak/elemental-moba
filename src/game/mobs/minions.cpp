@@ -19,16 +19,26 @@ void World::spawn_wave() {
     if (wave_no == 1) announce(AnnounceKind::MinionsSpawned, 0, 0, Team::Neutral);  // [U-263]
     for (int side = 0; side < 2; ++side) {
         const Team t = side == 0 ? Team::FireNation : Team::EarthNation;
+        // [U-742] every enemy inhibitor down: the minions part's super minions of every lane (minion.super_all)
+        bool all_down = false;
+        for (const Unit& o : units)
+            if (o.kind == UnitKind::Inhibitor && o.team != t) {
+                all_down = !o.alive;
+                if (o.alive) break;
+            }
         for (int lane = 0; lane < lane_count(); ++lane) {  // [U-420] the map's lanes
             // super minions when the enemy inhibitor of this lane is down
             bool super = false;
             for (const Unit& o : units)
                 if (o.kind == UnitKind::Inhibitor && o.team != t && o.lane == lane && !o.alive) super = true;
-            const MinionWaves& mw = cur_map().minions;  // [U-420] the map's wave
-            std::vector<MinionType> types(std::size_t(mw.melee), MinionType::Melee);
-            if (mw.siege_every > 0 && wave_no % mw.siege_every == 0) types.push_back(MinionType::Siege);
-            if (super) types.push_back(MinionType::Super);
-            for (int k = 0; k < mw.ranged; ++k) types.push_back(MinionType::Ranged);
+            const MinionWaves& mw = cur_map().minions;  // [U-420] the map's wave ([U-742] or the minions part's: minion.*)
+            const int supers = super ? rule_value(all_down ? RuleKey::MinionSuperAll : RuleKey::MinionSuper) / 100 : 0;
+            const int melee = rule_value(RuleKey::MinionMelee) > 0 ? rule_value(RuleKey::MinionMelee) / 100 : mw.melee;
+            const int ranged = rule_value(RuleKey::MinionRanged) > 0 ? rule_value(RuleKey::MinionRanged) / 100 : mw.ranged;
+            std::vector<MinionType> types(std::size_t(melee), MinionType::Melee);
+            if (siege_wave(wave_no) && !(supers > 0 && rule_value(RuleKey::MinionSuperReplaces) > 0)) types.push_back(MinionType::Siege);
+            for (int k = 0; k < supers; ++k) types.push_back(MinionType::Super);
+            for (int k = 0; k < ranged; ++k) types.push_back(MinionType::Ranged);
             const auto& path = lane_path(lane);
             const CellPt start = side == 0 ? path.front() : path.back();
             int brawler_n = 0;  // [sec-modes]
@@ -70,27 +80,54 @@ void World::spawn_wave() {
     smite_wave_spawned(first_id);  // [U-690] (sec-smite) boosted waves, siege beasts, golems
 }
 
+// [U-742] does wave n bring a siege minion: every minion.siege_every (else the map's) from wave minion.first_siege; every
+// minion.siege2_every from minion.siege2_s; every wave from minion.siege_all_s
+bool World::siege_wave(int n) const {
+    using K = RuleKey;
+    const auto at = [this](K k) { const std::int64_t s = rule_value(k) / 100; return s > 0 && now_ms >= s * 1'000; };
+    if (at(K::MinionSiegeAllS)) return true;
+    if (const int e2 = rule_value(K::MinionSiege2Every) / 100; e2 > 0 && at(K::MinionSiege2S)) return n % e2 == 0;
+    const int every = rule_value(K::MinionSiegeEvery) > 0 ? rule_value(K::MinionSiegeEvery) / 100 : cur_map().minions.siege_every;
+    const int first = rule_value(K::MinionFirstSiege) > 0 ? rule_value(K::MinionFirstSiege) / 100 : every;
+    return every > 0 && n >= first && (n - first) % every == 0;
+}
+
 // LoL-2016-style target choice [U-194]: see MinionPriority in mobs/rules.hpp.
 rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) const {
     using P = rules::MinionPriority;
-    const auto& R = rules::kMinion;
+    const std::int64_t help_ms = rule_value(RuleKey::MinionHelpMs) / 100, help_r = rule_value(RuleKey::MinionHelpRange) / 100;  // [U-742]
     if (enemy.is_structure() || enemy.kind == UnitKind::Inhibitor) {
         // a turret that is hitting one of my allied minions near me
-        if (enemy.kind == UnitKind::Turret && now_ms - enemy.last_victim_ms < R.call_for_help_ms)
+        if (enemy.kind == UnitKind::Turret && now_ms - enemy.last_victim_ms < help_ms)
             if (const Unit* v = find(enemy.last_victim); v && v->team == me.team && v->kind == UnitKind::Minion &&
-                                                         dist2(v->ux(), v->uy(), me.ux(), me.uy()) < std::int64_t(R.call_for_help_range) * R.call_for_help_range)
+                                                         dist2(v->ux(), v->uy(), me.ux(), me.uy()) < help_r * help_r)
                 return P::TurretHittingAllyMinion;
         return P::Structure;
     }
-    if (now_ms - enemy.last_victim_ms < R.call_for_help_ms)
-        if (const Unit* v = find(enemy.last_victim); v && v->alive && v->team == me.team &&
-                                                     dist2(v->ux(), v->uy(), me.ux(), me.uy()) < std::int64_t(R.call_for_help_range) * R.call_for_help_range) {
+    if (now_ms - enemy.last_victim_ms < help_ms)
+        if (const Unit* v = find(enemy.last_victim); v && v->alive && v->team == me.team && dist2(v->ux(), v->uy(), me.ux(), me.uy()) < help_r * help_r) {
             const bool victim_champ = v->kind == UnitKind::Champion;
             if (enemy.kind == UnitKind::Champion) return victim_champ ? P::ChampionHittingAllyChampion : P::ChampionHittingAllyMinion;
             if (enemy.kind == UnitKind::Minion) return victim_champ ? P::MinionHittingAllyChampion : P::MinionHittingAllyMinion;
         }
     if (enemy.kind == UnitKind::Monster && minion_pulls(me, enemy)) return P::ClosestMinion;  // [sec-dota] [U-692] a pulled camp fights my lane
     return enemy.kind == UnitKind::Minion ? P::ClosestMinion : enemy.kind == UnitKind::Champion ? P::ClosestChampion : P::None;
+}
+
+// [U-742] the minions part's target order (minion.priority; lower = first): 0 the 7-step list as it is, 1 League V26.10 (a champion
+// hitting an allied minion is no step of its own), 2 Dota-like (a hero hitting a hero first, then the closest unit, buildings last), 3
+// Smite-like (a god hitting a god first, then buildings, minions, gods)
+int World::minion_rank(const Unit& me, const Unit& enemy) const {
+    using P = rules::MinionPriority;
+    const P p = minion_priority(me, enemy);
+    if (p == P::None) return int(P::None);
+    const bool building = p == P::Structure || p == P::TurretHittingAllyMinion;
+    switch (rule_value(RuleKey::MinionPriority) / 100) {
+        case 1: return int(p == P::ChampionHittingAllyMinion ? P::ClosestChampion : p);
+        case 2: return p == P::ChampionHittingAllyChampion ? 1 : building ? 8 : 6;
+        case 3: return p == P::ChampionHittingAllyChampion ? 1 : building ? 2 : enemy.kind == UnitKind::Champion ? 4 : 3;
+        default: return int(p);
+    }
 }
 
 void World::step_minion(Unit& u) {
@@ -108,14 +145,15 @@ void World::step_minion(Unit& u) {
                     dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range ||
                     ((u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again ([U-758] or no headway: it slid to and fro at a tree)
             cur = nullptr;
-        auto best_pr = cur ? minion_priority(u, *cur) : rules::MinionPriority::None;
+        int best_pr = cur ? minion_rank(u, *cur) : int(rules::MinionPriority::None);
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
         std::uint32_t best = cur ? cur->id : 0;
+        const std::int64_t acquire = rule_value(RuleKey::MinionAcquire) / 100;  // [U-742] the minions part's reach
         for (const Unit& o : units) {
             if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o) || !vulnerable(o)) continue;  // ([sec-dota] pulling)
             const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
-            if (d > std::int64_t(R.acquire_range) * R.acquire_range || !visible_to(u.team, o)) continue;
-            const auto pr = minion_priority(u, o);
+            if (d > acquire * acquire || !visible_to(u.team, o)) continue;
+            const int pr = minion_rank(u, o);
             if (pr < best_pr || (pr == best_pr && !cur && d < best_d)) {
                 best_pr = pr;
                 best_d = d;

@@ -11,6 +11,7 @@
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/packs.hpp"  // [U-698] the packs' game loadouts
 #include "game/versions.hpp"  // version_unit_lines
 
@@ -61,6 +62,9 @@ bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
             case GK::StatSystems: ok = one_of(w, kSystems); break;
             case GK::HitboxSystem: case GK::TurnSystem: ok = one_of(w, kSystems) && words.size() == 1; break;  // [U-712][U-715] one system
             case GK::HitboxCollision: ok = (w == "on" || w == "off") && words.size() == 1; break;               // [U-761]
+            case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
+                ok = words.size() == 1 && (w == "auto" || part_version_index(Part(i - int(GK::PartTurret)), w) >= 0);  // [U-742] one version
+                break;
             case GK::Champions: case GK::Count: break;  // (names: check_champion_list where the roster is known)
         }
         if (!ok) return false;
@@ -205,6 +209,8 @@ std::string default_key(GK k) {
         }
         case GK::StatSystems: case GK::HitboxSystem: case GK::TurnSystem: return "auto";  // ([U-712][U-715] stat_systems.cpp reads it)
         case GK::HitboxCollision: return "on";                                             // [U-761]
+        case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
+            return "auto";  // [U-742] as before
         case GK::HudStats: {
             // the first six: the system's own main stats; then everything the sections that are on use
             std::string s = rs == 1   ? "attack, ability_power, defence, elemental_defence, attack_speed, move_speed"
@@ -238,9 +244,10 @@ struct KeyCache {
     std::map<int, std::array<std::pair<std::string, Level>, std::size_t(GK::Count)>> per_champ;
 };
 // the levels that may set a game key, highest first (the champion's patches come before them: key_for)
-std::array<std::pair<Level, const GameKeys*>, 5> key_levels(const MapRules& vm) {
+std::array<std::pair<Level, const GameKeys*>, 6> key_levels(const MapRules& vm) {
     return {{{Level::Patch, &patch_rules().keys},
              {Level::Rules, &server_rule_level().keys},
+             {Level::Rules, &lobby_part_keys()},  // [U-742] the lobby owner's picks of the setup parts (under the server's own lines)
              {Level::Mode, &preset_rules().keys},
              {Level::Version, &vm.keys},
              {Level::Map, &cur_map().rules.keys}}};
@@ -294,6 +301,13 @@ const std::pair<std::string, Level>& key_for(GK k, int champ) {
     return it->second[std::size_t(k)];
 }
 }  // namespace
+
+std::string picked_game_key(GK k) {  // [U-742] (no default_key: it asks the allow lists)
+    const MapRules vm = version_map_rules();
+    for (const auto& [l, g] : key_levels(vm))
+        if (const std::string* v = g->get(k)) return *v;
+    return {};
+}
 
 const std::string& game_key(GK k, int champ) {
     if (champ >= 0 && patch_rules_for(champ)) return key_for(k, champ).first;
@@ -367,8 +381,8 @@ std::string game_loadout_line(const GameLoadout& g) {
         std::ranges::replace(s, '|', '/'), std::ranges::replace(s, '\n', ' ');
         return s;
     };
-    return std::format("{} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
-                       g.features, clean(g.desc));
+    return std::format("{} | {} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
+                       g.features, clean(g.desc), clean(g.parts));  // ([U-742] the setup parts last: an older game reads the rest)
 }
 
 bool parse_game_loadout(std::string_view line, GameLoadout& out) {
@@ -384,6 +398,7 @@ bool parse_game_loadout(std::string_view line, GameLoadout& out) {
     g.systems = std::uint8_t(std::clamp(std::atoi(f[5].c_str()), 0, 3));
     g.features = std::uint16_t(std::clamp(std::atoi(f[6].c_str()), 0, 127));
     if (f.size() > 7) g.desc = f[7];
+    if (f.size() > 8) g.parts = f[8];  // [U-742]
     g.own = true;
     out = std::move(g);
     return true;
@@ -400,6 +415,7 @@ std::vector<TraceRow> pipeline_trace(int champ) {
         for (const auto& [k, v] : lines) all.push_back({l, {k == "object" ? "object " + v : norm(k), k == "object" ? std::string("placed") : v}});
     };
     for (std::size_t k = 0; k < std::size_t(GK::Count); ++k) all.push_back({Level::Game, {kGameKeys[k].key, default_key(GK(k))}});
+    for (auto& kv : part_default_lines()) all.push_back({Level::Game, std::move(kv)});  // [U-742] the setup parts' versions
     add(Level::Map, map_rule_lines(cur_map().rules));
     if (champ >= 0 && champ < int(champions().size()))
         for (const auto& [k, v] : rule_value_lines(champions()[std::size_t(champ)].rules)) all.push_back({Level::Map, {"rule." + k, v + " (champion's own)"}});
@@ -410,6 +426,7 @@ std::vector<TraceRow> pipeline_trace(int champ) {
         std::vector<std::pair<std::string, std::string>> r;
         for (const auto& [k, v] : allow_lines(match_allow_level())) r.push_back({"allow." + k, v});
         for (const auto& [k, v] : allow_lines(lobby_block_allow())) r.push_back({"allow." + k, v});
+        for (const auto& kv : lobby_part_pairs()) r.push_back(kv);  // [U-742]
         for (const auto& kv : server_rule_pairs()) r.push_back(kv);
         add(Level::Rules, r);
     }

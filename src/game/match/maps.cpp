@@ -1,5 +1,6 @@
 // [U-420][U-421] The maps (one MapDef each, same format). The first one is the original map.
 #include "game/match/maps.hpp"
+#include "game/match/setup_parts.hpp"  // [U-742]
 
 #include <algorithm>
 #include <charconv>
@@ -412,6 +413,7 @@ MapRules cur_rules() {  // [U-698] the pipeline's order, lowest first (pipeline.
     MapRules r = cur_map().rules;                                                    // the map
     for (const auto& [k, v] : version_override_lines()) set_map_rule(r, k, v);       // the version: every map, then this map
     apply_preset_lines(r);                                                           // the mode preset ([U-698] over the version now)
+    for (const auto& [k, v] : lobby_part_pairs()) set_map_rule(r, k, v);             // [U-742] the lobby's setup parts
     for (const auto& [k, v] : server_rule_pairs()) set_map_rule(r, k, v);            // the server's rules
     for (const auto& [k, v] : patch_lines()) set_map_rule(r, k, v);                  // the active patches
     return r;

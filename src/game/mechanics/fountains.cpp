@@ -18,8 +18,17 @@ std::int64_t rule_plain(RuleKey k) { return rule_value(k) / 100; }  // (a value 
 std::int32_t champ_reach() { return body_reach(kHumanoidBody, rule_value(RuleKey::SizeChampion) / 100); }
 }  // namespace
 
-// the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off
+// the first section that is on brings its own fountain (no two fountains at once); else the core spirit, unless switched off. [U-742] The
+// fountain part's version picks one outright (rule fountain.kind: 1 the spirit, 2 League's, 3 Dota's, 4 Smite's, 5 only the heal).
 FountainKind World::fountain_kind() {
+    switch (rule_value(RuleKey::FountainKind) / 100) {
+        case 1: return FountainKind::Spirit;
+        case 2: return FountainKind::League;
+        case 3: return FountainKind::Dota;
+        case 4: return FountainKind::Smite;
+        case 5: return FountainKind::None;
+        default: break;
+    }
     if (allows(Mech::LolFountain)) return FountainKind::League;
     if (allows(Mech::DotaFountain)) return FountainKind::Dota;
     if (allows(Mech::SmiteFountain)) return FountainKind::Smite;
@@ -224,14 +233,72 @@ void World::spirit_strike(FountainSpirit& s, Unit& body, Unit& target) {
 void World::fountain_regen(const Unit& u, std::int64_t& hp, std::int64_t& res) const {
     hp = res = 0;
     if (!mode_fountain_heals()) return;
+    bool own = false;
     switch (fountain_kind()) {
-        case FountainKind::League: if (lol_fountain_regen(u, hp, res)) return; break;
-        case FountainKind::Dota: if (dota_fountain_regen(u, hp, res)) return; break;
-        case FountainKind::Smite: if (smite_fountain_regen(u, hp, res)) return; break;
+        case FountainKind::League: own = lol_fountain_regen(u, hp, res); break;
+        case FountainKind::Dota: own = dota_fountain_regen(u, hp, res); break;
+        case FountainKind::Smite: own = smite_fountain_regen(u, hp, res); break;
         default: break;
     }
     const auto [fx_, fy_] = fountain(u.team);
-    if (dist2(u.ux(), u.uy(), fx_, fy_) < std::int64_t(kFountainRadius) * kFountainRadius) hp = u.stats.health.total() / 8;
+    const bool home = dist2(u.ux(), u.uy(), fx_, fy_) < std::int64_t(kFountainRadius) * kFountainRadius;
+    if (!own && home) hp = u.stats.health.total() / 8;
+    // [U-742] the homeguard part's restore: homeguard.restore_pct of the missing health and mana a second (not while locked out)
+    if (const std::int64_t pct = rule_plain(RuleKey::HomeguardRestorePct); pct > 0 && home && now_ms >= u.hg_lock_until &&
+                                                                           now_ms >= rule_plain(RuleKey::HomeguardFromS) * 1'000) {
+        hp += std::max<std::int64_t>(0, u.stats.health.total() - u.hp) * pct / 100;
+        res += std::max<std::int64_t>(0, u.res_max - u.res) * pct / 100;
+    }
+}
+
+// ---------------------------------------------------------------- [U-742] the homeguard part (homeguard.*, setup_parts.hpp)
+// In its own fountain a champion has the homeguard (from homeguard.from_s, unless locked out); leaving it, the bonus move speed goes from
+// its start to its end value over homeguard.ms. The start: homeguard.pct, from homeguard.late_s homeguard.late_pct growing to
+// homeguard.max_pct at homeguard.max_s; the end: homeguard.end_pct / homeguard.late_end_pct. A hit dealt or taken ends it (and the
+// Deathguard) and locks it out for homeguard.lock_ms. The Deathguard: homeguard.respawn_pct falling to nothing over homeguard.respawn_ms
+// after a respawn before the homeguard's late time.
+namespace {
+std::pair<std::int64_t, std::int64_t> homeguard_speed(std::int64_t at_ms) {  // (hundredths of %: at the start, at the end)
+    const std::int64_t s = at_ms / 1'000, late = rule_plain(RuleKey::HomeguardLateS);
+    if (late <= 0 || s < late) return {rule_value(RuleKey::HomeguardPct), rule_value(RuleKey::HomeguardEndPct)};
+    std::int64_t pct = rule_value(RuleKey::HomeguardLatePct);
+    if (const std::int64_t max_s = rule_plain(RuleKey::HomeguardMaxS), mx = rule_value(RuleKey::HomeguardMaxPct); max_s > late && mx > 0)
+        pct += (mx - pct) * std::min(s - late, max_s - late) / (max_s - late);
+    return {pct, rule_value(RuleKey::HomeguardLateEndPct)};
+}
+}  // namespace
+
+std::int32_t World::homeguard_pct(const Unit& u) const {
+    if (u.hg_left_ms < 0 && u.deathguard_ms < 0) return 0;
+    std::int64_t pct = 0;
+    if (const std::int64_t ms = rule_plain(RuleKey::HomeguardMs); u.hg_left_ms >= 0 && ms > 0 && now_ms - u.hg_left_ms < ms) {
+        const auto [a, b] = homeguard_speed(u.hg_left_ms);
+        pct = a + (b - a) * (now_ms - u.hg_left_ms) / ms;
+    }
+    if (const std::int64_t ms = rule_plain(RuleKey::HomeguardRespawnMs); u.deathguard_ms >= 0 && ms > 0 && now_ms - u.deathguard_ms < ms)
+        pct = std::max(pct, rule_value(RuleKey::HomeguardRespawnPct) * (ms - (now_ms - u.deathguard_ms)) / ms);
+    return std::int32_t(std::max<std::int64_t>(0, pct));
+}
+
+void World::homeguard_step(Unit& u) {
+    if (u.kind != UnitKind::Champion || !u.alive || rule_value(RuleKey::HomeguardMs) <= 0) return;
+    if (now_ms < u.hg_lock_until || now_ms < rule_plain(RuleKey::HomeguardFromS) * 1'000) return;
+    const auto [a, b] = homeguard_speed(now_ms);
+    if (a <= 0 && b <= 0) return;  // (none at this time of the match)
+    const auto [fx_, fy_] = fountain(u.team);
+    if (dist2(u.ux(), u.uy(), fx_, fy_) < std::int64_t(kFountainRadius) * kFountainRadius) u.hg_left_ms = now_ms;
+}
+
+void World::homeguard_hit(Unit& a, Unit& b) {
+    if (rule_value(RuleKey::HomeguardMs) <= 0 && rule_value(RuleKey::HomeguardRespawnMs) <= 0) return;
+    const std::int64_t lock = rule_plain(RuleKey::HomeguardLockMs);
+    for (Unit* c : {&a, &b})
+        if (c->kind == UnitKind::Champion) c->hg_left_ms = -1, c->deathguard_ms = -1, c->hg_lock_until = std::max(c->hg_lock_until, now_ms + lock);
+}
+
+void World::homeguard_respawn(Unit& u) {
+    const std::int64_t until = std::max(rule_plain(RuleKey::HomeguardFromS), rule_plain(RuleKey::HomeguardLateS));
+    if (u.kind == UnitKind::Champion && rule_value(RuleKey::HomeguardRespawnMs) > 0 && now_ms < until * 1'000) u.deathguard_ms = now_ms;
 }
 
 }  // namespace em

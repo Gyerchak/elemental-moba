@@ -182,7 +182,7 @@ void World::step_dota_world() {
             default: break;
         }
     }
-    if (allows(Mech::NeutralCamps)) step_camps();
+    if (minute_camps()) step_camps();
     if (!second) return;
     if (allows(Mech::Outposts) && R(K::DotaOutpostXpMin) > 0 && now_ms >= outpost_xp_next) {  // the old outposts' XP (7.23 … 7.32)
         if (outpost_xp_next > 0)
@@ -198,7 +198,7 @@ void World::step_dota_world() {
     for (Unit& s : units) {
         if (!s.alive || !(s.is_structure())) continue;
         if (s.backdoor_lost > 0 && backdoor_protected(s)) {  // the Nation Shield: health lost under it comes back
-            const std::int32_t back = std::min(s.backdoor_lost, R(K::DotaBackdoorRegen) * 100);
+            const std::int32_t back = std::min(s.backdoor_lost, backdoor_regen() * 100);  // ([U-742] the turret part's or the section's)
             s.hp = std::min(s.stats.health.total(), s.hp + back), s.backdoor_lost -= back;
         }
     }
@@ -436,10 +436,22 @@ bool World::scan_found(Team team) const {
 }
 
 // ---------------------------------------------------------------- the Nation Shield (backdoor protection)
+// [U-742] the turret part's backdoor protection (turret.backdoor_pct > 0: League-like, Dota-like, Smite-like numbers by version, in every
+// rule set) takes the Dota-like section's place (and the Smite-like one's, smite_rules.cpp)
 bool World::backdoor_protected(const Unit& s) const {
-    if (!allows(Mech::BackdoorProtection) || !s.is_structure() || (s.kind == UnitKind::Turret && s.tier == 1)) return false;  // (tier 1 turrets have none)
+    if (!s.is_structure()) return false;
+    if (rule_value(K::TurretBackdoorPct) > 0) {
+        if (s.kind == UnitKind::Turret ? s.tier < rule_value(K::TurretBackdoorTier) / 100 : !rule_value(K::TurretBackdoorBuildings)) return false;
+        return !enemy_minion_near(s, rule_value(K::TurretBackdoorRange) / 100);
+    }
+    if (!allows(Mech::BackdoorProtection) || (s.kind == UnitKind::Turret && s.tier == 1)) return false;  // (tier 1 turrets have none)
     return !enemy_minion_near(s, R(K::DotaBackdoorRange));
 }
+std::int32_t World::backdoor_cut_pct() const {
+    const std::int32_t part = rule_value(K::TurretBackdoorPct) / 100;
+    return part > 0 ? part : R(K::DotaBackdoorPct);
+}
+std::int32_t World::backdoor_regen() const { return rule_value(K::TurretBackdoorPct) > 0 ? rule_value(K::TurretBackdoorRegen) / 100 : R(K::DotaBackdoorRegen); }
 
 // [merge] the backdoor test of both sections (sec-dota's Nation Shield, sec-smite's backdoor protection): an enemy lane minion within
 // r of the structure (summoned or dominated units do not count)
@@ -461,7 +473,7 @@ std::int32_t World::dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool phys
     if (dst.roar_until > now_ms) hund = hund * (100 + R(K::DotaRoarAmpPct)) / 100;
     if (dst.rune_dr_until > now_ms && dst.st.has(StatusKind::Invisible)) hund = hund * (100 - dst.rune_dr) / 100;
     if (backdoor_protected(dst)) {
-        hund = hund * (100 - R(K::DotaBackdoorPct)) / 100;
+        hund = hund * (100 - backdoor_cut_pct()) / 100;
         dst.backdoor_lost += hund;
     }
     if (dst.kind == UnitKind::Turret && R(K::DotaTowerHeroArmour)) {  // the old turrets: armour for every enemy champion near
@@ -490,10 +502,14 @@ std::int32_t World::dota_hurt(Unit& dst, Unit* src, std::int32_t hund, bool phys
     return hund;
 }
 
+// [U-742] the camps come on the minute while their spot is empty (stacking): the Dota-like section's, or the spawns part's version
+// (spawns.minute_camps, with the dota.camp_* numbers)
+bool World::minute_camps() const { return allows(Mech::NeutralCamps) || rule_value(K::SpawnMinuteCamps) > 0; }
+
 // ---------------------------------------------------------------- a monster died (on_kill)
 void World::dota_monster_died(Unit* killer, Unit& dead, Team kt) {
     Unit* kc = killer && killer->kind == UnitKind::Champion ? killer : nullptr;
-    if (dead.camp >= 0 && allows(Mech::NeutralCamps)) {
+    if (dead.camp >= 0 && minute_camps()) {
         dead.respawn_ms = 0;  // (the camp brings it back on its minute)
         if (Unit* s = find(dead.stacker); s && s->kind == UnitKind::Champion && s != kc && s->team == kt && kc) {
             const MonsterDef& d = kMonsters[std::size_t(dead.mob)];

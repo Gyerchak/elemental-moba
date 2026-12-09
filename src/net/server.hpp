@@ -76,6 +76,7 @@ struct ServerConfig {
     // whether the lobby owner may switch the game version (the server must have it; players without it download it), the game loadout
     // the lobby picked last (only shown)
     std::string packs, rules, game_loadout;
+    std::string parts;  // [U-742] the lobby owner's setup parts ("turret league_s9; fountain dota_7.42": match/setup_parts.hpp)
     bool lobby_versions = true;
     std::uint8_t preset = 0;              // [U-691] [sec-modes] the mode preset (mode_presets()) and the blocks the owner switched
     std::uint64_t blocks = 0;

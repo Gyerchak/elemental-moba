@@ -62,7 +62,8 @@ PackTxt read_pack_txt(const fs::path& dir) {
 }
 GameLoadout loadout_of(const Json* j, const std::string& pack) {
     GameLoadout g{.name = std::string(str(j, "name")), .desc = std::string(str(j, "desc")), .version = std::string(str(j, "version")),
-                  .map = std::string(str(j, "map")), .packs = std::string(str(j, "packs")), .mode = std::string(str(j, "mode"))};
+                  .map = std::string(str(j, "map")), .packs = std::string(str(j, "packs")), .mode = std::string(str(j, "mode")),
+                  .parts = std::string(str(j, "parts"))};  // ([U-742] the setup parts)
     g.systems = std::uint8_t(std::clamp(int(num(j, "systems")), 0, 3));
     g.features = std::uint16_t(std::clamp(int(num(j, "features")), 0, 127));
     if (g.packs.empty()) g.packs = pack;  // (its own pack comes with it)

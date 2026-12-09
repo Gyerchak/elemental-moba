@@ -38,13 +38,11 @@ inline constexpr std::int32_t kAssistGoldPct = 50;
 static_assert(champion_bounty(0, 0) == 300 && champion_bounty(4, 0) == 600 && champion_bounty(0, 3) == 150 && champion_bounty(20, 0) == 1'000);
 
 // ---------------------------------------------------------------- minions (LoL 2016 style) [U-194]
+// ([U-742] the reach for targets, the call for help and the damage on champions are rule values now: minion.acquire, minion.help_range,
+// minion.help_ms, minion.champ_pct — the minions part of the setup, game_rules.hpp)
 struct MinionRules {
-    std::int32_t acquire_range = 650;      // look for targets this far
-    std::int32_t call_for_help_range = 900;// hear "an ally is being attacked" this far
-    std::int64_t call_for_help_ms = 2'000; // an attack counts as a call for help this long
     std::int32_t drop_range = 900;         // stop chasing a target further than this
     std::int64_t retarget_ms = 250;        // think 4× per second
-    std::int32_t damage_to_champions_pct = 60;  // minion hits on champions do less [X-108]
     std::int64_t repath_ms = 3'000;        // walk the lane on a fresh A* path at least this often [U-196]
     std::int32_t waypoint_reached = 120;   // "arrived" at a lane point
 };

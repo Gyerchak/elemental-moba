@@ -30,6 +30,8 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
     next_wave_ms = std::min(cfg.first_wave_ms, cur_map().minions.first_ms);  // [U-420] the map's first wave (a test may start earlier)
+    if (const std::int64_t first = rule_value(RuleKey::SpawnFirstWaveS) / 100 * 1'000; first > 0)  // [U-742] the spawns part's (an earlier
+        next_wave_ms = cfg.first_wave_ms != MatchConfig{}.first_wave_ms ? std::min(cfg.first_wave_ms, first) : first;  // test / server one wins)
     modes.teams = mode_team_count();          // [U-695] the teams of this match …
     vision.resize(std::size_t(modes.teams));  // … each with its own sight
     setup_match();
@@ -429,6 +431,15 @@ bool World::vulnerable(const Unit& u) const {
     }
     // ([U-690] (sec-smite) a lane with two towers (Smite-like presets, small maps): its second one too)
     if (u.kind == UnitKind::Inhibitor) return dead_struct(UnitKind::Turret, u.lane, 3) && dead_struct(UnitKind::Turret, u.lane, 2);
+    if (u.kind == UnitKind::Nexus) {
+        switch (rule_value(RuleKey::NexusGuard) / 100) {  // [U-742] the nexus part's (nexus.guard; 0: as below)
+            case 1: return dead_struct(UnitKind::Turret, -1, 4);                              // both nexus turrets down (ours, Dota's ancient)
+            case 2: return !smite_titan_guarded(u);                                          // an inhibitor down (Smite's titan: a phoenix)
+            case 3: return dead_struct(UnitKind::Turret, -1, 4) && !smite_titan_guarded(u);  // both (League's nexus)
+            case 4: return true;
+            default: break;
+        }
+    }
     if (u.kind == UnitKind::Nexus && allows(Mech::SmiteStructures)) return !smite_titan_guarded(u);  // [U-690] (sec-smite) the titan: a phoenix down
     if (u.kind == UnitKind::Nexus) return dead_struct(UnitKind::Turret, -1, 4);
     return true;

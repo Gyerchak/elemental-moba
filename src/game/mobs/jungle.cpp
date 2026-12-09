@@ -157,11 +157,28 @@ void World::spawn_jungle() {
     // ([tune-3v3] a mode's first spawn of the camps: match.camps_first_ms; the epic monsters keep their own)
     const std::int64_t camps_first = mode_on(MB::Match) ? mode_rules()[MK::CampsFirstMs] : 0;
     for (Unit& u : units)
-        if (u.mob >= 0 && u.alive && u.respawn_ms == 0)
-            if (const std::int64_t first = camps_first > 0 && u.kind == UnitKind::Monster && !u.obj ? camps_first : kMonsters[std::size_t(u.mob)].first_spawn_ms; first > 0) {
+        if (u.mob >= 0 && u.alive && u.respawn_ms == 0) {
+            std::int64_t first = camps_first > 0 && u.kind == UnitKind::Monster && !u.obj ? camps_first : kMonsters[std::size_t(u.mob)].first_spawn_ms;
+            if (const std::int64_t part = camp_time_s(u, true); part > 0) first = part * 1'000;  // [U-742] the spawns part's
+            if (first > 0) {
                 u.alive = false;
                 u.respawn_ms = first;
             }
+        }
+}
+
+// [U-742] the spawns part: a camp's first spawn and its respawn by its kind (s; 0 = the monster's own): the buff camps, the aggressive
+// camps (League's inner camps), the other camps (League's outer camps); never a boss, an objective, a Dota-like or a Smite-like monster
+// (the Smite-like jungle: its own rule values, fury_first_s …)
+std::int64_t World::camp_time_s(const Unit& u, bool first) const {
+    if (u.kind != UnitKind::Monster || u.mob < 0 || u.obj) return 0;
+    const MonsterDef& d = kMonsters[std::size_t(u.mob)];
+    if (d.boss || d.dota || d.role != smite::Role::None || d.size == MonsterSize::Epic) return 0;
+    using K = RuleKey;
+    const RuleKey k = d.buff != JungleBuff::None ? (first ? K::SpawnBuffFirstS : K::SpawnBuffRespawnS)
+                      : d.aggressive         ? (first ? K::SpawnBigFirstS : K::SpawnBigRespawnS)
+                                             : (first ? K::SpawnSmallFirstS : K::SpawnSmallRespawnS);
+    return rule_value(k) / 100;
 }
 
 void World::step_monster(Unit& u) {

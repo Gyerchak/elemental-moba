@@ -66,9 +66,10 @@ std::pair<std::int64_t, std::int64_t> velocity(const World& w, const Unit& t) {
 
 // one autoattack of `a` on `t` after defences, hundredths of HP (like World::fire_auto + deal_damage, without crits)
 std::int64_t auto_hit(const World& w, const Unit& a, const Unit& t) {
-    if (a.kind == UnitKind::Turret || a.kind == UnitKind::Nexus)
-        return t.kind == UnitKind::Minion ? std::int64_t(t.stats.health.total()) * turrets::kMinionHitPct[std::min<std::size_t>(std::size_t(t.mtype), 3)] / 100
-                                          : a.stats.attack.total();
+    if (a.kind == UnitKind::Turret || a.kind == UnitKind::Nexus) {  // ([U-742] the turret part's share of a minion's health, 0 = the attack)
+        const std::int32_t pct = t.kind == UnitKind::Minion ? turrets::minion_hit_pct(std::size_t(t.mtype)) : 0;
+        return pct > 0 ? std::int64_t(t.stats.health.total()) * pct / 100 : a.stats.attack.total();
+    }
     const ChampionDef* c = a.kind == UnitKind::Champion ? &champions()[std::size_t(a.champ)] : nullptr;
     const bool elemental = c && c->element != Element::None;
     std::int64_t dmg = (elemental ? elemental_auto_damage(a.stats) : a.stats.attack.total()) / 100;
@@ -81,7 +82,7 @@ std::int64_t auto_hit(const World& w, const Unit& a, const Unit& t) {
         sub = SubElement(a.magic_sub);
         dmg = dmg * sky_boost(base_element(sub), w.sky).power_pm() / 1000;
     }
-    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * rules::kMinion.damage_to_champions_pct / 100;
+    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;  // ([U-742] minion.champ_pct)
     if (sub == SubElement::Physical) {
         std::int64_t def = t.stats.defence.total();
         if (t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
@@ -162,7 +163,8 @@ Look look_around(World& w, const Unit& u) {
                     const std::int64_t far = isqrt(dist2(e.ux(), e.uy(), t.ux(), t.uy()));
                     std::int64_t hund = std::int64_t(e.damage) * 100;
                     if (e.physical) hund = hund * 10'000 / (10'000 + std::max<std::int64_t>(0, t.stats.defence.total()));
-                    if (e.kind == FxKind::TowerShot) hund = std::int64_t(t.stats.health.total()) * turrets::kMinionHitPct[std::min<std::size_t>(std::size_t(t.mtype), 3)] / 100;
+                    if (const std::int32_t pct = turrets::minion_hit_pct(std::size_t(t.mtype)); e.kind == FxKind::TowerShot && pct > 0)  // [U-742]
+                        hund = std::int64_t(t.stats.health.total()) * pct / 100;
                     L.shots[std::size_t(L.nshots++)] = {e.target, w.now_ms + far * 1'000 / std::max(1, e.length), hund};
                     break;
                 }

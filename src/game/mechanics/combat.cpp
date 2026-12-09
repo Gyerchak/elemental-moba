@@ -409,25 +409,39 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
                 }
             if (!found) slot = {src->id, now_ms};
         }
-        // [X-90] "call for help": hitting an enemy champion makes nearby minions / turrets target you
-        if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion)
-            for (Unit& o : units)
-                if (o.alive && o.team == dst.team && (o.kind == UnitKind::Minion || o.kind == UnitKind::Turret) &&
-                    dist2(o.ux(), o.uy(), src->ux(), src->uy()) < std::int64_t(turrets::kCallForHelpRange) * turrets::kCallForHelpRange) {
-                    o.aggro = src->id;
-                    o.aggro_until = now_ms + turrets::kCallForHelpMs;  // [X-108][U-309]
-                }
+        // [X-90] "call for help": hitting an enemy champion makes nearby minions / turrets target you ([U-742] the turrets by the turret
+        // part: turret.help, turret.help_range, turret.help_ms, turret.help_busy)
+        if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion) {
+            const bool tower_help = rule_value(RuleKey::TurretHelp) > 0, busy_off = rule_value(RuleKey::TurretHelpBusy) > 0;
+            const std::int64_t tr = rule_value(RuleKey::TurretHelpRange) / 100, tms = rule_value(RuleKey::TurretHelpMs) / 100;
+            for (Unit& o : units) {
+                if (!o.alive || o.team != dst.team || (o.kind != UnitKind::Minion && o.kind != UnitKind::Turret)) continue;
+                const bool tower = o.kind == UnitKind::Turret;
+                if (tower && (!tower_help || (busy_off && o.order.kind == OrderKind::Attack && [&] {
+                                  const Unit* cur = find(o.order.target);
+                                  return cur && cur->alive && cur->kind == UnitKind::Champion;
+                              }())))
+                    continue;  // (League: a turret already shooting a champion does not answer)
+                const std::int64_t r = tower ? tr : turrets::kCallForHelpRange;
+                if (dist2(o.ux(), o.uy(), src->ux(), src->uy()) >= r * r) continue;
+                o.aggro = src->id;
+                o.aggro_until = tower ? (tms > 0 ? now_ms + tms : 0) : now_ms + turrets::kCallForHelpMs;  // [X-108][U-309] (0: until it dies or leaves)
+            }
+        }
         if (dst.kind == UnitKind::Monster || dst.kind == UnitKind::Boss) dst.aggro = src->id;
         if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion && src->team != dst.team) scent_hit(*src, dst);  // [avl-b5] [U-719]
         if (src->kind == UnitKind::Champion && has_passive(*src, PassiveId::ChiFlow)) src->res = std::min(src->res_max, src->res + 2'000);
     }
     // [U-337] damage: to HP / only into a shield (LoL: a shield keeps the channel going)
+    if (dst.kind == UnitKind::Turret) hund = turret_fortified(dst, hund);  // [U-742] the turret part's fortification (structures.cpp)
     hund = dota_item_hurt(dst, src, hund, physical);  // [U-657] Dota-like items: the auto shield, barriers, damage returned (dota.cpp)
     interrupt(dst, hund > 0 ? std::uint32_t(kIntDamageHp) : before_shield > 0 ? std::uint32_t(kIntDamageShield) : 0u);
     dst.hp -= hund;
+    if (dst.kind == UnitKind::Turret) turret_plates(dst);  // [U-742] plates that broke pay their gold (structures.cpp)
     dst.last_hurt_ms = now_ms;
     if (const Element el = base_element(sub); el != Element::None) dst.elem_hit_ms[std::size_t(el)] = now_ms;  // [U-740]
     if (src && src->team != dst.team) dst.shop_log.clear(), src->shop_log.clear();  // [U-745] combat ends the shop's undo (League)
+    if (src && src->team != dst.team) homeguard_hit(*src, dst);  // [U-742] a hit ends the homeguard (fountains.cpp)
     if (src && !echo_pop_)  // [U-614] marks that record my damage to repeat it later (kit.cpp)
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
@@ -677,15 +691,24 @@ void World::fire_auto(Unit& u, Unit& target) {
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
     // damage: physical attack, or elemental auto [U-56]
     std::int32_t dmg = (elemental ? elemental_auto_damage(u.stats) : u.stats.attack.total()) / 100;
-    if (u.kind == UnitKind::Minion && t->kind == UnitKind::Champion) dmg = dmg * rules::kMinion.damage_to_champions_pct / 100;  // [U-156]
-    if (u.kind == UnitKind::Turret) {  // [U-309] turret rules (game/mobs/turrets.hpp)
+    if (u.kind == UnitKind::Minion && t->kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;  // [U-156] ([U-742] minion.champ_pct)
+    if (u.kind == UnitKind::Turret) {  // [U-309] turret rules ([U-742] rule values turret.*: the turret part's version)
         if (t->kind == UnitKind::Minion) {
-            dmg = t->stats.health.total() / 100 * turrets::kMinionHitPct[std::min<std::size_t>(std::size_t(t->mtype), 3)] / 100;
+            if (const std::int32_t pct = turrets::minion_hit_pct(std::size_t(t->mtype)); pct > 0) dmg = t->stats.health.total() / 100 * pct / 100;
         } else if (t->kind == UnitKind::Champion) {
-            u.turret_streak = u.turret_last == t->id ? u.turret_streak + 1 : 0;
-            u.turret_last = t->id;
-            dmg = dmg * (100 + std::min(turrets::kChampionRampMaxPct, turrets::kChampionRampPct * u.turret_streak)) / 100;
+            // the heat: +ramp_pct a shot in a row up to ramp_max_pct; a switch starts again unless ramp_keep; it ends ramp_ms after the last
+            // shot on a champion (0: never)
+            const std::int64_t cool = rule_value(RuleKey::TurretRampMs) / 100;
+            const bool cold = !u.turret_last || (cool > 0 && now_ms - u.turret_heat_ms > cool);
+            u.turret_streak = !cold && (u.turret_last == t->id || rule_value(RuleKey::TurretRampKeep) > 0) ? u.turret_streak + 1 : 0;
+            u.turret_last = t->id, u.turret_heat_ms = now_ms;
+            dmg = dmg * (100 + std::min(rule_value(RuleKey::TurretRampMaxPct) / 100, rule_value(RuleKey::TurretRampPct) / 100 * u.turret_streak)) / 100;
         }
+    }
+    if (const std::int32_t rp = rule_value(RuleKey::NexusRampPct) / 100; u.kind == UnitKind::Nexus && rp > 0 && t->kind == UnitKind::Champion) {
+        u.turret_streak = u.turret_last == t->id ? u.turret_streak + 1 : 0;  // [U-742] the titan's heat on one champion (nexus.ramp_*)
+        u.turret_last = t->id, u.turret_heat_ms = now_ms;
+        dmg = dmg * (100 + std::min(rule_value(RuleKey::NexusRampMaxPct) / 100, rp * u.turret_streak)) / 100;
     }
     if (u.chirush_until > now_ms && keystone_on(u, KeystoneId::ChiRush)) {  // keystone Chi Rush: first auto after a skill +30 % [U-177] ([U-614] not under Break)
         u.chirush_until = 0;
@@ -1183,6 +1206,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (k && k->kind == UnitKind::Champion) ++k->cs, gain_charge(*k, 16), k->coins += champions()[std::size_t(k->champ)].coin_last_hit;  // ([U-614] charges, coins)
             if (kc) dota_neutral_drop(*kc, dead);  // [U-478]
             dead.respawn_ms = now_ms + (md ? md->respawn_ms : boss ? 300'000 : 120'000) * (tw ? tw->respawn : 100) / 100;
+            if (const std::int64_t part = camp_time_s(dead, false); part > 0) dead.respawn_ms = now_ms + part * 1'000;  // [U-742] the spawns part's
             ++dead.deaths;  // [U-365] the next one grows
             if (boss) announce(AnnounceKind::BossSlain, kc ? kc->id : 0, dead.id, kt);  // [U-263] objective taken
             if (md && md->buff != JungleBuff::None && kc) {  // [U-366] the killer carries the buff

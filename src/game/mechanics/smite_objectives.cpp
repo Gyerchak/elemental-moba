@@ -494,15 +494,17 @@ void World::step_smite() {
         if (c.shop_open && rule_value(RuleKey::FountainShop) > 0 && now_ms > 5'000 && !in_base(c)) c.shop_open = false;
     }
     // a phoenix that came back regenerates to 70 %; the titan regenerates out of a fight (by its standing phoenixes) [V FIRE12]
-    if (second && allows(Mech::SmiteStructures))
+    // ([U-742] the titan by the nexus part too, unless the part gives the nexus its own regeneration: match.cpp)
+    const bool titan_heals = titan_rules() && !rule_value(RuleKey::NexusRegen);
+    if (second && (allows(Mech::SmiteStructures) || titan_heals))
         for (Unit& s : units) {
             if (!s.alive) continue;
-            if (s.kind == UnitKind::Inhibitor && s.phoenix_back) {
+            if (s.kind == UnitKind::Inhibitor && s.phoenix_back && allows(Mech::SmiteStructures)) {
                 const std::int32_t to = s.stats.health.total() * smite::kPhoenixRegenToPct / 100;
                 s.hp = std::min(to, s.hp + s.stats.health.total() / 50);
                 if (s.hp >= to) s.phoenix_back = false;
             }
-            if (s.kind == UnitKind::Nexus && now_ms - s.last_hurt_ms > 8'000 && s.hp < s.stats.health.total()) {
+            if (s.kind == UnitKind::Nexus && titan_heals && now_ms - s.last_hurt_ms > 8'000 && s.hp < s.stats.health.total()) {
                 int phoenixes = 0;
                 for (const Unit& p : units) phoenixes += p.alive && p.team == s.team && p.kind == UnitKind::Inhibitor;
                 s.hp = std::min(s.stats.health.total(), s.hp + smite::kTitanRegenPerPhoenix * std::max(1, phoenixes));
