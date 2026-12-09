@@ -155,7 +155,9 @@ bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, fl
                 int type_lo = kNoTypedLimit, int type_hi = -kNoTypedLimit);
 // Returns true when Enter is pressed in the field.
 // ([U-103] masked: shows * for each character and never copies — passwords)
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked = false);
+// [U-718] max_len: the most characters (a longer text shows its end)
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked = false,
+                std::size_t max_len = 40);
 [[nodiscard]] inline bool hover(const Ui& ui, float x, float y, float w, float h) {
     return ui.mx >= x && ui.mx < x + w && ui.my >= y && ui.my < y + h;
 }

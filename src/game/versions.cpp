@@ -11,6 +11,7 @@
 
 #include "core/numbers.hpp"
 #include "game/content.hpp"
+#include "game/item_keys.hpp"  // [U-718]
 #include "game/champions/custom.hpp"  // [U-739] stack_kind_by_name
 #include "game/loadout/loadout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -222,28 +223,80 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
 
 // ---------------------------------------------------------------- [U-535] own items
 //   item.<name>.<key> = value    a name not there yet makes a new item (at the end of the table).
-//   keys: cost; every number of ItemDef below (points as in the shop: 25 = +25); group = None / Boots / ElementWard / Special;
-//   limit = Many / One / OnePerGroup; from = part, part, part; unique, ghost, classic_only, removed, consumed, mythic = 0 / 1;
-//   [U-614] aura = a range (its other stats go to allies around too), mech = a kMechs name (sold only where it is allowed);
-//   [U-739] same_source / other_source / max_stacks / source_is / values: the stacking rule of what it puts on units;
+//   keys: every row of kItemKeys (game/item_keys.hpp: numbers in points as in the shop, 25 = +25; flags 0 / 1; names; bits; texts) and, by hand
+//   below: name; group = None / Boots / ElementWard / Special; limit = Many / One / OnePerGroup; from = part, part, part; removed = 0 / 1;
+//   active = a kItemActiveNames name; passive = a kItemPassiveNames name; stack_key = a stat name (none = no stacks); use_stat1 … use_stat3 =
+//   <stat> <value> (none = empty); [U-614] aura = a range (its other stats go to allies around too), mech / not_with = a kMechs name (sold
+//   only / not sold where it is allowed); [U-739] same_source / other_source / max_stacks / source_is / values: the stacking rule of what it
+//   puts on units; [U-740] quiet = <event> [ms];
 //   any other stat by its name (kStatKeyNames), pct_<stat> for "+x % of it".
 namespace {
-struct ItemNumber { const char* key; std::int32_t ItemDef::*field; int scale; };
-constexpr ItemNumber kItemNumbers[] = {
-    {"cost", &ItemDef::cost, 1}, {"health", &ItemDef::health, 100}, {"attack", &ItemDef::attack, 100}, {"elemental_power", &ItemDef::elemental_power, 100},
-    {"defence", &ItemDef::defence, 100}, {"elemental_defence", &ItemDef::elemental_defence, 100}, {"attack_speed", &ItemDef::attack_speed, 100},
-    {"move_speed", &ItemDef::move_speed, 100}, {"elemental_haste", &ItemDef::elemental_haste, 100}, {"non_elemental_haste", &ItemDef::non_elemental_haste, 100},
-    {"cast_speed", &ItemDef::cast_speed, 100}, {"skill_speed", &ItemDef::skill_speed, 100}, {"skill_width", &ItemDef::skill_width, 100},
-    {"skill_length", &ItemDef::skill_length, 100}, {"skill_range", &ItemDef::skill_range, 100}, {"skill_radius", &ItemDef::skill_radius, 100},
-    {"elemental_lethality", &ItemDef::elemental_lethality, 100}, {"elemental_penetration", &ItemDef::elemental_penetration, 100}, {"tenacity", &ItemDef::tenacity, 100},
-    {"cc_amplify", &ItemDef::cc_amplify, 100}, {"model_size", &ItemDef::model_size, 100}, {"resist_water", &ItemDef::resist_water, 100},
-    {"resist_earth", &ItemDef::resist_earth, 100}, {"resist_fire", &ItemDef::resist_fire, 100}, {"resist_air", &ItemDef::resist_air, 100},
-    {"slow_resist", &ItemDef::slow_resist, 100}, {"slow_resist_ice", &ItemDef::slow_resist_ice, 100}, {"move_speed_pct", &ItemDef::move_speed_pct, 100},
-    {"wall_damage", &ItemDef::wall_damage, 100}, {"lifesteal", &ItemDef::lifesteal, 100}, {"omnivamp", &ItemDef::omnivamp, 100},
-    {"crit_chance", &ItemDef::crit_chance, 100}, {"crit_damage", &ItemDef::crit_damage, 100}, {"spellvamp", &ItemDef::spellvamp, 100},
-    {"on_hit_dmg", &ItemDef::on_hit_dmg, 100}, {"on_hit_max_hp", &ItemDef::on_hit_max_hp, 100}, {"active_cd_ms", &ItemDef::active_cd_ms, 1}, {"true_sight", &ItemDef::true_sight, 1},
-    {"revive", &ItemDef::revive, 1}, {"revive_ms", &ItemDef::revive_ms, 1}, {"revive_cd_ms", &ItemDef::revive_cd_ms, 1}, {"revive_hp_pct", &ItemDef::revive_hp_pct, 1},  // [U-614]
-};
+// [U-718] the name in `names` that v is (its index), or v as a number below names.size(); -1 if it is neither
+int name_index(std::string_view v, std::span<const char* const> names) {
+    for (std::size_t i = 0; i < names.size(); ++i)
+        if (v.size() == std::string_view(names[i]).size() && std::ranges::equal(v, std::string_view(names[i]), [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); })) return int(i);
+    int n = -1;
+    if (const auto [p, ec] = std::from_chars(v.data(), v.data() + v.size(), n); ec != std::errc{} || p != v.data() + v.size() || n < 0 || n >= int(names.size())) return -1;
+    return n;
+}
+std::string join_names(std::span<const char* const> names) {
+    std::string s;
+    for (const char* n : names) s += (s.empty() ? "" : " / ") + std::string(n);
+    return s;
+}
+// a Bits value: names joined by commas (or numbers added); none / 0 = no bit. -1: a word that is not a name
+std::int64_t read_bits(std::string_view v, std::span<const char* const> names) {
+    std::int64_t mask = 0;
+    for (std::size_t start = 0; start <= v.size();) {
+        const std::size_t c = std::min(v.find(',', start), v.size());
+        const std::string part = trim(std::string(v.substr(start, c - start)));
+        start = c + 1;
+        if (part.empty() || part == "none") continue;
+        std::int64_t n = 0;
+        if (const auto [p, ec] = std::from_chars(part.data(), part.data() + part.size(), n); ec == std::errc{} && p == part.data() + part.size()) {
+            mask |= n;
+            continue;
+        }
+        const int i = name_index(part, names);
+        if (i < 0) return -1;
+        mask |= std::int64_t(1) << i;
+    }
+    return mask;
+}
+int stat_index(std::string_view name) {
+    for (int i = 0; i < int(StatKey::Count); ++i)
+        if (name == kStatKeyNames[i]) return i;
+    return -1;
+}
+// [U-718] one row of kItemKeys → "" or why not
+std::string item_key_set(ItemDef& d, const ItemKey& k, const std::string& v) {
+    switch (k.kind) {
+        case IKind::Flag: d.*k.flag = v != "0"; return {};
+        case IKind::Text: case IKind::Item: case IKind::Skill:
+            d.*k.text = v.empty() || v == "none" ? std::string_view() : keep_setup_name(v);
+            return {};
+        case IKind::Name: {
+            const int i = name_index(v, k.names);
+            if (i < 0) return std::format("{} '{}': {}", k.key, v, join_names(k.names));
+            d.*k.u8 = std::uint8_t(i);
+            return {};
+        }
+        case IKind::Bits: {
+            const std::int64_t m = read_bits(v, k.names);
+            if (m < 0) return std::format("{} '{}': names joined by commas: {}", k.key, v, join_names(k.names));
+            if (k.u16) d.*k.u16 = std::uint16_t(std::min<std::int64_t>(m, 0xFFFF));
+            else d.*k.u8 = std::uint8_t(std::min<std::int64_t>(m, 255));
+            return {};
+        }
+        case IKind::Num: break;
+    }
+    const std::optional<NumExpr> e = parse_num_expr(v);
+    if (!e) return std::format("'{}' is not a number", v);
+    if (k.i32) d.*k.i32 = std::int32_t(std::clamp<std::int64_t>(apply_num_expr(*e, d.*k.i32, k.scale), -100'000'000, 100'000'000));
+    else if (k.i16) d.*k.i16 = std::int16_t(std::clamp<std::int64_t>(apply_num_expr(*e, d.*k.i16, 1), -32'768, 32'767));
+    else d.*k.u8 = std::uint8_t(std::clamp<std::int64_t>(apply_num_expr(*e, d.*k.u8, 1), 0, 255));
+    return {};
+}
 }  // namespace
 
 std::string item_line(const std::string& name, const std::string& key, const std::string& v) {
@@ -256,19 +309,15 @@ std::string item_line(const std::string& name, const std::string& key, const std
         it = all.end() - 1;
     }
     ItemDef& d = *it;
-    auto flag = [&](bool& b) { b = v != "0"; };
-    if (key == "unique") return flag(d.unique), std::string();
-    if (key == "ghost") return flag(d.ghost), std::string();
-    if (key == "classic_only") return flag(d.classic_only), std::string();
-    if (key == "mythic") return flag(d.mythic), std::string();  // [fin-sections] [U-321]
+    if (const ItemKey* k = find_item_key(key)) return item_key_set(d, *k, v);  // [U-718]
+    if (key == "removed") return d.mod = v != "0" ? std::string_view("removed") : std::string_view(), std::string();
+    if (key == "name") return d.name = keep_setup_name(v), std::string();
     if (key == "for_range") {  // [U-614] Both / Melee / Ranged
         constexpr const char* n[] = {"Both", "Melee", "Ranged"};
         for (int i = 0; i < 3; ++i)
             if (v == n[i]) return d.for_range = std::uint8_t(i), std::string();
         return std::format("for_range '{}': Both / Melee / Ranged", v);
     }
-    if (key == "removed") return d.mod = v != "0" ? std::string_view("removed") : std::string_view(), std::string();
-    if (key == "name") return d.name = keep_setup_name(v), std::string();
     if (key == "group") {
         constexpr const char* n[] = {"None", "Boots", "ElementWard", "Special"};
         for (int i = 0; i < 4; ++i)
@@ -281,14 +330,34 @@ std::string item_line(const std::string& name, const std::string& key, const std
             if (v == n[i]) return d.limit = BuyLimit(i), std::string();
         return std::format("limit '{}': Many / One / OnePerGroup", v);
     }
-    if (key == "active") {
-        constexpr const char* n[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal", "Stasis", "Blink", "Bulwark", "Barrier", "Use"};  // ([U-614][U-656][U-657])
-        static_assert(std::size(n) == std::size_t(ItemActive::Use) + 1);
-        for (int i = 0; i < int(std::size(n)); ++i)
-            if (v == n[i]) return d.active = ItemActive(i), std::string();
-        return std::format("active '{}': None / LotusTile / SpiritFlask / Falcon / Shadow / SpellImmunity / Ward / SentryWard / Cleanse / Sprint / Reveal / Stasis / Blink / Bulwark / Barrier / Use", v);
+    if (key == "active") {  // ([U-614][U-656][U-657] the names: core/items.hpp)
+        for (int i = 0; i < int(std::size(kItemActiveNames)); ++i)
+            if (v == kItemActiveNames[i]) return d.active = ItemActive(i), std::string();
+        return std::format("active '{}': {}", v, join_names(kItemActiveNames));
     }
-    if (key == "consumed") return flag(d.consumed), std::string();  // [U-614] used up by its active
+    if (key == "passive") {  // [U-718]
+        for (int i = 0; i < int(std::size(kItemPassiveNames)); ++i)
+            if (v == kItemPassiveNames[i]) return d.passive = ItemPassive(i), std::string();
+        return std::format("passive '{}': {}", v, join_names(kItemPassiveNames));
+    }
+    if (key == "stack_key") {  // [U-718] a stat name (none = no stacks)
+        if (v.empty() || v == "none") return d.stack_key = StatKey::Count, std::string();
+        const int i = stat_index(v);
+        return i < 0 ? std::format("stack_key '{}' is not a stat name", v) : (d.stack_key = StatKey(i), std::string());
+    }
+    if (key.size() == 9 && key.starts_with("use_stat") && key[8] >= '1' && key[8] <= '3') {  // [U-718] use_stat1 … 3 = <stat> <value>
+        ItemDef::More& m = d.use_stats[std::size_t(key[8] - '1')];
+        std::istringstream in(v);
+        std::string stat, num, more;
+        in >> stat >> num >> more;
+        if (stat.empty() || stat == "none") return m = {}, std::string();
+        const bool pct = stat.starts_with("pct_");
+        const int i = stat_index(pct ? stat.substr(4) : stat);
+        const std::optional<NumExpr> e = parse_num_expr(num);
+        if (i < 0 || !e || !more.empty()) return std::format("{} '{}': <stat> <value> (pct_<stat> for %; none = empty)", key, v);
+        m = {StatKey(i), std::int32_t(apply_num_expr(*e, m.key == StatKey(i) && m.pct == pct ? m.value : 0, 100)), pct};
+        return {};
+    }
     if (const int st = read_stack_key(d.stack, key, v)) return st == 1 ? std::string() : std::format("{}: '{}' is not one of its names", key, v);  // [U-739]
     if (key == "quiet") {  // [U-740] quiet = <event> [ms]: its stats only while its carrier has not been that for a time (none = always)
         std::istringstream in(v);
@@ -305,11 +374,12 @@ std::string item_line(const std::string& name, const std::string& key, const std
         return d.quiet_event = std::uint8_t(at - std::begin(kQuietNames)), d.quiet_ms = ms, std::string();
     }
     if (key == "aura") return d.aura = std::int16_t(std::clamp(std::atoi(v.c_str()), 0, 3'000)), std::string();  // [U-614] its other stats for allies around
-    if (key == "mech") {  // [U-614] sold only where this mechanic is allowed (a kMechs name; none = always)
-        if (v.empty() || v == "none") return d.mech = 255, std::string();
+    if (key == "mech" || key == "not_with") {  // [U-614] sold only where this mechanic is allowed / [U-656] not sold where it is (a kMechs name; none = always)
+        std::uint8_t& field = key == "mech" ? d.mech : d.not_with;
+        if (v.empty() || v == "none") return field = 255, std::string();
         for (std::size_t i = 0; i < std::size(kMechs); ++i)
-            if (v == kMechs[i].key) return d.mech = std::uint8_t(i), std::string();
-        return std::format("mech '{}': a mechanic name (e.g. wards, relics, auras)", v);
+            if (v == kMechs[i].key) return field = std::uint8_t(i), std::string();
+        return std::format("{} '{}': a mechanic name (e.g. wards, relics, auras)", key, v);
     }
     if (key == "from") {
         d.from = {};
@@ -325,25 +395,19 @@ std::string item_line(const std::string& name, const std::string& key, const std
     }
     const std::optional<NumExpr> e = parse_num_expr(v);
     if (!e) return std::format("'{}' is not a number", v);
-    for (const ItemNumber& f : kItemNumbers)
-        if (key == f.key) {
-            d.*f.field = std::int32_t(std::clamp<std::int64_t>(apply_num_expr(*e, d.*f.field, f.scale), -100'000'000, 100'000'000));
-            return {};
-        }
     const bool pct = key.starts_with("pct_");
     const std::string stat = pct ? key.substr(4) : key;
-    for (int i = 0; i < int(StatKey::Count); ++i)
-        if (stat == kStatKeyNames[i]) {
-            ItemDef::More* free = nullptr;
-            for (ItemDef::More& m : d.more) {
-                if (m.key == StatKey(i) && m.pct == pct) free = &m;
-                else if (!free && m.key == StatKey::Count) free = &m;
-            }
-            if (!free) return "at most 8 other stats on an item";
-            *free = {StatKey(i), std::int32_t(apply_num_expr(*e, free->key == StatKey(i) ? free->value : 0, 100)), pct};
-            if (free->value == 0) *free = {};
-            return {};
+    if (const int i = stat_index(stat); i >= 0) {
+        ItemDef::More* free = nullptr;
+        for (ItemDef::More& m : d.more) {
+            if (m.key == StatKey(i) && m.pct == pct) free = &m;
+            else if (!free && m.key == StatKey::Count) free = &m;
         }
+        if (!free) return "at most 8 other stats on an item";
+        *free = {StatKey(i), std::int32_t(apply_num_expr(*e, free->key == StatKey(i) ? free->value : 0, 100)), pct};
+        if (free->value == 0) *free = {};
+        return {};
+    }
     return std::format("unknown key '{}' for an item", key);
 }
 
@@ -621,11 +685,14 @@ const UnitTweak* tweak_of(const std::string& name) {
 }
 
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& v) { return item_line(name, key, v); }
-std::int32_t item_number(const ItemDef& d, const std::string& key) {
-    for (const ItemNumber& f : kItemNumbers)
-        if (key == f.key) return d.*f.field / f.scale;
-    return 0;
+std::int64_t item_key_number(const ItemDef& d, const ItemKey& k) {  // [U-718]
+    if (k.flag) return d.*k.flag;
+    if (k.i32) return d.*k.i32 / k.scale;
+    if (k.i16) return d.*k.i16;
+    if (k.u16) return d.*k.u16;
+    return k.u8 ? d.*k.u8 : 0;
 }
+std::string_view item_key_text(const ItemDef& d, const ItemKey& k) { return k.text ? d.*k.text : std::string_view(); }
 std::string apply_setup_text(const std::string& kind, const std::string& name, const std::string& key, const std::string& v) { return apply_setup_line(kind, name, key, v); }
 
 // ---------------------------------------------------------------- [U-698] the number lines (tables) and the patches

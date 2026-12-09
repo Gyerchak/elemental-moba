@@ -62,6 +62,15 @@ enum class ItemPassive : std::uint8_t {
     RegenCutAura, // enemies within prange regenerate pv % less
     Count
 };
+// [U-718] the names of ItemActive / ItemPassive as the version files write them (item.<name>.active / .passive)
+inline constexpr const char* kItemActiveNames[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint",
+                                                   "Reveal", "Stasis", "Blink", "Bulwark", "Barrier", "Use", "Skill", "Teleport", "EatTree", "CutTree", "Refresh",
+                                                   "Midas", "Bottle", "Wand", "Toggle", "Consume", "Drink", "Smoke", "Reflect", "Deploy", "Sweep", "SpiritEye", "Banner", "Gate"};
+static_assert(std::size(kItemActiveNames) == std::size_t(ItemActive::Gate) + 1);
+inline constexpr const char* kItemPassiveNames[] = {"None", "Cleave", "ArmorCut", "SlowOnHit", "BurnAura", "ProcDamage", "SpellBlock", "DamageReturn", "MaxHpRegen",
+                                                    "EnemyArmorAura", "MinionDamage", "WandCharges", "KillCharges", "BarrierCharges", "AutoShield", "ExtraShots",
+                                                    "PoisonMaxHp", "RegenCutAura"};
+static_assert(std::size(kItemPassiveNames) == std::size_t(ItemPassive::Count));
 // [U-245] how many a champion may carry
 enum class BuyLimit : std::uint8_t { Many, One, OnePerGroup };
 enum class ItemGroup : std::uint8_t { None, Boots, ElementWard, Special };  // Special = the special slot (wards, falcons) [U-322]

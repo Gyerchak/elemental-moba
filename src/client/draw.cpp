@@ -724,7 +724,7 @@ void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba co
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
 }
 
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked) {
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked, std::size_t max_len) {
     const float h = 28;
     text(r, x, y - 12, label, {200, 200, 210});
     const bool hv = hover(ui, x, y, w, h);
@@ -740,11 +740,15 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
         value += ui.typed;
         if (ui.copy && !value.empty() && !masked) SDL_SetClipboardText(value.c_str());  // [U-506] Ctrl+C (Ctrl+V arrives in ui.typed)
         if (ui.backspace && !value.empty()) value.pop_back();
-        if (value.size() > 40) value.resize(40);
+        if (value.size() > max_len) value.resize(max_len);
         enter = ui.enter;
     }
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
-    text(r, x + 6, y + 6, (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : ""), {240, 240, 240}, 2);  // ([U-103] a password: stars)
+    std::string shown = (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : "");  // ([U-103] a password: stars)
+    while (shown.size() > 1 && text_w(shown, 2) > w - 12)  // [U-718] a long text shows its end (whole letters)
+        do shown.erase(0, 1);
+        while (shown.size() > 1 && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80);
+    text(r, x + 6, y + 6, shown, {240, 240, 240}, 2);
     return enter;
 }
 
