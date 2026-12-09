@@ -79,6 +79,27 @@ mistake refuses the whole version with the line and the reason (the official num
 | `hitbox.collision` | `on` or `off`: the Elemental-Moba hitboxes' collision box ([U-761]; on: only a box of `collision_size` % of the hitbox — 50 by default, a .champ key / the unit key `collision` — blocks units, walls, trees and structures, hits use the whole hitbox; the circle systems keep their own walking circles) | `on` |
 | `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
 
+### Setup parts ([U-742]; game keys at any level, or the lobby owner's pick in the Game loadout tab, step 6)
+
+Six parts of a match, each set to one historical version: the turrets' behaviour, the fountain, the nexus (ancient, titan),
+the homeguard, the spawn times (minion waves, every camp) and the minions' behaviour. `auto` keeps the game as before (its
+own rules plus what each section that is on adds). A version only sets DEFAULTS (rule values and allow lines), so any
+`rule.<key>` line at any level still wins, key by key. The numbers and their sources:
+`work/20261109-2130-worktrees/research/setup-history.md`.
+
+| Part key | Versions (`auto` = as before) |
+|---|---|
+| `turret` | `elemental`, `league_2026`, `league_2025`, `league_s14`, `league_s9`, `league_s6`, `league_s3`, `dota_7.42`, `dota_7.20`, `dota_7.07`, `dota_6.88`, `smite_s11`, `smite2` |
+| `fountain` | `elemental`, `league_2026`, `league_2024`, `league_2015`, `league_2009`, `dota_7.42`, `dota_7.25`, `dota_7.23`, `dota_6.88`, `smite_s11`, `smite2` |
+| `nexus` | `elemental`, `league_2026`, `dota_7.42`, `dota_7.14`, `smite_s11`, `smite2` |
+| `homeguard` | `elemental`, `league_2026`, `league_2025`, `league_2023`, `league_2016`, `league_2014`, `league_2012` |
+| `spawns` | `elemental`, `league_2026`, `league_2022`, `league_2017`, `league_2016`, `league_2015`, `league_2013`, `league_2011`, `dota_7.42`, `dota_7.00`, `dota_6.88`, `smite_s11`, `smite2` |
+| `minions` | `elemental`, `league_2026`, `league_2025`, `league_2019`, `league_2015`, `league_2011`, `dota_7.42`, `dota_7.05`, `smite_s11`, `smite2` |
+
+As a game key: `turret league_s9` (a version file, a map file, a mode preset, the server's rules, a patch). The lobby owner's
+picks are one line, `turret league_s9; fountain dota_7.42`, kept in `server.cfg` as `parts = …` and in a game loadout as
+its last field.
+
 ### Map file (custom_maps/&lt;id&gt;.emap) — new lines
 
 ```
@@ -94,13 +115,14 @@ hud.stats attack,defence        # any game key
 rules = rule.crit_damage 200; allow.denies 0; champions all, -Avatar Kyren
 packs = autumn_realm            # the lobby's resource packs (players who have them use them after their own)
 lobby_versions = 1              # the lobby owner may switch the game version (players without it download it)
+parts = turret league_s9; spawns league_2015   # [U-742] the lobby's setup parts (the owner changes them)
 ```
 
 ### Game loadouts (settings.cfg, the player's own)
 
 ```
-game_loadout = My swamp | patch-test | foggy_swamp | autumn_realm | twin_altars | 1 | 0 | my evening games
-#              name     | version    | map         | packs        | mode        | systems | features | description
+game_loadout = My swamp | patch-test | foggy_swamp | autumn_realm | twin_altars | 1 | 0 | my evening games | turret dota_7.42
+#              name     | version    | map         | packs        | mode        | systems | features | description      | setup parts
 ```
 
 Version, map and mode may list several ids with `/`: the first that exists is used. An empty map takes the mode's map.
