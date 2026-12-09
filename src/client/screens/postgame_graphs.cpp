@@ -49,7 +49,7 @@ constexpr Kind kKinds[] = {
 };
 constexpr int kNumKinds = int(std::size(kKinds));
 
-constexpr Rgba kText{220, 220, 230}, kMine{255, 230, 120}, kDimText{150, 150, 165}, kSurface{14, 14, 22, 240};
+constexpr Rgba kText{220, 220, 230}, kMine{255, 230, 120}, kDimText{150, 150, 165}, kSurface{14, 14, 22, 240}, kPanel{24, 24, 36, 235};
 constexpr float kMarker = 9;  // px (at least 8)
 
 double stat_of(const net::NetTimeline& q, Qty s) {
@@ -291,6 +291,7 @@ void App::post_graphs(float x, float y, float w, float h) {
     if (kind.form != Form::Lead && flow(graph_teams_ ? tr("Whole teams") : tr("Each player"), graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
     const float top = by + kBtn + 8, area_h = y + h - top;
     if (area_h < 70 || w < 200) return;
+    fill_rect(ren_, x - 4, top - 4, w + 8, area_h + 8, kPanel);  // (the labels and the legend stay readable over the screen's picture)
     // ---- the single values: a sorted bar list
     if (kind.form == Form::Bars) {
         struct Bar {
