@@ -46,7 +46,8 @@ std::string trim(std::string s) {
 }
 // ---------------------------------------------------------------- [U-483] the setup system (runes, masteries, keystones, trees)
 //   setup.<kind>.<name>.<key> = value     kind: keystone tree node shard rune quint mastery
-//   keys: name / desc (keystone) / theme (tree) = text; stat = a stat name (kStatKeyNames); value = a number or formula
+//   keys: name / desc (keystone) / theme (tree) = text; [U-718] effect (keystone) = ElementalSurge / Stoneheart / Tailwind / FuelTheFire / ChiRush / None,
+//   impact (keystone) = what the post-game screen counts; stat = a stat name (kStatKeyNames); value = a number or formula
 //   (points: 9 = 9, +20%, *1.5 …); pct = 1 → the value is "% of the stat"; max_rank (mastery); removed = 1;
 //   place = where a NEW one goes (a free place): keystone / tree / quint: new; node: <tree> <tier 1-3> <1-2>;
 //   shard: Offense / Flex / Defense; rune: Marks / Seals / Glyphs; mastery: <tree> <tier 1-5>
@@ -75,6 +76,8 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
         StatMod* mod = nullptr;
         std::string_view* text2 = nullptr;  // desc / theme
         std::uint8_t* max_rank = nullptr;
+        KeystoneId* effect = nullptr;          // [U-718] keystone: which of the game's effects it has
+        std::string_view* impact = nullptr;    // [U-718] keystone: what the post-game screen counts
     };
     std::vector<Hit> hits;
     // a NEW entry goes to a spare place first (after the defaults), so saved setups never point at a different thing
@@ -87,7 +90,7 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
     };
     if (kind == "keystone") {
         for (KeystoneDef& k : keystones_mut())
-            if (!k.name.empty() && k.name == name) hits.push_back({&k.name, &k.mod, &k.desc, nullptr});
+            if (!k.name.empty() && k.name == name) hits.push_back({&k.name, &k.mod, &k.desc, nullptr, &k.id, &k.impact});
         if (hits.empty() && key == "place") {
             if (v != "new") return "keystone place = new";
             if (KeystoneDef* k = free_place(keystones_mut(), kDefaultKeystones.size(), [](const KeystoneDef& x) { return x.name.empty(); })) {
@@ -201,7 +204,12 @@ std::string apply_setup_line(const std::string& kind, const std::string& name, c
             const std::optional<NumExpr> e = parse_num_expr(v);
             if (!e) return std::format("'{}' is not a number", v);
             h.mod->value = std::int32_t(std::clamp<std::int64_t>(apply_num_expr(*e, h.mod->value, 100), -10'000'000, 10'000'000));
-        } else if (key == "max_rank" && h.max_rank) {
+        } else if (key == "effect" && h.effect) {  // [U-718]
+            const auto at = std::ranges::find_if(kKeystoneEffectNames, [&](const char* n) { return v == n; });
+            if (at == std::end(kKeystoneEffectNames)) return std::format("effect '{}': ElementalSurge / Stoneheart / Tailwind / FuelTheFire / ChiRush / None", v);
+            *h.effect = KeystoneId(at - std::begin(kKeystoneEffectNames));
+        } else if (key == "impact" && h.impact) *h.impact = new_text;
+        else if (key == "max_rank" && h.max_rank) {
             const std::optional<NumExpr> e = parse_num_expr(v);
             if (!e) return std::format("'{}' is not a number", v);
             *h.max_rank = std::uint8_t(std::clamp<std::int64_t>(apply_num_expr(*e, *h.max_rank, 1), 1, 9));

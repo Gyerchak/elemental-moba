@@ -34,6 +34,9 @@ inline void apply_mod(Stats& s, StatPcts& pcts, const StatMod& m) {
 
 // ---------------------------------------------------------------- keystones
 enum class KeystoneId : std::uint8_t { ElementalSurge, Stoneheart, Tailwind, FuelTheFire, ChiRush, StatOnly };  // StatOnly [U-483]: added by a version
+// [U-718] the names of the effects in version lines (setup.keystone.<name>.effect = Tailwind; None = only its stat)
+inline constexpr const char* kKeystoneEffectNames[] = {"ElementalSurge", "Stoneheart", "Tailwind", "FuelTheFire", "ChiRush", "None"};
+static_assert(std::size(kKeystoneEffectNames) == std::size_t(KeystoneId::StatOnly) + 1);
 struct KeystoneDef {
     KeystoneId id;
     std::string_view name;
