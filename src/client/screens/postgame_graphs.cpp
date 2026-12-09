@@ -260,11 +260,10 @@ Chart build_chart(const NetClient& net, const Kind& kind, bool by_team, bool col
             c.lines.push_back(std::move(l));
         }
     }
-    // the axis: from zero (leads: around it)
+    // the axis: from zero (leads: zero inside it)
     double lo = 0, hi = 0;
     for (const Line& l : c.lines)
         for (const auto& [ms, v] : l.pts) lo = std::min(lo, v), hi = std::max(hi, v);
-    if (kind.form == Form::Lead) hi = std::max(hi, -lo), lo = -hi;
     c.y = nice_axis(lo, hi);
     c.decimals = kind.form == Form::PerMin && c.y.step < 10;
     return c;
@@ -274,21 +273,43 @@ Chart build_chart(const NetClient& net, const Kind& kind, bool by_team, bool col
 
 // [U-755] a team's line / bar colour is team_colour_for; this screen's rectangle is (x, y, w, h): the picker, then the chart and its legend
 void App::post_graphs(float x, float y, float w, float h) {
-    // ---- the picker: a button for each graph, wrapped to the width (the switch between players and whole teams last)
+    // ---- the picker: a button for each graph, wrapped to the width (the switch between players and whole teams last); on a small screen
+    // (the buttons would take over a third of the height) one row: previous / next with the name of the graph
     constexpr float kBtn = 22;
+    const std::string teams_label = graph_teams_ ? tr("Whole teams") : tr("Each player");
+    float need = 0;
+    int rows_needed = 1;
+    for (int k = 0; k <= kNumKinds; ++k) {
+        const float bw = text_w(k < kNumKinds ? tr(kKinds[k].name) : teams_label) + 18;
+        if (need + bw > w && need > 0) need = 0, ++rows_needed;
+        need += bw + 4;
+    }
+    const bool compact = float(rows_needed) * (kBtn + 4) > h * 0.3f;
     float bx = x, by = y;
     auto flow = [&](const std::string& label, bool active) {
         const float bw = text_w(label) + 18;
-        if (bx + bw > x + w && bx > x) bx = x, by += kBtn + 4;
+        if (!compact && bx + bw > x + w && bx > x) bx = x, by += kBtn + 4;
         const bool hit = button(ren_, ui_, bx, by, bw, kBtn, label, active);
         bx += bw + 4;
         return hit;
     };
-    for (int k = 0; k < kNumKinds; ++k)
-        if (flow(tr(kKinds[k].name), graph_kind_ == k)) graph_kind_ = k;
     graph_kind_ = std::clamp(graph_kind_, 0, kNumKinds - 1);
+    if (compact) {
+        float name_w = 0;
+        for (const Kind& k : kKinds) name_w = std::max(name_w, text_w(tr(k.name)));
+        if (button(ren_, ui_, bx, by, 30, kBtn, "<")) graph_kind_ = (graph_kind_ + kNumKinds - 1) % kNumKinds;
+        fill_rect(ren_, bx + 34, by, name_w + 16, kBtn, {24, 24, 36, 235});
+        rect(ren_, bx + 34, by, name_w + 16, kBtn, {255, 170, 80});
+        text(ren_, bx + 42, by + (kBtn - 14) / 2, tr(kKinds[graph_kind_].name), kText);
+        bx += 34 + name_w + 16 + 4;
+        if (button(ren_, ui_, bx, by, 30, kBtn, ">")) graph_kind_ = (graph_kind_ + 1) % kNumKinds;
+        bx += 34;
+    } else {
+        for (int k = 0; k < kNumKinds; ++k)
+            if (flow(tr(kKinds[k].name), graph_kind_ == k)) graph_kind_ = k;
+    }
     const Kind& kind = kKinds[graph_kind_];
-    if (kind.form != Form::Lead && flow(graph_teams_ ? tr("Whole teams") : tr("Each player"), graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
+    if (kind.form != Form::Lead && flow(teams_label, graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
     const float top = by + kBtn + 8, area_h = y + h - top;
     if (area_h < 70 || w < 200) return;
     fill_rect(ren_, x - 4, top - 4, w + 8, area_h + 8, kPanel);  // (the labels and the legend stay readable over the screen's picture)
@@ -489,6 +510,7 @@ void App::post_graphs(float x, float y, float w, float h) {
         const int tcols = int((rows.size() + std::size_t(fit_rows) - 1) / std::size_t(fit_rows)), per = int((rows.size() + std::size_t(tcols) - 1) / std::size_t(tcols));
         float rw = text_w(mm_ss(double(snap) / 1000)) + 12;
         for (const Row& r : rows) rw = std::max(rw, text_w(r.text) + 30);
+        rw = std::min(rw, (pw - 8) / float(tcols));  // (never wider than the plot: the names are cut)
         const float tw = rw * float(tcols) + 4, th = 24 + float(per) * 14;
         float tx = X(snap) + 12;
         if (tx + tw > px0 + pw) tx = X(snap) - 12 - tw;  // (left of the cursor when there is no room at its right)
@@ -500,7 +522,7 @@ void App::post_graphs(float x, float y, float w, float h) {
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const float rx = tx + 4 + float(int(i) / per) * rw, ry = ty + 22 + float(int(i) % per) * 14;
             thick_line(ren_, rx + 2, ry + 7, rx + 16, ry + 7, rows[i].col);  // (a short stroke of the line's colour: the key)
-            text(ren_, rx + 22, ry, rows[i].text, kText);
+            text(ren_, rx + 22, ry, fit_text(rows[i].text, rw - 26), kText);
         }
     }
 }
