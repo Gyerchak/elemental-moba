@@ -203,6 +203,9 @@ struct Field {
 #define SB(key, label, m, tip) Field{key, label, FT::Bool, 0, 1, 1, tip, [](const SkillDef& s) { return int(s.m); }}
 #define SH(label) Field{"", label, FT::Head, 0, 0, 0, "", {}}  // [U-731] a section of a page (closed at first)
 
+// [U-718] a typed number may be any the file takes (the parser clamps it to the key's own limits): the bar drags the usual range only
+constexpr int kTyped = 999'999'999;
+
 const std::vector<std::string_view> kKindNames = {"None", "Bolt", "Wave", "Burst", "Field", "Cone", "Dash", "Wall", "Pillar", "Tornado", "Shield", "Heal", "Haste", "Blink", "Lantern", "WindSense",
                                                   "Flight", "SelfFreeze", "Bloodbend", "Boulder", "Passive", "WaterSpout", "IcePath", "Redirect", "AvatarState", "MagicStance", "StonePush", "Transform", "MoveWater"};
 const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "EarthArmor", "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
@@ -1478,7 +1481,7 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
     switch (f.type) {
         case FT::Int: {
             int v = f.get(sk());
-            if (slider(r, ui, id_for(std::string(1, slot_) + f.key), x, y, w - 56, v, f.lo, f.hi, tr(f.label))) {
+            if (slider(r, ui, id_for(std::string(1, slot_) + f.key), x, y, w - 56, v, f.lo, f.hi, tr(f.label), -kTyped, kTyped)) {
                 if (f.step > 1) v = v / f.step * f.step;
                 set_skill(f.key, std::to_string(v));
             }
@@ -1614,7 +1617,7 @@ void Maker::page_shape(float x, float& y, float w) {
     y += 62 * 2 + 6;
     auto num = [&](const char* key, const char* label, int v, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
-        if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, v, lo, hi, tr(label))) set_skill(key, std::to_string(v));
+        if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, v, lo, hi, tr(label), -kTyped, kTyped)) set_skill(key, std::to_string(v));
         y += 28;
     };
     const Geo g = sk().geo;
@@ -1665,15 +1668,15 @@ void Maker::page_time(float x, float& y, float w) {
         y += 16;
         int at = k.at, size = k.size, len = k.len, rot = k.rot, fwd = k.fwd;
         bool ch = false;
-        ch |= slider(r, ui, id_for(base + "a"), x, y, w, at, 0, 100, tr("At % of its life"));
+        ch |= slider(r, ui, id_for(base + "a"), x, y, w, at, 0, 100, tr("At % of its life"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "s"), x, y, w, size, 0, 500, tr("Size %"));
+        ch |= slider(r, ui, id_for(base + "s"), x, y, w, size, 0, 500, tr("Size %"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "l"), x, y, w, len, 0, 500, tr("Length %"));
+        ch |= slider(r, ui, id_for(base + "l"), x, y, w, len, 0, 500, tr("Length %"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "r"), x, y, w, rot, -360, 360, tr("Turned (degrees)"));
+        ch |= slider(r, ui, id_for(base + "r"), x, y, w, rot, -360, 360, tr("Turned (degrees)"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "f"), x, y, w, fwd, -1000, 1000, tr("Moved along the aim"));
+        ch |= slider(r, ui, id_for(base + "f"), x, y, w, fwd, -1000, 1000, tr("Moved along the aim"), -kTyped, kTyped);
         y += 28;
         if (ch) write_key(i, at, size, len, rot, fwd);
     }
@@ -1692,7 +1695,7 @@ void Maker::page_time(float x, float& y, float w) {
     y += 36;
     int loop = d.key_loop_ms;
     if (hover(ui, x, y, w, 26)) tip_ = tr("Above 0: the keys repeat with this period (a pulsing or spinning hitbox)");
-    if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"))) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
+    if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"), -kTyped, kTyped)) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
     y += 30;
     text_fit(r, x, y, tr("Quick:"), w, {210, 210, 220});
     const float qx = x + 60;
@@ -1723,13 +1726,13 @@ void Maker::page_time(float x, float& y, float w) {
         y += 28;
         int dp = s.dmg_pct, rg = s.range, wd = s.width, rd = s.radius;
         const std::string base = std::format("{}st{}", slot_, st);
-        if (slider(r, ui, id_for(base + "d"), x, y, w, dp, 0, 500, tr("Damage %"))) set_skill(pre + "dmg_pct", std::to_string(dp));
+        if (slider(r, ui, id_for(base + "d"), x, y, w, dp, 0, 500, tr("Damage %"), -kTyped, kTyped)) set_skill(pre + "dmg_pct", std::to_string(dp));
         y += 24;
-        if (slider(r, ui, id_for(base + "g"), x, y, w, rg, 0, 3000, tr("Range (0 = the skill's)"))) set_skill(pre + "range", std::to_string(rg));
+        if (slider(r, ui, id_for(base + "g"), x, y, w, rg, 0, 3000, tr("Range (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "range", std::to_string(rg));
         y += 24;
-        if (slider(r, ui, id_for(base + "w"), x, y, w, wd, 0, 1500, tr("Width (0 = the skill's)"))) set_skill(pre + "width", std::to_string(wd));
+        if (slider(r, ui, id_for(base + "w"), x, y, w, wd, 0, 1500, tr("Width (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "width", std::to_string(wd));
         y += 24;
-        if (slider(r, ui, id_for(base + "r"), x, y, w, rd, 0, 1200, tr("Radius (0 = the skill's)"))) set_skill(pre + "radius", std::to_string(rd));
+        if (slider(r, ui, id_for(base + "r"), x, y, w, rd, 0, 1200, tr("Radius (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "radius", std::to_string(rd));
         y += 28;
     }
 }
@@ -1766,7 +1769,7 @@ void Maker::page_look(float x, float& y, float w) {
     const SkillDef::Visual v = look_stage_ ? stage_look(sk(), std::size_t(look_stage_ - 1)) : sk().vis;
     auto num = [&](const char* key, const char* label, int val, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
-        if (slider(r, ui, id_for(std::string(1, slot_) + pre + key), x, y, w - 56, val, lo, hi, tr(label))) set_skill(pre + key, std::to_string(val));
+        if (slider(r, ui, id_for(std::string(1, slot_) + pre + key), x, y, w - 56, val, lo, hi, tr(label), -kTyped, kTyped)) set_skill(pre + key, std::to_string(val));
         y += 28;
     };
     text_fit(r, x, y, tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w, {255, 220, 150});
@@ -2099,7 +2102,7 @@ void Maker::tab_combined(float x, float& y, float w) {
         if (button(r, ui, x + w - 200, y, 200, 24, k.any_order ? tr("Any order") : tr("Only in this order"), k.any_order)) set_skill("any_order", k.any_order ? "0" : "1");
         y += 32;
         int window = k.window_ms;
-        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)")))
+        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)"), -kTyped, kTyped))
             set_skill("window_ms", std::to_string(window / 50 * 50));
         if (button(r, ui, x + w - 52, y, 24, 22, "-")) set_skill("window_ms", std::to_string(std::max(50, k.window_ms - 50)));
         if (button(r, ui, x + w - 26, y, 24, 22, "+")) set_skill("window_ms", std::to_string(std::min(5'000, k.window_ms + 50)));
@@ -2233,7 +2236,7 @@ void Maker::part_settings(float x, float& y, float w) {
         set_skill("from", p.part_from ? "caster" : "aim");
     y += 30;
     int at = p.part_at_ms;
-    if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"))) set_skill("at_ms", std::to_string(at / 50 * 50));
+    if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"), -kTyped, kTyped)) set_skill("at_ms", std::to_string(at / 50 * 50));
     y += 30;
     // the phases of that key on one line: its own cast at 0, then every part of the same key at its time
     std::int32_t end = 1'000;
@@ -2548,7 +2551,7 @@ void Maker::system_stats(StatSystem s, float x, float& py, float w) {
         if (in_view(py)) {
             const std::int32_t stored = profile_value(p, row.k);
             int v = row.dec || kProfileScale[ki] == 1 ? stored : int(std::lround(stored / double(kProfileScale[ki])));
-            if (slider(r, ui, id_for("s" + key), x, py, w - 56, v, row.lo, row.hi, own ? tr(row.label) : trf("{} (converted)", tr(row.label))))
+            if (slider(r, ui, id_for("s" + key), x, py, w - 56, v, row.lo, row.hi, own ? tr(row.label) : trf("{} (converted)", tr(row.label)), -kTyped, kTyped))
                 set_champ(key, row.dec ? std::format("{:g}", v / 100.0) : std::to_string(v));
             if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(key, "");
         }
@@ -2694,7 +2697,7 @@ void Maker::tab_champion(float x, float& y, float w) {
                 if (hover(ui, x, py, w, 24)) tip_ = tr("Unset = the map's or the game's value; a game version can change it again");
                 const std::int32_t preset = preset_rule(RuleKey(k));
                 int v = (own ? cur_.rules.v[k] : preset) / 100;
-                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : trf("{} (preset)", tr(ri.title))))
+                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : trf("{} (preset)", tr(ri.title)), -kTyped, kTyped))
                     set_champ(std::string("rule.") + ri.key, std::to_string(v));
                 if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(std::string("rule.") + ri.key, "");
                 if (!own && button(r, ui, x + w - 52, py, 50, 22, tr("Take"))) set_champ(std::string("rule.") + ri.key, std::format("{:g}", preset / 100.0));
@@ -2719,7 +2722,7 @@ void Maker::tab_champion(float x, float& y, float w) {
             if (in_view(py)) {
                 if (hover(ui, x, py, w, 26) && *f.tip) tip_ = tr(f.tip);
                 int v = f.get(cur_);
-                if (slider(r, ui, id_for(std::string("c") + f.key), x, py, w - 56, v, f.lo, f.hi, tr(f.label)))
+                if (slider(r, ui, id_for(std::string("c") + f.key), x, py, w - 56, v, f.lo, f.hi, tr(f.label), -kTyped, kTyped))
                     set_champ(f.key, f.dec ? std::format("{:.2f}", v / 100.0) : std::to_string(v));
                 auto step = [&](int s) {
                     const int nv = std::clamp(f.get(cur_) + s, f.lo, f.hi);
@@ -2745,7 +2748,7 @@ void Maker::tab_champion(float x, float& y, float w) {
         choose((pre + "shape").c_str(), "Shape", shapes[std::size_t(a.shape)], shapes);
         auto as = [&](const std::string& key, const char* label, int v, int lo, int hi, const char* tip = "") {
             if (in_view(py) && hover(ui, x, py, w, 26) && *tip) tip_ = tr(tip);
-            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
+            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label), -kTyped, kTyped)) set_champ(key, std::to_string(v));
             py += 26;
         };
         if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ(pre + "move_while_attacking", a.move_while_attacking ? "0" : "1");
@@ -2791,7 +2794,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     }
     if (section("c.form", tr("Second form"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("form."); }))) {  // [U-614] size, look, stats
         int fs = cur_.form_size / 100;
-        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"))) set_champ("form.size", std::to_string(fs));
+        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"), -kTyped, kTyped)) set_champ("form.size", std::to_string(fs));
         py += 26;
         if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Form: look"), cur_.form_look.empty() ? tr("its own form animations") : std::string(cur_.form_look)))) {
             std::vector<Pick> items{{tr("its own form animations"), "", ""}};
@@ -2959,11 +2962,11 @@ void Maker::tab_model(float x, float& y, float w) {
         {   // [U-536] its size alone: the model and its animations stay as they are
             int hs = cur_.hitbox_pct;
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only the hitbox changes: the model and its animations stay as they are");
-            if (slider(r, ui, id_for("hitbox_size"), x, py, w, hs, 20, 300, tr("Hitbox size %"))) set_champ("hitbox_size", std::to_string(hs));
+            if (slider(r, ui, id_for("hitbox_size"), x, py, w, hs, 20, 300, tr("Hitbox size %"), -kTyped, kTyped)) set_champ("hitbox_size", std::to_string(hs));
             py += 28;
             int cs = cur_.collision_pct;  // [U-761] the collision box
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only this part of the hitbox blocks (other units, walls, trees); hits still use the whole hitbox");
-            if (slider(r, ui, id_for("collision_size"), x, py, w, cs, 10, 100, tr("Collision box % of the hitbox"))) set_champ("collision_size", std::to_string(cs));
+            if (slider(r, ui, id_for("collision_size"), x, py, w, cs, 10, 100, tr("Collision box % of the hitbox"), -kTyped, kTyped)) set_champ("collision_size", std::to_string(cs));
             py += 28;
             if (hover(ui, x, py, w, 28)) tip_ = tr("Hold the button in the preview and draw around the body: it becomes the circles of the hitbox");
             if (button(r, ui, x, py, w, 28, draw_mode_ == 1 ? tr("Now draw in the preview (click again to cancel)") : tr("Draw the hitbox with the mouse"), draw_mode_ == 1)) draw_mode_ = draw_mode_ == 1 ? 0 : 1;
@@ -2987,13 +2990,13 @@ void Maker::tab_model(float x, float& y, float w) {
             int fw = bp.fwd, sd = bp.side, rd = bp.r, sw = bp.swing;
             const std::string b = std::format("body{}", i);
             bool ch = false;
-            ch |= slider(r, ui, id_for(b + "f"), x, py, w, fw, -150, 150, tr("Forward"));
+            ch |= slider(r, ui, id_for(b + "f"), x, py, w, fw, -150, 150, tr("Forward"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "s"), x, py, w, sd, -150, 150, tr("Sideways"));
+            ch |= slider(r, ui, id_for(b + "s"), x, py, w, sd, -150, 150, tr("Sideways"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "r"), x, py, w, rd, 2, 150, tr("Radius"));
+            ch |= slider(r, ui, id_for(b + "r"), x, py, w, rd, 2, 150, tr("Radius"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "w"), x, py, w, sw, -30, 30, tr("Swing when walking"));
+            ch |= slider(r, ui, id_for(b + "w"), x, py, w, sw, -30, 30, tr("Swing when walking"), -kTyped, kTyped);
             py += 26;
             if (ch) {
                 const Draft before = d_;
@@ -3027,7 +3030,7 @@ void Maker::tab_model(float x, float& y, float w) {
             py += 28;
             if (model_special_) {
                 int ms = cur_.model_scale;
-                if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"))) set_champ("model_scale", std::to_string(ms));
+                if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"), -kTyped, kTyped)) set_champ("model_scale", std::to_string(ms));
                 py += 26;
             }
             text(r, x, py, fit_text(tr("Animations in the file (click: play it)"), w, 2), {255, 220, 150}, 2);
