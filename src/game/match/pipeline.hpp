@@ -140,6 +140,7 @@ struct GameLoadout {
     std::string name, desc, version, map, packs, mode;
     std::uint8_t systems = 0;
     std::uint16_t features = 0;
+    std::string parts{};  // [U-742] the setup parts ("turret league_s9; …": setup_parts.hpp; "" = every part as the game has it)
     bool own = false;  // the player's (it can be deleted)
     bool operator==(const GameLoadout&) const = default;
 };

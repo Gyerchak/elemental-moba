@@ -381,8 +381,8 @@ std::string game_loadout_line(const GameLoadout& g) {
         std::ranges::replace(s, '|', '/'), std::ranges::replace(s, '\n', ' ');
         return s;
     };
-    return std::format("{} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
-                       g.features, clean(g.desc));
+    return std::format("{} | {} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
+                       g.features, clean(g.desc), clean(g.parts));  // ([U-742] the setup parts last: an older game reads the rest)
 }
 
 bool parse_game_loadout(std::string_view line, GameLoadout& out) {
@@ -398,6 +398,7 @@ bool parse_game_loadout(std::string_view line, GameLoadout& out) {
     g.systems = std::uint8_t(std::clamp(std::atoi(f[5].c_str()), 0, 3));
     g.features = std::uint16_t(std::clamp(std::atoi(f[6].c_str()), 0, 127));
     if (f.size() > 7) g.desc = f[7];
+    if (f.size() > 8) g.parts = f[8];  // [U-742]
     g.own = true;
     out = std::move(g);
     return true;

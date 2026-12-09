@@ -1,5 +1,6 @@
 // Client networking. See net_client.hpp.
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/packs.hpp"           // [U-698]
 #include "game/match/game_rules.hpp"
 #include "game/champions/custom.hpp"
@@ -100,6 +101,7 @@ void NetClient::disconnect() {
     // [U-698] the server's rules leave with it (its packs' data stay until the next lobby says otherwise: taking them away here would
     // build the tables again while a practice server's world may still run)
     if (!lobby_rules.empty()) lobby_rules.clear(), set_server_rules({});
+    if (!lobby_parts.empty()) lobby_parts.clear(), set_lobby_parts({});  // [U-742] (the setup parts too)
     asked_version_id.clear(), lobby_packs.clear(), lobby_version.clear(), lobby_version_id.clear();
     if (thread_.joinable()) {
         thread_.request_stop();
@@ -259,10 +261,10 @@ void NetClient::send_spectate() {  // [X-20]
 }
 
 void NetClient::send_lobby_config(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits) {
-    send_lobby_setup(map_index, rules, game_mode, feats, preset_index, block_bits, "", lobby_packs, "");
+    send_lobby_setup(map_index, rules, game_mode, feats, preset_index, block_bits, "", lobby_packs, "", lobby_parts);
 }
 void NetClient::send_lobby_setup(int map_index, int rules, int game_mode, int feats, int preset_index, std::int64_t block_bits, const std::string& version,
-                                 const std::string& packs, const std::string& loadout) {
+                                 const std::string& packs, const std::string& loadout, const std::string& parts) {
     Writer w;
     w.put(Msg::LobbyConfig);
     w.put(std::uint8_t(map_index)), w.put(std::uint8_t(rules)), w.put(std::uint8_t(game_mode));
@@ -270,6 +272,7 @@ void NetClient::send_lobby_setup(int map_index, int rules, int game_mode, int fe
     w.put<std::uint8_t>(std::uint8_t(preset_index < 0 ? preset : preset_index));            // [U-691] [sec-modes]
     w.put<std::uint64_t>(block_bits < 0 ? blocks : std::uint64_t(block_bits));
     w.str(version), w.str(packs), w.str(loadout);  // [U-698][U-700] (at the end)
+    w.str(parts);                                  // [U-742] (after them)
     send_raw(w, true);
 }
 void NetClient::request_version() {  // [U-698]
@@ -510,6 +513,12 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 } else {
                     lobby_version.clear(), lobby_version_id.clear(), lobby_packs.clear(), lobby_loadout.clear(), lobby_versions = false;
                 }
+            }
+            {  // [U-742] the lobby's setup parts (an older server: none)
+                std::string pa = r.str();
+                if (r.bad()) pa.clear();
+                lobby_parts = std::move(pa);
+                if (state != State::Match) set_lobby_parts(lobby_parts);
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;

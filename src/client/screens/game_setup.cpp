@@ -1,6 +1,7 @@
 // [U-698][U-700] The lobby's "Game loadout" tab: ready combinations (one click), then the five steps of entering a game in their
-// order (version → map → resource packs → game mode → rules), the priority between them and every active value with where it came
-// from (docs/game-setup.md). The lobby owner changes them (the practice player owns the practice lobby); the server keeps them.
+// order (version → map → resource packs → game mode → rules; [U-742] then the six setup parts: turrets, fountain, nexus, homeguard, spawn
+// times, minions, each by a historical version), the priority between them and every active value with where it came from
+// (docs/game-setup.md). The lobby owner changes them (the practice player owns the practice lobby); the server keeps them.
 // [U-717] Laid out so nothing hides anything, from 640 × 360 to 1920 × 1080, in every language: a header (the title, the way back to
 // the champions); on a wide page the ready combinations as a scrolling list of equal rows on the left, the steps in one column on the
 // right and under them, in their own tabbed panel, the priority with the active values or where each file comes from; on a small
@@ -15,6 +16,7 @@
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
 #include "game/match/pipeline.hpp"
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/versions.hpp"
 
@@ -36,9 +38,9 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     rect(ren_, x - 6, y - 6, w + 12, h + 12, {150, 130, 90});
     const bool can = i_own && !net_.queue_mode && !net_.spectator;  // (everyone else sees the steps)
     const int map_now = std::max(0, map_index(cur_map().id));
-    // one change: the other steps stay as the server has them
+    // one change: the other steps stay as the server has them ([U-742] the setup parts too)
     auto send = [&](int map, int rules, int game_mode, int feats, int preset, std::int64_t blocks, const std::string& version, const std::string& packs,
-                    const std::string& loadout) { net_.send_lobby_setup(map, rules, game_mode, feats, preset, blocks, version, packs, loadout); };
+                    const std::string& loadout) { net_.send_lobby_setup(map, rules, game_mode, feats, preset, blocks, version, packs, loadout, net_.lobby_parts); };
     auto keep = [&]() { return std::tuple{map_now, int(net_.ruleset), int(net_.mode), int(net_.features), int(net_.preset)}; };
     if (SDL_getenv("EM_LOBBY_SOURCES")) show_sources_ = true, setup_section_ = 3;  // (screenshots; EM_SETUP_PART=<0..3>: that part of a small page)
     if (const char* part = SDL_getenv("EM_SETUP_PART")) setup_section_ = std::clamp(std::atoi(part), 0, 3), show_sources_ = setup_section_ == 3;
@@ -101,7 +103,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                     std::string map = first_existing(g.map, true);
                     if (map.empty() && !mode_presets()[std::size_t(pr)].map.empty()) map = std::string(mode_presets()[std::size_t(pr)].map);
                     const int mi = map.empty() ? map_now : std::max(0, map_index(map));
-                    send(mi, g.systems, net_.mode, g.features, pr, 0, ver, g.packs.empty() ? net_.lobby_packs : g.packs, g.name);
+                    net_.send_lobby_setup(mi, g.systems, net_.mode, g.features, pr, 0, ver, g.packs.empty() ? net_.lobby_packs : g.packs, g.name, g.parts);  // ([U-742] its parts)
                     status_ = trf("Game loadout: {}", tr(g.name));
                 }
                 if (seen && hover(ui_, lx, ry, bw, kRow - 4)) tip = std::format("{} — {}", tr(g.name), g.desc.empty() ? tr("(own)") : tr(g.desc));
@@ -137,7 +139,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         if (button(ren_, ui_, sx, sy, sw, 26, fit_text(tr("Save the current as mine"), sw - 8), false, !loadout_name_.empty())) {
             GameLoadout g{.name = loadout_name_, .desc = {}, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
                           .mode = std::string(mode_presets()[std::min<std::size_t>(net_.preset, mode_presets().size() - 1)].id), .systems = net_.ruleset,
-                          .features = net_.features, .own = true};
+                          .features = net_.features, .parts = net_.lobby_parts, .own = true};
             std::erase_if(set_.game_loadouts, [&](const std::string& l) { GameLoadout o; return parse_game_loadout(l, o) && o.name == g.name; });
             set_.game_loadouts.push_back(game_loadout_line(g));
             set_.save();
@@ -150,7 +152,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     // under it. Drawn from `sy` (scrolled by `off`) inside [py, py + ph): what is outside takes no clicks. Returns the height used.
     const auto steps = [&](float px, float py, float pw, float ph, float off) {
         float tw = 0;  // the titles' column: as wide as the widest title, never more than a third
-        for (const char* t : {"1 Version", "2 Map", "3 Resource packs", "4 Game mode", "5 Rules"}) tw = std::max(tw, text_w(tr(t)));
+        for (const char* t : {"1 Version", "2 Map", "3 Resource packs", "4 Game mode", "5 Rules", "6 Setup parts"}) tw = std::max(tw, text_w(tr(t)));
         tw = std::min(tw + 14, pw * 0.34f);
         const float vx = px + tw, vw = pw - tw;
         float cy = py - off;
@@ -259,6 +261,38 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             text(ren_, vx, cy - 4, fit_text(std::format("{}: {}  ·  {}: {}", tr("Hitboxes"), tr(kHitboxSystemTitles[std::size_t(active_hitbox_system())]), tr("Turning"),
                                                         tr(kTurnSystemTitles[std::size_t(active_turn_system())])), vw), {150, 220, 255});
             cy += 18;
+        }
+        {  // [U-742] 6 the setup parts: each part's version with < > (the lobby owner's pick), what it means under the mouse; where a higher
+           // level (the server's rules, a patch) sets another one: the one the match uses and that level
+            text(ren_, px, cy + 5, fit_text(tr("6 Setup parts"), tw - 8), kTitle);
+            const float nw = std::min(130.f, vw * 0.3f), tx = vx + nw + 62;
+            std::string tip;
+            for (std::size_t i = 0; i < std::size_t(Part::Count); ++i) {
+                const Part part = Part(i);
+                const std::vector<PartVersion>& vs = part_versions(part);
+                const std::string pick = lobby_part_pick(net_.lobby_parts, part);
+                const int mine = std::max(0, part_version_index(part, pick.empty() ? "auto" : pick));
+                const PartVersion* used = part_version(part);
+                const std::size_t used_i = used ? std::size_t(used - vs.data()) : 0;
+                text(ren_, vx, cy + 4, fit_text(tr(kPartTitles[i]), nw - 6), kGrey);
+                int d = 0;
+                if (button(ren_, ui_, vx + nw, cy, 26, 22, "<", false, can && inside(cy, 22))) d = -1;
+                if (button(ren_, ui_, vx + nw + 30, cy, 26, 22, ">", false, can && inside(cy, 22))) d = 1;
+                std::string value = tr(vs[std::size_t(mine)].title);
+                if (used_i != std::size_t(mine))
+                    value += std::format("  → {} ({})", tr(vs[used_i].title), tr(kLevelTitles[std::size_t(game_key_level(GK(int(GK::PartTurret) + int(i))))]));
+                text(ren_, tx, cy + 4, fit_text(value, px + pw - tx), kValue);
+                if (inside(cy, 22) && hover(ui_, vx, cy, vw, 22)) tip = std::format("{}: {}", tr(vs[std::size_t(mine)].title), tr(vs[std::size_t(mine)].desc));
+                if (d) {
+                    const int n = int(vs.size());
+                    auto [m, r, g, f, p] = keep();
+                    net_.send_lobby_setup(m, r, g, f, p, -1, "", net_.lobby_packs, "", lobby_parts_with(net_.lobby_parts, part, vs[std::size_t((mine + d + n) % n)].id));
+                }
+                cy += 26;
+            }
+            const std::vector<std::string> wl = wrap_lines(tip.empty() ? tr("each part by a version of its history; a rule line of the server still wins over it") : tip, vw);
+            for (std::size_t i = 0; i < std::min<std::size_t>(wl.size(), 2); ++i) text(ren_, vx, cy + float(i) * 15, fit_text(wl[i], vw), kGrey);
+            cy += 36;
         }
         SDL_SetRenderClipRect(ren_, nullptr);
         return cy + off - py;

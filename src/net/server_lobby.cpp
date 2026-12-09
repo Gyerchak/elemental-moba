@@ -15,6 +15,7 @@
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
+#include "game/match/setup_parts.hpp"  // [U-742]
 #include "game/packs.hpp"           // [U-698] pack data
 #include "game/champions/custom.hpp"  // [U-719] the packs' champions
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -114,6 +115,12 @@ void Server::receive(int pid, Reader& r) {
                         const bool new_packs = packs != cfg_.packs;
                         cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
                         if (new_packs) lobby_pack_champions();  // [U-719] the champions the packs carry come and go with them
+                        // [U-742] (at the end) the setup parts: the turret, the fountain … versions (an older client sends none: kept)
+                        if (const std::string parts = r.str().substr(0, 300); !r.bad() && parts != cfg_.parts) {
+                            set_lobby_parts(parts);
+                            cfg_.parts = lobby_parts();  // (what was understood: bad lines left out)
+                            send_chat(Chat::System, "server", std::format("Setup parts: {}", cfg_.parts.empty() ? "as the game has them" : cfg_.parts), nullptr, nullptr);
+                        }
                     }
                 }
                 if (got_preset && pr < mode_presets().size()) {
@@ -972,6 +979,7 @@ void Server::send_lobby() {
         w.str(cfg_.version), w.str(version_id(cfg_.version)), w.str(cfg_.packs), w.str(cfg_.rules), w.str(cfg_.game_loadout);
         w.put<std::uint8_t>(cfg_.lobby_versions);
         w.long_str(pack_data());  // [U-698] the lobby's packs' data as the server read it (every player uses this text, not its own files)
+        w.str(cfg_.parts);        // [U-742] (at the end) the setup parts
         return w;
     };
     for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s
