@@ -130,6 +130,11 @@ Any existing skill works too: `w = Fire Whip`.
   elements' `sounds/cast_<Element>.wav`, every champion's `sounds/champions/<id>/cast_<key>.wav`; Save copies it with the champion).
   No own look: the usual look of its type and element in the loaded game version (its packs); the developer view always shows the
   real hitbox. Parts and evolutions have their own `vis.*` too (`part1.vis.colour`, `evolved2.w.vis.glow`).
+  [U-755] **Sounds of parts and evolutions:** a cast's sound is the file `sounds/champions/<id>/cast_<letter>.wav` (the maker's page Look,
+  "Sound when it is cast", writes it on Save). Letters: skills `p w e r t y q f g`; parts `L M N O` (part1 … part4); evolutions
+  `H I J K` (the 1st of Q W E R), `S T U V` (the 2nd), `W X Y Z` (the 3rd). When a part or an evolution fires, the client plays its own file;
+  with none, the sound of its skill (a part: the key it is set off by, `partN.key`; an evolution: the key it evolved), and with that none too,
+  the usual sound of its shape and element. Test: `EM_SOUND_LOG=1` prints, for every new skill effect, the file it plays.
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 - **Damage numbers** [U-734] — `popup = Usual / Small / Big / Quiet / None`: how the numbers of this skill's hits show
   (a part's own: `part1.popup`). Champion maker: page "What it is", section "Damage numbers".
