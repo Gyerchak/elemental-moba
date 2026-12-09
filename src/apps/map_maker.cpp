@@ -178,6 +178,10 @@ inline constexpr Obj kListObjs[] = {Obj::NexusTurret, Obj::Camp, Obj::AggroCamp,
 
 using Pick = makers::Pick;
 
+// [U-718] a map without lane structures (the Arena-like ones) has none in its file or its definition: the maker keeps one empty entry per lane
+void fit_structs(MapDoc& d) { d.lane_structs.resize(d.lanes.size(), LaneStructs{kNoCell, kNoCell, kNoCell, kNoCell}); }
+[[nodiscard]] bool bare(const LaneStructs& s) { return s.t1 == kNoCell && s.t2 == kNoCell && s.t3 == kNoCell && s.inhib == kNoCell; }
+
 // [U-718] the rule lines that version.txt reads at its top level (for every map); any other rule goes in map.<id or *>.<key>
 [[nodiscard]] bool is_top_level_rule(const std::string& key) {
     return key.starts_with("rule.") || key.starts_with("allow.") || key.starts_with("variant.") || key.starts_with("epic.") || game_key_index(key) >= 0;
@@ -368,6 +372,7 @@ void MapMaker::open_map(const std::string& value) {
     for (const MapDef& m : maps())
         if (m.id == value) {
             d_ = doc_of(m);
+            fit_structs(d_);
             from_builtin_ = is_builtin_map_id(m.id);
             std::error_code ec;
             file_id_ = fs::exists(fs::path("custom_maps") / (d_.id + ".emap"), ec) || from_builtin_ ? d_.id : "";
@@ -827,6 +832,7 @@ void MapMaker::check_map() {
         const CellPt other = mirror(d_.fountain);
         if (!reached[idx(other.first, other.second)]) err(tr("You cannot walk from one fountain to the other"), other);
     }
+    const bool no_structures = std::ranges::all_of(d_.lane_structs, bare);  // [U-718] (no lane has any: the Arena-like maps)
     for (std::size_t i = 0; i < d_.lanes.size(); ++i) {
         for (const CellPt& p : d_.lanes[i])
             if (!reached[idx(p.first, p.second)]) {
@@ -834,7 +840,7 @@ void MapMaker::check_map() {
                 break;
             }
         const LaneStructs& s = d_.lane_structs[i];
-        if (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell) err(trf("Lane {}: it needs two turrets and an inhibitor", i + 1));
+        if (!no_structures && (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell)) err(trf("Lane {}: it needs two turrets and an inhibitor", i + 1));
     }
     if (d_.lanes.size() > 1)
         for (std::size_t i = 0; i < d_.lanes.size(); ++i) {
@@ -958,6 +964,7 @@ void MapMaker::take_drop(const std::string& path) {
             return;
         }
         d_ = std::move(m);
+        fit_structs(d_);
         file_id_.clear();
         tex_dirty_ = true;
         check_map();
@@ -1271,7 +1278,12 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
         text(r, x, y, c == kNoCell ? std::format("{}: {}", tr(name), tr("none")) : std::format("{}: {}, {}", tr(name), c.first, c.second), {200, 200, 210});
         y += 18;
     }
-    if (s.t3 == kNoCell && button(r, ui, x, y + 4, 240, 26, tr("Add the base turret"))) {
+    if (button(r, ui, x + 250, y + 4, 280, 26, tr("No structures on this lane"))) {  // [U-718] (all lanes without: a map without turrets)
+        push_undo();
+        d_.lane_structs[std::size_t(lane_)] = {kNoCell, kNoCell, kNoCell, kNoCell};
+        check_map();
+    }
+    if (s.t3 == kNoCell && s.t2 != kNoCell && s.inhib != kNoCell && button(r, ui, x, y + 4, 240, 26, tr("Add the base turret"))) {
         push_undo();
         d_.lane_structs[std::size_t(lane_)].t3 = {(s.t2.first + s.inhib.first) / 2, (s.t2.second + s.inhib.second) / 2};
     }
