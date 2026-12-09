@@ -375,6 +375,9 @@ void App::replays_screen() {
     SDL_SetRenderClipRect(ren_, nullptr);
     if (history_.empty()) text(ren_, 20, top, tr("No matches yet: play a match first."), {200, 200, 210});
     if (!status_.empty()) text(ren_, 20, H - 84, status_, {255, 160, 120});
+    static bool test_opened = false;  // [U-755] (a test: EM_HISTORY_DETAILS=<n> opens the details of the n-th record, newest first, once)
+    if (const char* n = SDL_getenv("EM_HISTORY_DETAILS"); n && !test_opened && !details && std::size_t(std::max(0, std::atoi(n))) < history_.size())
+        test_opened = true, details = &history_[std::size_t(std::atoi(n))];
     if (replay) start_replay((std::filesystem::path("replays") / (replay->stem + ".emr")).string());
     else if (details) show_history_details(*details);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);

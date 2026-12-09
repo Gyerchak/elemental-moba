@@ -528,7 +528,7 @@ int App::run() {
         // timeout killed it: now a picture of that screen (<shot>_post.bmp), then it quits. (EM_PLAY_TO_END=1, a test: the picture at
         // --autotest s does not quit, the bot plays on to the end of the match)
         // ([U-755] EM_POST_KINDS=<n,n,…>: instead one picture of each graph kind, <shot>_post_<n>.bmp, every 30 frames; EM_POST_VIEW=<0..3>: the tab)
-        if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::PostGame) {
+        if (!post_test && (opt_.autotest_s > 0 || SDL_getenv("EM_HISTORY_DETAILS")) && screen_ == Screen::PostGame) {  // (EM_HISTORY_DETAILS: a record's screen)
             static const std::vector<int> kinds = [] {
                 std::vector<int> v;
                 for (const char* p = SDL_getenv("EM_POST_KINDS"); p && *p;) {
