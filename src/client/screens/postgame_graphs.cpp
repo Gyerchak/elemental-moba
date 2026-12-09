@@ -171,14 +171,19 @@ double value_at(const Line& l, std::int32_t ms) {
     return it == l.pts.begin() ? 0.0 : std::prev(it)->second;
 }
 
-// the rate per minute over the last minute (less at the start): from a line of totals
+// the rate per minute over the last minute (over the match so far at the start): from a line of totals. The total a minute ago is on the
+// straight line between the two points around it (the last point is not on the 15 s grid)
 Points per_minute(const Points& cum) {
     Points out;
-    std::size_t j = 0;
     for (const auto& [ms, v] : cum) {
-        while (cum[j].first + 60'000 < ms) ++j;
-        const std::int32_t dt = ms - cum[j].first;
-        out.push_back({ms, dt > 0 ? (v - cum[j].second) * 60'000.0 / dt : 0.0});
+        const std::int32_t from = std::max(0, ms - 60'000);
+        const auto next = std::ranges::lower_bound(cum, from, {}, &Points::value_type::first);
+        double before = next == cum.end() ? v : next->second;
+        if (next != cum.begin() && next != cum.end() && next->first != from) {
+            const auto prev = std::prev(next);
+            before = prev->second + (next->second - prev->second) * double(from - prev->first) / double(next->first - prev->first);
+        }
+        out.push_back({ms, ms > from ? (v - before) * 60'000.0 / double(ms - from) : 0.0});
     }
     return out;
 }
