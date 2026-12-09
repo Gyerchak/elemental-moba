@@ -322,6 +322,7 @@ void sanitize_rows(std::vector<FinalRow>& rows);
 struct NetTimeline {
     std::uint32_t unit;
     std::int32_t ms, gold, xp, dealt, taken, healing, cs;
+    std::int32_t dmg_minions, dmg_monsters;  // [U-755] (added at the end)
 };
 
 // [U-341] a wall piece that just fell (the client animates it once)

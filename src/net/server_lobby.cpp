@@ -433,6 +433,7 @@ void Server::join(int pid, Hello h) {
                 welcome(old, i);
                 send_voice_info(old, i);  // [U-553] (drop() made the voice server forget it)
                 send_match_start(old);
+                for (const Writer& m : end_msgs_) send(old.peer, m, true);  // [U-755] (the result is shown now: it comes to this one too)
                 send_skins(&old);  // (a new game process has none of them)
                 if (cfg_.allow_own_emotes) send_own_emotes(&old);
                 world_->add_feed(std::format("{} reconnected", name));
@@ -445,6 +446,7 @@ void Server::join(int pid, Hello h) {
             ++players;
             welcome(p, pid);
             send_match_start(p);
+            for (const Writer& m : end_msgs_) send(p.peer, m, true);  // [U-755]
             send_skins(&p);  // (the watcher came after they were sent)
             if (cfg_.allow_own_emotes) send_own_emotes(&p);
             return;

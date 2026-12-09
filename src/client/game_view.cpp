@@ -161,13 +161,19 @@ void GameView::reset() {
     show_recap_ = show_events_ = false;
 }
 
-Rgba GameView::team_colour(int team) const {
+Rgba team_colour_for(int team, bool colourblind) {
     if (team == 2) return hex(0x9a5ad0);
     // [U-695] the teams after the second (Team3 … Team8: a mode with more teams): gold, sky, rose, teal, white, orange
     static constexpr std::uint32_t kMore[] = {0xe0c040, 0x40b0f0, 0xe060a0, 0x30c0b0, 0xe8e8e8, 0xf08030};
     if (team > 2) return hex(kMore[std::size_t(std::min(team, 8) - 3)]);
-    if (set_.colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
+    if (colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
     return team == 0 ? hex(0xd8402a) : hex(0x4f9a35);
+}
+
+Rgba GameView::team_colour(int team) const { return team_colour_for(team, set_.colourblind); }
+
+std::string team_display_name(int team) {
+    return team == 0 ? tr("Fire Nation") : team == 1 ? tr("Earth Nation") : trf("Team {}", team);
 }
 
 const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {

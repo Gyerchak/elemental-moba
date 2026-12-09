@@ -1418,8 +1418,11 @@ public:
     LightMap light;
     std::vector<LightOut> lights;          // rebuilt at 16 Hz, team-neutral [U-117]
     std::uint64_t lights_tick = 0;         // [U-280] tick of the last lights rebuild (the server sends lights only then)
-    struct TimelinePoint { std::uint32_t unit; std::int32_t ms, gold, xp, dealt, taken, healing, cs; };
-    std::vector<TimelinePoint> timeline;   // [U-371] every 15 s: the graphs after the match
+    // [U-371] every 15 s (and once at the end): the graphs after the match. [U-755] dmg_minions / dmg_monsters were added at the end
+    struct TimelinePoint { std::uint32_t unit; std::int32_t ms, gold, xp, dealt, taken, healing, cs, dmg_minions, dmg_monsters; };
+    std::vector<TimelinePoint> timeline;
+    std::int64_t timeline_next_ms_ = 0;    // [U-755] when the next point is taken
+    void sample_timeline();                // [U-755] one point per champion now (step() every 15 s; the server once more when the match is over)
     std::vector<TimedLight> glows;         // [U-256] lights that stay a while (skill afterglow, burning trees)
     std::vector<LightOut> lava_lights_;    // [U-256] glowing magma, rebuilt every 2 s
     std::int64_t lava_lights_ms_ = -10'000;

@@ -169,7 +169,7 @@ void Server::start_match() {
     }
     in_match = true;
     feed_sent_ = 0;
-    over_ms_ = -1;
+    over_ms_ = -1, end_msgs_.clear();
     begin_loading();  // [U-721]
     for (Player& p : players_)
         if (p.connected && p.joined && (p.unit || p.spectator)) send_match_start(p);  // [U-423] (waiting players have no unit)
@@ -1257,6 +1257,7 @@ void Server::finish_match() {
         w.put(Msg::GameOver);
         w.put<std::uint8_t>(std::uint8_t(world_->winner));
         broadcast(w, true);
+        end_msgs_.push_back(w);  // [U-755]
         // [U-276] ranking: every human player's MMR + LP (bots count as 1200; practice / unranked: nothing)
         std::vector<Ratings::Result> rated;
         const bool ranked = cfg_.ranked && !cfg_.practice && (world_->winner == Team::FireNation || world_->winner == Team::EarthNation);
@@ -1270,12 +1271,13 @@ void Server::finish_match() {
             }
             ratings_.apply(rated, int(world_->winner));
         }
-        {  // [U-371] the graphs
+        {  // [U-371] the graphs ([U-755] with a last point at the end of the match: the stats of the final table)
+            world_->sample_timeline();
             Writer tl;
             tl.put(Msg::Timeline);
-            tl.put<std::uint32_t>(std::uint32_t(world_->timeline.size()));
-            for (const World::TimelinePoint& q : world_->timeline) tl.put(NetTimeline{q.unit, q.ms, q.gold, q.xp, q.dealt, q.taken, q.healing, q.cs});
+            put_timeline(tl);
             broadcast(tl, true);
+            end_msgs_.push_back(tl);
         }
         Writer f;
         f.put(Msg::FinalStats);
@@ -1317,6 +1319,7 @@ void Server::finish_match() {
         f.put<std::uint8_t>(std::uint8_t(rows.size()));
         for (const FinalRow& r : rows) f.put(r);
         broadcast(f, true);
+        end_msgs_.push_back(f);
         save_history(rows);  // [U-587]
         send_match_files();
         return;

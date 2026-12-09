@@ -98,12 +98,18 @@ void Server::save_history(const std::vector<FinalRow>& rows) {
         const Unit* u = world_->find(r.unit);
         w.str(u ? u->name : std::string("?"));
     }
-    w.put<std::uint32_t>(std::uint32_t(world_->timeline.size()));
-    for (const World::TimelinePoint& q : world_->timeline) w.put(NetTimeline{q.unit, q.ms, q.gold, q.xp, q.dealt, q.taken, q.healing, q.cs});
+    put_timeline(w);
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emh"), std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
+}
+
+// [U-755] the count, then the points (the order of NetTimeline: World::TimelinePoint has the same fields)
+void Server::put_timeline(Writer& w) const {
+    w.put<std::uint32_t>(std::uint32_t(world_->timeline.size()));
+    for (const World::TimelinePoint& q : world_->timeline)
+        w.put(NetTimeline{q.unit, q.ms, q.gold, q.xp, q.dealt, q.taken, q.healing, q.cs, q.dmg_minions, q.dmg_monsters});
 }
 
 void sanitize_rows(std::vector<FinalRow>& rows) {
@@ -226,7 +232,7 @@ void Server::start_replay_match() {
     replay_next_ = 0;
     in_match = true;
     feed_sent_ = 0;
-    over_ms_ = -1;
+    over_ms_ = -1, end_msgs_.clear();
     begin_loading();  // [U-721] (it starts when the viewers have loaded)
     for (Player& p : players_)
         if (p.connected && p.joined) send_match_start(p);
