@@ -527,13 +527,30 @@ int App::run() {
         // [final-net2] an autotest whose match ended first (a short match: EM_MATCH_END_S on the server) waited on the post-game screen until a
         // timeout killed it: now a picture of that screen (<shot>_post.bmp), then it quits. (EM_PLAY_TO_END=1, a test: the picture at
         // --autotest s does not quit, the bot plays on to the end of the match)
-        if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::PostGame && ++menu_frames_ == 30) {
-            if (!opt_.shot.empty())
-                if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
-                    SDL_SaveBMP(s, std::format("{}_post.bmp", opt_.shot.substr(0, opt_.shot.rfind('.'))).c_str());
-                    SDL_DestroySurface(s);
+        // ([U-755] EM_POST_KINDS=<n,n,…>: instead one picture of each graph kind, <shot>_post_<n>.bmp, every 30 frames; EM_POST_VIEW=<0..3>: the tab)
+        if (!post_test && opt_.autotest_s > 0 && screen_ == Screen::PostGame) {
+            static const std::vector<int> kinds = [] {
+                std::vector<int> v;
+                for (const char* p = SDL_getenv("EM_POST_KINDS"); p && *p;) {
+                    v.push_back(std::atoi(p));
+                    p = std::strchr(p, ',');
+                    if (p) ++p;
                 }
-            quit_ = true;
+                return v;
+            }();
+            if (const char* pv = SDL_getenv("EM_POST_VIEW"); pv && menu_frames_ == 0) post_view_ = std::atoi(pv);
+            const int n = ++menu_frames_;
+            const std::size_t step = std::size_t((n - 1) / 30);
+            if (step < kinds.size()) graph_kind_ = kinds[step];
+            if (n % 30 == 0) {
+                if (!opt_.shot.empty())
+                    if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+                        const std::string base = opt_.shot.substr(0, opt_.shot.rfind('.'));
+                        SDL_SaveBMP(s, (kinds.empty() ? std::format("{}_post.bmp", base) : std::format("{}_post_{}.bmp", base, kinds[step])).c_str());
+                        SDL_DestroySurface(s);
+                    }
+                if (step + 1 >= std::max<std::size_t>(1, kinds.size())) quit_ = true;
+            }
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
