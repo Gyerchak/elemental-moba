@@ -132,6 +132,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::println("ok {} ({} changes), pack '{}', linked '{}', mod lol: {}", current_version(), n, version_pack_dir(), version_linked_pack(), mod_enabled("lol"));
+        std::string tsys;  // [U-732] where the talent tree is on, and its levels
+        for (std::uint8_t r = 0; r < 4; ++r)
+            if (talents_in_system(r)) tsys += std::format(" {}", r);
+        std::println("  talents in rule sets:{}; tiers at {} {} {} {}, late from {}, cost {}", tsys.empty() ? " none" : tsys, talent_level(0), talent_level(1),
+                     talent_level(2), talent_level(3), talent_late_level(), talent_cost());
         for (const ItemDef& d : kItems)
             if (!d.mod.empty()) std::println("  mod item {} [{}] available: {}", d.name, d.mod, item_available(d, 0, 0));
         // [U-483] the setup tables as this version has them

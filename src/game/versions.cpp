@@ -921,6 +921,12 @@ std::string apply_version(const std::string& name, int* changes) {
                 auto dot = rest.rfind('.');
                 if (rest.starts_with("dota.")) dot = std::string::npos;  // ([sec-dota] a dota.<key> has a dot of its own: rule.dota.<key> …
                 else if (const auto dk = rest.find(".dota."); dk != std::string::npos) dot = dk;  // … rule.<champion>.dota.<key>)
+                // [U-732] the other keys with a dot of their own (turret.target, talent.level …): rule.<key>, rule.<champion>.<key>
+                if (std::ranges::any_of(kRules, [&](const RuleInfo& r) { return rest == r.key; })) dot = std::string::npos;
+                else
+                    for (const RuleInfo& r : kRules)
+                        if (const std::string_view rk = r.key; rk.contains('.') && rest.size() > rk.size() + 1 && rest.ends_with(rk) && rest[rest.size() - rk.size() - 1] == '.')
+                            dot = std::min(dot, rest.size() - rk.size() - 1);
                 RuleValues* into = &rules;
                 if (dot != std::string::npos) {
                     const std::string who = rest.substr(0, dot);
