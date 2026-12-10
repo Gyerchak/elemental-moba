@@ -407,7 +407,9 @@ std::vector<std::string> talent_lines(const ChampionDef& c, const TalentDef& t) 
     if (const int sl = talent_slot(t); sl >= 0 && champion_skill(c, sl)) {
         const SkillDef& base = *champion_skill(c, sl);
         const std::string_view one[] = {t.change};
+        const std::size_t had = out.size();
         for (const std::string& l : skill_change_lines(base, aspect_applied(c, sl, 0, nullptr, nullptr, one))) out.push_back(trf("{}: {}", tr(base.name), l));
+        if (out.size() == had) out.push_back(trf("{}: {}", tr(base.name), t.change));  // (a change the skill text does not show, e.g. charges: its lines)
     }
     return out;
 }
