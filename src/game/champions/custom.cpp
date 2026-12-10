@@ -1733,16 +1733,28 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "sweet_from") ok = num(sk.sweet_from, 0, 100);       // [U-510]
             else if (f == "key_loop_ms") ok = num(sk.key_loop_ms, 0, 60'000);
             else if (f == "key_count") ok = num(sk.nkeys, 0, 6);  // [U-707] fewer keys than the copied skill had (the maker's "Remove the last key")
-            else if (f.size() == 4 && f.starts_with("key") && f[3] >= '1' && f[3] <= '6') {  // w.key1 = at size length turn forward
+            else if (f == "look.key_count") ok = num(sk.look_nkeys, 0, 6);  // [U-726] the look script's
+            else if ((f.size() == 4 && f.starts_with("key") && f[3] >= '1' && f[3] <= '6') ||
+                     (f.size() == 9 && f.starts_with("look.key") && f[8] >= '1' && f[8] <= '6')) {  // w.key1 = at size length turn forward
+                const bool look = f.starts_with("look.");  // [U-726] look.key1: the look script's keys (on top of the hitbox)
                 std::istringstream ws{std::string(v)};
                 int at = 0, size = 100, len = 100, rot = 0, fwd = 0;
                 if (!(ws >> at >> size)) return std::format("line {}: write at% size% [length%] [turn] [forward]", n);
                 len = size;
                 ws >> len >> rot >> fwd;
-                const std::size_t ki = std::size_t(f[3] - '1');
-                sk.keys[ki] = {std::uint8_t(std::clamp(at, 0, 100)), std::int16_t(std::clamp(size, 0, 1000)), std::int16_t(std::clamp(len, 0, 1000)),
-                               std::int16_t(std::clamp(rot, -3600, 3600)), std::int16_t(std::clamp(fwd, -3000, 3000))};
-                sk.nkeys = std::uint8_t(std::max<int>(sk.nkeys, int(ki) + 1));
+                const std::size_t ki = std::size_t(f.back() - '1');
+                (look ? sk.look_keys : sk.keys)[ki] = {std::uint8_t(std::clamp(at, 0, 100)), std::int16_t(std::clamp(size, 0, 1000)), std::int16_t(std::clamp(len, 0, 1000)),
+                                                       std::int16_t(std::clamp(rot, -3600, 3600)), std::int16_t(std::clamp(fwd, -3000, 3000))};
+                std::uint8_t& nk = look ? sk.look_nkeys : sk.nkeys;
+                nk = std::uint8_t(std::max<int>(nk, int(ki) + 1));
+            }
+            else if (f == "script" || f == "look.script") {  // [U-726] a named script for the hitbox / the look: script = grows
+                const NamedScript* ns = named_script(v);
+                if (!ns) return std::format("line {}: {} = grows / shrinks / sweeps / pulses / appears", n, f);
+                const bool look = f == "look.script";
+                std::ranges::copy(ns->keys, (look ? sk.look_keys : sk.keys).begin());
+                (look ? sk.look_nkeys : sk.nkeys) = ns->n;
+                if (ns->loop_ms > 0) sk.key_loop_ms = ns->loop_ms;  // (one clock for the look and the hitbox)
             }
             else if (f == "poly") {  // w.poly = 100,0 40,60 -80,60 … (forward,side in % of the radius, at most 12 corners)
                 std::istringstream ws{std::string(v)};

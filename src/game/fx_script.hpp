@@ -10,8 +10,10 @@
 //          (SkillDef look_keys) changes only how it looks, on top of the hitbox now, at the same q (the client: posed)
 // By default the look IS the hitbox script (every modification of the hitbox is in the numbers the server sends); a look differs only
 // by the skill's own look script and vis.size_pct (U-538), both on top of the hitbox, so they stay in sync with it.
+#include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "core/hitbox.hpp"
 #include "game/content.hpp"
@@ -68,6 +70,9 @@ struct FxScript {
 // a pose of keys laid on a script: radius and width × size %, length × len %, turned rot degrees, moved fwd along its direction (the
 // hole stays, as the hitbox keys keep it)
 [[nodiscard]] FxScript posed(FxScript s, const HitPose& p);
+// the LOOK script of a hitbox script now: the skill's own look keys at the same q (without them a picture that grows, vis.mode 2,
+// "appears" over its life), then the whole look × vis.size_pct (U-538)
+[[nodiscard]] FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look, bool picture);
 
 [[nodiscard]] Shape script_shape(const FxScript& s, std::uint32_t tick);
 [[nodiscard]] Shape script_shape_at(const FxScript& s, double tick);  // between two ticks (the client's frames: the wobble glides)

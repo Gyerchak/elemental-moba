@@ -47,6 +47,16 @@ FxScript posed(FxScript s, const HitPose& p) {
     return s;
 }
 
+FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look, bool picture) {
+    HitPose pose;
+    if (d.look_nkeys) pose = hit_pose(std::span<const SkillDef::HitKey>(d.look_keys.data(), std::min<std::size_t>(d.look_nkeys, d.look_keys.size())), hit.q);
+    else if (const NamedScript* n = picture && look.mode == 2 ? named_script("appears") : nullptr) pose = hit_pose(std::span<const SkillDef::HitKey>(n->keys.data(), n->n), hit.q);
+    FxScript s = posed(hit, pose);
+    if (const std::int32_t pct = look.size_pct; pct != 100)
+        s.radius = s.radius * pct / 100, s.width = s.width * pct / 100, s.length = s.length * pct / 100, s.inner = s.inner * pct / 100;
+    return s;
+}
+
 Shape script_shape(const FxScript& s, std::uint32_t tick) {
     return fx_shape(s.kind, s.x, s.y, s.radius, s.width, s.length, s.dir, s.flow, s.seed, tick, std::uint8_t(s.geo), s.inner);
 }
