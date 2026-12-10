@@ -309,7 +309,7 @@ void World::step_bot(Unit& u) {
     const std::int64_t group_ms = mode_on(MB::Match) ? mode_rules()[MK::GroupMs] : 20 * 60'000;
     if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
     if (bot_vision(u)) return;     // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
-    if (dota_bot(u)) return;       // [U-695] buyback, courier, talents, glyph, runes, map objects, stacking (dota_world.cpp)
+    if (dota_bot(u)) return;       // [U-695] buyback, courier, glyph, runes, map objects, stacking (dota_world.cpp; [U-732] talents: give_xp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {

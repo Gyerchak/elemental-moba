@@ -132,6 +132,8 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     MinionPriority, MinionAcquire, MinionHelpRange, MinionHelpMs, MinionChampPct,
     MinionMelee, MinionRanged, MinionSiegeEvery, MinionFirstSiege, MinionSiege2S, MinionSiege2Every, MinionSiegeAllS, MinionSuper,
     MinionSuperAll, MinionSuperReplaces,
+    // ---- [U-732] the talent tree (core: every system that has talents on, game/champions/talents.hpp; written plain)
+    TalentPoints, TalentLevel, TalentStep, TalentLateLevel,
     Count
 };
 struct RuleInfo {
@@ -539,6 +541,12 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("minion.super", "Super minions a wave in a lane whose enemy inhibitor is down", 1, 0, 5),
     EM_P("minion.super_all", "Super minions a wave in every lane when all enemy inhibitors are down", 1, 0, 5),
     EM_P("minion.super_replaces", "A super minion takes the siege minion's place (0 / 1)", 0, 0, 1),
+    // [U-732] talents: what one costs, the level of the first tier and the levels between the tiers, and from which level the other side
+    // of a tier can be learned too (one more each level: Dota's 27-30; 0 = never)
+    EM_P("talent.points", "A talent costs this many skill points (0 = free)", 1, 0, 3),
+    EM_P("talent.level", "The first talent tier opens at this level", 10, 1, 100),
+    EM_P("talent.step", "Levels between two talent tiers", 5, 1, 30),
+    EM_P("talent.late_level", "From this level the other side of a tier can be learned too, one more each level (0 = never)", 27, 0, 200),
 #undef EM_P
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));
@@ -628,7 +636,9 @@ inline constexpr MechInfo kMechs[] = {
     {"charm", "Charm", kSecLeague}, {"shield_breaking", "Shield breaking", kSecLeague}, {"sleep", "Sleep", kSecLeague},
     {"polymorph", "Polymorph", kSecLeague},
     {"denies", "Denies", kSecDota}, {"buyback", "Buyback", kSecDota}, {"courier", "Courier", kSecDota}, {"neutral_items", "Neutral items", kSecDota},
-    {"scepter", "Scepter upgrades", kSecDota}, {"talents", "Talents", kSecDota}, {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
+    {"scepter", "Scepter upgrades", kSecDota},
+    {"talents", "Talents", kSecCore | kSecLeague | kSecDota | kSecSmite | kSecMargonem},  // [U-732] every system may use them (game key talents)
+    {"invisibility", "Invisibility", kSecDota}, {"glyph", "Glyph", kSecDota},
     {"hex", "Hex", kSecDota}, {"break", "Break", kSecDota}, {"debuff_immunity", "Debuff immunity", kSecDota}, {"dispel", "Dispel", kSecDota},
     {"effect_chances", "Chances of skill effects", kSecMargonem},
     {"skill_stealing", "Skill stealing", kSecLeague | kSecDota}, {"random_rolls", "Random damage and effects", kSecDota}, {"multicast", "Multicast", kSecDota},

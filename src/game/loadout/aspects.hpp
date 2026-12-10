@@ -38,11 +38,13 @@ inline constexpr int kAspectPicks = 2, kAspectVariants = 3;
 [[nodiscard]] int aspect_picks();  // [U-695] how many a champion picks here (kAspectPicks; Dota-like / Smite-like: their rule)
 [[nodiscard]] std::uint8_t validated_aspects(int champ, std::uint8_t picks);
 // the skill on `slot` with the picked aspects applied (err: the reason when a line failed)
-// ([final-sim] base: another skill of that key to change, e.g. its evolved one)
-[[nodiscard]] SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err = nullptr, const SkillDef* base = nullptr);
+// ([final-sim] base: another skill of that key to change, e.g. its evolved one; [U-732] more: changes applied after the aspects —
+// the picked talents' skill lines, those of other skills are skipped)
+[[nodiscard]] SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err = nullptr, const SkillDef* base = nullptr,
+                                      std::span<const std::string_view> more = {});
 // the same, kept (the pointer stays valid for good); nullptr = no picked aspect changes that skill ([final-sim] evolved: of the
-// key's evolved skill, ChampionDef evolved)
-[[nodiscard]] const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved = false);
+// key's evolved skill, ChampionDef evolved; [U-732] talents: the picked talents (talent_bits), their changes of this skill too)
+[[nodiscard]] const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved = false, std::uint8_t talents = 0);
 [[nodiscard]] std::uint8_t bot_aspects(int champ);  // a pair that fits the champion's class
 [[nodiscard]] Loadout bot_loadout(int champ);       // [final-sim] runes, keystone and aspects by class (server bots, sim_run)
 [[nodiscard]] Loadout bot_classic_loadout(int champ);  // [U-699] the old ones by class: a classic rune page and 30 masteries (a mode with only these)
@@ -56,6 +58,8 @@ std::string set_aspect_key(AspectDef& a, std::string_view key, std::string_view 
 std::string apply_aspect_line(const std::string& champ, const std::string& id, const std::string& key, const std::string& value);
 std::string check_all_aspects();  // every champion's aspects ("" = fine)
 void aspects_changed();           // the champions changed (version, own champions): the kept skills are made again
+[[nodiscard]] unsigned aspects_gen();  // [U-732] changes with every aspects_changed() (the kept talent trees too)
+[[nodiscard]] std::string_view keep_text(std::string_view s);  // [U-732] a text set at run time, in a stable home (one copy per text)
 
 struct BuiltinAspects {
     std::string_view champ;

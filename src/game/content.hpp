@@ -1136,6 +1136,17 @@ struct AspectDef {
     bool ultimate = false;    // it may change an ultimate (rare: at most one per champion)
 };
 inline constexpr int kAspectOptions = 6;
+// ---- [U-732] TALENTS (game/champions/talents.hpp): four tiers of two, picked during the match. A talent gives a stat bonus (flat or
+// %, [X-287] order) and / or changes ONE skill of mine with skill lines like an aspect's (P W E R T Y: "w.dmg = +20%; w.charges = 2").
+// An empty one (no stat, no change) = the default made from the champion's role, stats and skills.
+struct TalentDef {
+    SkillDef::Learned stat{};    // key Count = no stat bonus
+    std::string_view change{};   // the skill lines, ";" between them ("" = no skill change)
+    std::string_view name{};     // what the HUD shows ("" = made from what it does)
+    [[nodiscard]] constexpr bool empty() const { return stat.key == StatKey::Count && change.empty(); }
+};
+inline constexpr int kTalentTiers = 4;
+using TalentTree = std::array<std::array<TalentDef, 2>, kTalentTiers>;  // [tier][0 left, 1 right]
 // [U-684] what an autoattack looks like in flight (ranged: the projectile) and on landing (melee: the swing's impact); 0 = by the champion's
 // theme (auto_look_of: the champion's key, else its name's entry, else its sub-element)
 enum class AutoLook : std::uint8_t {
@@ -1174,8 +1185,8 @@ struct ChampionDef {
     // points at level 1 and gain per level, hundredths of a point (Dota numbers 1:1, e.g. 2.8 per level = 280)
     std::uint8_t attr = 0;
     std::int32_t str = 0, agi = 0, intel = 0, str_lvl = 0, agi_lvl = 0, int_lvl = 0;
-    // [U-478] own talents (feature Talents) at levels 10 / 15 / 20 / 25, left / right; key Count = the default one
-    std::array<std::array<SkillDef::Learned, 2>, 4> talents{};
+    // [U-478] own talents (feature Talents) at levels 10 / 15 / 20 / 25, left / right; [U-732] an empty one = the default one
+    TalentTree talents{};
     std::uint8_t auto_heat = 0;                         // [U-534] autoattack: 1 … 9 = HeatLevel (0 = the usual fire of its sub-element)
     std::uint8_t auto_look = 0;                         // [U-684] AutoLook of its autoattack's projectile / impact (0 = by its theme)
     std::int32_t model_size = 0;                        // [U-510][U-517] +model and hitbox size together (100 = 1 %)
@@ -1263,18 +1274,6 @@ struct ChampionDef {
     // [U-734] the 2nd and 3rd evolution of Q W E R after evolved (.champ evolved2.q, evolved3.q): [key * 2 + evolution - 2]
     std::array<SkillDef, 8> evolved_more{};
 };
-
-// [U-478] feature Talents: the default choice at levels 10 / 15 / 20 / 25 (left / right), Claude ideas
-inline constexpr std::array<std::array<SkillDef::Learned, 2>, 4> kDefaultTalents = {{
-    {{{StatKey::Attack, 2'000, 0}, {StatKey::ElementalPower, 3'000, 0}}},
-    {{{StatKey::SkillAmp, 800, 0}, {StatKey::Tenacity, 1'500, 0}}},
-    {{{StatKey::Health, 25'000, 0}, {StatKey::MoveSpeed, 2'500, 0}}},
-    {{{StatKey::AttackSpeed, 3'500, 0}, {StatKey::ElementalHaste, 2'500, 0}}},
-}};
-[[nodiscard]] inline const SkillDef::Learned& talent_of(const ChampionDef& c, int tier, int side) {
-    const SkillDef::Learned& t = c.talents[std::size_t(tier)][std::size_t(side)];
-    return t.key != StatKey::Count ? t : kDefaultTalents[std::size_t(tier)][std::size_t(side)];
-}
 
 [[nodiscard]] std::span<const ChampionDef> champions();
 // [U-614] a skill as a number and back (a stolen skill on the wire): Q options, specials, then each champion's own skills; −1 / nullptr = none

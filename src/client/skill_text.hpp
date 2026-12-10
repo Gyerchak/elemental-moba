@@ -49,6 +49,8 @@ std::vector<std::string> loadout_stat_lines(const Loadout& lo);
 std::string aspects_text(int champ, std::uint8_t picks);
 std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillDef& after);
 std::vector<std::string> aspect_tip_lines(const ChampionDef& c, int i, float width);
+// [U-732] a talent in words: its name, its stat ("+20 Attack") and its skill change ("Air Slash: damage 80 → 96"), one line each
+std::vector<std::string> talent_lines(const ChampionDef& c, const TalentDef& t);
 
 // [U-626] every stat has an icon: icons/stats/<name>.png (StatKey names, then the numbers below that are no StatKey).
 // tools/art/stat_icons.py draws them all (it reads both lists), a resource pack can replace any of them.

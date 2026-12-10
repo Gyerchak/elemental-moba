@@ -25,6 +25,7 @@
 #include "game/mechanics/lol_roles.hpp"  // [sec-roles] [U-687]
 #include "game/mechanics/vision.hpp"
 #include "game/match/maps.hpp"  // [U-574] cur_map() in classic_recall()
+#include "game/match/pipeline.hpp"  // [U-732] talents_in_system() in default_features()
 #include "game/mechanics/lol_modes.hpp"  // [U-691] [sec-modes]
 #include "map/default_map.hpp"
 
@@ -381,7 +382,7 @@ struct Unit {
     std::array<std::int64_t, kItemSlots> bought_ms{};  // [U-745] when the item in each bag slot was bought (0: not bought; the Dota-like full sell-back)
     std::int8_t neutral = -1;           // Neutral items: index in kNeutralItems
     bool scepter = false;               // Scepter upgrades: carries a scepter item
-    std::array<std::uint8_t, 4> talents{};  // Talents at 10 / 15 / 20 / 25: 0 none, 1 left, 2 right
+    std::array<std::uint8_t, kTalentTiers> talents{};  // Talents at 10 / 15 / 20 / 25: bit 1 left, bit 2 right ([U-732] 3: both, late)
     std::int64_t transform_until = 0;   // [U-456] a Transform skill is active …
     std::int16_t transform_attack_pct = 0, transform_heal_pct = 0;  // … with these
     std::int64_t lotus_until = 0;
@@ -1163,10 +1164,11 @@ enum class RuleSet : std::uint8_t { AllSystems, LeagueLike, DotaLike, SmiteLike,
 inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "LoL-like", "Dota-like", "Smite-like"};  // [U-591] what is allowed: game_rules
 [[nodiscard]] constexpr bool classic_rules(std::uint8_t) { return true; }  // [U-454] vamp + healing reduction: always on
 // [U-695] the Dota features a match starts with: the map's, and every one where the rule set is the Dota-like one (the lobby owner still
-// switches each of them)
+// switches each of them); [U-732] Talents: where the game key talents lists the rule set's system (by default the Dota-like one)
 [[nodiscard]] inline std::uint16_t default_features(int map, std::uint8_t ruleset) {
     const std::uint16_t own = maps()[std::size_t(std::clamp(map, 0, int(maps().size()) - 1))].features;
-    return std::uint16_t(own | (ruleset == std::uint8_t(RuleSet::DotaLike) ? (1u << kFeatureCount) - 1 : 0u));
+    const unsigned dota = ruleset == std::uint8_t(RuleSet::DotaLike) ? ((1u << kFeatureCount) - 1) & ~unsigned(kFeatTalents) : 0u;
+    return std::uint16_t(own | dota | (talents_in_system(ruleset) ? unsigned(kFeatTalents) : 0u));
 }
 // ([sec-dota] D7: denies are gated once, by the mechanic Denies of the allow lists — the old rule-set check is gone)
 [[nodiscard]] constexpr bool lol_rules(std::uint8_t r) { return r != std::uint8_t(RuleSet::DotaLike) && r != std::uint8_t(RuleSet::SmiteLike); }  // [U-612] the League-only mechanics
@@ -1839,6 +1841,8 @@ public:
     void dota_buyback(Unit& u);
     void dota_glyph(Unit& u);
     void dota_talent(Unit& u, int tier, int side);
+    [[nodiscard]] std::uint8_t talent_picks(const Unit& u) const;  // [U-732] its picked talents (talent_bits) where talents are on, else 0
+    void bot_talents(Unit& u);                                      // [U-732] a bot picks its due talents (before it spends its skill points)
     void dota_neutral_drop(Unit& killer, const Unit& monster);
     // ---- [U-656][U-657] worker items-dota: Dota-like shop, couriers, things on the ground, runes, item passives (dota.cpp)
     std::vector<Pickup> pickups;
@@ -2387,7 +2391,7 @@ public:
     void smite_bomb(Unit& b);                                         // the Rune-Fire Charge bursts (step_deployables)
     void smite_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // (section_stats) imps, moon shards, the moon queen
     bool smite_bot(Unit& u);                                          // (step_bot) pots, dropped buffs, the bomb, camps: true = busy
-    bool dota_bot(Unit& u);  // [U-695] (step_bot) the Dota-like habits: buyback, courier, talents, runes, map objects, stacking (dota_world.cpp)
+    bool dota_bot(Unit& u);  // [U-695] (step_bot) the Dota-like habits: buyback, courier, runes, map objects, stacking (dota_world.cpp)
     // [U-695] how often the sections' systems were used in this match (the sim tool prints them; play never reads them)
     struct SectionUses {
         int runes = 0, buybacks = 0, courier_calls = 0, wards = 0, stacks = 0, map_objects = 0, colossus = 0, idols = 0, glyphs = 0, talents = 0,

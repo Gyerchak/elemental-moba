@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "game/champions/custom.hpp"
+#include "game/champions/talents.hpp"  // [U-732]
 
 namespace em {
 
@@ -27,15 +28,7 @@ std::string trim(std::string_view s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
     return std::string(s);
 }
-// texts set at run time (.champ, versions) need a stable home; one copy per text
-std::string_view keep(std::string_view s) {
-    static std::deque<std::string> texts;
-    static std::mutex mu;
-    const std::scoped_lock lock(mu);
-    for (const std::string& t : texts)
-        if (t == s) return t;
-    return texts.emplace_back(s);
-}
+std::string_view keep(std::string_view s) { return keep_text(s); }
 bool slot_ok(int slot) { return slot == int(Slot::P) || (slot >= int(Slot::W) && slot <= int(Slot::Y)); }
 SkillDef* skill_mut(ChampionDef& c, int slot) { return const_cast<SkillDef*>(champion_skill(c, slot)); }
 
@@ -66,6 +59,16 @@ std::string resolved(const AspectDef& a, const SkillDef& sk, std::string* err) {
     return out;
 }
 }  // namespace
+
+// texts set at run time (.champ, versions, [U-732] made talents) need a stable home; one copy per text
+std::string_view keep_text(std::string_view s) {
+    static std::deque<std::string> texts;
+    static std::mutex mu;
+    const std::scoped_lock lock(mu);
+    for (const std::string& t : texts)
+        if (t == s) return t;
+    return texts.emplace_back(s);
+}
 
 bool aspects_on() { return allows(Mech::Aspects); }
 
@@ -105,21 +108,27 @@ const SkillDef* champion_skill(const ChampionDef& c, int slot) {
     }
 }
 
-SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err, const SkillDef* base) {
+SkillDef aspect_applied(const ChampionDef& c, int slot, std::uint8_t picks, std::string* err, const SkillDef* base, std::span<const std::string_view> more) {
     if (!slot_ok(slot)) return {};
     ChampionDef tmp = c;
     SkillDef& sk = *skill_mut(tmp, slot);
     if (base) sk = *base;  // [final-sim] another skill of the key (its evolved one) takes the same changes
-    for (int i = 0; i < kAspectOptions; ++i) {
-        const AspectDef& a = c.aspects[std::size_t(i)];
-        if (!((picks >> i) & 1) || a.name.empty() || aspect_slot(a) != slot) continue;
+    const auto apply = [&](const AspectDef& a) {  // false: a line failed
         std::string why;
         const std::string text = resolved(a, sk, &why);
         if (why.empty()) why = apply_skill_lines(text, tmp);
-        if (!why.empty()) {
-            if (err) *err = why;
-            return base ? *base : *champion_skill(c, slot);
-        }
+        if (!why.empty() && err) *err = why;
+        return why.empty();
+    };
+    for (int i = 0; i < kAspectOptions; ++i) {
+        const AspectDef& a = c.aspects[std::size_t(i)];
+        if (!((picks >> i) & 1) || a.name.empty() || aspect_slot(a) != slot) continue;
+        if (!apply(a)) return base ? *base : *champion_skill(c, slot);
+    }
+    for (const std::string_view ch : more) {  // [U-732] the picked talents' changes of this skill, after the aspects
+        AspectDef a{};
+        a.change = ch;
+        if (!ch.empty() && aspect_slot(a) == slot && !apply(a)) return base ? *base : *champion_skill(c, slot);
     }
     return sk;
 }
@@ -203,11 +212,19 @@ std::uint8_t aspects_on_slot(const ChampionDef& c, int slot, std::uint8_t picks)
     return out;
 }
 
-const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved) {
+const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolved, std::uint8_t talents) {
     if (champ < 0 || champ >= int(champions().size()) || !slot_ok(slot)) return nullptr;
     const ChampionDef& c = champions()[std::size_t(champ)];
     const std::uint8_t mine = aspects_on_slot(c, slot, picks);
-    if (!mine) return nullptr;
+    std::array<std::string_view, 2 * kTalentTiers> more{};  // [U-732] the picked talents that change this skill
+    std::uint8_t tmine = 0;
+    if (talents) {
+        const TalentTree& tree = talent_tree(champ);
+        for (int b = 0; b < 2 * kTalentTiers; ++b)
+            if (const TalentDef& t = tree[std::size_t(b / 2)][std::size_t(b % 2)]; (talents >> b) & 1 && talent_slot(t) == slot)
+                more[std::size_t(b)] = t.change, tmine = std::uint8_t(tmine | 1u << b);
+    }
+    if (!mine && !tmine) return nullptr;
     // [final-sim] the evolved skill of W E R (ChampionDef evolved) with the same aspects
     const SkillDef* base = nullptr;
     if (evolved) {
@@ -216,12 +233,12 @@ const SkillDef* aspect_skill(int champ, int slot, std::uint8_t picks, bool evolv
     }
     // (a deque never moves what it holds: the pointers stay valid for good; a version change makes new ones)
     static std::deque<SkillDef> store;
-    static std::map<std::tuple<unsigned, int, int, std::uint8_t>, const SkillDef*> made;
+    static std::map<std::tuple<unsigned, int, int, std::uint8_t, std::uint8_t>, const SkillDef*> made;
     static std::mutex mu;
     const std::scoped_lock lock(mu);
-    const auto key = std::tuple{g_gen.load(), champ, slot + (evolved ? 16 : 0), mine};
+    const auto key = std::tuple{g_gen.load(), champ, slot + (evolved ? 16 : 0), mine, tmine};
     if (const auto it = made.find(key); it != made.end()) return it->second;
-    return made[key] = &store.emplace_back(aspect_applied(c, slot, mine, nullptr, base));
+    return made[key] = &store.emplace_back(aspect_applied(c, slot, mine, nullptr, base, more));
 }
 
 std::uint8_t bot_aspects(int champ) {
@@ -371,5 +388,6 @@ std::string check_all_aspects() {
 }
 
 void aspects_changed() { ++g_gen; }
+unsigned aspects_gen() { return g_gen.load(); }
 
 }  // namespace em

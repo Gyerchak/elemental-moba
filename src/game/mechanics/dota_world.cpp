@@ -618,7 +618,7 @@ bool World::in_side_shop(const Unit& u) const {
 }
 
 // ---------------------------------------------------------------- [U-695] the bots' Dota-like habits (bots.cpp step_bot asks every think)
-// dead: buy back into a fight (from 15 min, with gold left over); alive: talents, the courier with the stash, the glyph for a falling
+// dead: buy back into a fight (from 15 min, with gold left over); alive ([U-732] talents: bot_talents at the level-up): the courier with the stash, the glyph for a falling
 // turret; with no enemy champion near: runes, neutral items for its team and the Colossus' drops, an Eye to open, an enemy Watchtower
 // Camp, a lotus when hurt, and a camp to stack at :53 of its minute. true = it acted (step_bot stops there)
 bool World::dota_bot(Unit& u) {
@@ -638,9 +638,6 @@ bool World::dota_bot(Unit& u) {
         command(u.id, {.kind = CmdKind::Buyback});
         return true;
     }
-    if (feature(kFeatTalents))
-        for (int tier = 0; tier < 4; ++tier)
-            if (u.level >= 10 + 5 * tier && !u.talents[std::size_t(tier)]) command(u.id, {.kind = CmdKind::Talent, .slot = std::uint8_t(tier * 2 + int(u.id + tier) % 2)});
     if (u.offer[0] >= 0) command(u.id, {.kind = CmdKind::NeutralPick, .slot = std::uint8_t(u.id % 2 && u.offer[1] >= 0 ? 1 : 0)});  // a neutral item offered
     if (feature(kFeatCourier) && !in_shop(u) && std::ranges::any_of(u.stash, [](std::int16_t i) { return i >= 0; }))
         for (const Courier& c : couriers)

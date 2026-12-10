@@ -179,7 +179,7 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
         if (const SkillDef* s = skill_by_ref(net.cur.me.lent[slot] - 1)) {  // [fin-kits] my evolved one)
             // [final-net2] my evolved skill: with my aspects on it, as the server has it (the HUD showed it without them)
             if (slot >= int(Slot::Q) && slot <= int(Slot::R) && s == &d.evolved[std::size_t(slot - int(Slot::Q))])
-                if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects, true)) return a;
+                if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects, true, talents_on(net) ? talent_bits(std::to_array(net.cur.me.talents)) : 0)) return a;
             return s;
         }
     // [U-296] awakened at the planetary alignment: Q W E R are the new bender's set
@@ -190,7 +190,8 @@ const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
     if (slot >= int(Slot::Q) && slot <= int(Slot::R) && d.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)  // [U-614] in the second form
         for (const net::NetUnit& u : net.cur.units)
             if (u.id == net.my_unit && (u.anim_flags & 1)) return &d.form[std::size_t(slot - int(Slot::Q))];
-    if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects)) return a;  // [U-680] [fin-aspects] changed by my aspects
+    // [U-680] [fin-aspects] changed by my aspects ([U-732] and my talents, as the server has it)
+    if (const SkillDef* a = aspect_skill(e.champ, slot, e.loadout.aspects, false, talents_on(net) ? talent_bits(std::to_array(net.cur.me.talents)) : 0)) return a;
     switch (Slot(slot)) {
         case Slot::P: return &d.p;
         case Slot::Q: return e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr;
@@ -905,6 +906,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
             break;
         case Action::Shop: show_shop_ = !show_shop_; break;
+        case Action::TalentTree: talents_open_ = !talents_open_; break;  // [U-732]
         case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
         case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
         case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;

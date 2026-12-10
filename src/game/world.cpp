@@ -21,6 +21,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 
 namespace em {
 
@@ -894,13 +895,12 @@ void World::recompute_stats(Unit& u) {
                 if (l.pct) pcts[std::size_t(l.key)] += v;
                 else add_stat(s, l.key, v);
             }
-    if (feature(kFeatTalents))  // [U-478] ([U-624] the flat ones used to come after every %)
-        for (int t = 0; t < 4; ++t)
-            if (u.talents[std::size_t(t)])
-                if (const SkillDef::Learned& l = talent_of(d, t, u.talents[std::size_t(t)] - 1); l.key != StatKey::Count) {
-                    if (l.pct) pcts[std::size_t(l.key)] += l.base;
-                    else add_stat(s, l.key, l.base);
-                }
+    if (const std::uint8_t tb = talent_picks(u))  // [U-478] ([U-624] the flat ones used to come after every %; [U-732] the tree of talents.hpp)
+        for (int b = 0; b < 2 * kTalentTiers; ++b)
+            if (const SkillDef::Learned& l = talent_tree(u.champ)[std::size_t(b / 2)][std::size_t(b % 2)].stat; (tb >> b) & 1 && l.key != StatKey::Count) {
+                if (l.pct) pcts[std::size_t(l.key)] += l.base;
+                else add_stat(s, l.key, l.base);
+            }
     apply_loadout(s, pcts, u.loadout);                             // [U-177] runes + specialisation
     dota_attributes(s, u, d);                                      // [U-476] Strength / Agility / Intelligence
     lol_modified_power(s, d);                                      // [U-482] skill power (non-mages) / magic power (mages)

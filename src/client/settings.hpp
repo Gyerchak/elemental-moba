@@ -86,6 +86,7 @@ enum class Action : std::uint8_t {
     CourierDeliver, CourierHome, CourierBurst,  // [U-657] Dota-like courier: M bring the stash, ; go home, ' burst of speed
     EmoteWheel,        // [U-414][U-333] held + right click (drag): the emote wheel (Left Ctrl)
     WaypointQueue,     // [U-333] held + right click: one more point of the planned way (Left Shift)
+    TalentTree,        // [U-732] F: the talent tree opens (pick a talent), again = closes
     Count
 };
 inline constexpr int kActions = int(Action::Count);

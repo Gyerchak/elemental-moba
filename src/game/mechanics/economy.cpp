@@ -25,6 +25,7 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
         u.level = lvl;
         recompute_stats(u);
         smite_evolve(u);  // [U-657]
+        bot_talents(u);   // [U-732] a bot's due talent first (it costs a skill point)
         if (u.bot)  // bots spend points at once, spread over the kit
             for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
                 for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})  // the ultimate first [U-291]
