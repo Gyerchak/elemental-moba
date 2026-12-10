@@ -1361,8 +1361,23 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
 }
 
+// [U-371] [U-755] The numbers of every champion at this moment, for the post-game graphs. (The first sampler was lost in a rewrite of the
+// test hooks in step(), so every match since 2026-11-18 had empty graphs.) A moment is sampled once: the end of the match adds one
+// only when the last 15 s mark was not that moment.
+void World::sample_timeline() {
+    constexpr std::size_t kMaxPoints = 12'000;  // (what the client reads)
+    if (!timeline.empty() && timeline.back().ms == now_ms) return;
+    const std::size_t champs = std::size_t(std::ranges::count_if(units, [](const Unit& u) { return u.kind == UnitKind::Champion; }));
+    if (timeline.size() + champs > kMaxPoints) return;
+    for (const Unit& u : units)
+        if (u.kind == UnitKind::Champion)
+            timeline.push_back({u.id, std::int32_t(now_ms), std::int32_t(u.stat_gold), std::int32_t(u.xp), std::int32_t(u.stat_dmg_champs), std::int32_t(u.stat_dmg_taken),
+                                std::int32_t(u.stat_healing), std::int32_t(u.cs), std::int32_t(u.stat_dmg_minions), std::int32_t(u.stat_dmg_monsters)});
+}
+
 void World::step() {
     if (over) return;
+    if (now_ms >= timeline_next_ms_) sample_timeline(), timeline_next_ms_ = now_ms / 15'000 * 15'000 + 15'000;  // [U-371] [U-755]
     elev_ = cur_elevation();  // [U-696] (asked once a tick: the hits ask for it per unit)
     // [U-310][U-396] test hooks (screenshots without a person): EM_KILL_TURRET=<ms> kills the first Fire turret at that time; EM_TEST_CUES=<n> ([cmp-lol] 17: wards and a shimmer)
     // keeps one body-only look on the first human champion (moved to the middle of the map at 4 s) from 4 s on: 0 water ride, 1 haste, 2 root, 3 blink (jumps back and forth every

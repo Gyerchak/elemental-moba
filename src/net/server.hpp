@@ -247,6 +247,7 @@ private:
     std::string match_stem_;                 // [U-587] <date>_<map> of this match: its replay (.emr) and its history record (.emh)
     [[nodiscard]] const std::string& match_stem();
     void save_history(const std::vector<FinalRow>& rows);
+    void put_timeline(Writer& w) const;  // [U-755] the graphs' points (the Timeline message and the history file)
     void send_match_files();
     bool load_replay(std::string* error);
     void start_replay_match();
@@ -365,6 +366,7 @@ private:
     std::size_t feed_sent_ = 0;
     DraftPhase phase_ = DraftPhase::Picking;
     std::int64_t over_ms_ = -1;  // match time when it ended
+    std::vector<Writer> end_msgs_;  // [U-755] GameOver, Timeline, FinalStats: whoever reconnects or watches while the result is shown gets them too
     std::int64_t skip_to_ms_ = 0;               // [cmp-lol] test hook EM_SKIP_MIN: played at once up to then (by the bots), in pieces …
     std::vector<std::uint32_t> skip_humans_;    // … the players' champions, given back to them then
     std::int64_t over_ticks_ = 0;

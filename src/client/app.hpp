@@ -48,6 +48,9 @@ struct AppOptions {
     bool shot_select = false;  // autotest: screenshot of champion select (loadout open) instead of the match, then quit
 };
 
+// [U-755] minutes:seconds of a time in seconds (the loading clock, the graphs' time axis)
+[[nodiscard]] std::string mm_ss(double seconds);
+
 class App {
 public:
     explicit App(AppOptions o);
@@ -174,6 +177,7 @@ private:
     };
     void loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv);  // one player's card
     void postgame();
+    void post_graphs(float x, float y, float w, float h);  // [U-371] [U-755] screens/postgame_graphs.cpp: the picker, the chart or bars, the legend
     // ---- screens/collection.cpp
     void items_screen();
     void setups_screen();

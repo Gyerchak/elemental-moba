@@ -161,13 +161,19 @@ void GameView::reset() {
     show_recap_ = show_events_ = false;
 }
 
-Rgba GameView::team_colour(int team) const {
+Rgba team_colour_for(int team, bool colourblind) {
     if (team == 2) return hex(0x9a5ad0);
     // [U-695] the teams after the second (Team3 … Team8: a mode with more teams): gold, sky, rose, teal, white, orange
     static constexpr std::uint32_t kMore[] = {0xe0c040, 0x40b0f0, 0xe060a0, 0x30c0b0, 0xe8e8e8, 0xf08030};
     if (team > 2) return hex(kMore[std::size_t(std::min(team, 8) - 3)]);
-    if (set_.colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
+    if (colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
     return team == 0 ? hex(0xd8402a) : hex(0x4f9a35);
+}
+
+Rgba GameView::team_colour(int team) const { return team_colour_for(team, set_.colourblind); }
+
+std::string team_display_name(int team) {
+    return team == 0 ? tr("Fire Nation") : team == 1 ? tr("Earth Nation") : trf("Team {}", team);
 }
 
 const SkillDef* GameView::skill_of(const NetClient& net, int slot) const {
@@ -2284,6 +2290,25 @@ CursorLook GameView::cursor_look(const NetClient& net) const {
     return CursorLook::Normal;
 }
 
+// [U-510] [U-755] the letters of a champion's own cast sound for an effect, the most special first: sounds/champions/<id>/cast_<letter>.wav,
+// the files the champion maker's Save writes: skills p w e r t y q f g (vslot 0 … 8); a part (10 … 13) L M N O, else the skill that sets it
+// off (part_key); an evolution (14 … 25) H I J K, S T U V (the 2nd) or W X Y Z (the 3rd), else the key it evolved (q w e r)
+static std::string own_sound_letters(const ChampionDef& cd, int vslot) {
+    static constexpr std::string_view kSkill = "pwertyqfg", kBySlot = "pqwertyfg";  // (by vslot, by Slot)
+    if (vslot < 9) return std::string(1, kSkill[std::size_t(vslot)]);
+    if (vslot >= 10 && vslot < 10 + int(cd.parts.size())) {
+        std::string s(1, "LMNO"[vslot - 10]);
+        if (const int key = cd.parts[std::size_t(vslot - 10)].part_key; key >= 1 && key <= int(kBySlot.size())) s += kBySlot[std::size_t(key - 1)];
+        return s;
+    }
+    if (vslot >= 14 && vslot < 14 + 4 + int(cd.evolved_more.size())) {
+        const int i = vslot - 14, more = i - 4, key = i < 4 ? i : more / 2;  // (evolved_more: key * 2 + the 2nd or 3rd)
+        const char own = i < 4 ? "HIJK"[i] : (more % 2 ? "WXYZ" : "STUV")[key];
+        return std::string{own, "qwer"[key]};
+    }
+    return {};
+}
+
 void GameView::play_sounds(NetClient& net) {
     me_id_ = net.my_unit;
     const DrawUnit* me = nullptr;
@@ -2304,13 +2329,19 @@ void GameView::play_sounds(NetClient& net) {
         const std::string el = SubElement(f.sub) == SubElement::Lightning ? std::string("Lightning")
                                                                            : std::string(element_name(base_element(SubElement(f.sub))));
         const std::string name = std::string("fx/") + kShape[std::min<int>(f.kind, int(std::size(kShape)) - 1)] + "_" + el;
-        // [U-510] a champion's own sound for this skill: sounds/champions/<id>/cast_<p|w|e|r|t|y>.wav
+        // [U-510] a champion's own sound for this skill: sounds/champions/<id>/cast_<p|w|e|r|t|y>.wav; [U-755] a part's or an evolution's own
+        // first, else its skill's (own_sound_letters)
         const Sound* own = nullptr;
         std::string own_name;
-        if (set_.fx_own_pictures && f.vchamp >= 0 && f.vslot < 9) {
-            own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + std::string(1, "pwertyqfg"[std::min<int>(f.vslot, 8)]);
-            own = res_.sound(own_name);
-        }
+        if (set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
+            for (const char letter : own_sound_letters(champions()[std::size_t(f.vchamp)], f.vslot)) {
+                own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + letter;
+                if ((own = res_.sound(own_name))) break;
+            }
+        static const bool log = std::getenv("EM_SOUND_LOG") != nullptr;  // [U-755] (a test: what each new skill effect plays, on stderr)
+        if (log && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
+            std::fprintf(stderr, "EM_SOUND_LOG: fx %u of %s, skill slot %u -> %s\n", unsigned(f.id), std::string(champions()[std::size_t(f.vchamp)].name).c_str(), unsigned(f.vslot),
+                         own ? own_name.c_str() : res_.sound(name) ? name.c_str() : "(the element's sound)");
         if (own) at(own_name, float(f.x), float(f.y), float(kHearLoud));
         else if (res_.sound(name)) at(name, float(f.x), float(f.y), float(kHearLoud));
         else if (k != FxKind::Steam && k != FxKind::Dropped) at(k == FxKind::TowerShot ? "mobs/turret_attack" : k == FxKind::Auto ? "auto_ranged" : "cast_" + el, float(f.x), float(f.y), float(kHearLoud));

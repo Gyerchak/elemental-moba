@@ -31,6 +31,9 @@
 
 namespace em {
 
+// [U-755] a team's colour and name without a match view (the post-game screen of a history record has none); GameView::team_colour is the first
+[[nodiscard]] gfx::Rgba team_colour_for(int team, bool colourblind);
+[[nodiscard]] std::string team_display_name(int team);  // "Fire Nation", "Earth Nation", "Team 3" … (the Team value, as FinalRow / the roster hold it)
 
 class GameView {
 public:
