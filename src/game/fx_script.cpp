@@ -126,6 +126,16 @@ Shape script_pieces(const FxScript& s) {
     return script_shape(still, 0);
 }
 
+const SkillDef::CastStage* cast_stage_of(const SkillDef& d, std::size_t stage) {
+    return d.casts > 1 && stage < d.stages.size() && d.stages[stage].kind != SkillKind::None ? &d.stages[stage] : nullptr;
+}
+
+void stage_sized(const SkillDef& d, const SkillDef::CastStage& st, std::int64_t& range, std::int64_t& width, std::int64_t& radius) {
+    if (st.range) range = st.range * range / std::max(1, d.range);
+    if (st.width) width = d.width ? st.width * width / d.width : st.width;
+    if (st.radius) radius = d.radius ? st.radius * radius / d.radius : st.radius;
+}
+
 Circle script_bounds(const FxScript& s) {
     const Shape p = script_pieces(s);
     if (p.n == 0) return {s.x, s.y, s.radius};

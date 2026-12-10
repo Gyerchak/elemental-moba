@@ -311,6 +311,11 @@ FxScript World::script_of(const Effect& e) const {
     return s;
 }
 
+void World::cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const {
+    if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) stage_sized(d, *st, r.range, r.width, r.radius);  // (keeps the scaling of items / sky)
+    if (u.boost_size) r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
+}
+
 // ---------------------------------------------------------------- [U-461] sweet spots
 bool from_caster(FxKind kind, Geo geo) {
     return geo == Geo::Line || geo == Geo::Cone || geo == Geo::Arc || ((geo == Geo::Auto || geo == Geo::Triangle) && kind == FxKind::Cone);

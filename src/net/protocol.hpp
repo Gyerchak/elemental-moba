@@ -413,6 +413,10 @@ struct NetUnit {
     // index (as `body`) and size % (as `size_pct`)
     std::uint8_t move_body, pad_move;
     std::uint16_t move_pct;
+    // [U-726] the cast being cast now (0: none): the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
+    // clients draw is the hitbox it becomes, with every rank, item, aspect, stat and empowered-cast change
+    std::int16_t cast_range, cast_width, cast_radius;
+    std::uint16_t cast_ms;
 };
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
 // (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the

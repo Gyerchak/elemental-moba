@@ -92,6 +92,12 @@ struct FxScript {
 // a point is in the plain shape (grown by margin)
 [[nodiscard]] bool script_inside(const FxScript& s, std::int32_t x, std::int32_t y, std::int32_t margin);
 
+// [U-726] a multicast's cast (0 = the first): its own shape when it has one (null: the skill's)
+[[nodiscard]] const SkillDef::CastStage* cast_stage_of(const SkillDef& d, std::size_t stage);
+// [U-726] that cast's own range / width / radius from the resolved ones, keeping their scaling (items, ranks, stats): one rule for the
+// sim's cast, the wind-up the clients see and my aim preview
+void stage_sized(const SkillDef& d, const SkillDef::CastStage& st, std::int64_t& range, std::int64_t& width, std::int64_t& radius);
+
 // [U-726] named scripts: ready-made keys for the hitbox (.champ `script = <name>`) or the look (`look.script = <name>`); the champion
 // maker's quick buttons write the same
 struct NamedScript {

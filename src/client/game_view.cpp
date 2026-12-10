@@ -1557,12 +1557,12 @@ void GameView::draw_indicator(NetClient& net) {
     float width = float(me.s_width[pending_]), radius = float(me.s_radius[pending_]);
     // [U-461][U-462] a multicast: preview the NEXT cast (its own kind / size / shape / sweet spot), sized like the server does
     SkillDef staged = *d;
-    if (const int stg = me.recast[pending_]; d->casts > 1 && stg < int(d->stages.size()) && d->stages[std::size_t(stg)].kind != SkillKind::None) {
-        const SkillDef::CastStage& st = d->stages[std::size_t(stg)];
+    if (const SkillDef::CastStage* stp = cast_stage_of(*d, std::size_t(me.recast[pending_]))) {
+        const SkillDef::CastStage& st = *stp;
         staged.kind = st.kind;
-        if (st.range) range = float(st.range) * range / float(std::max(1, d->range));
-        if (st.width) width = d->width ? float(st.width) * width / float(d->width) : float(st.width);
-        if (st.radius) radius = d->radius ? float(st.radius) * radius / float(d->radius) : float(st.radius);
+        std::int64_t r = me.s_range[pending_], w = me.s_width[pending_], rd = me.s_radius[pending_];
+        stage_sized(*d, st, r, w, rd);  // [U-726] the sim's rule (World::cast_sized)
+        range = float(r), width = float(w), radius = float(rd);
         if (st.sweet_pct >= 0) staged.sweet_pct = st.sweet_pct;
         if (st.geo != Geo::Auto) staged.geo = st.geo;
         if (st.inner >= 0) staged.inner = st.inner;

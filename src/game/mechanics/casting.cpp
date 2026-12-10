@@ -356,18 +356,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.puppet && d.casts > 1 && u.cast_stage > 0) return puppets_cast(u, tx, ty);  // [avl-b2] [U-719] E3 the recast: my puppets cast
     // [U-456] a multicast whose casts differ: this cast's own shape / size / damage
     SkillKind kind = d.kind;
-    if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
-        const SkillDef::CastStage& st = d.stages[u.cast_stage];
-        kind = st.kind;
-        if (st.range) r.range = st.range * r.range / std::max(1, d.range);    // (keeps the scaling of items / sky)
-        if (st.width) r.width = d.width ? st.width * r.width / d.width : st.width;
-        if (st.radius) r.radius = d.radius ? st.radius * r.radius / d.radius : st.radius;
-        r.damage = r.damage * st.dmg_pct / 100;
-    }
-    if (u.boost_pct || u.boost_size) {  // [U-614] an empowered cast (skill_boost): stronger and bigger
-        r.damage = r.damage * (100 + u.boost_pct) / 100;
-        r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
-    }
+    if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) kind = st->kind, r.damage = r.damage * st->dmg_pct / 100;
+    if (u.boost_pct || u.boost_size) r.damage = r.damage * (100 + u.boost_pct) / 100;  // [U-614] an empowered cast (skill_boost): stronger and bigger
+    cast_sized(u, d, r);  // [U-726] its size: the numbers its wind-up shows
     std::int64_t charged = 1'000;  // [U-614] a charge-up skill: how full (0 … 1 000) — range and damage grow with it
     if (d.charge_up_ms > 0 && u.charge_from_ms > 0) {
         charged = std::clamp<std::int64_t>((now_ms - u.charge_from_ms) * 1'000 / d.charge_up_ms, 0, 1'000);

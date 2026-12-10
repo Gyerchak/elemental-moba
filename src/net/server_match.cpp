@@ -433,6 +433,12 @@ void Server::send_snapshot(Player& p) {
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = std::uint8_t(std::min<int>(mc.casts_used, 127));
         if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot] && u.skill[u.cast.slot]->casts > 1)  // [U-763] any key's skill (a Q
             n.cast_stage |= kCastMulti;                                                                                // option, a form's …)
+        if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot]) {  // [U-726] the size and time of the cast being cast
+            ResolvedAbility r = W.resolved(u, Slot(u.cast.slot));
+            W.cast_sized(u, *u.skill[u.cast.slot], r);
+            n.cast_range = std::int16_t(std::clamp<std::int64_t>(r.range, 0, 32'000)), n.cast_width = std::int16_t(std::clamp<std::int64_t>(r.width, 0, 32'000));
+            n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(r.cast_time_ms, 0, 60'000));
+        }
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
@@ -461,6 +467,7 @@ void Server::send_snapshot(Player& p) {
                 n.vis = ghost == 1 ? kVisShimmer : kVisObscured;
                 n.hp = n.hp_max = n.res = n.res_max = 0, n.level = 0, n.status = 0, n.status_hi = n.status_top = 0, n.shield = 0;
                 n.atk = n.def = n.edef = n.range = 0, n.cc_kind = 255, n.cc_left_cs = 0, n.casting = 0, n.emote = 255, n.target = 0;
+                n.cast_range = n.cast_width = n.cast_radius = 0, n.cast_ms = 0;  // [U-726]
             }
         }
         us.push_back(n);
