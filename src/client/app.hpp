@@ -102,6 +102,7 @@ private:
     int lobby_tab_ = 0;            // 0 champion select, 1 game loadout
     bool lobby_tab_auto_ = true;   // a new lobby: the owner starts on the game loadout
     std::string loadout_name_;     // the name to save the current one as
+    std::string loadout_desc_;     // [U-718] and the description the list shows under the mouse
     float lobby_setup_scroll_ = 0;
     bool show_sources_ = false;    // the list shows where each file comes from (instead of the active values)
     // [U-717] its layout: on a small page its parts as tabs (0 the ready combinations, 1 the steps, 2 the active values, 3 the files);
