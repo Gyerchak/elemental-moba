@@ -3,8 +3,10 @@
 // millisecond (acks + packets are not delayed by the frame rate); the game thread reads the decoded
 // state in poll(). Pure data — rendering lives in game_view / hud.
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -236,6 +238,12 @@ public:
     double accept_at = 0;
     bool pick_timeout_ends = true;                       // [U-623] the server ends the champion select when the pick time is over
     void use_map(int index);
+    void build_grid(const char* where);  // grid = the map's start grid, now (lobby: the map the server names; EM_TIME_GRID=1 times it)
+    // [leftovers] the match's start grid is built on a worker behind the loading screen (it took 85-210 ms in the frame the MatchStart
+    // came in): grid / seen are this match's once grid_ready() says so (the loading screen asks every frame; the first paint waits for it);
+    // terrain changes that come meanwhile wait in cells_wait_
+    bool grid_ready();
+    void start_match_grid();
     // [U-414] other players' own emotes: unit → 4 × (PNG, WAV)
     std::unordered_map<std::uint32_t, std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4>> own_emotes;
     void send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>& png, const std::vector<std::uint8_t>& wav);
@@ -298,6 +306,10 @@ private:
         std::vector<std::uint8_t> data;
         int event = 0;  // 0 data, 1 connected, 2 disconnected
     };
+    std::future<Grid> grid_job_;           // [leftovers] the worker building this match's grid (valid until grid_ready() took it)
+    std::vector<CellChange> cells_wait_;   // … the terrain changes that came before it was done
+    std::chrono::steady_clock::time_point grid_started_{};
+    void apply_cell(const CellChange& c);  // one terrain change: grid, and seen where my team sees it ([U-288] [U-436])
     std::mutex mu_;
     std::deque<Packet> inbox_;
     std::deque<std::pair<std::vector<std::uint8_t>, bool>> outbox_;

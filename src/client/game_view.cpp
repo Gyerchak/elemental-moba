@@ -992,6 +992,7 @@ Shape GameView::fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std:
 // paint of the map. A model asked for later comes the same way (never a long frame: its far model or the placeholder meanwhile).
 float GameView::preload(NetClient& net, double now_s) {
     constexpr double kModelMs = 6.0, kSoundMs = 2.0;  // a frame's share, so the loading screen stays smooth
+    const bool grid_ok = net.grid_ready();  // [leftovers] the map's grid is built on a worker (net_client.cpp): the first paint below waits for it
     if (!preload_started_ && !net.roster.empty()) {
         preload_started_ = true;
         load_from_ = now_s;
@@ -1020,7 +1021,7 @@ float GameView::preload(NetClient& net, double now_s) {
     const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : kModelMs) : 0;
     if (!preload_started_ || first_paint_) return first_paint_ ? 1.f : 0.f;
     const int sounds_left = res_.preload_sounds_step(kSoundMs);
-    if (left == 0 && sounds_left == 0 && net.have_snapshot) {  // [U-505] the first full paint of the map also happens behind it
+    if (left == 0 && sounds_left == 0 && net.have_snapshot && grid_ok) {  // [U-505] the first full paint of the map also happens behind it
         first_paint_ = true;
         SDL_Log("match loaded in %.2f s: %.0f MiB of 3D models on the GPU, %d sounds", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0, sounds_total_);  // [U-639][U-669]
         rebuild_textures(net, net.cur.now_ms, true);
