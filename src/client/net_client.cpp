@@ -274,6 +274,14 @@ void NetClient::send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>
     send_raw(w, true);
 }
 
+void NetClient::cycle_vision() {
+    const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);
+    spec_team = (spec_team + 1) % teams;
+    my_team = std::uint8_t(team_of_index(spec_team));
+    send_spectate();
+    grid_dirty = true;
+}
+
 void NetClient::send_spectate() {  // [X-20]
     Writer w;
     w.put(Msg::Spectate);
@@ -629,7 +637,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (!Grid::in_bounds(c.x, c.y)) continue;
                 grid.at(c.x, c.y) = Cell(c.raw);
                 // [U-288] changes by time: every map, seen or not; [U-436] my team's own bending: mine at once
-                if ((c.pub & 1) || (my_team <= 1 && (c.pub & (2 << my_team)))) seen.at(c.x, c.y) = Cell(c.raw);
+                const int mine = team_index(Team(my_team));  // (my team's index; a spectator's is the team it watches)
+                if ((c.pub & 1) || (mine >= 0 && mine <= 1 && (c.pub & (2 << mine))) || (mine >= 2 && (c.more & (1 << (mine - 2))))) seen.at(c.x, c.y) = Cell(c.raw);
             }
             grid_dirty = true;
             break;

@@ -108,8 +108,9 @@ void World::set_cell(int cx, int cy, Cell c) {
         for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
             if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
                 vc.valid = false;
+    const int by = team_index(cell_team_);  // (−1: nobody's; 0 / 1: the Fire / Earth bits of pub; 2 …: the bits of `more`)
     cell_changes.push_back({std::int16_t(cx), std::int16_t(cy), c.raw(),
-                            std::uint8_t((cell_public_ ? 1 : 0) | (cell_team_ != Team::Neutral ? 2 << (int(cell_team_) & 1) : 0))});
+                            std::uint8_t((cell_public_ ? 1 : 0) | (by >= 0 && by <= 1 ? 2 << by : 0)), std::uint8_t(by >= 2 ? 1 << (by - 2) : 0)});
     if (c.wall() == Wall::None) walls.erase(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));  // [U-288]
 }
 

@@ -990,9 +990,11 @@ struct WaveOut {
 struct CellChange {
     std::int16_t x = 0, y = 0;
     std::uint32_t raw = 0;
-    std::uint8_t pub = 0, pad[3]{};  // [U-288] bit 1 = a change by time: every map shows it at once; [U-436] bit 2 / 4 = only
-                                     // the Fire / Earth team's map (its own bending: the creator's team sees it without vision)
+    std::uint8_t pub = 0, more = 0, pad[2]{};  // [U-288] pub bit 1 = a change by time: every map shows it at once; [U-436] bit 2 / 4 = only
+                                               // the Fire / Earth team's map (its own bending: the creator's team sees it without vision);
+                                               // `more` (was a pad byte, same size): bit i = the team with index i + 2 (teams 3 … 8)
 };
+static_assert(sizeof(CellChange) == 12, "CellChange goes over the wire as it is: `more` took a pad byte");
 struct Tether {  // [U-456] a chain from a skill hit: still in the area at `until` → pulled to the anchor
     std::uint32_t src = 0, dst = 0;
     std::int32_t ax = 0, ay = 0, radius = 0, pull = 0;

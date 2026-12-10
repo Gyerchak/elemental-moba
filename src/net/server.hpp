@@ -266,7 +266,8 @@ private:
     void on_status_query(Player& p, Reader& q);  // ([U-182] q: the friends asked about)
     void send_lobby();
     // [U-691] [sec-modes] champion select of the mode (pick.mode): random champions with a team bench and redraws
-    std::array<std::vector<ChampId>, 2> bench_;  // ([roster16] was int8)
+    std::array<std::vector<ChampId>, kMaxTeams> bench_;  // one per team (the slot's team index; [roster16] was int8)
+    [[nodiscard]] bool on_any_bench(ChampId c) const;    // some team's bench holds it
     void deal_bench();
     [[nodiscard]] int pick_mode() const;
     // [U-103] joining after the checks (and the login on a registration server); a refusal says why and closes the connection

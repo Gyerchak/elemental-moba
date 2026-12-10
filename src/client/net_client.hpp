@@ -191,8 +191,9 @@ public:
     int version_expected = 0;
     std::vector<std::pair<std::string, std::string>> version_got;
     bool spectator = false;                  // [X-20] the next join only watches
-    int spec_team = 0, replay_speed = 100;   // whose vision, replay speed % (0 = pause)
+    int spec_team = 0, replay_speed = 100;   // whose vision (a team INDEX 0 … teams − 1; my_team holds it as the Team value), replay speed % (0 = pause)
     void send_spectate();
+    void cycle_vision();                     // a watcher: the next team's vision (every team of the match, not only Fire / Earth)
     // [U-553] the voice server of this match (0 = none)
     std::uint16_t voice_port = 0;
     std::uint32_t voice_token = 0;

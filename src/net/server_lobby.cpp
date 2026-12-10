@@ -601,11 +601,11 @@ void Server::on_pick(Player& p, Reader& r) {
     bool free = champ >= 0 && champ < int(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);  // ([roster16] int8(size) went negative past 127)
     const int pm = pick_mode();  // [U-691] [sec-modes] 2: random + bench (only my champion, one of my team's bench, −2 = a redraw); 3, 4: votes
     if (pm == 2 && champ != p.slot.champ) {
-        auto& bench = bench_[std::size_t(std::clamp<int>(p.slot.team, 0, 1))];
+        auto& bench = bench_[std::size_t(std::clamp<int>(p.slot.team, 0, kMaxTeams - 1))];
         if (champ == -2 && p.redraws > 0 && p.slot.champ >= 0) {  // a redraw: a champion nobody has; mine goes to the bench
             std::vector<int> pool;
             for (int c = 0; c < int(champions().size()); ++c)
-                if (!champion_banned(c) && std::ranges::find(bench_[0], c) == bench_[0].end() && std::ranges::find(bench_[1], c) == bench_[1].end() &&
+                if (!champion_banned(c) && !on_any_bench(ChampId(c)) &&
                     std::ranges::none_of(players_, [&](const Player& o) { return o.connected && o.joined && o.slot.champ == c; }))
                     pool.push_back(c);
             if (!pool.empty()) {
@@ -979,7 +979,7 @@ void Server::send_lobby() {
         }
         // [U-691] [sec-modes] (at the end) the mode preset, the switched blocks, my team's bench, each slot's redraws
         w.put<std::uint8_t>(cfg_.preset), w.put<std::uint64_t>(cfg_.blocks);
-        const auto& bench = bench_[std::size_t(std::clamp(viewer_team, 0, 1))];
+        const auto& bench = bench_[std::size_t(std::clamp(viewer_team, 0, kMaxTeams - 1))];
         w.put<std::uint8_t>(std::uint8_t(viewer_team >= 0 ? std::min<std::size_t>(bench.size(), 30) : 0));
         if (viewer_team >= 0)
             for (std::size_t i = 0; i < bench.size() && i < 30; ++i) w.put<ChampId>(bench[i]);  // [roster16] (int16)
@@ -1014,16 +1014,20 @@ void Server::send_lobby() {
 int Server::pick_mode() const { return mode_on(MB::Pick) ? mode_rules()[MK::PickMode] : 0; }
 
 // random + bench: everyone who plays holds a random champion; each team's bench gets (offers − 1) more per player (sometimes one more)
+bool Server::on_any_bench(ChampId c) const {
+    return std::ranges::any_of(bench_, [&](const std::vector<ChampId>& b) { return std::ranges::find(b, c) != b.end(); });
+}
+
 void Server::deal_bench() {
     if (pick_mode() != 2) {
-        bench_[0].clear(), bench_[1].clear();
+        for (auto& b : bench_) b.clear();
         return;
     }
     static std::mt19937 rng{std::random_device{}()};
     const ModeRules& m = mode_rules();
     std::vector<int> pool;
     for (int c = 0; c < int(champions().size()); ++c)
-        if (!champion_banned(c) && std::ranges::find(bench_[0], c) == bench_[0].end() && std::ranges::find(bench_[1], c) == bench_[1].end() &&
+        if (!champion_banned(c) && !on_any_bench(ChampId(c)) &&
             std::ranges::none_of(players_, [&](const Player& o) { return o.connected && o.joined && o.slot.champ == c; }))
             pool.push_back(c);
     std::shuffle(pool.begin(), pool.end(), rng);
@@ -1033,10 +1037,10 @@ void Server::deal_bench() {
         pool.pop_back();
         return ChampId(c);  // ([roster16] was int8)
     };
-    int players[2] = {};
+    int players[kMaxTeams] = {};
     for (Player& p : players_) {
         if (!p.connected || !p.joined || !p.slot.plays || p.spectator) continue;
-        const int t = std::clamp<int>(p.slot.team, 0, 1);
+        const int t = std::clamp<int>(p.slot.team, 0, kMaxTeams - 1);
         ++players[t];
         if (p.slot.champ < 0) {
             p.slot.champ = take();
@@ -1045,7 +1049,7 @@ void Server::deal_bench() {
                 if (const ChampId c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);  // (a "blessing": one more)
         }
     }
-    for (int t = 0; t < 2; ++t)
+    for (int t = 0; t < kMaxTeams; ++t)
         while (int(bench_[std::size_t(t)].size()) < players[t] * (m[MK::PickOffers] - 1))
             if (const ChampId c = take(); c >= 0) bench_[std::size_t(t)].push_back(c);
             else break;

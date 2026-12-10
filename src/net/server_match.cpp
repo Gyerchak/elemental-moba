@@ -55,7 +55,7 @@ void Server::start_match() {
     match_stem_.clear();  // [U-587]
     world_->profile = true;  // [U-469] the watchdog below names the slow part
     // [U-276] skill-based matchmaking: humans are split into two teams of equal strength (snake draft by MMR)
-    if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice) {
+    if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice && mode_team_count() == 2) {  // (the rating is a two-team thing: ranking.cpp)
         std::vector<std::pair<int, Player*>> hs;
         for (Player& p : players_)
             if (p.connected && p.joined && p.slot.plays && !p.spectator) {  // (only who plays: a watcher took a place in the snake)
@@ -1264,7 +1264,7 @@ void Server::finish_match() {
         end_msgs_.push_back(w);  // [U-755]
         // [U-276] ranking: every human player's MMR + LP (bots count as 1200; practice / unranked: nothing)
         std::vector<Ratings::Result> rated;
-        const bool ranked = cfg_.ranked && !cfg_.practice && (world_->winner == Team::FireNation || world_->winner == Team::EarthNation);
+        const bool ranked = cfg_.ranked && !cfg_.practice && world_->modes.teams == 2 && (world_->winner == Team::FireNation || world_->winner == Team::EarthNation);
         if (ranked) {
             for (const Unit& u : world_->units) {
                 if (u.kind != UnitKind::Champion) continue;
