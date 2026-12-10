@@ -906,6 +906,11 @@ void World::attack_on_the_move(Unit& u) {
     fire_auto(u, *best);
 }
 
+// "Fire" / "Earth" / "Team 3" … (+ the suffix for the two nations) for a feed line
+static std::string side_name(Team t, std::string_view nation) {
+    return t == Team::FireNation ? "Fire" + std::string(nation) : t == Team::EarthNation ? "Earth" + std::string(nation) : std::format("Team {}", team_slot(t) + 1);
+}
+
 void World::announce(AnnounceKind kind, std::uint32_t a, std::uint32_t b, Team t) {
     Announce an{kind, a, b, t, now_ms};
     if (const Unit* src = a ? find(a) : nullptr) {  // [U-363]
@@ -924,7 +929,11 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     // [U-695] who saw a monster die (asked while it is alive): a Smite-like camp's timer is shown only to them (server_match.cpp)
     // [U-738] a minion's too: who saw it die is told of its killing hit (hit_seen), so its death plays there
     const bool mob = dead.kind == UnitKind::Minion || dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss;
-    if (mob) dead.death_seen = std::uint8_t((visible_to(Team::FireNation, dead) ? 1 : 0) | (visible_to(Team::EarthNation, dead) ? 2 : 0));
+    if (mob) {  // (one bit per team of the match: bit = team_slot)
+        dead.death_seen = 0;
+        for (int t = 0; t < modes.teams; ++t)
+            if (visible_to(team_of_index(t), dead)) dead.death_seen = std::uint8_t(dead.death_seen | (1u << t));
+    }
     // [U-695] a hero deny's XP taker: asked while the body is alive and still has its debuffs (both are cleared below)
     Unit* const deny_xp = killer && killer->kind == UnitKind::Champion && killer->team == dead.team && killer != &dead ? hero_deny_by(dead) : nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
@@ -956,13 +965,21 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
     if (k && k->kind == UnitKind::Champion) item_stack_event(*k, 2);  // [U-657] item stacks per kill
-    Team kt = k ? k->team : (dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
+    // (nobody killed it: with two teams the other one; with more, nobody's — "the other team" is not one team there)
+    Team kt = k ? k->team : (modes.teams != 2 ? Team::Neutral : dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
     if (k && k->kind == UnitKind::Champion && dmg_tag_.from == DmgFrom::Skill && dmg_tag_.slot < k->skill.size() && k->skill[dmg_tag_.slot])
         k->coins += k->skill[dmg_tag_.slot]->coins_on_kill;  // [U-614] a kill by this skill gives more of the own currency
     auto champs_near = [&](Team t, std::int32_t x, std::int32_t y, std::int64_t r) {
         std::vector<Unit*> out;
         for (Unit& o : units)
             if (o.alive && o.kind == UnitKind::Champion && o.team == t && dist2(o.ux(), o.uy(), x, y) <= r * r) out.push_back(&o);
+        return out;
+    };
+    // the enemies of a team: every team but its own (and the neutrals), not "the other one of two"
+    auto foes_near = [&](Team mine, std::int32_t x, std::int32_t y, std::int64_t r) {
+        std::vector<Unit*> out;
+        for (Unit& o : units)
+            if (o.alive && o.kind == UnitKind::Champion && o.team != mine && o.team != Team::Neutral && dist2(o.ux(), o.uy(), x, y) <= r * r) out.push_back(&o);
         return out;
     };
     if (dead.kind == UnitKind::Champion)  // [U-621] takedowns: a skill that hit this champion lately may reset its cooldown
@@ -1130,8 +1147,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             const std::int32_t* kXp = dcreep ? kXpDota : kXpLol;
             const auto t = std::size_t(dead.mtype);
             if (k && k->team == dead.team) {  // [U-416] a deny (Dota-like): no gold; the enemies nearby get half the XP
-                const Team enemy = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
-                const auto en = champs_near(enemy, dead.ux(), dead.uy(), rules::kXpRange);
+                const auto en = foes_near(dead.team, dead.ux(), dead.uy(), rules::kXpRange);  // (every team but the minion's own)
                 // ([sec-dota] [U-693] the Dota-like numbers of its patch: enemy XP %, the denier's XP % and gold % of the bounty)
                 const std::int64_t epct = allows(Mech::DotaEconomy) ? dota_rule(RuleKey::DotaDenyEnemyXpPct) : 50;
                 for (Unit* c : en) reward(*c, dead, 0, kXp[t] * epct / 100 / std::int64_t(std::max<std::size_t>(1, en.size())));
@@ -1142,8 +1158,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 break;
             }
             if (k && k->team == Team::Neutral && allows(Mech::NeutralCamps)) {  // [sec-dota] pulled: killed by neutrals, the enemies near get its XP
-                const Team enemy = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
-                const auto en = champs_near(enemy, dead.ux(), dead.uy(), rules::kXpRange);
+                const auto en = foes_near(dead.team, dead.ux(), dead.uy(), rules::kXpRange);
                 for (Unit* c : en) reward(*c, dead, 0, kXp[t] * dota_rule(RuleKey::DotaPullXpPct) / 100 / std::int64_t(std::max<std::size_t>(1, en.size())));
                 dead.respawn_ms = now_ms + 600;
                 break;
@@ -1215,9 +1230,8 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             if (!kc && near.empty()) kt = Team::Neutral;  // [U-383] nobody killed it (e.g. a minion): no team reward
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::LionTurtleStack) {  // [U-364] permanent team stack
-                ++lion_stacks[std::size_t(kt) & 1];
-                add_feed(std::format("The Lion Turtle blesses the {} (stack {})", kt == Team::FireNation ? "Fire Nation" : "Earth Nation",
-                                     lion_stacks[std::size_t(kt) & 1]));
+                ++lion_stacks[team_slot(kt)];
+                add_feed(std::format("The Lion Turtle blesses the {} (stack {})", side_name(kt, " Nation"), lion_stacks[team_slot(kt)]));
             }
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::DragonGold)  // [U-364] gold for the whole team
                 for (Unit& c : units)
@@ -1246,11 +1260,13 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             structure_cells_changed(dead);  // its wall is gone [X-95] ([final-sim] only its cells are built again)
             obj_structure_died(dead, kt);  // [U-689] [sec-epic] objective bounties on turrets
             const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
-            if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+            // (the enemies: the other team with two, every team but its own with more — not "the other one of two")
+            if (denied) kt = modes.teams == 2 ? (dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation) : Team::Neutral;
             for (Unit& o : units)
-                if (o.kind == UnitKind::Champion && o.team == kt) earn_gold(o, (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1));
+                if (o.kind == UnitKind::Champion && (denied ? o.team != dead.team && o.team != Team::Neutral : o.team == kt))
+                    earn_gold(o, (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1));
             lol_structure_killed(k, dead, kt);  // [sec-roles] [U-687] League: trial points (lol_roles.cpp)
-            add_feed(std::format("{} {} destroyed", dead.team == Team::FireNation ? "Fire" : "Earth",
+            add_feed(std::format("{} {} destroyed", side_name(dead.team, ""),
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));
             announce(dead.kind == UnitKind::Turret ? AnnounceKind::TurretDestroyed : dead.kind == UnitKind::Inhibitor ? AnnounceKind::InhibitorDestroyed
                                                                                     : AnnounceKind::ShrineDestroyed,

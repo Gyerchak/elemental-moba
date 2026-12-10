@@ -137,7 +137,7 @@ void World::dota_respawn_guard(Unit& u, bool born) {
 bool World::take_ward_stock(Unit& u, const ItemDef& d, bool take) {
     if (!(d.section & kItemSecDota) || d.ward || (d.active != ItemActive::Ward && d.active != ItemActive::SentryWard) || !allowed().any_section(kSecDota)) return true;
     const bool obs = d.active == ItemActive::Ward;
-    const std::size_t t = std::size_t(u.team) & 1, k = obs ? 0 : 1;
+    const std::size_t t = team_slot(u.team), k = obs ? 0 : 1;
     const std::int32_t most = R(obs ? K::DotaObserverStock : K::DotaSentryStock);
     const std::int64_t every = std::int64_t(R(obs ? K::DotaObserverRestockS : K::DotaSentryRestockS)) * 1'000;
     if (most <= 0) return true;  // (0: no stock rule)
@@ -182,7 +182,7 @@ void World::move_item(Unit& u, int from, int to) {
 
 // ---------------------------------------------------------------- neutral items from an offer (tokens, Spirit Stones)
 void World::neutral_offer(Unit& u, int tier) {
-    const std::size_t t = std::size_t(u.team) & 1;
+    const std::size_t t = team_slot(u.team);
     std::vector<int> pick;
     for (std::size_t i = kNeutralItems.size(); i < neutral_items().size(); ++i)
         if (neutral_items()[i].tier == tier && !((neutral_got[t][i / 64] >> (i % 64)) & 1)) pick.push_back(int(i));
@@ -202,7 +202,7 @@ void World::neutral_pick(Unit& u, int choice) {
         if (u.stones < cost) return refuse(u, std::format("{} Spirit Stones needed", cost));
         u.stones = std::int16_t(u.stones - cost);
     }
-    const std::size_t t = std::size_t(u.team) & 1;
+    const std::size_t t = team_slot(u.team);
     neutral_got[t][std::size_t(it) / 64] |= 1ull << (std::size_t(it) % 64);
     if (u.neutral >= 0) drop_pickup(1, u.neutral, 0, u.ux(), u.uy());  // (the old one on the ground: an ally may take it)
     u.neutral = std::int8_t(it);

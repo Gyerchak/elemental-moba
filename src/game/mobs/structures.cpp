@@ -126,7 +126,7 @@ void World::step_turret(Unit& u) {
                     if (Unit* o = find(id); o && o->alive) deal_damage(&u, *o, hit, SubElement::Physical, true, false);
             }
         // [sec-dota] [U-692] while the glyph is up, a turret hits several targets with each shot (rule dota.glyph_shots) [M]
-        if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) {
+        if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[team_slot(u.team)] > now_ms) {
             int more = dota_rule(RuleKey::DotaGlyphShots) - 1;
             for (Unit& o : units)
                 if (more > 0 && o.alive && o.id != u.order.target && o.team != u.team && o.team != Team::Neutral && targetable(o) && !o.is_structure() &&

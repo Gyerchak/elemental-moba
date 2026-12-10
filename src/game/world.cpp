@@ -413,7 +413,7 @@ bool World::targetable(const Unit& u) const { return u.alive && u.untargetable_u
 
 bool World::vulnerable(const Unit& u) const {
     if (!u.is_structure()) return true;
-    if (u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) return false;  // [U-478] glyph
+    if (u.team != Team::Neutral && glyph_until[team_slot(u.team)] > now_ms) return false;  // [U-478] glyph
     auto dead_struct = [&](UnitKind k, int lane, int tier) {
         for (const Unit& o : units)
             if (o.team == u.team && o.kind == k && (lane < 0 || o.lane == lane) && (tier < 0 || o.tier == tier) &&
@@ -485,7 +485,7 @@ bool World::hit_seen(Team t, const HitEvent& h) const {
     const Unit* d = find(h.dst);
     if (!d) return false;
     if (visible_to(t, *d)) return true;
-    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> (std::size_t(t) & 1)) & 1);
+    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> team_slot(t)) & 1);
 }
 
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
@@ -496,7 +496,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
     }
-    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364] ([U-695] a 2-team epic)
+    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team)] * kLionTurtlePctPerStack;  // [U-364]
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms)  // [U-366] ([U-484] buff power makes it stronger)
         b.cd_pct = b.cd_pct * std::max(10, 100 - lol_buff(&u, 100 - kWisdomCdPct)) / 100;
     if (u.scepter && d->ultimate) {  // [U-478] scepter upgrade of the ultimate
