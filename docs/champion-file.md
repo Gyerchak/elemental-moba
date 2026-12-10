@@ -47,8 +47,9 @@ With ANY problem (unknown key, bad number) the game ignores the file — the che
 | `150%` | 150 % of the value before |
 | `*1.5` | multiply |
 
-Stat BONUSES (`learned.*`, `talentN.*`, item `more`) are different: `learned.attack = +30%` = **+30 % of that stat**
-(added after every flat bonus); `learned.attack = 30` = +30 flat.
+Stat BONUSES (`learned.*`, `talentN.<side>.<stat>`, item `more`) are different: `learned.attack = +30%` = **+30 % of that stat**
+(added after every flat bonus); without `%` it is flat and written in hundredths: `learned.attack = 3000` = +30 flat
+([U-732] the old example here said `30` = +30; it is +0.3).
 
 ## 1. The champion
 
@@ -390,9 +391,39 @@ tenacity (Dota "status resistance"), skill power (Dota "spell amplification"), s
 | Courier | buy anywhere: the item arrives after the courier's trip from the fountain (600 units / s) |
 | Neutral items | jungle monsters may drop one (25 %), tier = 1 + minutes / 10 (max 4); one neutral slot |
 | Scepter upgrades | item Sage Scepter upgrades the ultimate: +30 % damage, −20 % cooldown, +15 % size (`scepter_dmg_pct`, `scepter_cd_pct`) |
-| Talents | levels 10 / 15 / 20 / 25: pick one of two bonuses (own: `talent1.left.attack = 25` … `talent4.right.<stat>`) |
+| Talents | ON by default in the Dota-like rule set only (game key `talents`): the talent tree of §7a |
 | Invisibility | item Shade Blade: invisible 10 s (attacking / casting ends it); true sight: turrets (700), Sentry Lantern (900) |
 | Glyph | the team's structures cannot be damaged for 5 s; 5 min cooldown |
+
+### 7a. The talent tree [U-732] (champion maker tab "Talents"; engine: `src/game/champions/talents.cpp`, `src/game/mechanics/dota.cpp`)
+
+Like Dota 2 (7.00 and later): four tiers of two talents. At level 10, 15, 20 and 25 the player learns ONE of the two
+(it costs one skill point, like a Dota ability point); the pick stays for the whole match. From level 27 the other talent
+of a tier can be learned too, one more each level (level 30 = all eight; like Dota 7.23+). Each talent gives a stat
+bonus, a change of one skill, or both. In the match: the tree icon above the P skill (it glows when a talent can be
+learned), hover = the whole tree, click it or press F (Options → Keys "Talent tree") = open, click a lit talent = learn it.
+Bots learn theirs at once, the side that fits their role. The levels, the cost and the late level are rules
+(`talent.level`, `talent.step`, `talent.points`, `talent.late_level`, see game-setup.md); where the tree is on: the game key
+`talents` and Lobby → Features → Talents.
+
+**Made talents.** A champion without own talents (every built-in and pack champion) gets a made tree, from its role and
+its skills: tier 1 two role stats (e.g. Mage: elemental power / haste); tier 2 a stat or +20 % damage of its strongest basic
+skill; tier 3 −20 % cooldown of a skill or more crowd control (+40 % length) / a bigger area; tier 4 +25 % damage or −25 %
+cooldown of the ultimate, or a switch: the skill pierces, gets 2 charges or stuns for 0.5 s. A made talent always fits (it is
+checked like an aspect). The own keys below replace one place; the other places stay made.
+
+    talent1.left.health = 25000                          # a stat (names: §4): flat in hundredths (+250 HP) …
+    talent1.right.attack_speed = +12%                    # … or "%" = 12 % more of that stat; one stat per talent
+    talent2.right.change = w.dmg = +20%; w.cd_ms = -10%  # skill lines of §3 for ONE skill (P W E R T Y), ";" between them
+    talent2.right.name = Burning Heart                   # the name the tree shows (no name = made from what it does)
+    talent4.left = default                               # back to the made talent (a place the base champion had)
+
+Order: `talent1` … `talent4` = level 10 … 25; `left` / `right`. A talent may have both a stat and a change. The skill lines
+follow the aspect rules (one skill, never Q F G, it must change something); two learned talents of one skill both apply,
+in tier order, after the picked aspects. A talent of this file with a problem refuses the file (`talent2.right: …`); one
+copied from the base champion that no longer fits (its skill was replaced) becomes the made one. Check:
+`./build/dump_content --check-champ <file>` (prints the eight, own or made) and `./build/dump_content --check-roster <pack>`
+(every champion's tree: "talents N (M change a skill), with a problem 0").
 
 ### 3c. Aspects [U-680] (champion maker tab "Aspects"; engine: `src/game/loadout/aspects.cpp`)
 

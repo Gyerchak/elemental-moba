@@ -80,6 +80,23 @@ mistake refuses the whole version with the line and the reason (the official num
 | `turn.system` | ONE of `auto`, `core`, `league`, `dota`, `smite`: how units turn ([U-715]; league / smite at once, dota Dota's rates and 11.5°) | `auto` = by the rule set |
 | `hitbox.collision` | `on` or `off`: the Elemental-Moba hitboxes' collision box ([U-761]; on: only a box of `collision_size` % of the hitbox — 50 by default, a .champ key / the unit key `collision` — blocks units, walls, trees and structures, hits use the whole hitbox; the circle systems keep their own walking circles) | `on` |
 | `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
+| `talents` | [U-732] the rule sets with the talent tree on: `core`, `league`, `dota`, `smite` (a list), or `all`, `none` | `dota` |
+
+[U-732] **Talents** (the Dota-like talent tree, champion-file.md §7a). The game key `talents` says in which picked rule sets
+the tree is on at the start; the lobby owner can still switch it per match (Lobby → Features → Talents, it names the
+systems), and `allow.talents = 0` at any level forbids it in every system. Its rules (`rule.<key>`, any level, also per
+champion `rule.<champion>.<key>`):
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `talent.level` | 10 | the first tier opens at this level |
+| `talent.step` | 5 | levels between two tiers (10 / 15 / 20 / 25) |
+| `talent.points` | 1 | skill points a talent costs (0 = free) |
+| `talent.late_level` | 27 | from this level the other talent of a tier too, one more each level (0 = never) |
+
+The Dota versions: `dota-6.88` has `talents = none` (no talents before Dota 7.00), `dota-7.07` has
+`rule.talent.late_level = 0` (max level 25 then; the late talents came with level 30 in 7.23). Check:
+`./build/dump_content --check-version <name>` prints the rule sets with talents and the four levels.
 
 ### Setup parts ([U-742]; game keys at any level, or the lobby owner's pick in the Game loadout tab, step 6)
 
