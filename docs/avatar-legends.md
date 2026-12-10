@@ -93,7 +93,7 @@ model of every skin is the champion's own `_lod.glb` (a "classic" skin far away 
 
 - Aang's Energybending: an 8 s (+4 s per rank) chi block, not a match-long loss of bending (design E2).
 - Katara's Bloodbending: the existing full-moon Bloodbound control (moves the target only; E3).
-- Azula's Comet Crown: a form with chained autoattacks, no personal comet sky tint (E9); her lightning can still be redirected.
+- Azula's Comet Crown: a form with chained autoattacks and her own comet at half strength (`y.comet = 50`, E9, like Sozin's; her screen turns red); her lightning can still be redirected.
 - Zuko's Agni Kai: a ring of fire walls around him and +20 % damage for him, not a real 1-vs-1 lock (E11).
 - Korra's Spirit Giant: a form 80 % bigger (model and hitbox); a real giant two or three times as big, with the camera, is E7.
 - Katara's Spirit Oasis Water: a shield + "cannot die" (bailout) for the allies around her, not a 40 % heal.

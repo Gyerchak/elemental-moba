@@ -1,7 +1,7 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 06): Azula, the Fire Lord's prodigy. Fire (blue fire,
 # lightning), a burst mage. Kit method: the quick blue jabs = the basic attack, the blue flame blasts / jet propulsion / her cold
-# terror / the bolt she shot at Aang in Ba Sing Se = the skills, Sozin's Comet Azula = the ultimate (the comet's sky tint is the
-# design's E9: not done, a plain form instead).
+# terror / the bolt she shot at Aang in Ba Sing Se = the skills, Sozin's Comet Azula = the ultimate (her own comet, the design's E9:
+# y.comet, like Sozin's; [leftovers] it was missing, and her cast_speed line had a % that works on a base of 0 = nothing).
 base = Azure Pyre
 name = Azula
 element = Fire
@@ -86,6 +86,7 @@ t.desc = Hold to charge up to 1.5 s, both arms circling: a bolt of lightning alo
 y = @transform
 y.name = Comet Crown
 y.sub = BlueFire
+y.comet = 50
 y.dur_ms = 8000
 y.size_bonus = 1000
 y.buff_attack_pct = 40
@@ -93,10 +94,10 @@ y.buff_heal_pct = 0
 y.cc_val = 15
 y.auto_mode = 3
 y.auto_mode_ms = 8000
-y.stat1 = cast_speed 25% 8000 self
+y.stat1 = cast_speed 25 8000 self
 y.cd_ms = 110000
 y.cost = 0
-y.desc = Ultimate: crowned in Sozin's Comet for 8 s: +40 % attack, 25 % faster casts, faster on foot, and her autoattacks jump from enemy to enemy.
+y.desc = Ultimate: crowned in Sozin's Comet for 8 s (her own comet at half strength, her screen turns red): her firebending has more power, is bigger, with shorter cooldowns and free fuel; +40 % attack, 25 % faster casts, faster on foot, and her autoattacks jump from enemy to enemy.
 autos2.shape = Chain
 autos2.chain_count = 2
 autos2.chain_range = 350
