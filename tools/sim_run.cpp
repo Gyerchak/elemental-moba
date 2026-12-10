@@ -38,9 +38,11 @@ int main(int argc, char** argv) {
             }
         if (!cfg.preset) std::println("unknown preset {}", pr);
     }
+    // [U-712] the server's rule lines (before the world: its units take them), e.g. "hitbox.system core; turn.system dota"
+    // ([U-732] and before the features: the game key talents changes them)
+    if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);
     cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
-    if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);  // [U-712] the server's rule lines (before the world: its units take them), e.g. "hitbox.system core; turn.system dota"
     if (const char* pk = std::getenv("EM_PACKS")) set_pack_data(pack_data_text(split_pack_list(pk)));  // [U-719] the packs' data (rules)
     World w(cfg);
     bool profile = false;  // [U-287]
@@ -515,6 +517,10 @@ int main(int argc, char** argv) {
                          std::count_if(u.items.begin(), u.items.end(), [](auto i) { return i >= 0; }),
                          u.skill[std::size_t(Slot::F)] ? u.skill[std::size_t(Slot::F)]->name : "-", u.skill[std::size_t(Slot::G)] ? u.skill[std::size_t(Slot::G)]->name : "-",
                          u.loadout.aspects, u.stat_dmg_champs, u.stat_dmg_taken, u.stat_healing);  // [final-sim] ([U-719] damage dealt and taken)
+    if (w.feature(kFeatTalents))  // [U-732] each champion's talents, tier 1 … 4 (1 left, 2 right, 3 both)
+        for (const Unit& u : w.units)
+            if (u.kind == UnitKind::Champion)
+                std::println("  talents {:<15} lvl {:>2}  {} {} {} {}", u.name, u.level, u.talents[0], u.talents[1], u.talents[2], u.talents[3]);
     int n = 0;
     const int feed_n = std::getenv("EM_FEED") ? 100'000 : 12;  // [U-695] EM_FEED=1: the whole kill feed
     for (auto it = w.feed.rbegin(); it != w.feed.rend() && n < feed_n; ++it, ++n) std::println("  feed {:>5}s {}", it->ms / 1000, it->text);
