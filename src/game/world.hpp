@@ -1152,7 +1152,7 @@ inline constexpr int kFeatureCount = 7;
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 [[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
 [[nodiscard]] bool mode_item_allowed(const ItemDef& d);  // [U-691] [sec-modes] shop.deny / shop.allow of the mode (lol_modes.cpp)
-// [U-699] only the loadout parts the mode allows (pick.loadout); a bot with none of them left gets the old pages of its class
+// [U-699] only the loadout parts this match uses (the game key loadout.parts; [leftovers] pick.loadout is its alias); a bot with none of them left gets the old pages of its class
 [[nodiscard]] Loadout mode_loadout(Loadout l, int champ, bool bot);
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {

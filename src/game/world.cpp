@@ -1018,7 +1018,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
-    u.loadout = match_loadout(mode_loadout(validated(loadout), champ, bot));  // [U-177] bad indices → nothing [X-24]; [U-699] the mode's parts only; [U-698] the parts this match does not use: none
+    u.loadout = mode_loadout(validated(loadout), champ, bot);  // [U-177] bad indices → nothing [X-24]; [U-698] [U-699] the parts this match does not use: none (the game key loadout.parts; a bot keeps old pages)
     // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})

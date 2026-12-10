@@ -52,18 +52,18 @@ bool mode_item_allowed(const ItemDef& d) {  // [sec-modes] shop.deny / shop.allo
     return m.shop_allow.empty() || name_listed(m.shop_allow, d.name) || d.mode_only;
 }
 
+// [leftovers] the parts this match uses are the game key loadout.parts (pick.loadout is its alias): match_loadout clears the others; a bot
+// that is left with none of them gets the old pages of its class (where those parts are on)
 Loadout mode_loadout(Loadout l, int champ, bool bot) {
-    const std::int32_t parts = mode_loadout_parts();
-    if (parts == kLoadoutAll) return l;
-    if (!(parts & kLoadoutKeystone)) l.keystone = -1;
-    if (!(parts & kLoadoutTree)) l.tree = -1, l.nodes = {-1, -1, -1};
-    if (!(parts & kLoadoutShards)) l.runes = {-1, -1, -1};
-    if (!(parts & kLoadoutClassicRunes)) l.classic = {}, l.quints = {-1, -1, -1};
-    if (!(parts & kLoadoutMasteries)) l.masteries = {};
+    l = match_loadout(l);
+    using LP = LoadoutPart;
+    const bool all_on = std::ranges::all_of(std::array{LP::Keystone, LP::Tree, LP::Shards, LP::Runes, LP::Quints, LP::Masteries}, loadout_part_on);
+    if (all_on) return l;
     if (bot && l.keystone < 0 && l.tree < 0 && l.runes == std::array<std::int8_t, 3>{-1, -1, -1} && l.classic == Loadout{}.classic && l.masteries == Loadout{}.masteries) {
         const Loadout old = bot_classic_loadout(champ);
-        if (parts & kLoadoutClassicRunes) l.classic = old.classic, l.quints = old.quints;
-        if (parts & kLoadoutMasteries) l.masteries = old.masteries;
+        if (loadout_part_on(LP::Runes)) l.classic = old.classic;
+        if (loadout_part_on(LP::Quints)) l.quints = old.quints;
+        if (loadout_part_on(LP::Masteries)) l.masteries = old.masteries;
     }
     return validated(l);
 }

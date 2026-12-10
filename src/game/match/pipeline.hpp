@@ -71,6 +71,10 @@ struct GameKeys {
 [[nodiscard]] int game_key_index(std::string_view key);  // −1: not a game key
 // false: a bad value (an unknown part / stat / system); champion names are checked where champions are known (check_champion_list)
 bool set_game_key(GameKeys& g, std::string_view key, std::string_view value);
+// [leftovers] pick.loadout, the mode key of the old 3v3 mode (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes + quints, 16 masteries, 0 … 31),
+// is only another way to write the game key loadout.parts: it sets that key (the aspects stay), so a mode preset, a map, a version, a rule
+// line and a patch all meet in loadout_part_on and the levels decide which wins. false: not a number 0 … 31
+bool set_pick_loadout(GameKeys& g, std::string_view bits);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g);
 // [U-742] a game key as the levels set it, without the defaults (the setup parts: "" = auto; safe while the allow lists are built)
 [[nodiscard]] std::string picked_game_key(GK k);
