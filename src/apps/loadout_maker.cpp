@@ -30,6 +30,8 @@ struct Entry {
     StatMod mod{StatKey::Count, 0, false};
     int max_rank = 0;   // masteries
     bool has_stat = true, has_desc = false;
+    bool keystone = false;       // [U-718] a keystone also has an effect and a post-game count
+    std::string effect{}, impact{};
 };
 
 constexpr const char* kKinds[] = {"keystone", "tree", "node", "shard", "rune", "quint", "mastery"};
@@ -69,7 +71,7 @@ private:
     makers::Picker picker_;
     makers::VersionDoc doc_;
     int kind_ = 0;
-    std::string chosen_, status_, tip_, name_edit_, desc_edit_, naming_text_, pending_new_;
+    std::string chosen_, status_, tip_, name_edit_, desc_edit_, impact_edit_, naming_text_, pending_new_;
     bool dirty_ = false, naming_ = false, naming_new_ = false;
     float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
@@ -90,7 +92,8 @@ private:
         const std::string_view k = kKinds[kind_];
         if (k == "keystone") {
             for (const KeystoneDef& d : keystones())
-                if (!d.name.empty()) out.push_back({std::string(d.name), "", std::string(d.desc), d.mod, 0, true, true});
+                if (!d.name.empty())
+                    out.push_back({std::string(d.name), "", std::string(d.desc), d.mod, 0, true, true, true, kKeystoneEffectNames[std::size_t(d.id)], std::string(d.impact)});
         } else if (k == "tree") {
             for (const SpecTree& t : spec_trees())
                 if (!t.name.empty()) out.push_back({std::string(t.name), "", std::string(t.theme), {StatKey::Count, 0, false}, 0, false, true});
@@ -242,7 +245,7 @@ private:
         for (const Entry& e : all) {
             if (ly > lt - 30 && ly < bottom) {
                 const std::string label = e.group.empty() ? e.name : std::format("{}  ({})", e.name, e.group);
-                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == e.name) && hover(ui, 14, lt, lw, bottom - lt)) chosen_ = e.name, name_edit_ = e.name, desc_edit_ = e.desc;
+                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == e.name) && hover(ui, 14, lt, lw, bottom - lt)) chosen_ = e.name, name_edit_ = e.name, desc_edit_ = e.desc, impact_edit_ = e.impact;
             }
             ly += 30;
         }
@@ -270,6 +273,19 @@ private:
                 if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Set"))) put(e.name, std::string_view(kKinds[kind_]) == "tree" ? "theme" : "desc", desc_edit_);
                 y += 54;
             }
+            if (e.keystone) {  // [U-718] which of the game's effects it has (None: only its stat), and what the post-game screen counts
+                if (hover(ui, x, y, w, 26)) tip_ = tr("The effect the keystone works with in a match (None: it only gives its stat)");
+                if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Effect"), tr(e.effect)))) {
+                    std::vector<makers::Pick> items;
+                    for (const char* n : kKeystoneEffectNames) items.push_back({tr(n), n, ""});
+                    const std::string nm = e.name;
+                    picker_.open(win, tr("Effect"), std::move(items), [this, nm](const std::string& v) { put(nm, "effect", v); });
+                }
+                y += 32;
+                text_field(r, ui, 3, x, y + 12, w - 110, impact_edit_, tr("What the post-game screen counts for it"));
+                if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Set"))) put(e.name, "impact", impact_edit_);
+                y += 54;
+            }
             if (e.has_stat) {
                 const std::string stat = e.mod.key == StatKey::Count ? tr("(none)") : std::string(kStatKeyNames[int(e.mod.key)]);
                 if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Stat it gives"), stat))) {
@@ -281,7 +297,8 @@ private:
                 y += 32;
                 int v = e.mod.value / 100;
                 const int was = v;
-                if (slider(r, ui, 10, x, y, w, v, 0, 500, tr("How much")) && v != was) put(e.name, "value", std::to_string(v));
+                // [U-718] also less than nothing (a drawback), and any number the game takes by typing it ("=" sets: a bare minus would subtract)
+                if (slider(r, ui, 10, x, y, w, v, -100, 500, tr("How much"), -100'000, 100'000) && v != was) put(e.name, "value", std::format("={}", v));
                 y += 30;
                 if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("A percentage of that stat"), e.mod.pct ? tr("ON") : tr("OFF")), e.mod.pct)) put(e.name, "pct", e.mod.pct ? "0" : "1");
                 y += 32;

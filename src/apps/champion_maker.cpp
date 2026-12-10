@@ -203,6 +203,9 @@ struct Field {
 #define SB(key, label, m, tip) Field{key, label, FT::Bool, 0, 1, 1, tip, [](const SkillDef& s) { return int(s.m); }}
 #define SH(label) Field{"", label, FT::Head, 0, 0, 0, "", {}}  // [U-731] a section of a page (closed at first)
 
+// [U-718] a typed number may be any the file takes (the parser clamps it to the key's own limits): the bar drags the usual range only
+constexpr int kTyped = 999'999'999;
+
 const std::vector<std::string_view> kKindNames = {"None", "Bolt", "Wave", "Burst", "Field", "Cone", "Dash", "Wall", "Pillar", "Tornado", "Shield", "Heal", "Haste", "Blink", "Lantern", "WindSense",
                                                   "Flight", "SelfFreeze", "Bloodbend", "Boulder", "Passive", "WaterSpout", "IcePath", "Redirect", "AvatarState", "MagicStance", "StonePush", "Transform", "MoveWater"};
 const std::vector<std::string_view> kSubNames = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "EarthArmor", "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
@@ -242,6 +245,24 @@ constexpr ElementChoice kFireChoices[] = {
     return out;
 }
 const std::vector<std::string_view> kNeeds(std::begin(kNeedNames), std::end(kNeedNames));
+// [U-718] what breaks a cast (InterruptBit, core/channel_rules.hpp), in bit order
+const std::vector<std::string_view> kInterruptNames = {"Stun", "Airborne", "Frozen", "Bloodbound", "Silence", "Mute (bending)", "Root", "Slow", "Blind", "Health damage",
+                                                       "Shielded damage", "Pushed or pulled", "Lifted: me", "Lifted: ally", "Lifted: enemy", "My own move"};
+// [U-718] every stat the file names, then "none" (StatKey::Count)
+const std::vector<std::string_view> kStatOrNone = [] {
+    std::vector<std::string_view> v(std::begin(kStatKeyNames), std::end(kStatKeyNames));
+    v.push_back("none");
+    return v;
+}();
+// [U-718] a per-level list of a skill as the file writes it ("6 11 16"): the numbers up to the last one that is set
+template <typename A>
+[[nodiscard]] std::string levels_text(const A& a) {
+    std::size_t n = a.size();
+    while (n > 0 && a[n - 1] == 0) --n;
+    std::string out;
+    for (std::size_t i = 0; i < n; ++i) out += (i ? " " : "") + std::to_string(int(a[i]));
+    return out;
+}
 const std::vector<std::string_view> kFxList(std::begin(kFxNames), std::end(kFxNames));  // [U-588]
 
 struct Page {
@@ -275,6 +296,8 @@ const std::vector<Page>& skill_pages() {
             SB("turns_caster", "Turns the caster", turns_caster, "Off: casts without turning"),
             Field{"move", "While casting", FT::Enum, 0, 0, 0, "Rooted, slowed or free to walk during the cast", [](const SkillDef& s) { return int(s.move); }, {"Free", "Rooted", "Slowed"}},
             SB("free_cast", "Inside another cast", free_cast, "Can be used during another cast without stopping it"),
+            Field{"interrupt", "Breaks the cast", FT::Mask, 0, 0, 0, "What breaks its cast or channel. Empty = the usual (the hard crowd control). Mute breaks only bending casts; Shielded damage = damage a shield fully eats", [](const SkillDef& s) { return int(s.interrupt); },  // [U-718]
+                  kInterruptNames, {}, false},
             SH("What it can reach"),
             SB("melee", "Melee skill", melee, "Cannot reach flying or water-raised units"),
             SB("ground", "Ground skill", ground, "Quakes, spikes: cannot hit flying units"),
@@ -310,6 +333,10 @@ const std::vector<Page>& skill_pages() {
             SI("cast_ms", "Cast time (ms)", cast_ms, 0, 4000, 25, "Time before it goes off"),
             SI("cd_ms", "Cooldown (ms)", cd_ms, 0, 200000, 500, ""),
             SI("cd_rank", "Cooldown per rank (ms)", cd_rank, -10000, 10000, 100, "Usually negative"),
+            Field{"lvl_at", "Levels where it changes", FT::Text, 0, 0, 0, "Up to 3 levels, e.g. 6 11 16: from each one the next cooldown below (and Revive HP) applies",  // [U-718]
+                  {}, {}, [](const SkillDef& s) { return levels_text(s.lvl_at); }},
+            Field{"lvl_cd_ms", "Cooldown by level bracket (ms)", FT::Text, 0, 0, 0, "Up to 4 numbers: level 1, then each level above (0 = the usual cooldown), e.g. 300000 240000 180000 120000",  // [U-718]
+                  {}, {}, [](const SkillDef& s) { return levels_text(s.lvl_cd_ms); }},
             SH("Cost"),
             SI("cost", "Cost", cost, 0, 1000, 5, "Resource cost"),
             SI("cost_rank", "Cost per rank", cost_rank, -200, 200, 5, ""),
@@ -389,6 +416,9 @@ const std::vector<Page>& skill_pages() {
             SI("bush_ms", "Grows brush (ms)", bush_ms, 0, 60000, 500, "Burst / Field: brush grows on the free ground under it for this long"),
             SI("trap_ms", "Trap waits (ms)", trap_ms, 0, 300000, 1000, "Burst: a trap that goes off when an enemy touches it (after its delay)"),
             SB("trap_hidden", "Hidden trap", trap_hidden, "Enemies do not see it (true sight in reach does)"),
+            SB("follow", "Field goes with the caster", follow, "The Field moves with you"),  // [U-718]
+            SI("twist", "Field turns (degrees a second)", twist, -360, 360, 5, "The ground turns; enemies on it are carried round (minus: the other way)"),  // [U-718]
+            SI("twist_in", "Field draws in (units a second)", twist_in, 0, 400, 5, "Enemies on the turning ground are drawn toward the middle"),  // [U-718]
             SH("Marks and shields"),
             SI("mark", "Puts mark", mark, 0, 255, 1, "A hit puts your mark with this number (0 = none); your other skills can use it up"),
             SI("mark_ms", "Mark lasts (ms)", mark_ms, 0, 20000, 250, ""),
@@ -431,6 +461,10 @@ const std::vector<Page>& skill_pages() {
             Field{"dash_units", "Dash goes through", FT::Mask, 0, 0, 0, "Unit kinds the dash passes (usual: minions)", [](const SkillDef& s) { return int(dash_passes_units(s)); }, kCatNames},  // [U-618]
             Field{"dash_terrain", "Dash goes over", FT::Mask, 0, 0, 0, "The dasher lands behind it (usual: none; through walls: all)", [](const SkillDef& s) { return int(dash_passes_terrain(s)); }, {"Cliffs", "Trees", "Walls"}},
             SB("teleport", "Real teleport", teleport, "Blink: a teleport instead of a very fast dash"),
+            SI("leap_ms", "Leap (ms)", leap_ms, 0, 5000, 50, "A Burst with a leap: you fly to the aimed point over walls in this time (the Burst's delay should match); no other skill, no displacement or crowd control meanwhile"),  // [U-718]
+            SI("leap_dr", "Leap: less damage taken %", leap_dr, 0, 100, 5, "Until the slam + 250 ms"),  // [U-718]
+            SI("heal_champ", "Heal per champion hit", heal_champ, 0, 100000, 10, "You heal this much for every enemy champion the skill hits"),  // [U-718]
+            SI("heal_champ_ad", "Heal per champion hit: + bonus attack %", heal_champ_ad, 0, 1000, 5, ""),  // [U-718]
             SH("Mouse control"),
             SI("control", "Mouse control", control, 0, 2, 1, "While the key is held: 1 steer or draw the projectile, 2 draw a wall"),
             SI("steer_turn", "Steering speed", steer_turn, 0, 8000, 100, ""),
@@ -465,6 +499,7 @@ const std::vector<Page>& skill_pages() {
             SI("wall_hp", "Wall HP per segment", wall_hp, 0, 3000, 25, "0 = usual"),
             SI("wall_hp_rank", "Wall HP per rank", wall_hp_rank, 0, 1000, 25, ""),
             SI("wall_segs", "Wall segments", wall_segs, 0, 20, 1, "100 units each (0 = from the width)"),
+            SI("dent", "Pillar: ground goes down (levels)", dent, 0, 2, 1, "A Pillar sinks the ground this many levels instead of raising it (2: only mobility gets out of the middle)"),  // [U-718]
             SH("Boulder, moon, lifted"),
             SB("lift_beside", "Lift the stone beside you", lift_beside, "Boulder: right next to the caster"),
             SB("full_moon_only", "Only at full moon", full_moon_only, ""),
@@ -474,6 +509,7 @@ const std::vector<Page>& skill_pages() {
             SI("light_ms", "Embers last (ms)", light_ms, 0, 20000, 100, "How long the light stays after it ends (0 = usual)"),
         }},
         {"Movement & objects", {  // [U-614] coreA
+            SB("surf", "Ice Path rides", surf, "An Ice Path you ride: faster, sliding, leaves a road of ice under you"),  // [U-718]
             SI("path_ms", "Walked path: time (ms)", path_ms, 0, 10000, 250, "How far back the walked path counts (the last 10 s are kept)"),
             Field{"path_use", "Walked path is used for", FT::Enum, 0, 0, 0, "Wall: its segments rise along the way you walked (up to its width long). Going back: you return to where you were, then it acts there", [](const SkillDef& s) { return int(s.path_use); }, {"Nothing", "A wall along it", "Going back in time"}, {}, false},
             Field{"no_dash", "No-dash area (Field)", FT::Mask, 0, 0, 0, "Inside this field enemies cannot use these, and their dashes stop at its edge (Also allies: everybody)", [](const SkillDef& s) { return int(s.no_dash); }, {"Dashes", "Blinks", "Flights", "Grapples", "Also allies"}, {}, false},
@@ -512,6 +548,9 @@ const std::vector<Page>& skill_pages() {
             Field{"revive", "Revive", FT::Enum, 0, 0, 0, "Dying with this learned and ready: you come back (then its cooldown runs)", [](const SkillDef& s) { return int(s.revive); }, {"No", "At your base", "Where you died"}, {}, false},
             SI("revive_ms", "Revive after (ms)", revive_ms, 0, 10000, 100, ""),
             SI("revive_hp_pct", "Revive with HP %", revive_hp_pct, 1, 100, 1, ""),
+            SB("revive_stacks", "Revive: only with most champion stacks", revive_stacks, "The revive works only at the most champion stacks (they are full again when you rise)"),  // [U-718]
+            Field{"lvl_revive_hp", "Revive HP % by level bracket", FT::Text, 0, 0, 0, "Up to 4 numbers, one for each level bracket (0 = Revive with HP %)",  // [U-718]
+                  {}, {}, [](const SkillDef& s) { return levels_text(s.lvl_revive_hp); }},
             SH("Elements from the world, trails"),
             SB("ground_elem", "Element from the ground", ground_elem, "The skill takes the element of the ground where you aim (within 'How near'): water, ice, rock, lava, fire, a tree, mud, metal, and its effect"),
             SI("ground_elem_ms", "Keep that element (ms)", ground_elem_ms, 0, 30000, 250, "Your skills that take an element keep the last one this long (when the ground has none)"),
@@ -571,6 +610,13 @@ const std::vector<Page>& skill_pages() {
             Field{"proc_counts", "Hits that count", FT::Mask, 0, 0, 0, "Empty = the trigger's own kind", [](const SkillDef& s) { return int(s.proc_counts); }, {"Autoattacks", "Skills"}, {}, false},
             SI("proc_window_ms", "Count resets after (ms)", proc_window_ms, 0, 20000, 250, "Without a counted hit this long the count starts again (0 = never)"),
             SB("proc_same_target", "Same target only", proc_same_target, "Hits on another unit start the count again"),
+            SH("Champion stacks"),  // [U-718]
+            SI("champ_stacks", "Champion stacks: at most", champ_stacks, 0, 100, 1, "A passive: every enemy champion my autoattack or skill damages gives a stack (a skill: one per champion it hits)"),
+            SI("champ_stack_ms", "Stacks: refreshed for (ms)", champ_stack_ms, 0, 60000, 250, "Each new stack refreshes this; after it they fall 1, 2, 3 … every 0.5 s"),
+            Field{"champ_stack_key", "Each stack adds to", FT::Enum, 0, 0, 0, "The stat each stack raises", [](const SkillDef& s) { return int(s.champ_stack_key); }, kStatOrNone},
+            SI("champ_stack_lo", "Each stack: at level 1 (100 = 1 %)", champ_stack_lo, 0, 10000, 25, "% of that stat"),
+            SI("champ_stack_hi", "Each stack: at level 18 (100 = 1 %)", champ_stack_hi, 0, 10000, 25, ""),
+            SB("champ_stack_double", "Twice that at the most stacks", champ_stack_double, ""),
             SH("Empowered autoattacks"),
             SI("empower_hits", "Empowers the next autoattacks", empower_hits, 0, 10, 1, "How many (1 = the next one). With 'Resets the autoattack' it comes at once"),
             SI("empower_pct", "Empowered: + damage %", empower_pct, 0, 500, 5, ""),
@@ -579,6 +625,9 @@ const std::vector<Page>& skill_pages() {
             SI("empower_range", "Empowered: + range", empower_range, 0, 800, 10, "More autoattack reach while they wait (a leap)"),
             SB("empower_cc", "Empowered: put the effect", empower_cc, "The empowered autoattacks put this skill's crowd control"),
             SI("empower_max", "Empowered: at most", empower_max, 0, 9, 1, "Above 0: casting again (or catching its thing) adds to those left, up to this many. When it leaves a thing on the ground, each empowered hit throws it up again"),
+            SI("empower_heal", "Empowered: heal (100 = 1 % max HP)", empower_heal, 0, 10000, 25, "Each empowered autoattack heals you this much of your max health (half on units that are not champions)"),  // [U-718]
+            SI("empower_crit", "Empowered: + crit chance %", empower_crit, 0, 100, 5, ""),  // [U-718]
+            SI("monster_pct", "Empowered: damage to monsters %", monster_pct, 0, 1000, 5, "0 = 100"),  // [U-718]
             SH("Charges back, charge up"),
             Field{"charge_on", "A charge comes back when", FT::Mask, 0, 0, 0, "Charges (Numbers page) also come back this way; with no charge time only this way",
                   [](const SkillDef& s) { return int(s.charge_on); }, {"My autoattack hits", "This skill hits", "Any skill hits", "A takedown", "A last hit"}, {}, false},
@@ -639,6 +688,10 @@ const std::vector<Page>& skill_pages() {
             SI("mana_burn", "Mana burn", mana_burn, 0, 1000, 5, "A hit burns this much of the target's mana"),
             SI("mana_burn_pct", "Mana burn: damage %", mana_burn_pct, 0, 300, 5, "Of the burned mana, dealt as damage"),
             SB("ward", "Summons are watchers", ward, "Its summons stand still, never attack, are hidden from enemies and see Radius around (Detection: true sight radius > 0: they see invisible enemies too)"),
+            SH("Avatar Shard"),  // [U-718]
+            SB("shard", "The Shard upgrades it", shard, "The Avatar Shard upgrades this skill (none marked: the champion's E)"),
+            SI("shard_dmg_pct", "Shard: + damage %", shard_dmg_pct, 0, 500, 5, "0 = 20"),
+            SI("shard_cd_pct", "Shard: - cooldown %", shard_cd_pct, 0, 90, 5, "0 = 15"),
         }},
         {"League section", {  // [U-589 … U-614] (each works only where the League section allows it)
             SI("execute_pct", "Execute under HP %", execute_pct, 0, 100, 1, "A hit that leaves an enemy champion under this % of health kills it"),
@@ -703,6 +756,10 @@ const std::vector<Page>& skill_pages() {
             SI("bounce", "Bounces", bounce, 0, 10, 1, "A projectile jumps on to the nearest other enemy after each hit; a blast lands again further along its way"),
             SI("bounce_range", "Bounce reach", bounce_range, 100, 2000, 25, ""),
             SB("returns", "Comes back", returns, "A projectile flies back to you at the end of its way, hitting again"),
+            SI("return_pct", "Way back: damage %", return_pct, 0, 1000, 5, "The way back deals this % of the damage (0 = the same)"),  // [U-718]
+            Field{"turn_cc", "Where it turns: effect", FT::Enum, 0, 0, 0, "The enemies it touches where it turns get this", [](const SkillDef& s) { return int(s.turn_cc); }, kCcNames},  // [U-718]
+            SI("turn_cc_ms", "Where it turns: effect time (ms)", turn_cc_ms, 0, 20000, 100, ""),  // [U-718]
+            SI("turn_pull", "Where it turns: pull toward me", turn_pull, 0, 2000, 25, "Units"),  // [U-718]
             SB("recall_drops", "Calls my things back", recall_drops, "Your skills' things on the ground fly back to you as this skill, hitting on the way"),
             SH("Summons act"),
             Field{"summon_ai", "Summons act", FT::Enum, 0, 0, 0, "Follow you; guard their spot (Summon reach: they shoot from over 150); a hidden trap that rushes the first enemy in reach and bursts; a striker that slams a line now and then",
@@ -1466,7 +1523,14 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
     // [U-707] the rank rules (w_ultimate …) exist only for P W E R T Y: on Q / F / G the file did not load, on a form, an evolved skill or
     // a combination they were never saved
     if (f.key[0] == '_' && std::string_view("pwerty").find(slot_) == std::string_view::npos) return;
-    const float rowh = f.type == FT::Mask ? 56.f : f.type == FT::Text ? 46.f : 28.f;  // ([U-596] a gap before the next label)
+    // [U-718] a mask with many names needs more rows of buttons (the loop below wraps at the width)
+    float mask_h = 56.f;
+    if (f.type == FT::Mask) {
+        const float bw = std::min(92.f, (w - 8) / 6);
+        const int per = std::max(1, int(w / bw));
+        mask_h = std::max(56.f, 16.f + 20.f * float((int(f.names.size()) + per - 1) / per));
+    }
+    const float rowh = f.type == FT::Mask ? mask_h : f.type == FT::Text ? 46.f : 28.f;  // ([U-596] a gap before the next label)
     if (!in_view(y)) {
         y += rowh;
         return;
@@ -1478,7 +1542,7 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
     switch (f.type) {
         case FT::Int: {
             int v = f.get(sk());
-            if (slider(r, ui, id_for(std::string(1, slot_) + f.key), x, y, w - 56, v, f.lo, f.hi, tr(f.label))) {
+            if (slider(r, ui, id_for(std::string(1, slot_) + f.key), x, y, w - 56, v, f.lo, f.hi, tr(f.label), -kTyped, kTyped)) {
                 if (f.step > 1) v = v / f.step * f.step;
                 set_skill(f.key, std::to_string(v));
             }
@@ -1614,7 +1678,7 @@ void Maker::page_shape(float x, float& y, float w) {
     y += 62 * 2 + 6;
     auto num = [&](const char* key, const char* label, int v, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
-        if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, v, lo, hi, tr(label))) set_skill(key, std::to_string(v));
+        if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, v, lo, hi, tr(label), -kTyped, kTyped)) set_skill(key, std::to_string(v));
         y += 28;
     };
     const Geo g = sk().geo;
@@ -1665,15 +1729,15 @@ void Maker::page_time(float x, float& y, float w) {
         y += 16;
         int at = k.at, size = k.size, len = k.len, rot = k.rot, fwd = k.fwd;
         bool ch = false;
-        ch |= slider(r, ui, id_for(base + "a"), x, y, w, at, 0, 100, tr("At % of its life"));
+        ch |= slider(r, ui, id_for(base + "a"), x, y, w, at, 0, 100, tr("At % of its life"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "s"), x, y, w, size, 0, 500, tr("Size %"));
+        ch |= slider(r, ui, id_for(base + "s"), x, y, w, size, 0, 500, tr("Size %"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "l"), x, y, w, len, 0, 500, tr("Length %"));
+        ch |= slider(r, ui, id_for(base + "l"), x, y, w, len, 0, 500, tr("Length %"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "r"), x, y, w, rot, -360, 360, tr("Turned (degrees)"));
+        ch |= slider(r, ui, id_for(base + "r"), x, y, w, rot, -360, 360, tr("Turned (degrees)"), -kTyped, kTyped);
         y += 24;
-        ch |= slider(r, ui, id_for(base + "f"), x, y, w, fwd, -1000, 1000, tr("Moved along the aim"));
+        ch |= slider(r, ui, id_for(base + "f"), x, y, w, fwd, -1000, 1000, tr("Moved along the aim"), -kTyped, kTyped);
         y += 28;
         if (ch) write_key(i, at, size, len, rot, fwd);
     }
@@ -1692,7 +1756,7 @@ void Maker::page_time(float x, float& y, float w) {
     y += 36;
     int loop = d.key_loop_ms;
     if (hover(ui, x, y, w, 26)) tip_ = tr("Above 0: the keys repeat with this period (a pulsing or spinning hitbox)");
-    if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"))) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
+    if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"), -kTyped, kTyped)) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
     y += 30;
     text_fit(r, x, y, tr("Quick:"), w, {210, 210, 220});
     const float qx = x + 60;
@@ -1723,13 +1787,13 @@ void Maker::page_time(float x, float& y, float w) {
         y += 28;
         int dp = s.dmg_pct, rg = s.range, wd = s.width, rd = s.radius;
         const std::string base = std::format("{}st{}", slot_, st);
-        if (slider(r, ui, id_for(base + "d"), x, y, w, dp, 0, 500, tr("Damage %"))) set_skill(pre + "dmg_pct", std::to_string(dp));
+        if (slider(r, ui, id_for(base + "d"), x, y, w, dp, 0, 500, tr("Damage %"), -kTyped, kTyped)) set_skill(pre + "dmg_pct", std::to_string(dp));
         y += 24;
-        if (slider(r, ui, id_for(base + "g"), x, y, w, rg, 0, 3000, tr("Range (0 = the skill's)"))) set_skill(pre + "range", std::to_string(rg));
+        if (slider(r, ui, id_for(base + "g"), x, y, w, rg, 0, 3000, tr("Range (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "range", std::to_string(rg));
         y += 24;
-        if (slider(r, ui, id_for(base + "w"), x, y, w, wd, 0, 1500, tr("Width (0 = the skill's)"))) set_skill(pre + "width", std::to_string(wd));
+        if (slider(r, ui, id_for(base + "w"), x, y, w, wd, 0, 1500, tr("Width (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "width", std::to_string(wd));
         y += 24;
-        if (slider(r, ui, id_for(base + "r"), x, y, w, rd, 0, 1200, tr("Radius (0 = the skill's)"))) set_skill(pre + "radius", std::to_string(rd));
+        if (slider(r, ui, id_for(base + "r"), x, y, w, rd, 0, 1200, tr("Radius (0 = the skill's)"), -kTyped, kTyped)) set_skill(pre + "radius", std::to_string(rd));
         y += 28;
     }
 }
@@ -1766,7 +1830,7 @@ void Maker::page_look(float x, float& y, float w) {
     const SkillDef::Visual v = look_stage_ ? stage_look(sk(), std::size_t(look_stage_ - 1)) : sk().vis;
     auto num = [&](const char* key, const char* label, int val, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
-        if (slider(r, ui, id_for(std::string(1, slot_) + pre + key), x, y, w - 56, val, lo, hi, tr(label))) set_skill(pre + key, std::to_string(val));
+        if (slider(r, ui, id_for(std::string(1, slot_) + pre + key), x, y, w - 56, val, lo, hi, tr(label), -kTyped, kTyped)) set_skill(pre + key, std::to_string(val));
         y += 28;
     };
     text_fit(r, x, y, tr("The colour and effects are drawn on the exact hitbox, so they always match its size."), w, {255, 220, 150});
@@ -2099,7 +2163,7 @@ void Maker::tab_combined(float x, float& y, float w) {
         if (button(r, ui, x + w - 200, y, 200, 24, k.any_order ? tr("Any order") : tr("Only in this order"), k.any_order)) set_skill("any_order", k.any_order ? "0" : "1");
         y += 32;
         int window = k.window_ms;
-        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)")))
+        if (slider(r, ui, id_for(std::string(1, slot_) + "window"), x, y, w - 56, window, 50, 5000, tr("Window (ms)"), -kTyped, kTyped))
             set_skill("window_ms", std::to_string(window / 50 * 50));
         if (button(r, ui, x + w - 52, y, 24, 22, "-")) set_skill("window_ms", std::to_string(std::max(50, k.window_ms - 50)));
         if (button(r, ui, x + w - 26, y, 24, 22, "+")) set_skill("window_ms", std::to_string(std::min(5'000, k.window_ms + 50)));
@@ -2233,7 +2297,7 @@ void Maker::part_settings(float x, float& y, float w) {
         set_skill("from", p.part_from ? "caster" : "aim");
     y += 30;
     int at = p.part_at_ms;
-    if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"))) set_skill("at_ms", std::to_string(at / 50 * 50));
+    if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"), -kTyped, kTyped)) set_skill("at_ms", std::to_string(at / 50 * 50));
     y += 30;
     // the phases of that key on one line: its own cast at 0, then every part of the same key at its time
     std::int32_t end = 1'000;
@@ -2548,7 +2612,7 @@ void Maker::system_stats(StatSystem s, float x, float& py, float w) {
         if (in_view(py)) {
             const std::int32_t stored = profile_value(p, row.k);
             int v = row.dec || kProfileScale[ki] == 1 ? stored : int(std::lround(stored / double(kProfileScale[ki])));
-            if (slider(r, ui, id_for("s" + key), x, py, w - 56, v, row.lo, row.hi, own ? tr(row.label) : trf("{} (converted)", tr(row.label))))
+            if (slider(r, ui, id_for("s" + key), x, py, w - 56, v, row.lo, row.hi, own ? tr(row.label) : trf("{} (converted)", tr(row.label)), -kTyped, kTyped))
                 set_champ(key, row.dec ? std::format("{:g}", v / 100.0) : std::to_string(v));
             if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(key, "");
         }
@@ -2595,7 +2659,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     const std::vector<std::string_view> elems{"Water", "Earth", "Fire", "Air", "None"}, roles{"Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"},
         res{"Water", "Fuel", "None", "Ammo", "Energy", "Rage", "Mana"}, attrs{"None", "Strength", "Agility", "Intelligence", "Universal"}, ranges{"Melee", "Ranged"};
     const int basics_changed = changed_in([](std::string_view k) {
-        for (std::string_view b : {"element", "sub", "auto_heat", "auto_look", "role", "range", "resource", "attr", "mage", "crits", "spirit_return", "groups"})
+        for (std::string_view b : {"element", "sub", "auto_heat", "auto_look", "role", "range", "resource", "attr", "mage", "crits", "spirit_return", "groups", "avatar", "dark", "innate", "colour", "coin_name"})
             if (k == b) return true;
         return false;
     });
@@ -2665,6 +2729,32 @@ void Maker::tab_champion(float x, float& y, float w) {
             }
             py += 34;
         }
+        {  // [U-718] the Avatar types, the Birthright key, its colour and its own currency
+            if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Avatar"), cur_.avatar ? tr("ON") : tr("OFF")), cur_.avatar)) {
+                const Draft before = d_;
+                set_kv(d_.champ, "avatar", cur_.avatar ? "0" : "1");
+                if (cur_.avatar) set_kv(d_.champ, "dark", "0");  // (no Avatar: no Dark Avatar)
+                changed(before);
+            }
+            if (button(r, ui, x + w / 2, py, w / 2 - 4, 24, std::format("{}: {}", tr("Dark Avatar"), cur_.dark ? tr("ON") : tr("OFF")), cur_.dark)) set_champ("dark", cur_.dark ? "0" : "1");
+            if (hover(ui, x, py, w, 24)) tip_ = tr("An Avatar (one per team): its own skills combine. A Dark Avatar is an Avatar too (one per team)");
+            py += 28;
+            static const std::vector<std::string_view> kInnateKeys{"P", "W", "E", "R", "T", "Y"};
+            if (hover(ui, x, py, w, 24)) tip_ = tr("Dota-like: which key's skill is its Birthright (P: the passive, always on)");
+            choose("innate", "Birthright (innate) skill key", kInnateKeys[std::clamp<std::size_t>(cur_.innate > 1 ? cur_.innate - 1 : 0, 0, 5)], kInnateKeys);
+            for (const char* key : {"colour", "coin_name"}) {  // text rows: the colour as 6 hex digits, the name of its own currency
+                const bool colour = std::string_view(key) == "colour";
+                const std::string now = colour ? std::format("{:06x}", cur_.colour) : std::string(cur_.coin_name);
+                auto [it, fresh] = typed_.try_emplace(std::string("c.") + key, now);
+                if (ui.focus != id_for(std::string("c.") + key)) it->second = now;
+                const std::string before = it->second;
+                if (hover(ui, x, py, w, 40)) tip_ = tr(colour ? "The colour of the champion in lists and bars: RRGGBB (6 hex digits)" : "What its own currency is called (shown with the coins)");
+                text_field(r, ui, id_for(std::string("c.") + key), x, py + 12, colour ? 160 : w, it->second, tr(colour ? "Colour (RRGGBB)" : "Own currency name"), false, colour ? 6 : 24);
+                if (colour) fill_rect(r, x + 170, py + 12, 28, 22, hex(cur_.colour));
+                if (it->second != before) set_champ(key, it->second);
+                py += 42;
+            }
+        }
     }
     // [U-590] its own rule values (level 2: a game version wins over them, they win over the map and the game)
     // [U-730] the button on the title picks the game system the presets come from: the core rules and that system's are listed, a row
@@ -2694,7 +2784,7 @@ void Maker::tab_champion(float x, float& y, float w) {
                 if (hover(ui, x, py, w, 24)) tip_ = tr("Unset = the map's or the game's value; a game version can change it again");
                 const std::int32_t preset = preset_rule(RuleKey(k));
                 int v = (own ? cur_.rules.v[k] : preset) / 100;
-                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : trf("{} (preset)", tr(ri.title))))
+                if (slider(r, ui, id_for(std::string("r") + ri.key), x, py, w - 56, v, ri.lo / 100, ri.hi / 100, own ? tr(ri.title) : trf("{} (preset)", tr(ri.title)), -kTyped, kTyped))
                     set_champ(std::string("rule.") + ri.key, std::to_string(v));
                 if (own && button(r, ui, x + w - 52, py, 50, 22, tr("Unset"))) set_champ(std::string("rule.") + ri.key, "");
                 if (!own && button(r, ui, x + w - 52, py, 50, 22, tr("Take"))) set_champ(std::string("rule.") + ri.key, std::format("{:g}", preset / 100.0));
@@ -2719,7 +2809,7 @@ void Maker::tab_champion(float x, float& y, float w) {
             if (in_view(py)) {
                 if (hover(ui, x, py, w, 26) && *f.tip) tip_ = tr(f.tip);
                 int v = f.get(cur_);
-                if (slider(r, ui, id_for(std::string("c") + f.key), x, py, w - 56, v, f.lo, f.hi, tr(f.label)))
+                if (slider(r, ui, id_for(std::string("c") + f.key), x, py, w - 56, v, f.lo, f.hi, tr(f.label), -kTyped, kTyped))
                     set_champ(f.key, f.dec ? std::format("{:.2f}", v / 100.0) : std::to_string(v));
                 auto step = [&](int s) {
                     const int nv = std::clamp(f.get(cur_) + s, f.lo, f.hi);
@@ -2745,7 +2835,7 @@ void Maker::tab_champion(float x, float& y, float w) {
         choose((pre + "shape").c_str(), "Shape", shapes[std::size_t(a.shape)], shapes);
         auto as = [&](const std::string& key, const char* label, int v, int lo, int hi, const char* tip = "") {
             if (in_view(py) && hover(ui, x, py, w, 26) && *tip) tip_ = tr(tip);
-            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label))) set_champ(key, std::to_string(v));
+            if (in_view(py) && slider(r, ui, id_for("a" + key), x, py, w - 56, v, lo, hi, tr(label), -kTyped, kTyped)) set_champ(key, std::to_string(v));
             py += 26;
         };
         if (button(r, ui, x, py, w / 2 - 4, 24, std::format("{}: {}", tr("Attacks while walking"), a.move_while_attacking ? tr("ON") : tr("OFF")), a.move_while_attacking)) set_champ(pre + "move_while_attacking", a.move_while_attacking ? "0" : "1");
@@ -2791,7 +2881,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     }
     if (section("c.form", tr("Second form"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("form."); }))) {  // [U-614] size, look, stats
         int fs = cur_.form_size / 100;
-        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"))) set_champ("form.size", std::to_string(fs));
+        if (in_view(py) && slider(r, ui, id_for("cform.size"), x, py, w - 56, fs, -50, 200, tr("Form: model size +%"), -kTyped, kTyped)) set_champ("form.size", std::to_string(fs));
         py += 26;
         if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Form: look"), cur_.form_look.empty() ? tr("its own form animations") : std::string(cur_.form_look)))) {
             std::vector<Pick> items{{tr("its own form animations"), "", ""}};
@@ -2959,11 +3049,11 @@ void Maker::tab_model(float x, float& y, float w) {
         {   // [U-536] its size alone: the model and its animations stay as they are
             int hs = cur_.hitbox_pct;
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only the hitbox changes: the model and its animations stay as they are");
-            if (slider(r, ui, id_for("hitbox_size"), x, py, w, hs, 20, 300, tr("Hitbox size %"))) set_champ("hitbox_size", std::to_string(hs));
+            if (slider(r, ui, id_for("hitbox_size"), x, py, w, hs, 20, 300, tr("Hitbox size %"), -kTyped, kTyped)) set_champ("hitbox_size", std::to_string(hs));
             py += 28;
             int cs = cur_.collision_pct;  // [U-761] the collision box
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only this part of the hitbox blocks (other units, walls, trees); hits still use the whole hitbox");
-            if (slider(r, ui, id_for("collision_size"), x, py, w, cs, 10, 100, tr("Collision box % of the hitbox"))) set_champ("collision_size", std::to_string(cs));
+            if (slider(r, ui, id_for("collision_size"), x, py, w, cs, 10, 100, tr("Collision box % of the hitbox"), -kTyped, kTyped)) set_champ("collision_size", std::to_string(cs));
             py += 28;
             if (hover(ui, x, py, w, 28)) tip_ = tr("Hold the button in the preview and draw around the body: it becomes the circles of the hitbox");
             if (button(r, ui, x, py, w, 28, draw_mode_ == 1 ? tr("Now draw in the preview (click again to cancel)") : tr("Draw the hitbox with the mouse"), draw_mode_ == 1)) draw_mode_ = draw_mode_ == 1 ? 0 : 1;
@@ -2987,13 +3077,13 @@ void Maker::tab_model(float x, float& y, float w) {
             int fw = bp.fwd, sd = bp.side, rd = bp.r, sw = bp.swing;
             const std::string b = std::format("body{}", i);
             bool ch = false;
-            ch |= slider(r, ui, id_for(b + "f"), x, py, w, fw, -150, 150, tr("Forward"));
+            ch |= slider(r, ui, id_for(b + "f"), x, py, w, fw, -150, 150, tr("Forward"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "s"), x, py, w, sd, -150, 150, tr("Sideways"));
+            ch |= slider(r, ui, id_for(b + "s"), x, py, w, sd, -150, 150, tr("Sideways"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "r"), x, py, w, rd, 2, 150, tr("Radius"));
+            ch |= slider(r, ui, id_for(b + "r"), x, py, w, rd, 2, 150, tr("Radius"), -kTyped, kTyped);
             py += 22;
-            ch |= slider(r, ui, id_for(b + "w"), x, py, w, sw, -30, 30, tr("Swing when walking"));
+            ch |= slider(r, ui, id_for(b + "w"), x, py, w, sw, -30, 30, tr("Swing when walking"), -kTyped, kTyped);
             py += 26;
             if (ch) {
                 const Draft before = d_;
@@ -3027,7 +3117,7 @@ void Maker::tab_model(float x, float& y, float w) {
             py += 28;
             if (model_special_) {
                 int ms = cur_.model_scale;
-                if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"))) set_champ("model_scale", std::to_string(ms));
+                if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"), -kTyped, kTyped)) set_champ("model_scale", std::to_string(ms));
                 py += 26;
             }
             text(r, x, py, fit_text(tr("Animations in the file (click: play it)"), w, 2), {255, 220, 150}, 2);

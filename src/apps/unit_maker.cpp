@@ -27,11 +27,19 @@ namespace fs = std::filesystem;
 
 namespace {
 
-struct Row { const char* key; const char* label; int UnitTweak::*field; };
+// [U-718] every number of a unit line, in the range the game reads (versions.cpp apply_unit_line_to): 1 … 2000 % of its own
+// (gold and XP 0 …); the behaviour rows (respawn, gold, XP, sight, how far it chases, how long it chases) are for monsters
+struct Row { const char* key; const char* label; int UnitTweak::*field; int lo, hi; };
 constexpr Row kRows[] = {
-    {"hp", "Health %", &UnitTweak::hp}, {"attack", "Attack %", &UnitTweak::attack}, {"defence", "Defence %", &UnitTweak::defence},
-    {"elemental_defence", "Elemental defence %", &UnitTweak::elemental_defence}, {"move_speed", "Move speed %", &UnitTweak::move_speed},
-    {"attack_speed", "Attack speed %", &UnitTweak::attack_speed}, {"attack_range", "Attack range %", &UnitTweak::attack_range}, {"size", "Model and hitbox size %", &UnitTweak::size},
+    {"hp", "Health %", &UnitTweak::hp, 1, 2000}, {"attack", "Attack %", &UnitTweak::attack, 1, 2000}, {"defence", "Defence %", &UnitTweak::defence, 1, 2000},
+    {"elemental_defence", "Elemental defence %", &UnitTweak::elemental_defence, 1, 2000}, {"move_speed", "Move speed %", &UnitTweak::move_speed, 1, 2000},
+    {"attack_speed", "Attack speed %", &UnitTweak::attack_speed, 1, 2000}, {"attack_range", "Attack range %", &UnitTweak::attack_range, 1, 2000},
+    {"size", "Model and hitbox size %", &UnitTweak::size, 1, 2000},
+};
+constexpr Row kBehaviour[] = {
+    {"respawn", "Respawn time %", &UnitTweak::respawn, 1, 2000}, {"gold", "Gold it gives %", &UnitTweak::gold, 0, 2000}, {"xp", "XP it gives %", &UnitTweak::xp, 0, 2000},
+    {"sight", "How far it sees %", &UnitTweak::sight, 1, 2000}, {"leash", "How far it chases %", &UnitTweak::leash, 1, 2000},
+    {"give_up", "How long it chases out of reach %", &UnitTweak::give_up, 1, 2000},
 };
 
 class UnitMaker {
@@ -85,6 +93,11 @@ private:
             return;
         }
         doc_.set("unit." + chosen_ + "." + key, value);
+        dirty_ = true;
+        rebuild();
+    }
+    void drop(const std::string& key) {  // [U-718] a key back to the usual: its line goes
+        std::erase_if(doc_.lines, [&](const auto& l) { return l.key == "unit." + chosen_ + "." + key; });
         dirty_ = true;
         rebuild();
     }
@@ -184,7 +197,7 @@ private:
             for (const Row& row : kRows) {
                 int n = v.*row.field;
                 const int was = n;
-                if (slider(r, ui, id++, x, y, w, n, 10, 500, tr(row.label)) && n != was) put(row.key, std::to_string(n));
+                if (slider(r, ui, id++, x, y, w, n, row.lo, row.hi, tr(row.label)) && n != was) put(row.key, std::to_string(n));
                 y += 28;
             }
             {  // [U-761] its collision box (Elemental-Moba hitboxes): what blocks and is blocked, % of its hitbox
@@ -197,9 +210,9 @@ private:
             {  // [U-764] its post-mitigation damage: after every defence and damage reduction (docs/champion-file.md 5c)
                 struct Pm { const char* key; int UnitTweak::*field; int lo, hi; const char* label; const char* tip; };
                 static constexpr Pm kPm[] = {
-                    {"post_mitigation_pct", &UnitTweak::post_mit_dealt, -100, 300, "Damage it deals after mitigation %", "Minus = less"},
-                    {"post_mitigation_taken_pct", &UnitTweak::post_mit_taken, -90, 300, "Damage it takes after mitigation %", "Minus = less (at most 90 % less)"},
-                    {"post_mitigation_block", &UnitTweak::post_mit_block, 0, 500, "Damage blocked from every hit it takes", "Points off every hit after mitigation (not true damage, not damage over time)"}};
+                    {"post_mitigation_pct", &UnitTweak::post_mit_dealt, -100, 1000, "Damage it deals after mitigation %", "Minus = less"},
+                    {"post_mitigation_taken_pct", &UnitTweak::post_mit_taken, -90, 1000, "Damage it takes after mitigation %", "Minus = less (at most 90 % less)"},
+                    {"post_mitigation_block", &UnitTweak::post_mit_block, 0, 10000, "Damage blocked from every hit it takes", "Points off every hit after mitigation (not true damage, not damage over time)"}};
                 for (const Pm& pm : kPm) {
                     int n = v.*pm.field;
                     const int was = n;
@@ -231,8 +244,27 @@ private:
                 int n = v.stack.max;
                 const int was = n;
                 if (hover(ui, x, y, w, 26)) tip_ = tr("Add: at most this many stacks per source (0 = the usual)");
-                if (slider(r, ui, id++, x, y, w, n, 0, 20, tr("Most stacks")) && n != was) put("max_stacks", std::to_string(n));
+                if (slider(r, ui, id++, x, y, w, n, 0, 99, tr("Most stacks")) && n != was) put("max_stacks", std::to_string(n));
                 y += 28;
+            }
+            {  // [U-718] its behaviour (unit_tweaks.hpp [U-698]): % of its own; attacks on sight: its own / yes / no
+                y += 4;
+                text(r, x, y, tr("Behaviour (monsters)"), {255, 220, 150});
+                y += 22;
+                for (const Row& row : kBehaviour) {
+                    int n = v.*row.field;
+                    const int was = n;
+                    if (slider(r, ui, id++, x, y, w, n, row.lo, row.hi, tr(row.label)) && n != was) put(row.key, std::to_string(n));
+                    y += 28;
+                }
+                static constexpr const char* kSight[] = {"Its own", "Yes", "No"};
+                if (hover(ui, x, y, w, 26)) tip_ = tr("Yes: it attacks whoever comes in sight. No: only what attacks it. Its own: as the game made it");
+                if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Attacks on sight"), tr(kSight[v.aggressive < 0 ? 0 : v.aggressive ? 1 : 2])), v.aggressive >= 0)) {
+                    if (v.aggressive < 0) put("aggressive", "1");
+                    else if (v.aggressive == 1) put("aggressive", "0");
+                    else drop("aggressive");
+                }
+                y += 32;
             }
             y += 6;
             const std::string body = !v.body ? "Usual" : v.body == &kHumanoidBody ? "Humanoid" : v.body == &kSlimBody ? "Slim" : v.body == &kBroadBody ? "Broad" : "Beast";

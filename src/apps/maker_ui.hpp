@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -135,6 +136,37 @@ struct VersionDoc {
         if (ec && error) *error = ec.message();
         return !ec;
     }
+};
+
+// [U-718] Titles that open and close the block of rows under them (the item maker, the map maker); EM_MAKER_OPEN opens every one.
+class Fold {
+public:
+    // The bar at py (drawn when it is between y0 and y1); py moves below it. True when the block is open. `changed` = how many rows of it are set.
+    bool bar(tool::Window& win, const std::string& id, const std::string& title, float x, float& py, float w, float y0, float y1, int changed = 0) {
+        using namespace gfx;
+        static const bool all_open = SDL_getenv("EM_MAKER_OPEN") != nullptr;
+        const auto it = open_.try_emplace(id, all_open).first;
+        if (py > y0 - 34 && py < y1) {
+            SDL_Renderer* r = win.ren();
+            Ui& ui = win.ui;
+            const bool hv = hover(ui, x - 4, py, w + 8, 28);
+            fill_rect(r, x - 4, py, w + 8, 28, hv ? Rgba{62, 62, 86, 255} : Rgba{32, 34, 46, 255});
+            rect(r, x - 4, py, w + 8, 28, changed ? Rgba{255, 190, 110, 255} : Rgba{84, 88, 108, 255});
+            const std::string note = changed ? loc::trf("{} set", changed) : std::string();
+            const float nw = note.empty() ? 0.f : text_w(note) + 12;
+            text(r, x + 4, py + 7, fit_text(std::string(it->second ? "▾ " : "▸ ") + title, w - 16 - nw, 1.5f), {255, 220, 150}, 1.5f);
+            if (!note.empty()) text(r, x + w - nw, py + 10, note, {255, 190, 110});
+            if (hv && ui.clicked) ui.clicked = false, it->second = !it->second;
+        }
+        py += 34;
+        return it->second;
+    }
+    void set_all(bool on) {
+        for (auto& [id, o] : open_) o = on;
+    }
+
+private:
+    std::map<std::string, bool> open_;
 };
 
 [[nodiscard]] inline std::string version_folder_name(std::string s) {

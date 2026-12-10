@@ -140,6 +140,7 @@ std::string doc_to_blob(const MapDoc& d) {
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
                      d.minions.period_ms, d.features);
     if (d.ground_picture > 0) t += std::format("ground_picture {}\n", d.ground_picture);  // [U-326]
+    for (const std::string& e : d.extra) t += e + '\n';  // [U-718]
     // the cells: pairs of (how many, value), little endian
     std::string bin;
     auto put32 = [&](std::uint32_t v) { for (int i = 0; i < 4; ++i) bin += char((v >> (8 * i)) & 255); };
@@ -168,6 +169,7 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         const std::size_t sp = line.find(' ');
         const std::string key = line.substr(0, sp), rest = sp == std::string::npos ? "" : line.substr(sp + 1);
         std::istringstream in(rest);
+        const bool numeric = !rest.empty() && (std::isdigit(static_cast<unsigned char>(rest[0])) || rest[0] == '-');
         auto pt = [&](CellPt& p) {
             int x = -1, y = -1;
             in >> x >> y;
@@ -184,8 +186,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "pack") d.pack = rest.substr(0, 60);
         else if (key == "team_size") { in >> d.team_size; d.team_size = std::clamp(d.team_size, 1, 10); }
         else if (key == "base") pt(d.base);
-        else if (key == "fountain") pt(d.fountain);
-        else if (key == "nexus") pt(d.nexus);
+        else if (key == "fountain" && numeric) pt(d.fountain);  // [U-718] (not numbers: the game key of that name, a setup part)
+        else if (key == "nexus" && numeric) pt(d.nexus);
         else if (key == "pole") pt(d.pole);
         else if (key == "portal") pt(d.portal);
         else if (key == "spirit_island") pt(d.spirit_island);
@@ -268,6 +270,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
             }
             if (d.cells.size() != want) return "the cells of the map are damaged";
             got_cells = true;
+        } else if (!line.empty()) {
+            d.extra.push_back(line);  // [U-718]
         }
     }
     if (!got_cells) return "the map has no cells";
@@ -275,8 +279,11 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
     for (const auto& l : d.lanes)
         if (l.size() < 2) return "every lane needs at least two points";
     d.lane_structs.resize(d.lanes.size(), LaneStructs{kNoCell, kNoCell, kNoCell, kNoCell});
-    for (const LaneStructs& s : d.lane_structs)
-        if (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell) return "every lane needs two turrets and an inhibitor";
+    const auto bare = [](const LaneStructs& s) { return s.t1 == kNoCell && s.t2 == kNoCell && s.t3 == kNoCell && s.inhib == kNoCell; };
+    if (std::ranges::all_of(d.lane_structs, bare)) d.lane_structs.clear();  // [U-718] no structures on any lane (the Arena-like maps)
+    else
+        for (const LaneStructs& s : d.lane_structs)
+            if (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell) return "every lane needs two turrets and an inhibitor (or none of the lanes has any)";
     if (d.base == kNoCell || d.fountain == kNoCell || d.nexus == kNoCell) return "a map needs a base, a fountain and a nexus";
     out = std::move(d);
     return {};

@@ -20,6 +20,7 @@
 #include "client/locale.hpp"
 #include "apps/maker_ui.hpp"
 #include "apps/makers.hpp"
+#include "apps/rules_ui.hpp"  // [U-718]
 #include "client/tool_shell.hpp"
 #include "core/surface_rules.hpp"
 #include "game/match/map_file.hpp"
@@ -104,7 +105,8 @@ constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "D
 
 // ---- what can be placed
 enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Swamp, Volcano, Waypoint, T1, T2, T3, Inhib,
-                               SecretShop, PowerRune, BountyRune, WisdomRune };  // [U-657]
+                               SecretShop, PowerRune, BountyRune, WisdomRune,  // [U-657]
+                               Shrine, RoshanPit, Tormentor, Watcher, Outpost, LotusPool, SideShop, Objective };  // [U-718] (the places the file keeps)
 struct ObjLook { Obj kind; const char* name; const char* tip; const char* tag; Rgba col; };
 constexpr ObjLook kObjs[] = {
     {Obj::Base, "Base centre", "The middle of the base of the Fire side (the Earth side is its mirror)", "BASE", {255, 190, 90}},
@@ -128,14 +130,62 @@ constexpr ObjLook kObjs[] = {
     {Obj::PowerRune, "Power rune spot", "Dota-like: each power rune appears at one of these (mirrored)", "PWR", {90, 140, 255}},
     {Obj::BountyRune, "Bounty rune spot", "Dota-like: a bounty rune (gold for the team) appears at each (mirrored)", "BNT", {255, 200, 50}},
     {Obj::WisdomRune, "Wisdom rune spot", "Dota-like: a wisdom rune (experience) appears at each (mirrored)", "WIS", {210, 170, 255}},
+    // [U-718] the other places of the map file: shrines, the Dota-like map objects, the League-like objectives' places
+    {Obj::Shrine, "Shrine", "Dota-like: a shrine that heals and restores (mirrored: the other team's)", "SHR", {120, 255, 230}},
+    {Obj::RoshanPit, "Colossus pit", "Dota-like: a pit of the Ancient Colossus, day and night (as placed, not mirrored)", "COL", {200, 90, 60}},
+    {Obj::Tormentor, "Spirit idol", "Dota-like: where a spirit idol stands (mirrored)", "IDO", {255, 150, 220}},
+    {Obj::Watcher, "Eye of Wan Shi Tong", "Dota-like: a watcher's place (mirrored)", "EYE", {160, 255, 160}},
+    {Obj::Outpost, "Watchtower camp", "Dota-like: an outpost to capture (mirrored)", "OUT", {255, 215, 130}},
+    {Obj::LotusPool, "Spirit lotus pond", "Dota-like: a pond of lotuses (mirrored)", "LOT", {255, 160, 190}},
+    {Obj::SideShop, "Side shop", "Dota-like: an old side shop (mirrored)", "SSH", {170, 200, 255}},
+    {Obj::Objective, "Objective place", "League-like: where a pit, a river objective or a boss stands (pick which; one each, not mirrored)", "OBJ", {255, 120, 255}},
 };
+constexpr const char* kObjSlotTitles[] = {"Dragon pit", "Baron pit", "River top", "River bottom", "Atakhan top", "Atakhan bottom", "Vilemaw pit"};
+static_assert(std::size(kObjSlotTitles) == std::size(kObjSlotIds));
+// [U-718] the lists of cells the kinds are kept in (the file keeps up to 128 of a list; the places a map may have at most kMaxPlaces)
+inline constexpr Obj kListObjs[] = {Obj::NexusTurret, Obj::Camp, Obj::AggroCamp, Obj::BuffCamp, Obj::DarkSpirit, Obj::Storm, Obj::Swamp, Obj::Volcano, Obj::SecretShop, Obj::PowerRune,
+                                    Obj::BountyRune, Obj::WisdomRune, Obj::Shrine, Obj::RoshanPit, Obj::Tormentor, Obj::Watcher, Obj::Outpost, Obj::LotusPool, Obj::SideShop};
+[[nodiscard]] std::vector<CellPt>* list_of(MapDoc& d, Obj k) {
+    switch (k) {
+        case Obj::NexusTurret: return &d.nexus_turrets;
+        case Obj::Camp: return &d.camps;
+        case Obj::AggroCamp: return &d.aggro_camps;
+        case Obj::BuffCamp: return &d.buff_camps;
+        case Obj::DarkSpirit: return &d.dark_spirits;
+        case Obj::Storm: return &d.storms;
+        case Obj::Swamp: return &d.swamps;  // [U-638]
+        case Obj::Volcano: return &d.volcanoes;
+        case Obj::SecretShop: return &d.secret_shops;  // [U-657]
+        case Obj::PowerRune: return &d.rune_power;
+        case Obj::BountyRune: return &d.rune_bounty;
+        case Obj::WisdomRune: return &d.rune_wisdom;
+        case Obj::Shrine: return &d.shrines;
+        case Obj::RoshanPit: return &d.dota.roshan_pits;
+        case Obj::Tormentor: return &d.dota.tormentors;
+        case Obj::Watcher: return &d.dota.watchers;
+        case Obj::Outpost: return &d.dota.outposts;
+        case Obj::LotusPool: return &d.dota.lotus_pools;
+        case Obj::SideShop: return &d.dota.side_shops;
+        default: return nullptr;
+    }
+}
+[[nodiscard]] std::size_t list_cap(Obj k) { return k == Obj::Storm || k == Obj::Swamp || k == Obj::Volcano ? std::size_t(kMaxPlaces) : 128; }
 [[nodiscard]] const ObjLook& look_of(Obj k) {
     for (const ObjLook& o : kObjs)
         if (o.kind == k) return o;
     return kObjs[0];
 }
 
-struct Pick { std::string label, value, note; };
+using Pick = makers::Pick;
+
+// [U-718] a map without lane structures (the Arena-like ones) has none in its file or its definition: the maker keeps one empty entry per lane
+void fit_structs(MapDoc& d) { d.lane_structs.resize(d.lanes.size(), LaneStructs{kNoCell, kNoCell, kNoCell, kNoCell}); }
+[[nodiscard]] bool bare(const LaneStructs& s) { return s.t1 == kNoCell && s.t2 == kNoCell && s.t3 == kNoCell && s.inhib == kNoCell; }
+
+// [U-718] the rule lines that version.txt reads at its top level (for every map); any other rule goes in map.<id or *>.<key>
+[[nodiscard]] bool is_top_level_rule(const std::string& key) {
+    return key.starts_with("rule.") || key.starts_with("allow.") || key.starts_with("variant.") || key.starts_with("epic.") || game_key_index(key) >= 0;
+}
 
 class MapMaker {
 public:
@@ -206,6 +256,7 @@ private:
     // objects
     Obj place_ = Obj::None;
     std::string place_monster_;
+    ObjSlot place_slot_ = ObjSlot::DragonPit;  // [U-718] the objective place being placed
     bool place_mirrored_ = true;
     Obj drag_ = Obj::None;
     int drag_i_ = 0, drag_j_ = 0;
@@ -266,7 +317,13 @@ private:
     void set_version_line(const std::string& key, const std::string& value);  // "" = remove the line
     int level_ = 0;
     std::string level_version_;
-    MapRules level_rules_;          // what the chosen version level sets (rule values, allow list)
+    MapRules level_rules_;          // what the chosen version level sets (every rule line of it)
+    makers::RulesUi rules_ui_;      // [U-718] the keys the Settings page has no row of its own for
+    std::vector<std::pair<std::string, std::string>> shown_lines_;  // … the lines of the rules as they were last frame: what differs is written
+    bool shown_valid_ = false;
+    void more_rules(float x, float& y, float w);
+    [[nodiscard]] std::string version_key(const std::string& key) const;
+    void set_version_lines(const std::string& key, const std::vector<std::string>& values);
     std::uint8_t sections_open_ = 0;
     void tab_check(float x, float y, float w);
     void map_view();
@@ -315,6 +372,7 @@ void MapMaker::open_map(const std::string& value) {
     for (const MapDef& m : maps())
         if (m.id == value) {
             d_ = doc_of(m);
+            fit_structs(d_);
             from_builtin_ = is_builtin_map_id(m.id);
             std::error_code ec;
             file_id_ = fs::exists(fs::path("custom_maps") / (d_.id + ".emap"), ec) || from_builtin_ ? d_.id : "";
@@ -490,9 +548,9 @@ void MapMaker::rotate_doc(MapDoc& d, int quarters) {
         for (CellPt& p : lane) turn(p);
     for (LaneStructs& l : d.lane_structs)
         for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) turn(*p);
-    for (auto* list : {&d.nexus_turrets, &d.camps, &d.aggro_camps, &d.buff_camps, &d.dark_spirits, &d.storms, &d.swamps, &d.volcanoes, &d.secret_shops, &d.rune_power,
-                       &d.rune_bounty, &d.rune_wisdom})
-        for (CellPt& p : *list) turn(p);
+    for (const Obj k : kListObjs)
+        for (CellPt& p : *list_of(d, k)) turn(p);
+    for (ObjSlotAt& o : d.objective_slots) turn(o.cell);  // [U-718]
     for (auto& [p, name] : d.epics) turn(p);
     for (MapDoc::Spot& sp : d.spots) turn(sp.cell);
     if (d.cells.empty()) return;
@@ -637,15 +695,13 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
     if (near(d_.pole)) return kind = Obj::Pole, true;
     if (near(d_.portal)) return kind = Obj::Portal, true;
     if (near(d_.spirit_island)) return kind = Obj::SpiritIsland, true;
-    auto list = [&](const std::vector<CellPt>& v, Obj k) {
+    for (const Obj k : kListObjs) {
+        const std::vector<CellPt>& v = *list_of(d_, k);
         for (int n = 0; n < int(v.size()); ++n)
             if (near(v[std::size_t(n)])) return kind = k, i = n, true;
-        return false;
-    };
-    if (list(d_.nexus_turrets, Obj::NexusTurret) || list(d_.camps, Obj::Camp) || list(d_.aggro_camps, Obj::AggroCamp) || list(d_.buff_camps, Obj::BuffCamp) || list(d_.dark_spirits, Obj::DarkSpirit) || list(d_.storms, Obj::Storm) ||
-        list(d_.swamps, Obj::Swamp) || list(d_.volcanoes, Obj::Volcano) ||  // [U-638]
-        list(d_.secret_shops, Obj::SecretShop) || list(d_.rune_power, Obj::PowerRune) || list(d_.rune_bounty, Obj::BountyRune) || list(d_.rune_wisdom, Obj::WisdomRune))  // [U-657]
-        return true;
+    }
+    for (int n = 0; n < int(d_.objective_slots.size()); ++n)
+        if (near(d_.objective_slots[std::size_t(n)].cell)) return kind = Obj::Objective, i = n, true;  // [U-718]
     for (int n = 0; n < int(d_.epics.size()); ++n)
         if (near(d_.epics[std::size_t(n)].first)) return kind = Obj::Epic, i = n, true;
     for (int n = 0; n < int(d_.spots.size()); ++n)
@@ -661,18 +717,7 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
         case Obj::Pole: d_.pole = to; break;
         case Obj::Portal: d_.portal = to; break;
         case Obj::SpiritIsland: d_.spirit_island = to; break;
-        case Obj::NexusTurret: d_.nexus_turrets[std::size_t(i)] = to; break;
-        case Obj::Camp: d_.camps[std::size_t(i)] = to; break;
-        case Obj::AggroCamp: d_.aggro_camps[std::size_t(i)] = to; break;
-        case Obj::BuffCamp: d_.buff_camps[std::size_t(i)] = to; break;
-        case Obj::DarkSpirit: d_.dark_spirits[std::size_t(i)] = to; break;
-        case Obj::Storm: d_.storms[std::size_t(i)] = to; break;
-        case Obj::Swamp: d_.swamps[std::size_t(i)] = to; break;  // [U-638]
-        case Obj::Volcano: d_.volcanoes[std::size_t(i)] = to; break;
-        case Obj::SecretShop: d_.secret_shops[std::size_t(i)] = to; break;  // [U-657]
-        case Obj::PowerRune: d_.rune_power[std::size_t(i)] = to; break;
-        case Obj::BountyRune: d_.rune_bounty[std::size_t(i)] = to; break;
-        case Obj::WisdomRune: d_.rune_wisdom[std::size_t(i)] = to; break;
+        case Obj::Objective: d_.objective_slots[std::size_t(i)].cell = to; break;  // [U-718]
         case Obj::Epic: d_.epics[std::size_t(i)].first = to; break;
         case Obj::Spot: d_.spots[std::size_t(i)].cell = to; break;
         case Obj::Waypoint: d_.lanes[std::size_t(i)][std::size_t(j)] = to; break;
@@ -680,7 +725,9 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
         case Obj::T2: d_.lane_structs[std::size_t(i)].t2 = to; break;
         case Obj::T3: d_.lane_structs[std::size_t(i)].t3 = to; break;
         case Obj::Inhib: d_.lane_structs[std::size_t(i)].inhib = to; break;
-        default: break;
+        default:
+            if (auto* l = list_of(d_, kind)) (*l)[std::size_t(i)] = to;
+            break;
     }
     dirty_ = true;
 }
@@ -692,18 +739,7 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
         case Obj::Pole: d_.pole = kNoCell; break;
         case Obj::Portal: d_.portal = kNoCell; break;
         case Obj::SpiritIsland: d_.spirit_island = kNoCell; break;
-        case Obj::NexusTurret: del(d_.nexus_turrets); break;
-        case Obj::Camp: del(d_.camps); break;
-        case Obj::AggroCamp: del(d_.aggro_camps); break;
-        case Obj::BuffCamp: del(d_.buff_camps); break;
-        case Obj::DarkSpirit: del(d_.dark_spirits); break;
-        case Obj::Storm: del(d_.storms); break;
-        case Obj::Swamp: del(d_.swamps); break;  // [U-638]
-        case Obj::Volcano: del(d_.volcanoes); break;
-        case Obj::SecretShop: del(d_.secret_shops); break;  // [U-657]
-        case Obj::PowerRune: del(d_.rune_power); break;
-        case Obj::BountyRune: del(d_.rune_bounty); break;
-        case Obj::WisdomRune: del(d_.rune_wisdom); break;
+        case Obj::Objective: d_.objective_slots.erase(d_.objective_slots.begin() + i); break;  // [U-718]
         case Obj::Epic: d_.epics.erase(d_.epics.begin() + i); break;
         case Obj::Spot: d_.spots.erase(d_.spots.begin() + i); break;
         case Obj::Waypoint:
@@ -711,7 +747,10 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
             else status_ = tr("a lane needs at least two points");
             break;
         case Obj::T3: d_.lane_structs[std::size_t(i)].t3 = kNoCell; break;
-        default: status_ = tr("this one is required: drag it instead"); break;
+        default:
+            if (auto* l = list_of(d_, kind)) del(*l);
+            else status_ = tr("this one is required: drag it instead");
+            break;
     }
     check_map();
 }
@@ -725,21 +764,16 @@ void MapMaker::place_object(CellPt at) {
         case Obj::Pole: d_.pole = at; break;
         case Obj::Portal: d_.portal = at; break;
         case Obj::SpiritIsland: d_.spirit_island = at; break;
-        case Obj::NexusTurret: d_.nexus_turrets.push_back(at); break;
-        case Obj::Camp: d_.camps.push_back(at); break;
-        case Obj::AggroCamp: d_.aggro_camps.push_back(at); break;
-        case Obj::BuffCamp: d_.buff_camps.push_back(at); break;
-        case Obj::DarkSpirit: d_.dark_spirits.push_back(at); break;
-        case Obj::Storm: if (d_.storms.size() < std::size_t(kMaxPlaces)) d_.storms.push_back(at); break;
-        case Obj::Swamp: if (d_.swamps.size() < std::size_t(kMaxPlaces)) d_.swamps.push_back(at); break;  // [U-638]
-        case Obj::Volcano: if (d_.volcanoes.size() < std::size_t(kMaxPlaces)) d_.volcanoes.push_back(at); break;
-        case Obj::SecretShop: if (d_.secret_shops.size() < 8) d_.secret_shops.push_back(at); break;  // [U-657]
-        case Obj::PowerRune: if (d_.rune_power.size() < 8) d_.rune_power.push_back(at); break;
-        case Obj::BountyRune: if (d_.rune_bounty.size() < 8) d_.rune_bounty.push_back(at); break;
-        case Obj::WisdomRune: if (d_.rune_wisdom.size() < 8) d_.rune_wisdom.push_back(at); break;
+        case Obj::Objective:  // [U-718] one place per slot: placing it again moves it
+            std::erase_if(d_.objective_slots, [&](const ObjSlotAt& o) { return o.slot == place_slot_; });
+            d_.objective_slots.push_back({place_slot_, at});
+            break;
         case Obj::Epic: d_.epics.push_back({at, place_monster_}); break;
         case Obj::Spot: d_.spots.push_back({at, place_monster_, place_mirrored_}); break;
-        default: break;
+        default:
+            if (auto* l = list_of(d_, place_))
+                if (l->size() < list_cap(place_)) l->push_back(at);
+            break;
     }
     // one of a kind: done; lists stay ready for the next click
     if (place_ <= Obj::SpiritIsland) place_ = Obj::None;
@@ -798,6 +832,7 @@ void MapMaker::check_map() {
         const CellPt other = mirror(d_.fountain);
         if (!reached[idx(other.first, other.second)]) err(tr("You cannot walk from one fountain to the other"), other);
     }
+    const bool no_structures = std::ranges::all_of(d_.lane_structs, bare);  // [U-718] (no lane has any: the Arena-like maps)
     for (std::size_t i = 0; i < d_.lanes.size(); ++i) {
         for (const CellPt& p : d_.lanes[i])
             if (!reached[idx(p.first, p.second)]) {
@@ -805,7 +840,7 @@ void MapMaker::check_map() {
                 break;
             }
         const LaneStructs& s = d_.lane_structs[i];
-        if (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell) err(trf("Lane {}: it needs two turrets and an inhibitor", i + 1));
+        if (!no_structures && (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell)) err(trf("Lane {}: it needs two turrets and an inhibitor", i + 1));
     }
     if (d_.lanes.size() > 1)
         for (std::size_t i = 0; i < d_.lanes.size(); ++i) {
@@ -929,6 +964,7 @@ void MapMaker::take_drop(const std::string& path) {
             return;
         }
         d_ = std::move(m);
+        fit_structs(d_);
         file_id_.clear();
         tex_dirty_ = true;
         check_map();
@@ -1107,21 +1143,13 @@ void MapMaker::tab_objects(float x, float y0, float w) {
     const float bw = (w - 8) / 2;
     auto count_of = [&](Obj k) -> int {
         switch (k) {
-            case Obj::NexusTurret: return int(d_.nexus_turrets.size());
-            case Obj::Camp: return int(d_.camps.size());
-            case Obj::AggroCamp: return int(d_.aggro_camps.size());
-            case Obj::BuffCamp: return int(d_.buff_camps.size());
-            case Obj::DarkSpirit: return int(d_.dark_spirits.size());
-            case Obj::Storm: return int(d_.storms.size());
-            case Obj::Swamp: return int(d_.swamps.size());  // [U-638]
-            case Obj::Volcano: return int(d_.volcanoes.size());
-            case Obj::SecretShop: return int(d_.secret_shops.size());  // [U-657]
-            case Obj::PowerRune: return int(d_.rune_power.size());
-            case Obj::BountyRune: return int(d_.rune_bounty.size());
-            case Obj::WisdomRune: return int(d_.rune_wisdom.size());
+            case Obj::Objective: return int(d_.objective_slots.size());  // [U-718]
             case Obj::Epic: return int(d_.epics.size());
             case Obj::Spot: return int(d_.spots.size());
-            default: return -1;
+            default: {
+                const auto* l = list_of(d_, k);
+                return l ? int(l->size()) : -1;
+            }
         }
     };
     int i = 0;
@@ -1136,6 +1164,14 @@ void MapMaker::tab_objects(float x, float y0, float w) {
                 open_picker(tr("Which monster"), std::move(items), [this, k](const std::string& v) {
                     place_ = k;
                     place_monster_ = v;
+                });
+            } else if (o.kind == Obj::Objective) {  // [U-718] which place: one of the slots of the League-like objectives
+                std::vector<Pick> items;
+                for (std::size_t k = 0; k < std::size(kObjSlotIds); ++k) items.push_back({tr(kObjSlotTitles[k]), kObjSlotIds[k], ""});
+                open_picker(tr("Which objective place"), std::move(items), [this](const std::string& v) {
+                    for (std::size_t k = 0; k < std::size(kObjSlotIds); ++k)
+                        if (v == kObjSlotIds[k]) place_slot_ = ObjSlot(k);
+                    place_ = Obj::Objective;
                 });
             } else {
                 place_ = place_ == o.kind ? Obj::None : o.kind;
@@ -1153,6 +1189,10 @@ void MapMaker::tab_objects(float x, float y0, float w) {
     }
     if (place_ == Obj::Epic || place_ == Obj::Spot) {
         text(r, x, y, fit_text(trf("Click on the map to place: {}", place_monster_), w), {170, 240, 180});
+        y += 20;
+    }
+    if (place_ == Obj::Objective) {
+        text(r, x, y, fit_text(trf("Click on the map to place: {}", tr(kObjSlotTitles[std::size_t(place_slot_)])), w), {170, 240, 180});
         y += 20;
     }
     if (place_ != Obj::None && button(r, ui, x, y, 160, 26, tr("Stop placing"))) place_ = Obj::None;
@@ -1238,7 +1278,12 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
         text(r, x, y, c == kNoCell ? std::format("{}: {}", tr(name), tr("none")) : std::format("{}: {}, {}", tr(name), c.first, c.second), {200, 200, 210});
         y += 18;
     }
-    if (s.t3 == kNoCell && button(r, ui, x, y + 4, 240, 26, tr("Add the base turret"))) {
+    if (button(r, ui, x + 250, y + 4, 280, 26, tr("No structures on this lane"))) {  // [U-718] (all lanes without: a map without turrets)
+        push_undo();
+        d_.lane_structs[std::size_t(lane_)] = {kNoCell, kNoCell, kNoCell, kNoCell};
+        check_map();
+    }
+    if (s.t3 == kNoCell && s.t2 != kNoCell && s.inhib != kNoCell && button(r, ui, x, y + 4, 240, 26, tr("Add the base turret"))) {
         push_undo();
         d_.lane_structs[std::size_t(lane_)].t3 = {(s.t2.first + s.inhib.first) / 2, (s.t2.second + s.inhib.second) / 2};
     }
@@ -1248,25 +1293,71 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
 // [U-590][U-591] the version level: read what the chosen game version sets (for every map / for this map)
 void MapMaker::load_version_level() {
     level_rules_ = {};
+    shown_valid_ = false;
+    rules_ui_.reset();
     if (level_version_.empty()) return;
-    const std::string pre = level_ == 1 ? "" : std::format("map.{}.", d_.id);
-    for (const char* kind : {"rule.", "allow."}) {
-        makers::VersionDoc doc;
-        doc.prefix = pre + kind;
-        doc.load(level_version_);
-        for (const auto& l : doc.lines) set_map_rule(level_rules_, l.key.substr(pre.size()), l.value);
+    makers::VersionDoc doc;  // (every line: the ones that are rules of this level are read, in the file's order)
+    doc.load(level_version_);
+    const std::string per_map = std::format("map.{}.", level_ == 1 ? "*" : d_.id);
+    for (const auto& l : doc.lines) {
+        if (level_ == 1 && is_top_level_rule(l.key)) set_map_rule(level_rules_, l.key, l.value);
+        else if (l.key.starts_with(per_map)) set_map_rule(level_rules_, l.key.substr(per_map.size()), l.value);
     }
 }
-void MapMaker::set_version_line(const std::string& key, const std::string& value) {
-    const std::string pre = level_ == 1 ? "" : std::format("map.{}.", d_.id);
+// [U-718] the line of a rule at the chosen version level: every map: the top-level lines of version.txt (rule. allow. game keys variant. epic.)
+// or map.*.<key>; one map: map.<id>.<key>
+std::string MapMaker::version_key(const std::string& key) const {
+    if (level_ == 1) return is_top_level_rule(key) ? key : "map.*." + key;
+    return std::format("map.{}.{}", d_.id, key);
+}
+// the lines of one key at the chosen level, all replaced by these (none: the key is unset there)
+void MapMaker::set_version_lines(const std::string& key, const std::vector<std::string>& values) {
+    const std::string full = version_key(key);
     makers::VersionDoc doc;
-    doc.prefix = pre + key;  // (only this line is the doc's: every other line stays as it is)
+    doc.prefix = full;  // (only these lines are the doc's: every other line stays as it is)
     doc.load(level_version_);
-    if (value.empty()) std::erase_if(doc.lines, [&](const auto& l) { return l.key == pre + key; });
-    else doc.set(pre + key, value);
+    std::erase_if(doc.lines, [&](const auto& l) { return l.key == full; });
+    for (const std::string& v : values) doc.lines.push_back({full, v});
     std::string err;
     status_ = doc.save(&err) ? trf("saved in versions/{}/version.txt (used when that version is played)", level_version_) : err;
+}
+void MapMaker::set_version_line(const std::string& key, const std::string& value) {
+    set_version_lines(key, value.empty() ? std::vector<std::string>{} : std::vector<std::string>{value});
     load_version_level();
+}
+
+// [U-718] the keys that have no row of their own on this page: game keys, mode blocks, shop, objects, unit lines, variants, objectives
+void MapMaker::more_rules(float x, float& y, float w) {
+    if (level_ > 0 && level_version_.empty()) return;
+    MapRules& ru = level_ == 0 ? d_.rules : level_rules_;
+    text(win.ren(), x, y, tr("More rules, key by key"), {255, 220, 150}, 2);
+    y += 26;
+    rules_ui_.draw(win, [this](std::string t, std::vector<Pick> items, std::function<void(const std::string&)> done) { open_picker(std::move(t), std::move(items), std::move(done)); }, ru, x, y, w,
+                   48, win.h - 56, tip_, status_);
+    auto now = map_rule_lines(ru);
+    if (!shown_valid_) {
+        shown_lines_ = std::move(now);
+        shown_valid_ = true;
+        return;
+    }
+    if (now == shown_lines_) return;
+    if (level_ == 0) {
+        dirty_ = true;
+    } else {  // the keys whose lines changed: written (all their lines), or taken out
+        std::vector<std::string> keys;
+        for (const auto* lines : {&shown_lines_, &now})
+            for (const auto& [k, v] : *lines)
+                if (std::ranges::find(keys, k) == keys.end()) keys.push_back(k);
+        for (const std::string& k : keys) {
+            std::vector<std::string> before, after;
+            for (const auto& [lk, lv] : shown_lines_)
+                if (lk == k) before.push_back(lv);
+            for (const auto& [lk, lv] : now)
+                if (lk == k) after.push_back(lv);
+            if (before != after) set_version_lines(k, after);
+        }
+    }
+    shown_lines_ = std::move(now);
 }
 
 void MapMaker::rules_and_allowed(float x, float& y, float w) {
@@ -1489,10 +1580,15 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         y += 6;
     }
     rules_and_allowed(x, y, w);  // [U-590][U-591]
+    more_rules(x, y, w);         // [U-718]
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;
-    text(r, x, y, fit_text(trf("Pack: {} (these files are used first while this map is played)", d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack), w), {150, 150, 170});
-    y += 20;
+    {  // [U-718] the folder of its pack (empty = map_<its id>)
+        const std::string before = d_.pack;
+        text_field(r, ui, 70, x, y + 14, w, d_.pack, trf("Pack folder (empty: map_{}); its files are used first while this map is played", map_id_of(d_.name)), false, 60);
+        if (d_.pack != before) dirty_ = true;
+        y += 50;
+    }
     struct Tex { const char* label; const char* file; bool pic; };
     static constexpr Tex kTex[] = {
         {"Grass texture", "textures/grass.png", true}, {"Dry land texture", "textures/dirt.png", true}, {"Sand texture", "textures/sand.png", true}, {"Stone texture", "textures/structure_stone.png", true},
@@ -1538,11 +1634,11 @@ void MapMaker::tab_check(float x, float y0, float w) {
 // ---------------------------------------------------------------- the map
 void MapMaker::draw_objects() {
     SDL_Renderer* r = win.ren();
-    auto mark = [&](CellPt c, const ObjLook& o, float rad = 5, std::string_view label = {}) {
+    auto mark = [&](CellPt c, const ObjLook& o, float rad = 5, std::string_view label = {}, bool twin = true) {
         if (c == kNoCell) return;
         const float sx = sxf(float(c.first)), sy = syf(float(c.second));
         const CellPt m = mirror(c);
-        fill_circle(r, sxf(float(m.first)), syf(float(m.second)), rad, with_alpha(o.col, 90), 12);
+        if (twin) fill_circle(r, sxf(float(m.first)), syf(float(m.second)), rad, with_alpha(o.col, 90), 12);
         fill_circle(r, sx, sy, rad, o.col, 12);
         circle(r, sx, sy, rad, {0, 0, 0, 255}, 12);
         const std::string_view t = label.empty() ? std::string_view(o.tag) : label;
@@ -1569,15 +1665,10 @@ void MapMaker::draw_objects() {
     }
     mark(d_.base, look_of(Obj::Base), 6), mark(d_.fountain, look_of(Obj::Fountain), 7), mark(d_.nexus, look_of(Obj::Nexus), 8);
     mark(d_.pole, look_of(Obj::Pole)), mark(d_.portal, look_of(Obj::Portal)), mark(d_.spirit_island, look_of(Obj::SpiritIsland));
-    for (const CellPt& c : d_.nexus_turrets) mark(c, look_of(Obj::NexusTurret));
-    for (const CellPt& c : d_.camps) mark(c, look_of(Obj::Camp));
-    for (const CellPt& c : d_.aggro_camps) mark(c, look_of(Obj::AggroCamp));
-    for (const CellPt& c : d_.buff_camps) mark(c, look_of(Obj::BuffCamp));
-    for (const CellPt& c : d_.dark_spirits) mark(c, look_of(Obj::DarkSpirit));
-    for (const CellPt& c : d_.secret_shops) mark(c, look_of(Obj::SecretShop));  // [U-657]
-    for (const CellPt& c : d_.rune_power) mark(c, look_of(Obj::PowerRune));
-    for (const CellPt& c : d_.rune_bounty) mark(c, look_of(Obj::BountyRune));
-    for (const CellPt& c : d_.rune_wisdom) mark(c, look_of(Obj::WisdomRune));
+    for (const Obj k : kListObjs)  // (the storms, swamps and volcanoes below show how far they reach; the Colossus pits are not mirrored)
+        if (k != Obj::Storm && k != Obj::Swamp && k != Obj::Volcano)
+            for (const CellPt& c : *list_of(d_, k)) mark(c, look_of(k), 5, {}, k != Obj::RoshanPit);
+    for (const ObjSlotAt& o : d_.objective_slots) mark(o.cell, look_of(Obj::Objective), 6, kObjSlotIds[std::size_t(o.slot)], false);  // [U-718]
     for (const CellPt& c : d_.storms) {  // [U-562] with how far it reaches (and at the mirror point)
         mark(c, look_of(Obj::Storm));
         for (const CellPt p : {c, mirror(c)})

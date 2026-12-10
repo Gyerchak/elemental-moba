@@ -664,15 +664,15 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
     return false;
 }
 
-bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label) {
+bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label, int type_lo, int type_hi) {
     text(r, x, y + 7, fit_text(std::string(label), 292), {210, 210, 220});  // [U-592] a long label ran under its bar (e.g. the champion maker's rule values)
-    return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi);
+    return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi, type_lo, type_hi);
 }
 
-bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi) {
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi, int type_lo, int type_hi) {
     const float h = 22;
     fill_rect(r, sx, y + 9, sw, 4, {60, 60, 80, 255});
-    const float f = float(value - lo) / float(std::max(1, hi - lo));
+    const float f = std::clamp(float(value - lo) / float(std::max(1, hi - lo)), 0.f, 1.f);  // ([U-718] a typed number may lie beyond the bar)
     fill_rect(r, sx, y + 9, sw * f, 4, {255, 190, 90, 255});
     fill_rect(r, sx + sw * f - 5, y + 3, 10, 16, {240, 240, 240, 255});
     // [U-577] the typed-number box
@@ -688,7 +688,7 @@ bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, fl
         }
         ui.num_id = -1;  // Enter or focus lost: confirm
         if (ui.focus == kNumFocus + id) ui.focus = -1;
-        const int v = ui.num_buf.empty() || ui.num_buf == "-" ? value : std::clamp(std::atoi(ui.num_buf.c_str()), lo, hi);
+        const int v = ui.num_buf.empty() || ui.num_buf == "-" ? value : std::clamp(std::atoi(ui.num_buf.c_str()), std::min(lo, type_lo), std::max(hi, type_hi));
         const bool ch = v != value;
         value = v;
         return ch;
@@ -724,7 +724,7 @@ void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba co
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
 }
 
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked) {
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked, std::size_t max_len) {
     const float h = 28;
     text(r, x, y - 12, label, {200, 200, 210});
     const bool hv = hover(ui, x, y, w, h);
@@ -740,11 +740,15 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
         value += ui.typed;
         if (ui.copy && !value.empty() && !masked) SDL_SetClipboardText(value.c_str());  // [U-506] Ctrl+C (Ctrl+V arrives in ui.typed)
         if (ui.backspace && !value.empty()) value.pop_back();
-        if (value.size() > 40) value.resize(40);
+        if (value.size() > max_len) value.resize(max_len);
         enter = ui.enter;
     }
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
-    text(r, x + 6, y + 6, (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : ""), {240, 240, 240}, 2);  // ([U-103] a password: stars)
+    std::string shown = (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : "");  // ([U-103] a password: stars)
+    while (shown.size() > 1 && text_w(shown, 2) > w - 12)  // [U-718] a long text shows its end (whole letters)
+        do shown.erase(0, 1);
+        while (shown.size() > 1 && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80);
+    text(r, x + 6, y + 6, shown, {240, 240, 240}, 2);
     return enter;
 }
 

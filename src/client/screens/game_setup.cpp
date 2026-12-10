@@ -70,7 +70,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         // the save row(s): the name and the button side by side, or one under the other on a narrow box; the description of the row
         // under the mouse: two lines (one on a low box)
         const bool one_row = pw >= 420;
-        const float save_h = one_row ? 44 : 76, tip_h = ph < 300 ? 18 : 34;
+        const float save_h = (one_row ? 44 : 76) + 38, tip_h = ph < 300 ? 18 : 34;  // ([U-718] + the description row)
         const float lx = px + 6, ly = py + 26, lw = pw - 12, lh = std::max(28.f, ph - 26 - tip_h - save_h - 8);
         constexpr float kRow = 28;
         if (hover(ui_, lx, ly, lw, lh)) setup_list_scroll_ -= ui_.wheel * kRow * 2;
@@ -135,9 +135,10 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         // save what the lobby has now as my own
         const float fw = one_row ? std::min(220.f, pw * 0.45f) : pw - 16, sx = one_row ? px + 8 + fw + 8 : px + 8, sy = one_row ? ty + 13 : ty + 46;
         text_field(ren_, ui_, 61, px + 8, ty + 12, fw, loadout_name_, tr("Name"));
+        text_field(ren_, ui_, 62, px + 8, ty + (one_row ? 44.f : 76.f) + 12, pw - 16, loadout_desc_, tr("Description (the line under the list when the mouse is on it)"), false, 120);  // [U-718]
         const float sw = one_row ? px + pw - 8 - sx : pw - 16;
         if (button(ren_, ui_, sx, sy, sw, 26, fit_text(tr("Save the current as mine"), sw - 8), false, !loadout_name_.empty())) {
-            GameLoadout g{.name = loadout_name_, .desc = {}, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
+            GameLoadout g{.name = loadout_name_, .desc = loadout_desc_, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
                           .mode = std::string(mode_presets()[std::min<std::size_t>(net_.preset, mode_presets().size() - 1)].id), .systems = net_.ruleset,
                           .features = net_.features, .parts = net_.lobby_parts, .own = true};
             std::erase_if(set_.game_loadouts, [&](const std::string& l) { GameLoadout o; return parse_game_loadout(l, o) && o.name == g.name; });
@@ -145,6 +146,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             set_.save();
             status_ = trf("Saved the game loadout {}", g.name);
             loadout_name_.clear();
+            loadout_desc_.clear();
         }
     };
 

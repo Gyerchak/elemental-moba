@@ -52,7 +52,9 @@ struct ItemDef;
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& value);
 std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& value);  // [U-546]
 std::string apply_setup_text(const std::string& kind, const std::string& name, const std::string& key, const std::string& value);
-[[nodiscard]] std::int32_t item_number(const ItemDef& d, const std::string& key);
+struct ItemKey;  // [U-718] game/item_keys.hpp
+[[nodiscard]] std::int64_t item_key_number(const ItemDef& d, const ItemKey& k);  // Num: the written unit; Flag 0 / 1; Name, Bits: the number
+[[nodiscard]] std::string_view item_key_text(const ItemDef& d, const ItemKey& k);  // Text, Item, Skill
 [[nodiscard]] std::vector<std::string> list_versions();  // official first, then versions/<name>/ folders
 // Switch the game's numbers to this version. Returns "" when fine, else why it failed (the official numbers stay).
 std::string apply_version(const std::string& name, int* changes = nullptr);

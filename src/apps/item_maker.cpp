@@ -5,8 +5,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <memory>
 #include <print>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -15,6 +17,8 @@
 #include "core/items.hpp"
 #include "core/stats.hpp"
 #include "game/content.hpp"  // [U-740] kQuietNames
+#include "game/item_keys.hpp"  // [U-718]
+#include "game/skills/item_skills.hpp"  // [U-718] the names of the item skills
 #include "game/match/game_rules.hpp"
 #include "game/versions.hpp"
 
@@ -25,20 +29,6 @@ using loc::trf;
 namespace fs = std::filesystem;
 
 namespace {
-
-struct NumberRow { const char* key; const char* label; int lo, hi; };
-constexpr NumberRow kRows[] = {
-    {"health", "Health", 0, 2000}, {"attack", "Attack", 0, 300}, {"elemental_power", "Elemental power", 0, 400}, {"defence", "Defence", 0, 200},
-    {"elemental_defence", "Elemental defence", 0, 200}, {"attack_speed", "Attack speed %", 0, 150}, {"move_speed", "Move speed", 0, 150},
-    {"move_speed_pct", "Move speed %", 0, 50}, {"elemental_haste", "Elemental haste", 0, 100}, {"non_elemental_haste", "Non-elemental haste", 0, 100},
-    {"cast_speed", "Cast speed", 0, 100}, {"skill_speed", "Skill speed", 0, 100}, {"skill_width", "Skill width", 0, 200}, {"skill_length", "Skill length", 0, 500},
-    {"skill_range", "Skill range", 0, 500}, {"skill_radius", "Skill radius", 0, 200}, {"elemental_lethality", "Elemental lethality", 0, 100},
-    {"elemental_penetration", "Elemental penetration %", 0, 60}, {"tenacity", "Tenacity %", 0, 60}, {"cc_amplify", "Stronger crowd control %", 0, 50},
-    {"lifesteal", "Life steal %", 0, 40}, {"omnivamp", "Omnivamp %", 0, 40}, {"spellvamp", "Spell vamp %", 0, 40}, {"crit_chance", "Critical chance %", 0, 100},
-    {"crit_damage", "Critical damage %", 0, 150}, {"on_hit_dmg", "Damage on hit", 0, 200}, {"on_hit_max_hp", "On hit, % of max health", 0, 20},
-    {"resist_water", "Resist water %", 0, 60}, {"resist_earth", "Resist earth %", 0, 60}, {"resist_fire", "Resist fire %", 0, 60}, {"resist_air", "Resist air %", 0, 60},
-    {"slow_resist", "Resist slows %", 0, 80}, {"wall_damage", "Damage to walls", 0, 300}, {"model_size", "Model and hitbox size %", -40, 60},
-};
 
 class ItemMaker {
 public:
@@ -83,6 +73,9 @@ private:
     bool dirty_ = false, naming_ = false, new_item_ = false;
     std::string naming_text_;
     float list_scroll_ = 0, scroll_ = 0, list_max_ = 0, scroll_max_ = 0;  // [fin-ui] (the most each may scroll: its height measured last frame)
+    makers::Fold fold_;                         // [U-718] the blocks of keys
+    std::map<std::string, std::string> typed_;  // [U-718] the texts being typed (per key) …
+    std::string typed_for_;                     // … of this item
 
     void rebuild() {  // the table = the version as saved + what is being edited
         std::string e = doc_.name.empty() ? apply_version(kOfficialVersion) : std::string();
@@ -206,6 +199,23 @@ private:
         SDL_SetRenderClipRect(r, nullptr);
     }
 
+    // [U-718] the block of the maker a key of the item is drawn in (the keys written by hand below included)
+    static std::string section_of(const std::string& key) {
+        if (const ItemKey* k = find_item_key(key)) return k->sec ? k->sec : "";
+        if (key == "aura" || key == "for_range" || key == "quiet") return kIkGives;
+        if (key == "mech" || key == "not_with") return kIkSold;
+        if (key == "active" || key.starts_with("use_stat")) return kIkUse;
+        if (key == "passive") return kIkPassive;
+        if (key == "stack_key" || key == "same_source" || key == "other_source" || key == "source_is" || key == "values" || key == "max_stacks") return kIkStacks;
+        return "";
+    }
+    static std::string bits_text(std::int64_t mask, std::span<const char* const> names) {
+        std::string t;
+        for (std::size_t i = 0; i < names.size(); ++i)
+            if (mask >> i & 1) t += (t.empty() ? "" : ", ") + std::string(names[i]);
+        return t.empty() ? "0" : t;
+    }
+
     void edit_panel(float x, float y, float w, float h) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
@@ -215,26 +225,28 @@ private:
             return;
         }
         const ItemDef& d = *dp;
+        if (typed_for_ != item_) typed_.clear(), typed_for_ = item_;
         const SDL_Rect clip{int(x - 4), int(y), int(w + 8), int(h)};
         SDL_SetRenderClipRect(r, &clip);
         if (hover(ui, x, y, w, h)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float py = y + 6 - scroll_;
+        const auto seen = [&](float rows = 26) { return py + rows > y - 4 && py < y + h; };
         text(r, x, py, fit_text(std::string(d.name), w, 2), {255, 220, 150}, 2);
         py += 28;
         const ItemTier tier = item_tier(d);
         text(r, x, py, fit_text(trf("Price {} g, recipe {} g, {}", d.cost, recipe_cost(d), tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary")), w), {190, 190, 205});
         py += 22;
-        auto number = [&](const char* key, const char* label, int v, int lo, int hi, int id) {
-            if (py > y - 30 && py < y + h) {
+        // a number: written "=-10" when negative (a bare -10 would subtract); typed numbers may go beyond the bar (lo..hi) up to what the game stores
+        auto number = [&](const char* key, const char* label, int v, int lo, int hi, int id, std::int64_t tmin, std::int64_t tmax) {
+            if (seen()) {
                 int nv = v;
-                if (slider(r, ui, id, x, py, w, nv, lo, hi, tr(label)) && nv != v) set(key, std::to_string(nv));
+                if (slider(r, ui, id, x, py, w, nv, lo, hi, tr(label), int(tmin), int(tmax)) && nv != v) set(key, (nv < 0 ? "=" : "") + std::to_string(nv));
             }
             py += 26;
         };
-        number("cost", "Price", d.cost, 0, 6000, 1000);
         auto choice = [&](const char* key, const char* label, const char* shown, std::vector<const char*> names) {
-            if (py > y - 30 && py < y + h && button(r, ui, x, py, w, 24, std::format("{}: {}", tr(label), tr(shown)))) {
+            if (seen(28) && button(r, ui, x, py, w, 24, std::format("{}: {}", tr(label), tr(shown)))) {
                 std::vector<makers::Pick> items;
                 for (const char* n : names) items.push_back({tr(n), n, ""});
                 const std::string k = key;
@@ -242,62 +254,81 @@ private:
             }
             py += 28;
         };
+        auto toggle = [&](const char* key, const char* label, bool on) {
+            if (seen(28) && button(r, ui, x, py, w, 24, std::format("{}: {}", tr(label), on ? tr("ON") : tr("OFF")), on)) set(key, on ? "0" : "1");
+            py += 28;
+        };
+        // one row of kItemKeys by its kind
+        auto key_row = [&](std::size_t i) {
+            const ItemKey& k = kItemKeys[i];
+            const std::int64_t n = item_key_number(d, k);
+            switch (k.kind) {
+                case IKind::Num: number(k.key, k.label, int(n), k.lo, k.hi, 2000 + int(i), item_key_min(k), item_key_max(k)); break;
+                case IKind::Flag: toggle(k.key, k.label, n != 0); break;
+                case IKind::Name: {
+                    std::vector<const char*> names(k.names.begin(), k.names.end());
+                    choice(k.key, k.label, std::size_t(n) < k.names.size() ? k.names[std::size_t(n)] : "?", names);
+                    break;
+                }
+                case IKind::Bits: {
+                    if (seen(18)) text(r, x, py, fit_text(tr(k.label), w), {200, 200, 215});
+                    py += 18;
+                    const float cw = w / 2;
+                    for (std::size_t b = 0; b < k.names.size(); ++b) {
+                        const float bx = x + cw * float(b % 2);
+                        if (seen(28) && button(r, ui, bx, py, cw - 4, 24, fit_text(tr(k.names[b]), cw - 16), (n >> b & 1) != 0)) set(k.key, bits_text(n ^ (std::int64_t(1) << b), k.names));
+                        if (b % 2 == 1 || b + 1 == k.names.size()) py += 28;
+                    }
+                    break;
+                }
+                case IKind::Text: {  // typed here; Enter or Set writes it
+                    const std::string now(item_key_text(d, k));
+                    std::string& buf = typed_.try_emplace(k.key, now).first->second;
+                    if (seen(46)) {
+                        const bool enter = text_field(r, ui, 3000 + int(i), x, py + 14, w - 70, buf, tr(k.label), false, 120);
+                        if ((button(r, ui, x + w - 64, py + 14, 64, 28, tr("Set")) || enter) && buf != now) set(k.key, buf.empty() ? "none" : buf);
+                    }
+                    py += 50;
+                    break;
+                }
+                case IKind::Item: case IKind::Skill: {  // chosen from a list
+                    const std::string now(item_key_text(d, k));
+                    if (seen(28) && button(r, ui, x, py, w, 24, fit_text(std::format("{}: {}", tr(k.label), now.empty() ? tr("(none)") : now), w - 12))) {
+                        std::vector<makers::Pick> items{{tr("(none)"), "none", ""}};
+                        if (k.kind == IKind::Item)
+                            for (const ItemDef& o : kItems) items.push_back({std::string(o.name), std::string(o.name), std::format("{} g", o.cost)});
+                        else
+                            for (const SkillDef& sk : data::kItemSkills) items.push_back({std::string(sk.name), std::string(sk.name), std::string(sk.desc)});
+                        const std::string key = k.key;
+                        picker_.open(win, tr(k.label), std::move(items), [this, key](const std::string& v) { set(key, v); });
+                    }
+                    py += 28;
+                    break;
+                }
+            }
+        };
+        number("cost", "Price", d.cost, 0, 6000, 1000, 0, 100'000'000);
         constexpr const char* kGroups[] = {"None", "Boots", "ElementWard", "Special"};
         constexpr const char* kLimits[] = {"Many", "One", "OnePerGroup"};
-        constexpr const char* kActives[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint", "Reveal", "Stasis", "Blink", "Bulwark", "Barrier", "Use"};  // ([U-614][U-656][U-657])
-        static_assert(std::size(kActives) == std::size_t(ItemActive::Use) + 1);
         choice("group", "Group", kGroups[std::size_t(d.group)], {kGroups, kGroups + 4});
         choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
-        // ([U-657] the Dota-like actives come after Use: shown, not chosen here — they need their item's own numbers)
-        choice("active", "Use (key)", std::size_t(d.active) < std::size(kActives) ? kActives[std::size_t(d.active)] : "Dota-like", {kActives, std::end(kActives)});
-        if (d.active != ItemActive::None) number("active_cd_ms", "Use: cooldown (ms)", d.active_cd_ms, 0, 300000, 1001);
-        if (d.active != ItemActive::None && py > y - 30 && py < y + h &&  // [U-614] used up by its use (wards, dust)
-            button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Used up when used"), d.consumed ? tr("ON") : tr("OFF")), d.consumed))
-            set("consumed", d.consumed ? "0" : "1");
-        if (d.active != ItemActive::None) py += 28;
-        number("aura", "Aura: its other stats for allies within", d.aura, 0, 3000, 1002);  // [U-614] Dota-like
-        {
-            std::vector<const char*> mechs{"none"};
-            for (const MechInfo& m : kMechs) mechs.push_back(m.key);
-            choice("mech", "Sold only where this is allowed", d.mech < std::size(kMechs) ? kMechs[d.mech].key : "none", mechs);
-        }
-        {  // [U-739] how what it puts on units stacks (its use, its low-health shield, its auras, its cuts); Usual: the tables
-            choice("same_source", "Its effects: same source again", kStackNames[std::size_t(d.stack.same)], {std::begin(kStackNames), std::end(kStackNames)});
-            choice("other_source", "Its effects: other sources", kStackNames[std::size_t(d.stack.other)], {std::begin(kStackNames), std::end(kStackNames)});
-            constexpr const char* kBy[] = {"Usual", "Unit", "Item"};
-            choice("source_is", "Its effects: one source is", kBy[std::min<std::size_t>(d.stack.by, 2)], {std::begin(kBy), std::end(kBy)});
-            choice("values", "Its effects: added values", kCombineNames[std::size_t(d.stack.combine)], {std::begin(kCombineNames), std::end(kCombineNames)});
-            number("max_stacks", "Its effects: most stacks (0 = the usual)", d.stack.max, 0, 20, 1003);
-        }
-        constexpr const char* kRanges[] = {"Both", "Melee", "Ranged"};  // [U-614]
-        choice("for_range", "Its stats count for", kRanges[std::min<std::size_t>(d.for_range, 2)], {kRanges, kRanges + 3});
-        {  // [U-740] its stats only while its carrier has not been <event> for a time
-            std::vector<const char*> events{"none"};
-            for (const std::string_view n : kQuietNames) events.push_back(n.data());
-            const char* ev = d.quiet_ms > 0 && d.quiet_event < std::size(kQuietNames) ? kQuietNames[d.quiet_event].data() : "none";
-            choice("quiet", "Its stats count only while not been", ev, events);
-            if (d.quiet_ms > 0 && py > y - 30 && py < y + h) {
-                int ms = d.quiet_ms;
-                if (slider(r, ui, 1004, x, py, w, ms, 500, 60'000, tr("... for (ms)")) && ms != d.quiet_ms) set("quiet", std::format("{} {}", ev, ms));
-            }
-            if (d.quiet_ms > 0) py += 26;
-        }
         const float half = w / 2;
-        if (py > y - 30 && py < y + h) {
-            if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");
-            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Taken off the shop"), d.mod == "removed" ? tr("ON") : tr("OFF")), d.mod == "removed")) set("removed", d.mod == "removed" ? "0" : "1");
+        if (seen(30)) {
+            if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Unique"), d.unique ? tr("ON") : tr("OFF")), d.unique)) set("unique", d.unique ? "0" : "1");
+            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");
         }
         py += 30;
-        if (py > y - 30 && py < y + h &&  // [fin-sections] [U-321] a mythic item: one per champion
-            button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Mythic (one per champion)"), d.mythic ? tr("ON") : tr("OFF")), d.mythic))
-            set("mythic", d.mythic ? "0" : "1");
+        if (seen(30)) {
+            if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Mythic (one per champion)"), d.mythic ? tr("ON") : tr("OFF")), d.mythic)) set("mythic", d.mythic ? "0" : "1");  // [fin-sections] [U-321]
+            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Taken off the shop"), d.mod == "removed" ? tr("ON") : tr("OFF")), d.mod == "removed")) set("removed", d.mod == "removed" ? "0" : "1");
+        }
         py += 30;
         // ---- the parts
         text(r, x, py, tr("Made of (parts)"), {255, 220, 150});
         py += 18;
         for (std::size_t i = 0; i < d.from.size(); ++i) {
             const float pw = w / 3;
-            if (py > y - 30 && py < y + h && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(std::string(d.from[i]), pw - 12))) {
+            if (seen(28) && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(std::string(d.from[i]), pw - 12))) {
                 std::vector<makers::Pick> items{{tr("(none)"), "", ""}};
                 for (const ItemDef& o : kItems)
                     if (o.name != d.name) items.push_back({std::string(o.name), std::string(o.name), std::format("{} g", o.cost)});
@@ -315,11 +346,86 @@ private:
             }
         }
         py += 30;
-        // ---- the numbers
-        text(r, x, py, tr("What it gives"), {255, 220, 150}, 2);
-        py += 26;
-        int id = 1100;
-        for (const NumberRow& row : kRows) number(row.key, row.label, item_number(d, row.key), row.lo, row.hi, id++);
+        // ---- the blocks of keys [U-718]: every key of the item is in one of them
+        std::map<std::string, int> changed;
+        const std::string mine = "item." + item_ + ".";
+        for (const makers::VersionDoc::Line& l : doc_.lines)
+            if (l.key.starts_with(mine)) ++changed[section_of(l.key.substr(mine.size()))];
+        if (seen(30)) {
+            text_fit(r, x, py + 6, tr("Click a title to open or close it."), w - 250, {150, 150, 170});
+            if (button(r, ui, x + w - 244, py, 120, 22, tr("Open all"))) fold_.set_all(true);
+            if (button(r, ui, x + w - 120, py, 120, 22, tr("Close all"))) fold_.set_all(false);
+        }
+        py += 30;
+        constexpr const char* kPlain[] = {"Both", "Melee", "Ranged"};  // [U-614]
+        for (const char* sec : kItemSections) {
+            if (!fold_.bar(win, sec, tr(sec), x, py, w, y, y + h, changed[sec])) continue;
+            // by hand: the keys that name an enum or are more than one number
+            if (sec == std::string_view(kIkSold)) {
+                std::vector<const char*> mechs{"none"};
+                for (const MechInfo& m : kMechs) mechs.push_back(m.key);
+                choice("mech", "Sold only where this is allowed", d.mech < std::size(kMechs) ? kMechs[d.mech].key : "none", mechs);
+                choice("not_with", "Not sold where this is allowed", d.not_with < std::size(kMechs) ? kMechs[d.not_with].key : "none", mechs);
+            } else if (sec == std::string_view(kIkUse)) {
+                choice("active", "Use (key)", kItemActiveNames[std::min<std::size_t>(std::size_t(d.active), std::size(kItemActiveNames) - 1)], {std::begin(kItemActiveNames), std::end(kItemActiveNames)});
+                number("active_cd_ms", "Use: cooldown (ms)", d.active_cd_ms, 0, 300000, 1001, 0, 100'000'000);
+                toggle("consumed", "Used up when used", d.consumed);  // [U-614] (wards, dust)
+            } else if (sec == std::string_view(kIkPassive)) {
+                choice("passive", "Passive", kItemPassiveNames[std::min<std::size_t>(std::size_t(d.passive), std::size(kItemPassiveNames) - 1)], {std::begin(kItemPassiveNames), std::end(kItemPassiveNames)});
+            } else if (sec == std::string_view(kIkStacks)) {
+                std::vector<const char*> stats{"none"};
+                for (const char* n : kStatKeyNames) stats.push_back(n);
+                choice("stack_key", "Stacks give", d.stack_key == StatKey::Count ? "none" : kStatKeyNames[int(d.stack_key)], stats);
+            }
+            for (std::size_t i = 0; i < std::size(kItemKeys); ++i)
+                if (kItemKeys[i].sec && sec == std::string_view(kItemKeys[i].sec)) key_row(i);
+            if (sec == std::string_view(kIkGives)) {
+                number("aura", "Aura: its other stats for allies within", d.aura, 0, 3000, 1002, 0, 3'000);  // [U-614] Dota-like
+                choice("for_range", "Its stats count for", kPlain[std::min<std::size_t>(d.for_range, 2)], {kPlain, kPlain + 3});
+                std::vector<const char*> events{"none"};  // [U-740] its stats only while its carrier has not been <event> for a time
+                for (const std::string_view n : kQuietNames) events.push_back(n.data());
+                const char* ev = d.quiet_ms > 0 && d.quiet_event < std::size(kQuietNames) ? kQuietNames[d.quiet_event].data() : "none";
+                choice("quiet", "Its stats count only while not been", ev, events);
+                if (d.quiet_ms > 0 && seen()) {
+                    int ms = d.quiet_ms;
+                    if (slider(r, ui, 1004, x, py, w, ms, 500, 60'000, tr("... for (ms)"), 1, 600'000) && ms != d.quiet_ms) set("quiet", std::format("{} {}", ev, ms));
+                }
+                if (d.quiet_ms > 0) py += 26;
+            } else if (sec == std::string_view(kIkUse)) {
+                for (std::size_t u = 0; u < d.use_stats.size(); ++u) {  // use_stat1 … 3: a stat the use gives for its time
+                    const ItemDef::More& m = d.use_stats[u];
+                    const std::string key = std::format("use_stat{}", u + 1);
+                    if (m.key == StatKey::Count) continue;
+                    if (seen()) {
+                        int v = m.value / 100;
+                        const int before = v;
+                        if (slider(r, ui, 1310 + int(u), x, py, w - 30, v, 0, 500, std::format("{}: {}{}", tr("Use"), kStatKeyNames[int(m.key)], m.pct ? " %" : ""), -100'000, 100'000) && v != before)
+                            set(key, std::format("{}{} {}{}", m.pct ? "pct_" : "", kStatKeyNames[int(m.key)], v < 0 ? "=" : "", v));
+                        if (button(r, ui, x + w - 24, py, 22, 22, "x")) set(key, "none");
+                    }
+                    py += 26;
+                }
+                const auto free_slot = std::ranges::find_if(d.use_stats, [](const ItemDef::More& m) { return m.key == StatKey::Count; });
+                if (free_slot != d.use_stats.end() && seen(30) && button(r, ui, x, py, half - 4, 24, tr("Use: add a stat"))) {
+                    std::vector<makers::Pick> items;
+                    for (int k = 0; k < int(StatKey::Count); ++k) {
+                        items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
+                        items.push_back({std::format("{} %", kStatKeyNames[k]), std::format("pct_{}", kStatKeyNames[k]), tr("A percentage of that stat")});
+                    }
+                    const std::string key = std::format("use_stat{}", free_slot - d.use_stats.begin() + 1);
+                    picker_.open(win, tr("Use: add a stat"), std::move(items), [this, key](const std::string& v) { set(key, v + " 10"); });
+                }
+                py += 30;
+            } else if (sec == std::string_view(kIkStacks)) {
+                // [U-739] how what it puts on units stacks (its use, its low-health shield, its auras, its cuts); Usual: the tables
+                choice("same_source", "Its effects: same source again", kStackNames[std::size_t(d.stack.same)], {std::begin(kStackNames), std::end(kStackNames)});
+                choice("other_source", "Its effects: other sources", kStackNames[std::size_t(d.stack.other)], {std::begin(kStackNames), std::end(kStackNames)});
+                constexpr const char* kBy[] = {"Usual", "Unit", "Item"};
+                choice("source_is", "Its effects: one source is", kBy[std::min<std::size_t>(d.stack.by, 2)], {std::begin(kBy), std::end(kBy)});
+                choice("values", "Its effects: added values", kCombineNames[std::size_t(d.stack.combine)], {std::begin(kCombineNames), std::end(kCombineNames)});
+                number("max_stacks", "Its effects: most stacks (0 = the usual)", d.stack.max, 0, 20, 1003, 0, 255);
+            }
+        }
         py += 6;
         // ---- any other stat
         text(r, x, py, tr("Any other stat"), {255, 220, 150});
@@ -327,18 +433,18 @@ private:
         for (const ItemDef::More& m : d.more) {
             if (m.key == StatKey::Count) continue;
             const std::string k = std::string(m.pct ? "pct_" : "") + std::string(kStatKeyNames[int(m.key)]);
-            if (py > y - 30 && py < y + h) {
+            if (seen()) {
                 int v = m.value / 100;
                 const int before = v;
                 // [U-764] the post-mitigation % may be negative (less damage dealt / taken): "=-10" sets it (a bare -10 would subtract)
                 const int lo = m.pct ? 0 : m.key == StatKey::PostMitigationPct ? -100 : m.key == StatKey::PostMitigationTakenPct ? -90 : 0;
-                if (slider(r, ui, 1300 + int(m.key), x, py, w - 30, v, lo, 500, std::format("{}{}", kStatKeyNames[int(m.key)], m.pct ? " %" : "")) && v != before)
+                if (slider(r, ui, 1300 + int(m.key), x, py, w - 30, v, lo, 500, std::format("{}{}", kStatKeyNames[int(m.key)], m.pct ? " %" : ""), -100'000, 100'000) && v != before)
                     set(k, (v < 0 ? "=" : "") + std::to_string(v));
                 if (button(r, ui, x + w - 24, py, 22, 22, "x")) set(k, "0");
             }
             py += 26;
         }
-        if (py > y - 30 && py < y + h && button(r, ui, x, py, half - 4, 24, tr("Add a stat"))) {
+        if (seen(30) && button(r, ui, x, py, half - 4, 24, tr("Add a stat"))) {
             std::vector<makers::Pick> items;
             for (int k = 0; k < int(StatKey::Count); ++k) {
                 items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
@@ -350,7 +456,7 @@ private:
         // ---- the icon
         text(r, x, py, tr("Icon (PNG), goes with the version"), {255, 220, 150});
         py += 18;
-        if (py > y - 30 && py < y + h) {
+        if (seen(44)) {
             text_field(r, ui, 2, x, py + 12, w - 90, icon_path_, tr("Paste a file path, or drop a file on this window"));
             if (button(r, ui, x + w - 80, py + 12, 80, 28, tr("Load"))) take_icon();
         }

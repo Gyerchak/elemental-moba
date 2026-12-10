@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -144,12 +145,19 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
             bool enabled = true);
 // Drag a value between lo and hi; returns true while it changes. [U-577] The number on the right can be clicked and typed
 // (Enter or a click elsewhere confirms; the value is kept inside lo..hi) — so EVERY slider also takes a typed number.
-bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label);
+// [U-718] type_lo / type_hi: a typed number may go beyond what the bar drags (the bar stays handy for the usual numbers, the game's own
+// limit is far wider); the defaults keep the typed number inside lo..hi.
+inline constexpr int kNoTypedLimit = std::numeric_limits<int>::max();
+bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label,
+            int type_lo = kNoTypedLimit, int type_hi = -kNoTypedLimit);
 // [U-577] the bar and its typed number box without a label (a bar of `sw` pixels, then a number box `nw` wide); slider() is a label + this
-bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi);
+bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi,
+                int type_lo = kNoTypedLimit, int type_hi = -kNoTypedLimit);
 // Returns true when Enter is pressed in the field.
 // ([U-103] masked: shows * for each character and never copies — passwords)
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked = false);
+// [U-718] max_len: the most characters (a longer text shows its end)
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked = false,
+                std::size_t max_len = 40);
 [[nodiscard]] inline bool hover(const Ui& ui, float x, float y, float w, float h) {
     return ui.mx >= x && ui.mx < x + w && ui.my >= y && ui.my < y + h;
 }
