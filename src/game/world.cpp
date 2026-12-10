@@ -286,8 +286,23 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
     return {};
 }
 
-Shape World::shape_of(const Effect& e) const {
+Shape World::shape_of(const Effect& e) const {  // (= script_shape(script_of(e), tick), without its phase: the hot path)
     return fx_shape(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, e.flow, e.seed, std::uint32_t(tick), e.geo, e.inner);
+}
+
+// [U-726] an effect's shape script now: the numbers the hits use and the server sends (net_fx), so the client draws the same
+FxScript World::script_of(const Effect& e) const {
+    FxScript s;
+    s.kind = e.kind, s.geo = Geo(e.geo), s.flow = e.flow;
+    s.x = e.ux(), s.y = e.uy();
+    s.radius = e.radius, s.width = e.width, s.length = e.length, s.inner = e.inner;
+    s.dir = e.dir, s.seed = e.seed;
+    if (e.def) s.poly = e.def->poly.data(), s.npoly = e.def->npoly;
+    s.zone = SweetZone(e.sweet_zone), s.sweet_size = e.sweet_size, s.sweet_from = e.def ? e.def->sweet_from : 0;
+    s.sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;
+    s.left = e.travel_left, s.total = e.travel_total;
+    s.q = e.def ? script_q(*e.def, now_ms, e.born_ms, e.end_ms, e.travel_total, e.travel_left) : 0;
+    return s;
 }
 
 // ---------------------------------------------------------------- [U-461] sweet spots
