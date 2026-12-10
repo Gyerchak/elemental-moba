@@ -151,7 +151,7 @@ dev_share_total_mb=1024
 The biggest file (KB, at most 16000), one upload or download (MB), the whole collection (MB). The collection is
 `server_data/shared_dev/<kind>/` with `index.txt` (who sent each file); nothing is taken while a match runs.
 Files named in the player's own `dev_share_private.txt` (the game folder, one file name per line, `#` = a comment) are never
-sent, moved or replaced by any of the three buttons.
+sent, moved or replaced by any of the three buttons, and a dedicated server on that PC never offers them to its players.
 
 ### Game loadouts (settings.cfg, the player's own)
 

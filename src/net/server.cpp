@@ -6,6 +6,7 @@
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
 #include "game/champions/custom.hpp"
+#include "net/dev_share.hpp"  // [U-735] the private files
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -48,6 +49,7 @@ void Server::load_custom_champions() {
     for (const std::string_view dir : kChampionDirs)  // [U-734] and custom_makers/champions/ (a name in both: the first folder's)
         for (const auto& e : fs::directory_iterator(dir, ec)) {
             if (e.path().extension() != ".champ" || std::ranges::any_of(files, [&](const auto& f) { return f.first == e.path().filename().string(); })) continue;
+            if (dev_is_private(e.path().filename().string())) continue;  // [U-735] a private file (dev_share_private.txt) never leaves this PC
             std::ifstream in(e.path(), std::ios::binary);
             // ([U-734] with the saved skills it names written out: the players get the whole champion)
             files.push_back({e.path().filename().string(), expand_saved_skills(std::string((std::istreambuf_iterator<char>(in)), {}))});
