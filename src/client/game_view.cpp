@@ -23,6 +23,7 @@
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/match/layout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 
 namespace em {
 

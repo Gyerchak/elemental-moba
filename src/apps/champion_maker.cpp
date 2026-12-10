@@ -31,6 +31,7 @@
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 #include "game/content.hpp"
 #include "game/world.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
@@ -2836,31 +2837,68 @@ void Maker::tab_champion(float x, float& y, float w) {
         }
         py += 66;
     }
-    if (section("c.talents", tr("Talents (feature Talents): levels 10, 15, 20, 25, left and right"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("talent"); }))) {
-        for (int t = 0; t < 4; ++t)
-            for (int s = 0; s < 2; ++s) {
-                const SkillDef::Learned& l = talent_of(cur_, t, s);
-                const float bx = x + (w / 2) * float(s), hw = w / 2 - 4;
-                const std::string pre = std::format("talent{}.{}.", t + 1, s == 0 ? "left" : "right"), stat(kStatKeyNames[int(l.key)]);
-                // [U-707] the value in points (it showed hundredths: "attack 2000" for +20) and a row to change it (it stayed at 10)
-                const std::string shown = std::format("{}: {} {:+g}{}", 10 + 5 * t, stat, l.base / 100.0, l.pct ? "%" : "");
-                if (button(r, ui, bx, py, hw, 24, fit_text(shown, hw - 8))) {
-                    std::vector<Pick> items;
+    // [U-732] the talent tree: four tiers of two; each a stat bonus and / or skill lines on one skill (like an aspect's); an empty place
+    // is made by the game from the role, the stats and the skills (what it makes is shown)
+    if (section("c.talents", tr("Talents: four tiers, the player picks one of two (an empty one is made from the role and the skills)"), x, py, w,
+                changed_in([](std::string_view k) { return k.starts_with("talent"); }))) {
+        const TalentTree tree = talent_tree_of(cur_);
+        for (int t = 0; t < kTalentTiers; ++t)
+            for (int sd = 0; sd < 2; ++sd) {
+                const TalentDef &own = cur_.talents[std::size_t(t)][std::size_t(sd)], &now = tree[std::size_t(t)][std::size_t(sd)];
+                const std::string pre = std::format("talent{}.{}", t + 1, sd == 0 ? "left" : "right");
+                const auto is_stat_key = [&](const std::string& k) { return k.starts_with(pre + ".") && k != pre + ".change" && k != pre + ".name"; };
+                fill_rect(r, x - 4, py - 4, w + 8, 132, {24, 26, 36, 255});
+                rect(r, x - 4, py - 4, w + 8, 132, own.empty() ? Rgba{80, 84, 100, 255} : Rgba{255, 190, 110, 255});
+                text(r, x, py, fit_text(std::format("{} {} · {}{}", tr("Level"), talent_level(t), sd == 0 ? tr("left") : tr("right"),
+                                                    own.empty() ? "  · " + tr("made from the role and the skills") : std::string()), w - 130), {255, 220, 120});
+                if (button(r, ui, x + w - 126, py - 2, 126, 20, tr("Made one"), false, !own.empty())) {
+                    const Draft before = d_;
+                    std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre || kv.first.starts_with(pre + "."); });
+                    changed(before);
+                }
+                py += 22;
+                // the stat: a picker (or none) and its value ([U-707] in points; % for a "+x %" one)
+                const SkillDef::Learned& l = own.empty() ? now.stat : own.stat;
+                const std::string shown = l.key == StatKey::Count ? tr("no stat bonus") : std::format("{} {:+g}{}", kStatKeyNames[int(l.key)], l.base / 100.0, l.pct ? "%" : "");
+                if (button(r, ui, x, py, w * 0.4f, 24, fit_text(shown, w * 0.4f - 8))) {
+                    std::vector<Pick> items{{tr("no stat bonus"), "", ""}};
                     for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
-                    open_picker(tr("Stat"), std::move(items), [this, pre](const std::string& v) {
+                    open_picker(tr("Stat"), std::move(items), [this, pre, is_stat_key](const std::string& v) {
                         const Draft before = d_;
-                        std::erase_if(d_.champ, [&](const auto& kv) { return kv.first.starts_with(pre); });
-                        d_.champ.push_back({pre + v, "1000"});
+                        std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre || is_stat_key(kv.first); });
+                        if (!v.empty()) d_.champ.push_back({pre + "." + v, "1000"});
                         changed(before);
                     });
                 }
-                int v = l.base / 100;
-                if (in_view(py + 26)) {  // (a short label and the bar: a full slider left no room for its bar in half a row)
-                    text(r, bx, py + 33, fit_text(tr(l.pct ? "Value %" : "Value"), 70), {200, 200, 210});
-                    if (slider_bar(r, ui, id_for(pre + "v"), bx + 76, py + 26, hw - 76 - 62, 58, v, l.pct ? -100 : -500, l.pct ? 200 : 1000))
-                        set_champ(pre + stat, l.pct ? std::format("{}%", v) : std::to_string(v * 100));
+                if (l.key != StatKey::Count && in_view(py)) {
+                    int v = l.base / 100;
+                    if (slider_bar(r, ui, id_for(pre + ".v"), x + w * 0.4f + 8, py, w * 0.6f - 8 - 62, 58, v, l.pct ? -100 : -500, l.pct ? 200 : 1000))
+                        set_champ(pre + "." + kStatKeyNames[int(l.key)], l.pct ? std::format("{}%", v) : std::to_string(v * 100));
                 }
-                if (s == 1) py += 56;
+                py += 30;
+                auto field = [&](const char* key, const char* label, std::string val, float fx, float fw) {  // (as the aspects' fields)
+                    const std::string k = std::format("{}.{}", pre, key);
+                    auto [it, fresh] = typed_.try_emplace(k, val);
+                    if (ui.focus != id_for(k)) it->second = val;
+                    const std::string before = it->second;
+                    text_field(r, ui, id_for(k), fx, py, fw, it->second, tr(label));
+                    if (it->second != before) {
+                        const Draft was = d_;
+                        std::erase_if(d_.champ, [&](const auto& kv) { return kv.first == pre; });
+                        set_kv(d_.champ, k, it->second);
+                        changed(was);
+                    }
+                };
+                field("name", "Name (empty: what it does)", std::string(own.name), x, w * 0.3f);
+                field("change", "Skill lines it changes, e.g. w.dmg = +20%; w.cd_ms = -1000", std::string(own.change.empty() && own.empty() ? now.change : own.change),
+                      x + w * 0.3f + 8, w * 0.7f - 8);
+                py += 40;
+                // what the game makes of it, and the game's own check
+                std::string what = now.stat.key == StatKey::Count ? std::string() : std::format("{} {:+g}{}", kStatKeyNames[int(now.stat.key)], now.stat.base / 100.0, now.stat.pct ? "%" : "");
+                if (const int sl = talent_slot(now); sl >= 0) what += std::format("{}{}: {}", what.empty() ? "" : "  ·  ", tr(champion_skill(cur_, sl)->name), now.change);
+                const std::string why = talent_problem(cur_, own);
+                text(r, x, py, fit_text(why.empty() ? what : trf("This talent cannot be used: {}", why), w), why.empty() ? Rgba{170, 220, 170} : Rgba{255, 130, 110});
+                py += 38;
             }
     }
     scroll_finish(py, y);
