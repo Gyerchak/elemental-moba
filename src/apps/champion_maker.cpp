@@ -246,8 +246,8 @@ constexpr ElementChoice kFireChoices[] = {
 }
 const std::vector<std::string_view> kNeeds(std::begin(kNeedNames), std::end(kNeedNames));
 // [U-718] what breaks a cast (InterruptBit, core/channel_rules.hpp), in bit order
-const std::vector<std::string_view> kInterruptNames = {"Stun", "Airborne", "Frozen", "Bloodbound", "Silence", "Mute (bending only)", "Root", "Slow", "Blind", "Damage to health",
-                                                       "Damage a shield eats", "Pushed or pulled", "Lifted: me", "Lifted: an ally", "Lifted: an enemy", "My own move"};
+const std::vector<std::string_view> kInterruptNames = {"Stun", "Airborne", "Frozen", "Bloodbound", "Silence", "Mute (bending)", "Root", "Slow", "Blind", "Health damage",
+                                                       "Shielded damage", "Pushed or pulled", "Lifted: me", "Lifted: ally", "Lifted: enemy", "My own move"};
 // [U-718] every stat the file names, then "none" (StatKey::Count)
 const std::vector<std::string_view> kStatOrNone = [] {
     std::vector<std::string_view> v(std::begin(kStatKeyNames), std::end(kStatKeyNames));
@@ -296,7 +296,7 @@ const std::vector<Page>& skill_pages() {
             SB("turns_caster", "Turns the caster", turns_caster, "Off: casts without turning"),
             Field{"move", "While casting", FT::Enum, 0, 0, 0, "Rooted, slowed or free to walk during the cast", [](const SkillDef& s) { return int(s.move); }, {"Free", "Rooted", "Slowed"}},
             SB("free_cast", "Inside another cast", free_cast, "Can be used during another cast without stopping it"),
-            Field{"interrupt", "Breaks the cast", FT::Mask, 0, 0, 0, "What breaks its cast or channel. Empty = the usual (the hard crowd control)", [](const SkillDef& s) { return int(s.interrupt); },  // [U-718]
+            Field{"interrupt", "Breaks the cast", FT::Mask, 0, 0, 0, "What breaks its cast or channel. Empty = the usual (the hard crowd control). Mute breaks only bending casts; Shielded damage = damage a shield fully eats", [](const SkillDef& s) { return int(s.interrupt); },  // [U-718]
                   kInterruptNames, {}, false},
             SH("What it can reach"),
             SB("melee", "Melee skill", melee, "Cannot reach flying or water-raised units"),
