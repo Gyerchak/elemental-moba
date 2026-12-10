@@ -161,7 +161,7 @@ void World::turret_plates(Unit& t) {
             if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != t.team && c.team != Team::Neutral && dist2(c.ux(), c.uy(), t.ux(), t.uy()) <= r * r)
                 near.push_back(&c);
         const std::int32_t gold = rule_value(RuleKey::TurretPlateGold) / 100;
-        for (Unit* c : near) c->gold += gold / std::int32_t(near.size());
+        for (Unit* c : near) earn_gold(*c, gold / std::int32_t(near.size()));
         if (!near.empty()) add_feed(std::format("A turret plate broke: {} gold", gold));
     }
 }

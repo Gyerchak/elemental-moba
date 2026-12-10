@@ -1248,7 +1248,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
             if (denied) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;
             for (Unit& o : units)
-                if (o.kind == UnitKind::Champion && o.team == kt) o.gold += (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1);
+                if (o.kind == UnitKind::Champion && o.team == kt) earn_gold(o, (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1));
             lol_structure_killed(k, dead, kt);  // [sec-roles] [U-687] League: trial points (lol_roles.cpp)
             add_feed(std::format("{} {} destroyed", dead.team == Team::FireNation ? "Fire" : "Earth",
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));

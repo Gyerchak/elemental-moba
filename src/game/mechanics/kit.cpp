@@ -266,8 +266,7 @@ void World::give_gold(Unit& from, Unit& to, const SkillDef& d) {
         from.gold -= g;
     }
     if (g <= 0) return;
-    gets.gold += g;
-    gets.stat_gold += g;
+    earn_gold(gets, g);
     rewards.push_back({gets.id, to.ux(), to.uy(), g, 0, now_ms});  // the "+g" text where it happened
 }
 

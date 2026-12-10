@@ -279,7 +279,7 @@ void World::step_mode_economy() {
         // ([merge] not with sec-dota's gold per minute: match.cpp step_match calls dota_passive_gold then)
         if (gold > 0 && !(mode_on(MB::Rounds) && modes.phase) && !allows(Mech::DotaEconomy))
             for (Unit& u : units)
-                if (u.kind == UnitKind::Champion) u.gold += std::int32_t(gold);
+                if (u.kind == UnitKind::Champion) earn_gold(u, std::int32_t(gold));
     }
     if (!eco) return;
     if (m[MK::PassiveXp] > 0 && now_ms >= modes.xp_next_ms) {
@@ -453,7 +453,7 @@ void World::step_capture() {
                         o.next_wave_ms = now_ms + m[MK::CapMinionMs];
                         for (Unit& c : units)
                             if (c.kind == UnitKind::Champion && c.team == T) {
-                                c.gold += m[MK::CapRewardGold];
+                                earn_gold(c, m[MK::CapRewardGold]);
                                 if (m[MK::CapRewardGold] > 0) rewards.push_back({c.id, p->ux(), p->uy(), m[MK::CapRewardGold], 0, now_ms});
                             }
                         if (mode_on(MB::Score) && m[MK::ScoreRace]) modes.team[std::size_t(who)].score += m[MK::CapScore];
@@ -911,9 +911,9 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
         // Ablaze (Blitz's On Fire!): kills in a row; its killer gets the bounty
         if (mode_on(MB::OnFire) && m[MK::FireKills] > 0) {
             if (dead.ablaze && killer && killer->kind == UnitKind::Champion) {
-                killer->gold += m[MK::FireBounty];
+                earn_gold(*killer, m[MK::FireBounty]);
                 for (Unit& c : units)
-                    if (c.kind == UnitKind::Champion && c.team == killer->team && &c != killer) c.gold += m[MK::FireBountyTeam];
+                    if (c.kind == UnitKind::Champion && c.team == killer->team && &c != killer) earn_gold(c, m[MK::FireBountyTeam]);
                 add_feed(std::format("{} put out {}'s fire", killer->name, dead.name));
             }
             // ([merge] the kills in a row are Unit::spree: on_kill already ended the victim's and counted the killer's)
@@ -947,7 +947,7 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
             for (Unit& c : units)
                 if (champ_alive(c) && c.team != dead.team && c.team != Team::Neutral &&
                     dist2(c.ux(), c.uy(), dead.ux(), dead.uy()) <= std::int64_t(m[MK::NearMinionRadius]) * m[MK::NearMinionRadius])
-                    c.gold += m[MK::NearMinionGold];
+                    earn_gold(c, m[MK::NearMinionGold]);
     } else if ((dead.is_structure() || dead.kind == UnitKind::Inhibitor) && kti >= 0) {
         if (dead.kind == UnitKind::Turret && mode_on(MB::Pups) && !modes.team[std::size_t(kti)].first_turret) {  // the first turret: Pup Treats
             modes.team[std::size_t(kti)].first_turret = true;
@@ -960,14 +960,14 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
     if (mode_on(MB::Capture) && killer && killer->kind == UnitKind::Champion && dead.kind != UnitKind::Champion && !dead.still) {
         const int held = points_held(*this, killer->team);
         if (m[MK::CapBuffStyle] == 1 && held >= 2) heal(*killer, killer->stats.health.total() * m[MK::CapBuffHealPct] / 100, killer);
-        if (m[MK::CapBuffStyle] == 2 && held >= 1) killer->gold += m[MK::CapBuffGold];
+        if (m[MK::CapBuffStyle] == 2 && held >= 1) earn_gold(*killer, m[MK::CapBuffGold]);
     }
     // the team share of minion / monster gold (Blitz)
     if (mode_on(MB::Economy) && m[MK::TeamSharePct] > 0 && killer && killer->kind == UnitKind::Champion &&
         (dead.kind == UnitKind::Minion || dead.kind == UnitKind::Monster) && !dead.still) {
         const std::int32_t share = std::int32_t(dead.bounty > 0 ? dead.bounty : 20) * m[MK::TeamSharePct] / 100;
         for (Unit& c : units)
-            if (c.kind == UnitKind::Champion && c.team == killer->team && &c != killer) c.gold += share;
+            if (c.kind == UnitKind::Champion && c.team == killer->team && &c != killer) earn_gold(c, share);
     }
     // bosses: the Crest of Wrath (S-TT-2), the ascendant (a2), the last wave's boss
     if (dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss) {
@@ -1331,7 +1331,7 @@ void World::step_events() {
     }
     if (winner >= 0) {
         for (Unit& c : units)
-            if (c.kind == UnitKind::Champion && team_index(c.team) == winner) c.gold += m[MK::EventGold];
+            if (c.kind == UnitKind::Champion && team_index(c.team) == winner) earn_gold(c, m[MK::EventGold]);
         add_feed(std::format("{} won the omen ({} gold each)", winner == 0 ? "The Fire Nation" : "The Earth Nation", m[MK::EventGold]));
     } else {
         add_feed("The omen ended in a draw");

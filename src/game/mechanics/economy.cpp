@@ -41,10 +41,16 @@ void World::keystone_used(Unit& u, std::int64_t value, Unit* on) {
     if (on) on->ks_hit_by = u.id, on->ks_hit_ms = now_ms;
 }
 
+// [leftovers] the one door for gold that is EARNED (income, bounties, plates, rewards): purse and statistic together, so the post-game
+// graph and table count every source. Not for what only moves gold around: a sale, an undo, a refund, a gift taken from the giver's purse
+void World::earn_gold(Unit& u, std::int32_t gold) {
+    u.gold += gold;
+    u.stat_gold += gold;
+}
+
 // [U-159][X-109] gold + XP for a kill; the client shows "+21g +60xp" where it died
 void World::reward(Unit& c, const Unit& dead, std::int32_t gold, std::int64_t xp) {
-    c.gold += gold;
-    c.stat_gold += gold;
+    earn_gold(c, gold);
     const std::int64_t got = give_xp(c, xp);
     if (dead.ks_hit_by == c.id && now_ms - dead.ks_hit_ms <= 10'000) c.stat_ks_gold += gold, c.stat_ks_xp += got;  // [U-587] thanks to the keystone
     if (gold > 0 || got > 0) rewards.push_back({c.id, dead.ux(), dead.uy(), gold, std::int32_t(got), now_ms});

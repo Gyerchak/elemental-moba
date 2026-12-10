@@ -97,7 +97,7 @@ void World::dota_passive_gold() {
     const std::int64_t s = now_ms / 1'000, gpm = R(K::DotaGpm);
     const std::int32_t g = std::int32_t(gpm * s / 60 - gpm * (s - 1) / 60);
     for (Unit& u : units)
-        if (u.kind == UnitKind::Champion && !u.master) u.gold += g;
+        if (u.kind == UnitKind::Champion && !u.master) earn_gold(u, g);
 }
 
 // a hero deny: an ally under the threshold with an enemy's damage over time on it may be killed by its own team (the enemy who put

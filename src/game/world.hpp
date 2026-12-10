@@ -1481,6 +1481,7 @@ public:
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
+    void earn_gold(Unit& u, std::int32_t gold);  // [leftovers] EVERY gold a unit earns: its purse and the post-game "gold earned" (stat_gold)
     void keystone_used(Unit& u, std::int64_t value, Unit* on = nullptr);  // [U-587] counts what the keystone did (value: see KeystoneDef::impact)
     void refuse(Unit& u, std::string why); // tell the player why an order did nothing [X-103]
     std::array<std::int32_t, kMaxTeams> team_kills{};  // ([U-695] by team_slot)
