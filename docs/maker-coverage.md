@@ -34,14 +34,15 @@ share a name, such as `colour` and `vis.colour`, are checked by prefix as well).
 
 ## How it was checked (numbers)
 
-- Builds: clang `build/` and GCC `build-gcc/` of the whole project, no errors; the warnings of the files this work touched are the same as on the base commit (see the report).
+- Builds: clang `build/` and GCC `build-gcc/` (341 steps) of the whole project, 0 errors. The only warnings in the files this work touched are on older lines (by `git blame`: `map_maker.cpp` range-for copies, `versions.cpp` and `draw.cpp` missing initializers); the base commit was not built with GCC to compare.
 - Champion text model: 93 `.champ` files (22 own + the Avatar Legends pack) through `draft_from_text` then `draft_text`: 10 065 lines, 0 lost or changed.
 - Champion keys: 42 key/value rows written the way the maker writes them (34 new skill and champion keys, edge values) parsed by `parse_champion_text` and read back: 42 / 42.
 - `dump_content --check-roster avatar_legends`: 166 champions (73 built-in, 22 own, 71 pack), 0 refused; `--check-champ` on every `custom_champions/*.champ`: 22 / 22.
 - Items: every one of the 159 table keys set, read back, negative values, a bad value refused, beyond-range value clamped: 159 / 159; all 171 `ItemDef` fields have a key.
 - Maps: 613 checks (every built-in map through the map blob and back, 258 mode numbers, 15 lists, shop / boss / object lines, unit lines, variants, epic lines, the 14 game keys, extra lines kept): 0 failed.
 - Version files: the 9 `versions/*/version.txt` (89 lines) through `VersionDoc` load and save for every prefix the makers use (item. setup. unit. map. rule. allow. epic. variant.): 0 lines lost.
-- Not checked by a script: the look of every widget (screenshots of the changed sections were taken), and clicking each of the 1 200+ map rows by hand.
+- Screenshots (960 px) of the item, map (objects, settings), champion (champion tab, three skill pages), unit and loadout makers: the new rows draw and fit. NOT photographed: the lobby's new description field (it needs the full game client and a lobby).
+- Not checked: clicking each of the 1 200+ map rows by hand; only the file round trips and the tables prove them.
 
 ## Champion maker
 
