@@ -280,6 +280,7 @@ void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell 
 // [U-667] one effect as the server sends it (the snapshot; em_view3d --fx-record writes the same records for the 3D effects)
 NetFx net_fx(const World& W, const Effect& e) {
     NetFx n{};
+    const FxScript sc = W.script_of(e);  // [U-726] its shape script (game/fx_script.hpp)
     n.id = e.id;
     n.seed = e.seed;
     n.kind = std::uint8_t(e.kind);
@@ -306,11 +307,8 @@ NetFx net_fx(const World& W, const Effect& e) {
         n.sfrom = e.def->sweet_from;  // [U-510]
         n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
         n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
-        const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
-        const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
-                                : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
-                                          : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
-        n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
+        n.life = std::uint8_t(sc.life * 255 / 1'000);  // [U-726] how far its life is (its flight, a falling thing's landing, its time)
+        n.keyq = std::uint8_t(sc.q * 255 / 1'000);    // [U-726] the phase of its keys: the look script runs on the hitbox's clock
         n.vchamp = -1;
         if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {
             const ChampionDef& cd = champions()[std::size_t(ow->champ)];
@@ -324,7 +322,7 @@ NetFx net_fx(const World& W, const Effect& e) {
         }
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
-        n.life = std::uint8_t(std::clamp<std::int64_t>((W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms), 0, 255));
+        n.life = std::uint8_t(sc.life * 255 / 1'000);
     if (e.kind == FxKind::Auto && !e.def)  // [U-684] a champion's autoattack: whose it is (vslot 9 = the autoattack), the client draws its look
         if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) n.vchamp = std::int16_t(ow->champ), n.vslot = 9;
     if ((e.kind == FxKind::Auto || e.kind == FxKind::TowerShot) && !e.def)  // [U-541] what a monster, minion or tower throws has its own colour and trail

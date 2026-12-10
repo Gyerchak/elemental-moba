@@ -47,14 +47,17 @@ FxScript posed(FxScript s, const HitPose& p) {
     return s;
 }
 
-FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look, bool picture) {
-    HitPose pose;
-    if (d.look_nkeys) pose = hit_pose(std::span<const SkillDef::HitKey>(d.look_keys.data(), std::min<std::size_t>(d.look_nkeys, d.look_keys.size())), hit.q);
-    else if (const NamedScript* n = picture && look.mode == 2 ? named_script("appears") : nullptr) pose = hit_pose(std::span<const SkillDef::HitKey>(n->keys.data(), n->n), hit.q);
-    FxScript s = posed(hit, pose);
+FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look) {
+    FxScript s = d.look_nkeys ? posed(hit, hit_pose(std::span<const SkillDef::HitKey>(d.look_keys.data(), std::min<std::size_t>(d.look_nkeys, d.look_keys.size())), hit.q)) : hit;
     if (const std::int32_t pct = look.size_pct; pct != 100)
         s.radius = s.radius * pct / 100, s.width = s.width * pct / 100, s.length = s.length * pct / 100, s.inner = s.inner * pct / 100;
     return s;
+}
+
+FxScript picture_script(const FxScript& look, int mode) {
+    if (mode != 2) return look;
+    const NamedScript& n = *named_script("appears");
+    return posed(look, hit_pose(std::span<const SkillDef::HitKey>(n.keys.data(), n.n), look.life));
 }
 
 Shape script_shape(const FxScript& s, std::uint32_t tick) {
@@ -121,6 +124,22 @@ Shape script_pieces(const FxScript& s) {
     FxScript still = s;
     still.flow = Flow::Plain;
     return script_shape(still, 0);
+}
+
+Circle script_bounds(const FxScript& s) {
+    const Shape p = script_pieces(s);
+    if (p.n == 0) return {s.x, s.y, s.radius};
+    std::int32_t lx = p.c[0].x, hx = lx, ly = p.c[0].y, hy = ly;
+    for (int i = 1; i < p.n; ++i) {
+        const Circle& c = p.c[std::size_t(i)];
+        lx = std::min(lx, c.x), hx = std::max(hx, c.x), ly = std::min(ly, c.y), hy = std::max(hy, c.y);
+    }
+    Circle b{lx + (hx - lx) / 2, ly + (hy - ly) / 2, 0};
+    for (int i = 0; i < p.n; ++i) {
+        const Circle& c = p.c[std::size_t(i)];
+        b.r = std::max(b.r, std::int32_t(isqrt(dist2(b.x, b.y, c.x, c.y))) + c.r);
+    }
+    return b;
 }
 
 bool script_is_disc(const FxScript& s) {

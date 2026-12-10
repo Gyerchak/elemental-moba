@@ -1316,14 +1316,11 @@ void GameView::draw_hits(NetClient& net, double now_s) {
     }
 }
 
-// [U-538] an effect at the size its look is drawn (the developer view: its real size)
-net::NetFx GameView::look_sized(net::NetFx f) const {
-    if (const SkillDef* d = set_.dev_mode ? nullptr : fx_def(f)) {  // [U-538] how big it looks; the developer view shows the real size
-        if (const int look = fx_look(*d, f).size_pct; look != 100) {  // ([U-763] its cast stage's own size)
-            f.radius = decltype(f.radius)(f.radius * look / 100), f.width = decltype(f.width)(f.width * look / 100), f.length = decltype(f.length)(f.length * look / 100);
-            f.inner = decltype(f.inner)(f.inner * look / 100);
-        }
-    }
+// [U-538] [U-726] an effect as its look is drawn: the look script on top of its hitbox (the skill's own look keys at the hitbox's phase,
+// how big it looks: [U-763] its cast stage's own size); none = the hitbox itself; the developer view shows the real size
+net::NetFx GameView::look_script_of(const net::NetFx& f, const net::NetFxPoly* poly) const {
+    if (const SkillDef* d = set_.dev_mode ? nullptr : fx_def(f))
+        if (const SkillDef::Visual v = fx_look(*d, f); d->look_nkeys || v.size_pct != 100) return net::with_script(f, look_script(net::fx_script(f, poly), *d, v));
     return f;
 }
 

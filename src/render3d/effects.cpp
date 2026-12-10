@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "core/grid.hpp"
+#include "game/fx_script.hpp"  // [U-726] script_inside (a look kept on its hitbox)
 #include "render3d/renderer.hpp"
 #include "render3d/shaders/shaders_spv.hpp"
 #if __has_include("render3d/shaders/shaders_msl.hpp")  // [U-667] made by the macOS CI (docs/RENDER3D.md "Shaders")
@@ -148,6 +149,7 @@ float Effects::cover(Vec3 p) const {
 }
 
 void Effects::sprite(const FxSprite& sp) {
+    if (clip_ && !script_inside(*clip_, std::int32_t(sp.at.x), std::int32_t(sp.at.z), clip_margin_)) return;  // [U-726]
     FxSprite s = sp;
     if (fading_) {  // [U-682]
         const float k = cover(s.at);

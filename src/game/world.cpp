@@ -302,6 +302,12 @@ FxScript World::script_of(const Effect& e) const {
     s.sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;
     s.left = e.travel_left, s.total = e.travel_total;
     s.q = e.def ? script_q(*e.def, now_ms, e.born_ms, e.end_ms, e.travel_total, e.travel_left) : 0;
+    // how far its life is: its flight; a thing still falling ([U-614]) or a map hazard on its way ([U-638]) to its landing; else its time
+    const bool coming = now_ms < e.arm_ms && (e.kind == FxKind::Dropped || (!e.def && e.kind == FxKind::Burst));
+    const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 1'000 / e.travel_total
+                            : coming ? (now_ms - e.born_ms) * 1'000 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
+                                     : (now_ms - e.born_ms) * 1'000 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
+    s.life = std::int32_t(std::clamp<std::int64_t>(life, 0, 1'000));
     return s;
 }
 

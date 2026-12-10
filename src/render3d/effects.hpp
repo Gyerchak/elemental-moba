@@ -32,6 +32,7 @@
 namespace em {
 struct Shape;
 struct Poly;
+struct FxScript;
 }  // namespace em
 namespace em::net {
 struct NetFx;
@@ -128,6 +129,7 @@ struct FxView {
     bool glow = true;            // every skill lights the ground round it
     bool particles = true;
     float comet = 0;             // the comet: 1 = its power is on (bigger, whiter fire)
+    double tick = 0;             // [U-726] the server's tick of this frame (a fraction between two): the shapes' wobble clock, as the sim's
 };
 struct FxOwn {                   // [U-639] the skill's own picture (Options: own pictures; the champion pack's skills/ sheet)
     int picture = -1;            // Effects::picture id, -1 = none
@@ -275,6 +277,7 @@ private:
         std::uint16_t mark_ms = 0;
         int picture = -1;
         bool solid_picture = false;
+        double armed = -1;           // [U-726] when it was first seen landed (a blast's look plays from its hit, not from its telegraph)
     };
     struct Mark {               // an impact flash / a mark on the ground fading out
         FxDecal d;
@@ -304,15 +307,17 @@ private:
     void look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift);  // [U-709] Wood in both looks: vines, shoots, leaves
-    void look_levels(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly, Track& tr, FxColor col, float age);
+    void look_levels(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, const FxOwn& own, Track& tr, FxColor col, float age);
     void sky_bolt(const net::NetFx& f, float age);
     void skill_object(const net::NetFx& f, FxColor col, float age);
-    void fx_look(const net::NetFx& f, const FxView& v, Track& tr, const Shape& s, FxColor col);  // (s: its hitbox now)
+    void fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col);  // (s: its hitbox now)
     void end_tracks();
     [[nodiscard]] SDL_GPUGraphicsPipeline* pipeline(int kind, FxBlend b, int samples);
 
     int quality_ = 2;
     float comet_q_ = 0;  // the comet's power on this frame's fire (FxView::comet)
+    const FxScript* clip_ = nullptr;  // [U-726] a look laid over a hitbox that is no disc: its sprites stay on that shape (+ clip_margin_)
+    std::int32_t clip_margin_ = 0;
     // this frame
     Camera cam_;
     double now_ = 0, last_ = 0;

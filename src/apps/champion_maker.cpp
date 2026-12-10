@@ -3399,12 +3399,12 @@ void Maker::preview(float x, float y, float w, float h) {
         FxScript sc;
         sc.kind = fk, sc.geo = d.geo, sc.flow = flow_of(d.sub), sc.x = std::int32_t(sx), sc.y = std::int32_t(sy), sc.dir = aim, sc.seed = 7;
         sc.radius = d.kind == SkillKind::Blink ? 20 : moves ? std::max(12, d.width / 2) : d.radius;
-        sc.width = d.width, sc.length = d.range, sc.inner = d.inner, sc.poly = d.poly.data(), sc.npoly = d.npoly, sc.q = qk;
+        sc.width = d.width, sc.length = d.range, sc.inner = d.inner, sc.poly = d.poly.data(), sc.npoly = d.npoly, sc.q = qk, sc.life = std::int32_t(q * 1000);
         sc = posed(sc, pose);
         sx = float(sc.x), sy = float(sc.y);
         const std::int32_t radius = sc.radius, width = sc.width, length = sc.length;
         const Dir sd = sc.dir;
-        const FxScript lsc = look_script(sc, d, lv, true);
+        const FxScript lsc = look_script(sc, d, lv), psc = picture_script(lsc, lv.mode);
         const Rgba col = lv.colour ? hex(lv.colour) : hex(element_colour(base_element(d.sub)));
         const std::uint8_t alpha = lv.fill ? lv.fill : fk == FxKind::Field ? 70 : 130;
         const float tick_q = float(win.now_s * 128);
@@ -3420,13 +3420,13 @@ void Maker::preview(float x, float y, float w, float h) {
         const std::string pic_rel = shown != picked_.end() ? shown->second : std::string(lv.sheet);
         if (!pic_rel.empty() && !mover)
             if (SDL_Texture* pic = res_->texture("skills/" + pic_rel)) {
-                // [U-726] the picture lies on the look script (the hitbox; its own keys, a growing picture, vis.size_pct on top of it)
-                const float hf = caster ? float(lsc.length) / 2 : float(lsc.radius), hs = lsc.width > 0 ? float(lsc.width) / 2 : float(lsc.radius);
-                const float off = caster ? float(lsc.length) / 2 : 0.f;
-                const float ddx = float(lsc.dir.x) / kOne, ddy = float(lsc.dir.y) / kOne;
+                // [U-726] the picture lies on the look script (the hitbox; its own keys, vis.size_pct, a growing picture on top of it)
+                const float hf = caster ? float(psc.length) / 2 : float(psc.radius), hs = psc.width > 0 ? float(psc.width) / 2 : float(psc.radius);
+                const float off = caster ? float(psc.length) / 2 : 0.f;
+                const float ddx = float(psc.dir.x) / kOne, ddy = float(psc.dir.y) / kOne;
                 const int frame = lv.mode == 1 ? int(q * float(lv.frames)) : int(win.now_s * double(lv.fps));
-                if (poly) ground_picture(r, v, pic, float(lsc.x) + ddx * off, float(lsc.y) + ddy * off, ddx, ddy, hf, hs, frame, lv.frames);
-                else fill_shape_picture(r, v, script_shape(lsc, std::uint32_t(tick_q)), pic, ddx, ddy, frame, lv.frames);  // [U-639] as in the game
+                if (poly) ground_picture(r, v, pic, float(psc.x) + ddx * off, float(psc.y) + ddy * off, ddx, ddy, hf, hs, frame, lv.frames);
+                else fill_shape_picture(r, v, script_shape(psc, std::uint32_t(tick_q)), pic, ddx, ddy, frame, lv.frames);  // [U-639] as in the game
                 pictured = true;
             }
         if (mover) {  // [U-601] a thin line on the way, an arrow at the end in its direction, the hitbox only outlined; the champion on top

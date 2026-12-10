@@ -15,6 +15,7 @@
 #include "core/abilities.hpp"  // (kSkillSlots: the header compiles on its own, whatever came before it)
 #include "core/items.hpp"
 #include "game/content.hpp"  // [roster16] ChampId, kMaxChampions
+#include "game/fx_script.hpp"  // [U-726] FxScript (fx_script)
 #include "game/loadout/loadout.hpp"
 
 namespace em::net {
@@ -458,7 +459,8 @@ struct NetFx {
     std::uint8_t life, pad4;                    // life 0 … 255 of the skill; pad4 = heat level [U-523]
     std::int16_t vchamp;                        // [U-510] whose skill (−1 none): its picture and sound come from that champion's slot
     std::uint8_t vslot, pad3;                   // pad3 = heat of the sweet spot [U-523]
-    std::uint8_t vstage, pad5;                  // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
+    std::uint8_t vstage;                        // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
+    std::uint8_t keyq;                          // [U-726] the phase of its keys 0 … 255 (FxScript::q): the look script's clock (was pad5)
 };
 static_assert(sizeof(NetFx) == 64);  // [U-763] vstage took the 2 padding bytes at the end: the size (and every other offset) stays
 
@@ -468,6 +470,30 @@ struct NetFxPoly {
     std::int8_t pts[48];
     std::uint8_t n, pad[3];
 };
+
+// [U-726] the kinds that fly: their life is how far the flight went (World::script_of), so the Tip sweet spot is known from it
+[[nodiscard]] constexpr bool fx_flies(FxKind k) {
+    return k == FxKind::Bolt || k == FxKind::Wave || k == FxKind::Tornado || k == FxKind::Lantern || k == FxKind::Boulder || k == FxKind::Auto ||
+           k == FxKind::TowerShot;
+}
+// [U-726] an effect's shape script from the snapshot: the client evaluates the same script the sim tests (game/fx_script.hpp)
+[[nodiscard]] inline FxScript fx_script(const NetFx& f, const NetFxPoly* poly) {
+    FxScript s;
+    s.kind = FxKind(f.kind), s.geo = Geo(f.geo), s.flow = Flow(f.flow);
+    s.x = f.x, s.y = f.y, s.radius = f.radius, s.width = f.width, s.length = f.length, s.inner = f.inner;
+    s.dir = Dir{f.dx, f.dy}, s.seed = f.seed;
+    if (poly) s.poly = poly->pts, s.npoly = poly->n;
+    s.zone = SweetZone(f.szone), s.sweet_size = f.ssize, s.sweet_from = f.sfrom, s.sweet_pct = f.spct;
+    if (fx_flies(s.kind)) s.total = 255, s.left = 255 - f.life;
+    s.q = f.keyq * 1'000 / 255, s.life = f.life * 1'000 / 255;
+    return s;
+}
+// [U-726] a script written back on the effect (the look the client draws: its place, size and turn)
+[[nodiscard]] inline NetFx with_script(NetFx f, const FxScript& s) {
+    f.x = s.x, f.y = s.y, f.radius = std::int16_t(s.radius), f.width = std::int16_t(s.width), f.length = std::int16_t(s.length), f.inner = std::int16_t(s.inner);
+    f.dx = std::int16_t(std::clamp(s.dir.x, -32'767, 32'767)), f.dy = std::int16_t(std::clamp(s.dir.y, -32'767, 32'767));
+    return f;
+}
 
 // [U-456] a chain between a caster and an enemy: pulled to the anchor if still inside the circle when it ends
 struct NetTether {

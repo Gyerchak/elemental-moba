@@ -972,19 +972,10 @@ void GameView::center_on(float x, float y) {
 
 Shape GameView::fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir,
                               Flow flow, std::uint32_t seed, std::uint8_t geo, std::int32_t inner) const {
-    const std::uint32_t t0 = std::uint32_t(tick_f_);
-    const Shape a = fx_shape(kind, ux, uy, radius, width, length, dir, flow, seed, t0, geo, inner);
-    const Shape b = fx_shape(kind, ux, uy, radius, width, length, dir, flow, seed, t0 + 1, geo, inner);
-    if (a.n != b.n) return a;
-    const float q = float(tick_f_ - double(t0));
-    Shape s = a;
-    const auto mix = [q](std::int32_t u, std::int32_t v) { return u + std::int32_t(std::lround(float(v - u) * q)); };
-    for (int i = 0; i < s.n; ++i) {
-        Circle& c = s.c[std::size_t(i)];
-        const Circle& d = b.c[std::size_t(i)];
-        c.x = mix(c.x, d.x), c.y = mix(c.y, d.y), c.r = mix(c.r, d.r);
-    }
-    return s;
+    FxScript s;  // [U-726] the shared script, at the server's tick of this frame
+    s.kind = kind, s.x = ux, s.y = uy, s.radius = radius, s.width = width, s.length = length, s.dir = dir, s.flow = flow, s.seed = seed;
+    s.geo = Geo(geo), s.inner = inner;
+    return script_shape_at(s, tick_f_);
 }
 
 // [U-505][U-669][U-721] everything the match can show is read BEFORE it is shown, behind the one loading screen: the 3D models on worker
@@ -1189,6 +1180,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             const net::NetFx& a = ia->second;
             f.x = mix(a.x, b.x), f.y = mix(a.y, b.y), f.radius = mix(a.radius, b.radius), f.width = mix(a.width, b.width), f.length = mix(a.length, b.length);
             f.inner = mix(a.inner, b.inner), f.life = mix(a.life, b.life);
+            // [U-726] the phase of its keys glides too; a repeating one goes on round its loop (255 → 0), never back through it
+            f.keyq = std::uint8_t(int(a.keyq) + int(std::lround(float(std::int8_t(std::uint8_t(b.keyq - a.keyq))) * alpha)));
             const float dx = float(mix(a.dx, b.dx)), dy = float(mix(a.dy, b.dy)), n = std::hypot(dx, dy), nb = std::hypot(float(b.dx), float(b.dy));
             if (n > 1.f) f.dx = std::int16_t(std::lround(dx / n * nb)), f.dy = std::int16_t(std::lround(dy / n * nb));
         }

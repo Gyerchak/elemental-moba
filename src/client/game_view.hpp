@@ -375,7 +375,7 @@ private:
     struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
     [[nodiscard]] std::string skill_sheet(const net::NetFx& f) const;  // [U-639] the own picture's file (pack-relative; "" = none)
-    [[nodiscard]] net::NetFx look_sized(net::NetFx f) const;           // [U-538] an effect at the size its look is drawn
+    [[nodiscard]] net::NetFx look_script_of(const net::NetFx& f, const net::NetFxPoly* poly) const;  // [U-538] [U-726] an effect as its look is drawn
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]

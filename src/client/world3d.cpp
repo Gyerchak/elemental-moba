@@ -1480,13 +1480,18 @@ void GameView::effects3d(NetClient& net, double now_s) {
         r3d::FxView v;
         v.level = set_.fx_skills, v.drawn = drawn_fx(), v.dev = set_.dev_mode, v.hitbox_line = set_.show_hitboxes_real, v.glow = set_.fx_glow;
         v.particles = dir_.particles && set_.fx_particles > 0 && !set_.dev_mode, v.comet = comet_q_;  // [U-685] (the developer view: only the hitboxes)
+        v.tick = tick_f_;  // [U-726] the shapes wobble on the server's clock
         if (set_.dev_mode) v.glow = false;
         std::vector<r3d::FxUnit> bodies;  // [U-682] the skills' effects fade over these
         for (const DrawUnit& du : draw_)
             if (const auto it = u3d_.find(du.u.id); du.u.alive && it != u3d_.end() && it->second.drawn == frame3d_) bodies.push_back({it->second.foot, it->second.top, it->second.radius});
         fx.set_units(bodies);
         for (const net::NetFx& real : fx_draw_) {
-            const net::NetFx f = look_sized(real);
+            const net::NetFxPoly* poly = nullptr;
+            if (Geo(real.geo) == Geo::Custom)
+                for (const net::NetFxPoly& fp : net.cur.fx_polys)
+                    if (fp.id == real.id) poly = &fp;
+            const net::NetFx f = look_script_of(real, poly);
             r3d::FxOwn own;
             if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
                 own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
@@ -1495,10 +1500,6 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     const SkillDef::Visual lk = fx_look(*d, f);  // [U-763] its cast stage's own frames / fps / mode
                     own = {picture(file), std::max<int>(1, lk.frames), std::max<int>(1, lk.fps), lk.mode};
                 }
-            const net::NetFxPoly* poly = nullptr;
-            if (Geo(f.geo) == Geo::Custom)
-                for (const net::NetFxPoly& fp : net.cur.fx_polys)
-                    if (fp.id == f.id) poly = &fp;
             fx.add(f, v, own, poly);
         }
         if (!set_.dev_mode) {  // [U-685] (the developer view shows no windups, hits, cues, tethers or labels)

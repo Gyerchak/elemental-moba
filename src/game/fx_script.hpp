@@ -60,6 +60,7 @@ struct FxScript {
     int sweet_size = 0, sweet_from = 0, sweet_pct = 0;
     std::int64_t left = 0, total = 0;                           // its flight still to go / at launch (0: no flight); the Tip sweet spot
     std::int32_t q = 0;                                         // the phase of its keys, 0 … 1000
+    std::int32_t life = 0;                                      // how far its life is, 0 … 1000 (its flight, else its time)
 };
 
 // the phase of a skill's keys: over key_loop_ms when it loops, else over its flight (a projectile), else over its life (0 … 1000)
@@ -70,9 +71,10 @@ struct FxScript {
 // a pose of keys laid on a script: radius and width × size %, length × len %, turned rot degrees, moved fwd along its direction (the
 // hole stays, as the hitbox keys keep it)
 [[nodiscard]] FxScript posed(FxScript s, const HitPose& p);
-// the LOOK script of a hitbox script now: the skill's own look keys at the same q (without them a picture that grows, vis.mode 2,
-// "appears" over its life), then the whole look × vis.size_pct (U-538)
-[[nodiscard]] FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look, bool picture);
+// the LOOK script of a hitbox script now: the skill's own look keys at the same q, then the whole look × vis.size_pct (U-538)
+[[nodiscard]] FxScript look_script(const FxScript& hit, const SkillDef& d, const SkillDef::Visual& look);
+// where a skill's own picture lies: the look; a picture that grows with its life (vis.mode 2) is the named script "appears" at its life
+[[nodiscard]] FxScript picture_script(const FxScript& look, int mode);
 
 [[nodiscard]] Shape script_shape(const FxScript& s, std::uint32_t tick);
 [[nodiscard]] Shape script_shape_at(const FxScript& s, double tick);  // between two ticks (the client's frames: the wobble glides)
@@ -83,6 +85,8 @@ struct FxScript {
 [[nodiscard]] bool script_sweet_at(const FxScript& s, std::int32_t ux, std::int32_t uy);
 // the plain (still) shape tiled by circles: where a look puts its pieces so it covers exactly the hitbox (a disc: one circle)
 [[nodiscard]] Shape script_pieces(const FxScript& s);
+// a circle round the whole plain shape (its middle): where a glow, a flash or the sparks of the look lie
+[[nodiscard]] Circle script_bounds(const FxScript& s);
 // the hitbox is one plain disc round its point (a look drawn on a disc of its radius covers exactly it)
 [[nodiscard]] bool script_is_disc(const FxScript& s);
 // a point is in the plain shape (grown by margin)
