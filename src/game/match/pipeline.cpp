@@ -62,6 +62,7 @@ bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
             case GK::StatSystems: ok = one_of(w, kSystems); break;
             case GK::HitboxSystem: case GK::TurnSystem: ok = one_of(w, kSystems) && words.size() == 1; break;  // [U-712][U-715] one system
             case GK::HitboxCollision: ok = (w == "on" || w == "off") && words.size() == 1; break;               // [U-761]
+            case GK::Talents: ok = (one_of(w, kSystems) && w != "auto") || ((w == "all" || w == "none") && words.size() == 1); break;  // [U-732]
             case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
                 ok = words.size() == 1 && (w == "auto" || part_version_index(Part(i - int(GK::PartTurret)), w) >= 0);  // [U-742] one version
                 break;
@@ -211,6 +212,7 @@ std::string default_key(GK k) {
         case GK::HitboxCollision: return "on";                                             // [U-761]
         case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
             return "auto";  // [U-742] as before
+        case GK::Talents: return "dota";  // [U-732] the Dota-like system (as before)
         case GK::HudStats: {
             // the first six: the system's own main stats; then everything the sections that are on use
             std::string s = rs == 1   ? "attack, ability_power, defence, elemental_defence, attack_speed, move_speed"
@@ -326,6 +328,10 @@ bool list_has(GK k, std::string_view item, int champ) {
     return std::ranges::contains(key_cache().list[std::size_t(k)], item);
 }
 bool loadout_part_on(LoadoutPart p) { return key_cache().parts[std::size_t(p)]; }
+bool talents_in_system(std::uint8_t ruleset) {  // [U-732]
+    static constexpr const char* kSys[] = {"core", "league", "dota", "smite"};  // (as when.systems names them)
+    return list_has(GK::Talents, "all") || list_has(GK::Talents, kSys[std::min<std::size_t>(ruleset, std::size(kSys) - 1)]);
+}
 bool champion_available(int champ) { return champ >= 0 && champ < int(kMaxChampions) && key_cache().champs[std::size_t(champ)]; }
 
 Loadout match_loadout(Loadout l) {

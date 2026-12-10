@@ -5,3 +5,4 @@ base = official-0.1
 
 allow.dota = 1
 rule.dota.era = 707
+rule.talent.late_level = 0 # [U-732] max level 25 in 7.07: no late talents (the other sides at 27-30 came with level 30 in 7.23)

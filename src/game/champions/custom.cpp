@@ -18,6 +18,7 @@
 
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 #include "game/world.hpp"  // [avl-b3] [U-719] (kMobNameList: the summon looks)
 
 namespace em {
@@ -1110,6 +1111,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
     std::string line, name = patch ? std::string(out.name) : std::string();
     bool has_base = patch, custom_body_active = false;
     std::array<bool, kAspectOptions> aspect_own{};  // [U-680] [fin-aspects] aspect places this file sets (the others came with the base)
+    std::array<bool, 2 * kTalentTiers> talent_own{};  // [U-732] talents this file sets (likewise)
     std::string replaced;                           // … and the keys whose skill it replaces (w = …)
     // [U-602] older keys that are condition rows now (mark_dash, cd_reset_mark): turned into rows after the last line
     struct OldRow { SkillDef* sk; bool dash; StatusKind status; };
@@ -1212,24 +1214,21 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             const bool on = v == "1" || v == "yes";
             (k == "avatar" ? out.avatar : out.dark) = on;
             if (k == "dark" && on) out.avatar = true;
-        } else if (k.starts_with("talent") && k.size() > 8) {  // [U-478] talent1.left.attack = 25 (tiers 1-4 = levels 10/15/20/25)
+        } else if (k.starts_with("talent") && k.size() > 8) {  // [U-478] talent1.left.attack = 2000 (tiers 1-4 = levels 10/15/20/25)
+            // [U-732] … .change = w.dmg = +20%; w.cd_ms = -1000 (skill lines like an aspect's), .name = …; talent1.left = default: the made one
             const int tier = k[6] - '1';
             const std::string rest = k.substr(8);
-            const bool left = rest.starts_with("left."), right = rest.starts_with("right.");
-            if (tier < 0 || tier > 3 || k[7] != '.' || (!left && !right)) return std::format("line {}: write talent<1-4>.<left|right>.<stat> = value", n);
-            const std::string stat = rest.substr(left ? 5 : 6);
-            int key = -1;
-            for (int i = 0; i < int(StatKey::Count); ++i)
-                if (stat == kStatKeyNames[i]) key = i;
-            if (key < 0) return std::format("line {}: unknown stat '{}'", n, stat);
-            SkillDef::Learned& t = out.talents[std::size_t(tier)][left ? 0 : 1];
-            t.key = StatKey(key);
-            if (!v.empty() && v.back() == '%') {  // [U-482] talent3.left.health = +10%
-                const std::optional<NumExpr> e = parse_num_expr(v.substr(0, v.size() - 1));
-                if (!e) return std::format("line {}: '{}' is not a percentage", n, v);
-                t.pct = true, t.base = std::int32_t(std::llround(std::clamp(e->v, -1000.0, 1000.0) * 100));
-            } else {
-                ok = number(t.base, 1);
+            const bool left = rest.starts_with("left"), right = rest.starts_with("right");
+            const std::size_t at = left ? 4 : 5;
+            if (tier < 0 || tier >= kTalentTiers || k[7] != '.' || (!left && !right) || (rest.size() > at && rest[at] != '.'))
+                return std::format("line {}: write talent<1-4>.<left|right>.<stat|change|name> = value", n);
+            TalentDef& t = out.talents[std::size_t(tier)][left ? 0 : 1];
+            talent_own[std::size_t(tier * 2 + (left ? 0 : 1))] = true;
+            if (rest.size() == at) {
+                if (v != "default") return std::format("line {}: talent{}.{} = default (the made one), or talent{}.{}.<stat|change|name> = …", n, tier + 1, rest, tier + 1, rest);
+                t = {};
+            } else if (const std::string e = set_talent_key(t, rest.substr(at + 1), v); !e.empty()) {
+                return std::format("line {}: {}", n, e);
             }
         } else if (k == "attr") {  // [U-476] Dota 2 primary attribute
             constexpr std::string_view kAttrs[] = {"None", "Strength", "Agility", "Intelligence", "Universal"};
@@ -2391,6 +2390,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         }
     }
     if (const std::string e = aspects_problem(out); !e.empty()) return e;
+    for (int t = 0; t < kTalentTiers; ++t)  // [U-732] its own talents' skill changes must fit; one that came with the base and no longer
+        for (int sd = 0; sd < 2; ++sd)       // fits is dropped (the made one takes its place)
+            if (TalentDef& tl = out.talents[std::size_t(t)][std::size_t(sd)]; !talent_problem(out, tl).empty()) {
+                if (talent_own[std::size_t(t * 2 + sd)]) return std::format("talent{}.{}: {}", t + 1, sd == 0 ? "left" : "right", talent_problem(out, tl));
+                tl = {};
+            }
     // only BUILT-IN names count here: an own champion that is already loaded must still read as valid
     // (two own files with the same name: register_champion() refuses the second) [U-353]
     for (int i = 0; i < builtin_champion_count(); ++i)

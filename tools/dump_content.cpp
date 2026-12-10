@@ -15,6 +15,7 @@
 #include "game/skills/specials.hpp"
 #include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 #include "game/versions.hpp"
 #include "game/loadout/loadout.hpp"
 #include "game/world.hpp"
@@ -41,6 +42,17 @@ std::string slug(std::string_view s) {
 void skill(const SkillDef& d, Element e, std::string_view owner) {
     if (d.name.empty()) return;
     std::println("skill\t{}\t{}\t{}\t{}{}", slug(d.name), element_name(e), d.name, d.desc, owner);
+}
+void talent_rows(int idx) {  // [U-732] a champion's talent tree as the game plays it (its own talents and the made ones)
+    const ChampionDef& c = champions()[std::size_t(idx)];
+    for (int t = 0; t < kTalentTiers; ++t)
+        for (int sd = 0; sd < 2; ++sd) {
+            const TalentDef& tl = talent_tree(idx)[std::size_t(t)][std::size_t(sd)];
+            const bool own = !c.talents[std::size_t(t)][std::size_t(sd)].empty();
+            std::println("  talent{}.{} (level {}, {}){}{}{}", t + 1, sd ? "right" : "left", talent_level(t, idx), own ? "own" : "made",
+                         tl.stat.key == StatKey::Count ? std::string() : std::format(" {} {:+g}{}", kStatKeyNames[int(tl.stat.key)], tl.stat.base / 100.0, tl.stat.pct ? "%" : ""),
+                         tl.change.empty() ? std::string() : std::format(" [{}]", tl.change), tl.name.empty() ? std::string() : std::format(" \"{}\"", tl.name));
+        }
 }
 }  // namespace
 
@@ -120,6 +132,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         std::println("ok {} ({} changes), pack '{}', linked '{}', mod lol: {}", current_version(), n, version_pack_dir(), version_linked_pack(), mod_enabled("lol"));
+        std::string tsys;  // [U-732] where the talent tree is on, and its levels
+        for (std::uint8_t r = 0; r < 4; ++r)
+            if (talents_in_system(r)) tsys += std::format(" {}", r);
+        std::println("  talents in rule sets:{}; tiers at {} {} {} {}, late from {}, cost {}", tsys.empty() ? " none" : tsys, talent_level(0), talent_level(1),
+                     talent_level(2), talent_level(3), talent_late_level(), talent_cost());
         for (const ItemDef& d : kItems)
             if (!d.mod.empty()) std::println("  mod item {} [{}] available: {}", d.name, d.mod, item_available(d, 0, 0));
         // [U-483] the setup tables as this version has them
@@ -208,9 +225,19 @@ int main(int argc, char** argv) {
             add(f.filename().string(), std::string((std::istreambuf_iterator<char>(in)), {}), 0);
         }
         for (const auto& [file, text] : pack_champion_files(split_pack_list(argc > 2 ? argv[2] : ""))) add(file, text, 1);
-        std::println("roster {} (cap {}): built-in {}, own {}, pack {}, refused {}", champions().size(), kMaxChampions, builtin_champion_count(),
-                     joined[0], joined[1], refused);
-        return refused ? 1 : 0;
+        // [U-732] every champion's talent tree (its own talents and the made ones) must work
+        int bad_talents = 0, changes = 0;
+        for (std::size_t i = 0; i < champions().size(); ++i)
+            for (int t = 0; t < kTalentTiers; ++t)
+                for (int sd = 0; sd < 2; ++sd) {
+                    const TalentDef& tl = talent_tree(int(i))[std::size_t(t)][std::size_t(sd)];
+                    changes += !tl.change.empty();
+                    if (const std::string why = tl.empty() ? std::string("empty") : talent_problem(champions()[i], tl); !why.empty())
+                        std::println("talent {} {}.{}: {}", champions()[i].name, t + 1, sd ? "right" : "left", why), ++bad_talents;
+                }
+        std::println("roster {} (cap {}): built-in {}, own {}, pack {}, refused {}; talents {} ({} change a skill), with a problem {}", champions().size(),
+                     kMaxChampions, builtin_champion_count(), joined[0], joined[1], refused, champions().size() * 2 * kTalentTiers, changes, bad_talents);
+        return refused || bad_talents ? 1 : 0;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--check-champ") {  // [U-460] parse an own champion file, print what it became
         std::ifstream in(argv[2]);
@@ -253,6 +280,7 @@ int main(int argc, char** argv) {
                                                                 : std::string("never"),
                              ev.dmg, ev.cd_ms);
         aspect_rows(c);  // [U-680] [fin-aspects]
+        talent_rows(int(champions().size()) - 1);  // [U-732] (the roster's copy: its tree is kept by index)
         return 0;
     }
     for (const ChampionDef& c : champions()) {

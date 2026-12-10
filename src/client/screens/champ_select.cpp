@@ -749,7 +749,14 @@ void App::champ_select() {
                     const bool is_on = (net_.features >> f) & 1;
                     if (button(ren_, ui_, fx, fy + float(f) * 30, 170, 26, std::format("{} {}", is_on ? "[x]" : "[ ]", tr(kFeatureNames[f])), is_on, i_own))
                         net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, net_.features ^ (1 << f));
-                    text(ren_, fx + 178, fy + float(f) * 30 + 8, tr(kFeatureDescs[f]), {170, 175, 195});
+                    std::string desc = tr(kFeatureDescs[f]);
+                    if ((1 << f) == kFeatTalents) {  // [U-732] the systems whose matches start with it on (the game key talents)
+                        std::string sys;
+                        for (int r = 0; r < int(RuleSet::Count); ++r)
+                            if (talents_in_system(std::uint8_t(r))) sys += (sys.empty() ? "" : ", ") + tr(kRuleSetNames[r]);
+                        desc = trf("{} (on at the start: {})", desc, sys.empty() ? tr("none") : sys);
+                    }
+                    text(ren_, fx + 178, fy + float(f) * 30 + 8, fit_text(desc, 334), {170, 175, 195});
                 }
             }
         }

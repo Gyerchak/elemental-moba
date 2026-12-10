@@ -5,3 +5,4 @@ base = official-0.1
 
 allow.dota = 1
 rule.dota.era = 688
+talents = none             # [U-732] no talent tree before 7.00 (7.00 brought it)

@@ -629,6 +629,13 @@ private:
     bool expand_stats_ = false;                                     // C [U-238]
     ItemBrowser shop_;                                              // [U-220]
     int panel_page_ = 0;                                            // 0 stats, 1 runes / loadout [U-238]
+    // ---- [U-732] the talent tree (hud.cpp draw_talents): open (the icon or its key), my champion's talents in words (kept per champion)
+    bool talents_open_ = false;
+    int talent_text_champ_ = -1;
+    unsigned talent_text_gen_ = 0;
+    std::array<std::vector<std::string>, 2 * kTalentTiers> talent_text_{};
+    [[nodiscard]] static bool talents_on(const NetClient& net);     // the match has talents (the lobby's Feature, allowed here)
+    void draw_talents(NetClient& net, gfx::Ui& ui, float x, float y, int champ);
     // ---- [U-690] (sec-smite) the Smite section's control and panel (client/smite_input.cpp)
     bool smite_mouse(NetClient& net, gfx::Ui& ui);                  // the option: left click autoattacks where I aim (true: it took the click)
     [[nodiscard]] bool smite_cross_hot(const NetClient& net) const;  // an enemy the aim assist would take is under the cross

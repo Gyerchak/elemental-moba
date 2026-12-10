@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "game/content.hpp"
+#include "game/champions/talents.hpp"  // [U-732]
 #include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
 
@@ -129,14 +130,38 @@ void World::dota_glyph(Unit& u) {
     ++uses.glyphs;  // [U-695]
 }
 
-// Talents: one of two bonuses at levels 10 / 15 / 20 / 25 (kDefaultTalents or the champion's own).
+// Talents: one of two at levels 10 / 15 / 20 / 25 (the champion's own or the made ones). [U-732] the full tree (champions/talents.hpp):
+// the levels and the price in skill points are rules, from talent.late_level the other side of a tier too; a talent that changes a skill
+// puts the changed skill on its key (where the key holds its own skill, or where that waits: a scepter, a form, a stolen / lent skill)
 void World::dota_talent(Unit& u, int tier, int side) {
-    if (!feature(kFeatTalents) || tier < 0 || tier > 3 || side < 0 || side > 1) return;
-    if (u.level < 10 + 5 * tier) return refuse(u, std::format("talent at level {}", 10 + 5 * tier));
-    if (u.talents[std::size_t(tier)]) return;
-    u.talents[std::size_t(tier)] = std::uint8_t(side + 1);
+    if (!feature(kFeatTalents)) return refuse(u, "talents are off in this match");
+    if (u.kind != UnitKind::Champion) return;
+    if (const std::string why = talent_refusal(u.talents, u.level, u.skill_points, tier, side, u.champ); !why.empty()) return refuse(u, why);
+    std::array<const SkillDef*, kSkillSlots> was{};
+    for (std::size_t sl = 0; sl < was.size(); ++sl) was[sl] = own_skill(u, sl);
+    u.talents[std::size_t(tier)] = std::uint8_t(u.talents[std::size_t(tier)] | (1u << side));
+    u.skill_points -= talent_cost(u.champ);
     ++uses.talents;  // [U-695]
     recompute_stats(u);
+    for (std::size_t sl = 0; sl < was.size(); ++sl) {
+        const SkillDef* now = own_skill(u, sl);
+        if (!was[sl] || now == was[sl]) continue;
+        for (const SkillDef** p : {&u.skill[sl], &u.scepter_keep, &u.steal_keep, &u.lent[sl].keep})
+            if (*p == was[sl] && (p != &u.scepter_keep || u.scepter_slot == sl) && (p != &u.steal_keep || u.steal_slot == sl)) *p = now;
+        if (sl >= std::size_t(Slot::Q) && sl <= std::size_t(Slot::R) && u.form_keep[sl - std::size_t(Slot::Q)] == was[sl]) u.form_keep[sl - std::size_t(Slot::Q)] = now;
+    }
+}
+
+std::uint8_t World::talent_picks(const Unit& u) const { return feature(kFeatTalents) ? talent_bits(u.talents) : 0; }
+
+// [U-732] a bot takes every talent it may now: the side that fits its class (bot_talent_side), from the late level the other sides too
+void World::bot_talents(Unit& u) {
+    if (!u.bot || u.kind != UnitKind::Champion || !feature(kFeatTalents)) return;
+    for (int tier = 0; tier < kTalentTiers; ++tier) {
+        const std::uint8_t have = u.talents[std::size_t(tier)];
+        const int side = have == 1 ? 1 : have == 2 ? 0 : bot_talent_side(u.champ, tier);
+        if (have != 3 && talent_refusal(u.talents, u.level, u.skill_points, tier, side, u.champ).empty()) dota_talent(u, tier, side);
+    }
 }
 
 // Neutral items: a jungle monster may drop one for its killer (tier by match time; a better tier replaces).

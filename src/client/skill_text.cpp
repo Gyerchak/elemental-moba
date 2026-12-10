@@ -14,6 +14,7 @@
 #include "game/match/game_rules.hpp"
 #include "game/reference/interactions.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 #include "game/champions/custom.hpp"  // [avl-b5] [U-719] late_ally_name
 
 namespace em {
@@ -399,6 +400,20 @@ std::string aspects_text(int champ, std::uint8_t picks) {
 }
 
 // the lines of the skill that differ: a pair of changed lines shows only the words that changed ("radius 220 → 286")
+std::vector<std::string> talent_lines(const ChampionDef& c, const TalentDef& t) {  // [U-732]
+    std::vector<std::string> out;
+    if (!t.name.empty()) out.push_back(tr(t.name));
+    if (t.stat.key != StatKey::Count) out.push_back(fmt_mod({t.stat.key, t.stat.base, t.stat.pct}));
+    if (const int sl = talent_slot(t); sl >= 0 && champion_skill(c, sl)) {
+        const SkillDef& base = *champion_skill(c, sl);
+        const std::string_view one[] = {t.change};
+        const std::size_t had = out.size();
+        for (const std::string& l : skill_change_lines(base, aspect_applied(c, sl, 0, nullptr, nullptr, one))) out.push_back(trf("{}: {}", tr(base.name), l));
+        if (out.size() == had) out.push_back(trf("{}: {}", tr(base.name), t.change));  // (a change the skill text does not show, e.g. charges: its lines)
+    }
+    return out;
+}
+
 std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillDef& after) {
     std::vector<std::string> a = skill_lines(before), b = skill_lines(after);
     // (the title line: a passive's element given only for its proc damage is no change worth a line) …

@@ -386,12 +386,13 @@ bool World::vital_near(Unit& u, const SkillDef& p) {
 
 // ---------------------------------------------------------------- skills that evolve (Kai'Sa-like)
 // [final-sim] what a key of mine holds by itself: its own skill (evolved: the evolved one) with my picked aspects (nullptr: Q F G)
+// ([U-732] and my picked talents' changes)
 const SkillDef* World::own_skill(const Unit& u, std::size_t sl) const {
     if (u.kind != UnitKind::Champion || u.champ < 0) return nullptr;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
     const int step = evolve_step(u, sl);
     if (step >= 2) return &c.evolved_more[(sl - std::size_t(Slot::Q)) * 2 + std::size_t(step - 2)];  // [U-734] (aspects change the 1st evolution only)
-    if (const SkillDef* a = aspect_skill(u.champ, int(sl), u.loadout.aspects, step == 1)) return a;
+    if (const SkillDef* a = aspect_skill(u.champ, int(sl), u.loadout.aspects, step == 1, talent_picks(u))) return a;
     return step == 1 ? &c.evolved[sl - std::size_t(Slot::Q)] : champion_skill(c, int(sl));
 }
 

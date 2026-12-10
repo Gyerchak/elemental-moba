@@ -19,6 +19,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
+#include "game/champions/talents.hpp"  // [U-732]
 
 namespace em {
 
@@ -1236,27 +1237,84 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         if (button(r_, ui, kx, above - 160, 200, 22, std::format("{} ({}/10)", tr("Attribute Bonus +2 all"), me.attr_bonus)))
             net.send_cmd({.kind = CmdKind::LevelUp, .slot = 254});
     }
-    if ((net.features & kFeatTalents)) {  // a talent to choose: two buttons above the skills
-        const auto rit = net.roster.find(net.my_unit);
-        if (rit != net.roster.end())
-            for (int t = 0; t < 4; ++t)
-                if (me.level >= 10 + 5 * t && me.talents[t] == 0) {
-                    const ChampionDef& cdef = champions()[std::size_t(rit->second.champ)];
-                    const float tx = kx, ty = above - 92;
-                    fill_rect(r_, tx - 4, ty - 18, 420, 46, {10, 10, 18, 220});
-                    text(r_, tx, ty - 14, std::format("{} {}:", tr("Talent at level"), 10 + 5 * t), {255, 220, 120});
-                    for (int side = 0; side < 2; ++side) {
-                        const SkillDef::Learned& l = talent_of(cdef, t, side);
-                        const std::string lab = std::format("{}+{} {}", stat_icon(l.key), l.base / 100, kStatKeyNames[int(l.key)]);  // [U-626]
-                        if (button(r_, ui, tx + float(side) * 206, ty, 200, 24, lab)) net.send_cmd({.kind = CmdKind::Talent, .slot = std::uint8_t(t * 2 + side)});
-                    }
-                    break;  // one at a time
-                }
-    }
+    draw_talents(net, ui, kx, y0 - 26, champ);  // [U-732] the talent tree (above P)
     bool alt_tip = alt;
     if (const char* t = std::getenv("EM_SKILL_TIP"); t && hover_slot < 0)  // [U-626] (a test: that slot's tooltip, "2a" = with Alt)
         hover_slot = std::clamp(std::atoi(t), 0, kSkillSlots - 1), alt_tip |= std::string_view(t).ends_with('a');
     if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(hover_slot) * sp, above - 54, alt_tip, hover_plus);  // [U-238]
+}
+
+// ------------------------------------------------------------------ [U-732] the talent tree: a small icon above P (the picked sides lit,
+// it glows while a talent can be learned), the whole tree while the mouse is on it; a click on it or its key (F) opens it to pick
+bool GameView::talents_on(const NetClient& net) { return (net.features & allowed_features() & kFeatTalents) != 0; }
+
+void GameView::draw_talents(NetClient& net, Ui& ui, float x, float y, int champ) {
+    if (!talents_on(net) || champ < 0 || champ >= int(champions().size())) return;
+    const auto& me = net.cur.me;
+    const std::array<std::uint8_t, kTalentTiers> picked = std::to_array(me.talents);
+    const TalentTree& tree = talent_tree(champ);
+    if (talent_text_champ_ != champ || talent_text_gen_ != aspects_gen()) {  // (in words once: skill_change_lines is not for every frame)
+        talent_text_champ_ = champ, talent_text_gen_ = aspects_gen();
+        for (std::size_t b = 0; b < talent_text_.size(); ++b) talent_text_[b] = talent_lines(champions()[std::size_t(champ)], tree[b / 2][b % 2]);
+    }
+    const auto can = [&](int t, int sd) { return talent_refusal(picked, me.level, me.skill_points, t, sd, champ).empty(); };
+    bool any = false;
+    for (int t = 0; t < kTalentTiers; ++t) any |= can(t, 0) || can(t, 1);
+    if (!any && talents_open_ && std::ranges::all_of(picked, [](std::uint8_t p) { return p != 0; })) talents_open_ = false;  // (all taken: it closes)
+    const std::string key = SDL_GetScancodeName(set_.keys[std::size_t(Action::TalentTree)]);
+    // the icon: a trunk, four rows of two leaves (the first tier at the bottom, like Dota's tree)
+    constexpr float iw = 24, ih = 22;
+    const bool hot = hover(ui, x, y, iw, ih);
+    const float glow = any ? 0.5f + 0.5f * float(std::sin(last_frame_ * 6.0)) : 0.f;
+    fill_rect(r_, x, y, iw, ih, {16, 14, 10, 235});
+    rect(r_, x, y, iw, ih, any ? Rgba{255, std::uint8_t(170 + 85 * glow), 60} : talents_open_ || hot ? Rgba{255, 220, 120} : Rgba{110, 95, 60});
+    fill_rect(r_, x + iw / 2 - 1, y + 3, 2, ih - 6, {130, 100, 60, 255});
+    for (int t = 0; t < kTalentTiers; ++t)
+        for (int sd = 0; sd < 2; ++sd) {
+            const bool on = (picked[std::size_t(t)] >> sd) & 1;
+            fill_rect(r_, x + (sd == 0 ? 3.f : iw - 9.f), y + ih - 6 - float(t) * 4.5f, 6, 3,
+                      on ? Rgba{255, 215, 80, 255} : can(t, sd) ? Rgba{210, 210, 220, 255} : Rgba{60, 60, 72, 255});
+        }
+    if (any && !talents_open_) text(r_, x + iw + 4, y + 7, trf("Talent ({})", key), {255, 220, 120});
+    if (hot) mouse_on_hud_ = true;
+    if (hot && ui.clicked) ui.clicked = false, talents_open_ = !talents_open_;
+    if (!hot && !talents_open_) return;
+    // the tree: the last tier on top, its level in the middle column, the left and the right talent beside it
+    const TipLayer on_top(*this);
+    constexpr float cw = 250, mid = 40, lh = 12;
+    const float pw = 2 * cw + mid + 16;
+    std::array<float, kTalentTiers> rh{};
+    float h = 34;
+    for (std::size_t t = 0; t < rh.size(); ++t)
+        h += rh[t] = float(std::max<std::size_t>({1, talent_text_[t * 2].size(), talent_text_[t * 2 + 1].size()})) * lh + 10;
+    const int late = talent_late_level(champ);
+    if (late > 0) h += lh;
+    const float px = std::clamp(x - pw / 2 + iw / 2, 4.f, view_.sw - pw - 4), py = std::max(4.f, y - h - 6);
+    fill_rect(r_, px, py, pw, h, {12, 11, 9, 240});
+    rect(r_, px, py, pw, h, {150, 125, 70});
+    text(r_, px + 8, py + 6, tr("Talents"), {255, 220, 120});
+    text(r_, px + 70, py + 6, fit_text(!talents_open_ ? trf("click the tree or press {} to choose", key) : talent_cost(champ) > 0 ? tr("click a lit talent to learn it (it costs a skill point)") : tr("click a lit talent to learn it"), pw - 80),
+         {170, 170, 185});
+    float ry = py + 24;
+    for (int t = kTalentTiers - 1; t >= 0; --t) {
+        const std::string lv = std::to_string(talent_level(t, champ));
+        fill_rect(r_, px + 8 + cw + 4, ry, mid, rh[std::size_t(t)] - 4, {40, 34, 22, 255});
+        text(r_, px + 8 + cw + 4 + mid / 2 - text_w(lv, 1.4f) / 2, ry + (rh[std::size_t(t)] - 4) / 2 - 6, lv, me.level >= talent_level(t, champ) ? Rgba{255, 230, 140} : Rgba{130, 120, 100}, 1.4f);
+        for (int sd = 0; sd < 2; ++sd) {
+            const float cx = px + 8 + float(sd) * (cw + mid + 8);
+            const bool on = (picked[std::size_t(t)] >> sd) & 1, ok = can(t, sd);
+            const bool over = talents_open_ && ok && hover(ui, cx, ry, cw, rh[std::size_t(t)] - 4);
+            fill_rect(r_, cx, ry, cw, rh[std::size_t(t)] - 4, on ? Rgba{70, 56, 18, 255} : over ? Rgba{60, 60, 80, 255} : ok ? Rgba{34, 34, 46, 255} : Rgba{22, 22, 26, 255});
+            if (on || ok) rect(r_, cx, ry, cw, rh[std::size_t(t)] - 4, on ? Rgba{255, 215, 80} : Rgba{200, 200, 220});
+            const auto& L = talent_text_[std::size_t(t * 2 + sd)];
+            for (std::size_t k = 0; k < L.size(); ++k)
+                text(r_, cx + 5, ry + 4 + float(k) * lh, fit_text(L[k], cw - 10), on ? Rgba{255, 230, 150} : ok ? Rgba{235, 235, 240} : Rgba{130, 130, 140});
+            if (over && ui.clicked) ui.clicked = false, net.send_cmd({.kind = CmdKind::Talent, .slot = std::uint8_t(t * 2 + sd)});
+        }
+        ry += rh[std::size_t(t)];
+    }
+    if (late > 0) text(r_, px + 8, ry, fit_text(trf("From level {}: the other talent of a tier too, one more each level", late), pw - 16), {170, 170, 185});
+    if (hover(ui, px, py, pw, h)) mouse_on_hud_ = true;
 }
 
 // ------------------------------------------------------------------ portraits: allies left, enemies right [U-171]

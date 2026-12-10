@@ -74,6 +74,7 @@ void World::round_start_shop() {
             u.level = lvl, u.xp = total_xp_to(std::uint32_t(lvl));
             recompute_stats(u);
             u.hp = u.stats.health.total();
+            bot_talents(u);  // [U-732] (where talents are on)
             if (u.bot)
                 for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
                     for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})

@@ -47,6 +47,8 @@ enum class GK : std::uint8_t {
                       //                  of the hitbox: 50 by default) / off (the whole hitbox blocks, as before)
     // [U-742] the setup parts (match/setup_parts.hpp): ONE version id of the part, or auto (as before)
     PartTurret, PartFountain, PartNexus, PartHomeguard, PartSpawns, PartMinions,  // turret fountain nexus homeguard spawns minions
+    Talents,       // talents         [U-732] the systems whose matches start with the talent tree on: core league dota smite (all / none);
+                   //                 the lobby owner still switches it per match (Features → Talents)
     Count
 };
 struct GameKeyInfo {
@@ -60,6 +62,7 @@ inline constexpr GameKeyInfo kGameKeys[] = {
     {"hitbox.collision", "Collision box of the Elemental-Moba hitboxes"},                                  // [U-761]
     {"turret", "Turret behaviour"}, {"fountain", "Fountain"}, {"nexus", "Nexus / ancient / titan"},          // [U-742]
     {"homeguard", "Homeguard"}, {"spawns", "Spawn times of minions and camps"}, {"minions", "Minion behaviour"},
+    {"talents", "Systems with the talent tree on"},  // [U-732]
 };
 static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
 struct GameKeys {
@@ -97,6 +100,9 @@ inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", 
 [[nodiscard]] Loadout match_loadout(Loadout l);  // the parts this match does not use are cleared (the server and the world use it)
 [[nodiscard]] bool champion_available(int champ);
 [[nodiscard]] std::uint8_t match_ruleset();      // the lobby's rule set (RuleSet), as set_match_ruleset got it
+// [U-732] the game key talents lists this rule set's system (0 core = as the map and version say, 1 league, 2 dota, 3 smite): its matches
+// start with the talent tree on (default_features)
+[[nodiscard]] bool talents_in_system(std::uint8_t ruleset);
 
 // ---- level Rules: the server's own lines ("<key> <value>" per line or separated by ';': rule.<key>, allow.<name>, a game key, a map
 // setting, a mode number). The server sends them in the lobby: every client resolves the same values.
