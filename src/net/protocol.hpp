@@ -271,6 +271,9 @@ private:
 // [roster16] champion numbers go over the wire (and into replays / match history files) as ChampId (game/content.hpp): every
 // champion the roster may hold must fit, −1 (none) too
 static_assert(std::is_signed_v<ChampId> && kMaxChampions <= std::size_t(std::numeric_limits<ChampId>::max()));
+// [leftovers] the same for a Q option's / a special's number (PickId): lobby picks, the match roster, the final rows. (roster.cpp checks that the
+// tables, with the own skills a roster may add, fit it.)
+static_assert(std::is_signed_v<PickId> && sizeof(PickId) == 2);
 
 // Lobby slot (also used for practice bots).
 struct LobbySlot {
@@ -278,7 +281,7 @@ struct LobbySlot {
     std::string name;
     std::int8_t team = 0;    // 0 Fire Nation, 1 Earth Nation [U-06]
     ChampId champ = -1;      // −1 = not picked ([roster16] was int8: sent as ChampId)
-    std::int8_t q = 0, f = -1, g = -1;
+    PickId q = 0, f = -1, g = -1;  // [leftovers] was int8 (the lobby's picks: protocol 38 changes this struct already)
     bool ready = false;
     bool bot = false;
     bool host = false;
@@ -311,7 +314,7 @@ struct FinalRow {
     std::int32_t dealt_pre, taken_pre;  // [U-520] the same damage before any defence
     std::int32_t highest_hit, highest_auto, dmg_minions, dmg_monsters;  // [U-371]
     std::int32_t ks_best, ks_uses, ks_gold, ks_xp;  // [U-587] the keystone: best single value, times it worked, gold / XP of kills it helped
-    std::int8_t q, f, g, pad4;                       // [U-587] the loadout: Q option, the specials …
+    PickId q, f, g;                                  // [U-587] the loadout: Q option, the specials … ([leftovers] was int8 q, f, g + a pad byte: read_match_history converts those rows)
     Loadout loadout;                                 //         … keystone, tree, runes, classic runes, masteries
 };
 

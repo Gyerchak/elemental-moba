@@ -982,7 +982,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.name = name.empty() ? std::string(d.name) : std::move(name);
     u.body = d.body;
     u.collision_pct = std::uint8_t(std::clamp<int>(d.collision_pct, 10, 100));  // [U-761]
-    u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
+    u.q_pick = PickId(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
     auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)
         if (special_allowed(want, d) && want != other && special_after_ok(want, other, d)) return want;
@@ -1000,8 +1000,8 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             std::ranges::none_of(units, [&](const Unit& o) { return o.kind == UnitKind::Champion && o.team == team && o.bot; }))
             g_pick = summoner_special(std::uint8_t(Summoner::Smite));
     }
-    u.f_pick = std::int8_t(pick(f_pick, -1));
-    u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
+    u.f_pick = PickId(pick(f_pick, -1));
+    u.g_pick = PickId(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
     u.skill[std::size_t(Slot::Q)] = u.q_pick >= 0 ? &q_options()[std::size_t(u.q_pick)] : nullptr;
     u.skill[std::size_t(Slot::W)] = &d.w;

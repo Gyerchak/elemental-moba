@@ -361,7 +361,7 @@ struct Unit {
     std::array<ItemStack, kItemSlots> item_stack{};
     std::int64_t respawn_ms = 0;
     std::int32_t kills = 0, deaths = 0, assists = 0, cs = 0;
-    std::int8_t q_pick = 0, f_pick = -1, g_pick = -1;
+    PickId q_pick = 0, f_pick = -1, g_pick = -1;  // [leftovers] was int8: the Q option / specials the champion plays with
     bool stance_b = false;  // [U-72]
     bool no_cooldowns = false;  // practice cheat
     std::int64_t wind_sense_until = 0;

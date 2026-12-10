@@ -56,7 +56,7 @@ struct RosterEntry {
     std::uint32_t id = 0;
     std::uint8_t team = 0;
     ChampId champ = 0;  // [roster16] was int8
-    std::int8_t q = 0, f = -1, g = -1;
+    PickId q = 0, f = -1, g = -1;  // [leftovers] was int8
     std::string name;
     Loadout loadout{};  // [U-586] (a server without it: nothing picked)
 };

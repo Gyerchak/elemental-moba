@@ -198,7 +198,7 @@ void World::mode_new_champion(Unit& u) {
     if (mode_on(MB::Augments)) u.rerolls = std::uint8_t(std::min(255, m[MK::AugRerolls]));
     if (mode_on(MB::Snowball) && m[MK::SnowForce])  // [S-ARAM-3] everyone's H key: the Ice Seeker
         if (const int sp = summoner_special(std::uint8_t(Summoner::IceSeeker)); sp >= 0 && u.f_pick != sp) {
-            u.g_pick = std::int8_t(sp);
+            u.g_pick = PickId(sp);
             u.skill[std::size_t(Slot::G)] = &specials()[std::size_t(sp)];
         }
     recompute_stats(u);

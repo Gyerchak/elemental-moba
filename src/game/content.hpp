@@ -1323,6 +1323,11 @@ using ChampId = std::int16_t;
 // so pointers into champions() stay valid (≈ 39 KB per champion of address space: pages are only used when a champion fills them).
 inline constexpr std::size_t kMaxChampions = 1'000;
 static_assert(kMaxChampions <= std::size_t(INT16_MAX));
+// [leftovers] a Q option's / a special's number (index into q_options() / specials(), −1 = none): this type in the sim, on the wire and in
+// saved match histories (was int8: past 127 an own skill wrapped to a wrong or negative number)
+using PickId = std::int16_t;
+// [leftovers] own Q / F / G skills join each table at its end, this many at most per table (roster.cpp ties both table caps to PickId)
+inline constexpr std::size_t kMaxOwnSkills = 300;
 // [U-210] Own champions: add one more to the roster (before any match starts). Returns its index or −1.
 // [roster16] −1: the reason goes into *why — the caller reports it (champion_refused, with the file); without why it is logged here.
 int register_champion(const ChampionDef& c, std::string* why = nullptr);

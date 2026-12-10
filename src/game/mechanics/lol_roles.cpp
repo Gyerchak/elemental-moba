@@ -55,7 +55,7 @@ void World::lol_set_position(Unit& u, std::uint8_t pos) {
         const int smite = summoner_special(std::uint8_t(Summoner::Smite)), flash = summoner_special(std::uint8_t(Summoner::Flash));
         const bool jungle = is(u, Position::Jungle);
         const auto put = [&](Slot s, int special) {
-            (s == Slot::F ? u.f_pick : u.g_pick) = std::int8_t(special);
+            (s == Slot::F ? u.f_pick : u.g_pick) = PickId(special);
             u.skill[std::size_t(s)] = special >= 0 ? &specials()[std::size_t(special)] : nullptr;
             u.ab[std::size_t(s)] = {};
             u.ab[std::size_t(s)].rank = 1;

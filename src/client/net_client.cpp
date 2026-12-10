@@ -199,9 +199,9 @@ void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, 
     w.put(Msg::Pick);
     w.put(std::int8_t(team));
     w.put(ChampId(champ));  // [roster16] (int16)
-    w.put(std::int8_t(q));
-    w.put(std::int8_t(f));
-    w.put(std::int8_t(g));
+    w.put(PickId(q));  // [leftovers] (int16)
+    w.put(PickId(f));
+    w.put(PickId(g));
     w.put<std::uint8_t>(ready);
     w.put(lo);
     w.put(std::uint8_t(pos)), w.put(std::uint8_t(pos2));  // [sec-roles] [U-687]
@@ -465,9 +465,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 s.team = r.get<std::int8_t>();
                 s.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (s.champ < -1 || s.champ >= int(champions().size())) s.champ = -1;  // [U-383]
-                s.q = r.get<std::int8_t>();
-                s.f = r.get<std::int8_t>();
-                s.g = r.get<std::int8_t>();
+                s.q = r.get<PickId>();  // [leftovers] (int16)
+                s.f = r.get<PickId>();
+                s.g = r.get<PickId>();
                 s.ready = r.get<std::uint8_t>() != 0;
                 s.bot = r.get<std::uint8_t>() != 0;
                 s.host = r.get<std::uint8_t>() != 0;
@@ -568,9 +568,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 e.team = r.get<std::uint8_t>();
                 e.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (e.champ < 0 || e.champ >= int(champions().size())) e.champ = 0;  // [U-383] a server can't make me index past the roster
-                e.q = r.get<std::int8_t>();
-                e.f = r.get<std::int8_t>();
-                e.g = r.get<std::int8_t>();
+                e.q = r.get<PickId>();  // [leftovers] (int16)
+                e.f = r.get<PickId>();
+                e.g = r.get<PickId>();
+                // [leftovers] a server can't make me index past the Q / special tables either (the picks are int16 now)
+                if (e.q < -1 || e.q >= int(q_options().size())) e.q = -1;
+                if (e.f < -1 || e.f >= int(specials().size())) e.f = -1;
+                if (e.g < -1 || e.g >= int(specials().size())) e.g = -1;
                 e.name = r.str();
                 order.push_back(e.id);
                 roster[e.id] = std::move(e);

@@ -569,7 +569,7 @@ void Server::on_pick(Player& p, Reader& r) {
     if (world_ || p.spectator) return;  // ([U-584] a watcher never takes a champion from the others)
     const std::int8_t team = r.get<std::int8_t>();
     const ChampId asked = r.get<ChampId>();  // [roster16] was int8
-    const std::int8_t q = r.get<std::int8_t>(), f = r.get<std::int8_t>(), g = r.get<std::int8_t>();
+    const PickId q = r.get<PickId>(), f = r.get<PickId>(), g = r.get<PickId>();  // [leftovers] was int8
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;

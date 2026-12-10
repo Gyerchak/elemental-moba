@@ -1,6 +1,7 @@
 // [X-19][X-20] Replays and watching. A replay is small: the match settings, who played what, the random seed and every command
 // with its tick. The world is deterministic, so playing it back means running the match again; a checksum every 10 s tells when
 // that stopped being true (another build or other own champions). replays/<date>_<map>.emr; the same build plays them.
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
@@ -117,9 +118,32 @@ void sanitize_rows(std::vector<FinalRow>& rows) {
         if (r.champ < 0 || r.champ >= int(champions().size())) r.champ = 0;
         for (auto& it : r.items)
             if (it < -1 || it >= int(kItems.size())) it = -1;
+        if (r.q < -1 || r.q >= int(q_options().size())) r.q = -1;  // [leftovers] (the picks are int16 now: never trusted either)
+        for (PickId* s : {&r.f, &r.g})
+            if (*s < -1 || *s >= int(specials().size())) *s = -1;
         r.loadout = validated(r.loadout);
     }
 }
+
+namespace {
+// [leftovers] a row written before the picks (q, f, g) were int16: the same fields, q / f / g + one pad byte instead (protocol 37, and
+// protocol 38 until then). Everything before q is the same; the loadout follows the 4 bytes. In a protocol 37 row the champion was an
+// int8 at byte 5 and the keystone at byte 6 (roster16 moved them).
+constexpr std::size_t kOldRowSize = (offsetof(FinalRow, q) + 4 + sizeof(Loadout) + alignof(FinalRow) - 1) / alignof(FinalRow) * alignof(FinalRow);
+static_assert(kOldRowSize != sizeof(FinalRow), "the old and the new row must differ in size: the size in the file tells them apart");
+static_assert(offsetof(FinalRow, keystone) == 5 && offsetof(FinalRow, champ) == 6);
+FinalRow read_old_row(Reader& r, bool proto37) {
+    std::array<std::uint8_t, kOldRowSize> raw{};
+    r.bytes(raw.data(), raw.size());
+    FinalRow row{};
+    std::memcpy(&row, raw.data(), offsetof(FinalRow, q));
+    constexpr std::size_t kPicks = offsetof(FinalRow, q);
+    row.q = std::int8_t(raw[kPicks]), row.f = std::int8_t(raw[kPicks + 1]), row.g = std::int8_t(raw[kPicks + 2]);
+    std::memcpy(&row.loadout, raw.data() + kPicks + 4, sizeof(Loadout));
+    if (proto37) row.champ = std::int8_t(raw[5]), row.keystone = std::int8_t(raw[6]);
+    return row;
+}
+}  // namespace
 
 bool read_match_history(const std::string& path, MatchHistory& h, std::string* error) {
     std::ifstream in(path, std::ios::binary);
@@ -130,21 +154,16 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
         return false;
     };
     if (data.empty() || r.get<std::uint32_t>() != kHistoryMagic) return fail("this is not a match history file");
-    // [roster16] protocol 37 rows are read too: the same size, only the champion was an int8 (byte 5) before the keystone (byte 6)
+    // [roster16] protocol 37 rows are read too; [leftovers] so are rows of the layout before the picks were int16 (read_old_row)
     const std::uint16_t proto = r.get<std::uint16_t>();
-    if ((proto != kProtocol && proto != 37) || r.get<std::uint16_t>() != sizeof(FinalRow)) return fail("recorded with another build of the game");
+    const std::uint16_t row_size = r.get<std::uint16_t>();
+    const bool old_rows = row_size == kOldRowSize;
+    if ((proto != kProtocol && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
     const std::uint8_t n = r.get<std::uint8_t>();
-    for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(r.get<FinalRow>()), h.names.push_back(r.str());
-    static_assert(offsetof(FinalRow, keystone) == 5 && offsetof(FinalRow, champ) == 6);
-    if (proto == 37)
-        for (FinalRow& row : h.rows) {
-            std::int8_t old[2];  // the champion, the keystone
-            std::memcpy(old, reinterpret_cast<const std::uint8_t*>(&row) + 5, 2);
-            row.champ = old[0], row.keystone = old[1];
-        }
+    for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(old_rows ? read_old_row(r, proto == 37) : r.get<FinalRow>()), h.names.push_back(r.str());
     h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
     for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
     sanitize_rows(h.rows);  // (a file another server sent)
@@ -224,7 +243,7 @@ void Server::start_replay_match() {
             world_.reset();
             return;
         }
-        const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, std::int8_t(c.q), std::int8_t(c.f), std::int8_t(c.g), c.bot != 0, c.slot_id, c.name, c.loadout);
+        const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, c.q, c.f, c.g, c.bot != 0, c.slot_id, c.name, c.loadout);
         if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
     }
     world_->rng = replay_.rng;
