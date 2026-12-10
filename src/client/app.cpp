@@ -527,7 +527,7 @@ int App::run() {
         // [final-net2] an autotest whose match ended first (a short match: EM_MATCH_END_S on the server) waited on the post-game screen until a
         // timeout killed it: now a picture of that screen (<shot>_post.bmp), then it quits. (EM_PLAY_TO_END=1, a test: the picture at
         // --autotest s does not quit, the bot plays on to the end of the match)
-        // ([U-755] EM_POST_KINDS=<n,n,…>: instead one picture of each graph kind, <shot>_post_<n>.bmp, every 30 frames; EM_POST_VIEW=<0..3>: the tab)
+        // ([U-755] EM_POST_KINDS=<n,n,…>: instead one picture of each graph kind, <shot>_post_<n>.bmp, every 30 frames; EM_POST_VIEW=<0..3>: the tab, EM_POST_TEAMS=1: whole teams)
         if (!post_test && (opt_.autotest_s > 0 || SDL_getenv("EM_HISTORY_DETAILS")) && screen_ == Screen::PostGame) {  // (EM_HISTORY_DETAILS: a record's screen)
             static const std::vector<int> kinds = [] {
                 std::vector<int> v;
@@ -539,6 +539,7 @@ int App::run() {
                 return v;
             }();
             if (const char* pv = SDL_getenv("EM_POST_VIEW"); pv && menu_frames_ == 0) post_view_ = std::atoi(pv);
+            if (SDL_getenv("EM_POST_TEAMS") && menu_frames_ == 0) graph_teams_ = true;  // (whole teams instead of each player)
             const int n = ++menu_frames_;
             const std::size_t step = std::size_t((n - 1) / 30);
             if (step < kinds.size()) graph_kind_ = kinds[step];
