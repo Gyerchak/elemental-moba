@@ -86,6 +86,11 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   condition rows change damage only); the +10 % is.
 - Appa has no model of ours: the fan-made Appa (`models3d/appa.glb`, see CREDITS.txt) is his model; our pipeline made his
   pictures only (`tools/art/avatar_b6.py NO_MODEL_B6`).
+- The Mecha Tank's rigid-parts rig was mended (avl-polish): its right arm's bones lay along the cannon barrel on its shoulder plate
+  (the arm's hand is looked for well under the shoulder now, `skeleton(machine=True)`), the part edges keep a narrow soft band at each
+  joint (`rigid_weights`, no wedge of stretched triangles at a bent knee), and what the side picture cannot see (the far leg, an arm
+  beside the hull) takes the side picture all the same (`paint(see_through=True)`; it was the front picture stretched sideways: black
+  and white streaks as soon as a leg walked).
 - Hei Bai's rage monster has six legs (avl-polish: FLUX drew four every time, so its side picture is made by hand from the four-legged one,
   `tools/art/six_legs.py`; the champion file's `model.form_legs = 6` makes `art_model_blender.quad_look` build a middle pair of legs on the
   bones `mid_upper_R/L`, `mid_lower_R/L`, stepping with the other side's front leg).
