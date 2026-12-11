@@ -289,6 +289,7 @@ private:
     int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98] ([U-765] League-like: A / D arm it, 1)
     double feel_hit_ = -10;     // [U-765] my last autoattack hit (the hit feel: hit-stop, flash, lean) …
     std::uint32_t feel_target_ = 0;  // … on whom
+    double my_windup_s_ = 0;         // [U-765] my autoattack's windup (NetMe), kept for my swing animation (unit3d has no NetClient)
     bool scan_arm_ = false;     // [sec-dota] [U-692] the SCAN button was pressed: the next click (world or minimap) is where it looks
     std::string hint_;
     double hint_t_ = -10;

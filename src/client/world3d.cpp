@@ -118,6 +118,14 @@ int clip_for(const r3d::ModelData& m, std::string key) {
 }
 
 constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (tools/art/art_model_blender.py: the arm furthest out at 42 %)
+// [U-765] the share of a unit's attack time that is its windup, as the server counts it (World::attack_windup_ms): a champion's own
+// windup_pct, else the rule's melee / ranged default; other units 30 %
+float windup_share(const net::NetUnit& u) {
+    if (UnitKind(u.kind) != UnitKind::Champion || u.champ < 0 || u.champ >= int(champions().size())) return 0.30f;
+    const ChampionDef& c = champions()[std::size_t(u.champ)];
+    const int pct = c.autos.windup_pct ? c.autos.windup_pct : rule_value(c.range == Range::Melee ? RuleKey::AttackWindupMelee : RuleKey::AttackWindupRanged, u.champ) / 100;
+    return float(pct) / 100.f;
+}
 // [U-667] behind the champion and in first person: how far (units) trees and the small things (long grass, shrubs) are drawn; they fade
 // out over the last fifth (kFadeOut) by the see-through pattern of a unit in a bush, so nothing pops in or out
 constexpr float kTreesFade = 2600, kSmallFade = 1500, kFadeOut = 1.25f;
@@ -694,7 +702,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const bool free_body = u.alive && !u.casting && (k.name.ends_with("idle") || k.walking || k.name.ends_with("dash") || k.name.ends_with("attack") ||
                                                      k.name.ends_with("attack2") || k.name.ends_with("crit"));
     const auto swing = [&](float dur, double& from, float& speed) {
-        speed = am.period > 0.05 ? std::max(1.f, dur / float(am.period)) : 1.f;
+        // [U-765] the clip is scaled so its wind-up (start to strike) lasts the unit's windup: the strike lands as the hit leaves (mine: the
+        // server's number; the others: their share of the time between their last two swings; before that, as it was)
+        const double windup = u.id == me_id_ && my_windup_s_ > 0 ? my_windup_s_ : am.period > 0.05 ? am.period * windup_share(u) : 0;
+        speed = windup > 0.01 ? std::clamp(float(kStrikeAt * dur / windup), 0.25f, 8.f) : am.period > 0.05 ? std::max(1.f, dur / float(am.period)) : 1.f;
         const double lead = kStrikeAt * dur / speed;  // the wind-up: from the start of the swing to its strike
         if (am.period > 0.05 && now_s - am.attacked < am.period * 1.5 && now_s >= am.attacked + am.period - lead) from = am.attacked + am.period - lead;
         else if (now_s < am.attacked + double(dur / speed) - lead) from = am.attacked - lead;
@@ -748,6 +759,9 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         else if (u.casting) lean = -0.12f;
         else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;
     }
+    // [U-765] the hit feel of my autoattacks (Options): the target leans back this far, this long
+    if (const double ft = now_s - feel_hit_; set_.hit_lean && u.id == feel_target_ && u.alive && !building && ft >= 0 && ft < set_.hit_lean_ms / 1000.0)
+        lean -= float(set_.hit_lean_deg) * 3.14159f / 180.f * float(1 - ft * 1000.0 / set_.hit_lean_ms);
     if (const double ht = now_s - am.hit; u.alive && ht >= 0 && !building && ht < 0.15) lean -= 0.1f * float(1 - ht / 0.15);  // [U-633] a hit throws it back a little
     // [U-736] a building under fire only sways: a quarter of the throw, slower (0.4 s) and smooth, so many hits in a row do not make it shake
     else if (u.alive && building && ht >= 0 && ht < 0.4) lean -= 0.025f * std::sin(3.14159f * float(ht / 0.4));
@@ -779,6 +793,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             }
         }
         rows3d_.resize(md->joints.size());
+        // [U-765] hit-stop (Options): my champion and the target of my autoattack hold the pose of the hit a moment
+        if (set_.hit_stop && (u.id == me_id_ || u.id == feel_target_) && now_s >= feel_hit_ && now_s - feel_hit_ < set_.hit_stop_ms / 1000.0) at = feel_hit_;
         r3d::evaluate(*md, st, at, rows3d_);
     }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);

@@ -2383,6 +2383,9 @@ void GameView::play_sounds(NetClient& net) {
         if (h.born == net.cur.arrived)
             for (const DrawUnit& d : draw_)
                 if (d.u.id == h.h.dst) at(h.h.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(h.h.sub)))), d.x, d.y, float(kHearLoud));
+    for (const LocalHit& h : net.hits)  // [U-765] the hit feel: my autoattack's hit sounds stronger (Options)
+        if (set_.hit_sound && h.born == net.cur.arrived && h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0)
+            audio_.play(res_.sound("hit_auto"), SoundCat::Effects, float(set_.hit_sound_vol) / 100.f);
     for (const LocalHit& h : net.hits)  // [U-541] who struck: a monster or minion has its own voice (minions quieter: there are many)
         if (h.born == net.cur.arrived && h.h.is_auto)
             for (const DrawUnit& d : draw_)
