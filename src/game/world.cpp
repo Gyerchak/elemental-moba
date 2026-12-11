@@ -948,7 +948,7 @@ void World::recompute_stats(Unit& u) {
     u.attack_range = u.attack_range * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // [U-370] water autos at full moon
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
-        u.attack_range = 420 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;
+        u.attack_range = 630 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // ([U-766] ranged + 50 %: was 420)
     }
     u.as100 = b.as;  // [U-698]
     u.stats = s;

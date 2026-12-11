@@ -13,7 +13,7 @@ model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game 
 model.clips = idle:bounce attack:kick attack2:kick cast_w:rise cast_e:spin_kick cast_r:throw cast_t:frontflip cast_y:rise
 hp = 570
 attack = 63
-attack_range = 100
+attack_range = 200
 autos.shape = Line           # Airbending Kick: a step-in kick that throws a crescent of air
 autos.line_length = 260
 # (no resource, like its base and its element: every skill costs nothing; cooldowns instead)

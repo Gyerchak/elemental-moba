@@ -12,7 +12,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kAvatarKyren{.name = "Avatar Kyren", .element = Element::Air, .sub = S::Air, .body = &kSlimBody,
  .range = Range::Ranged, .ep_lvl = 320, .hp = 50'000, .hp_lvl = 8'500, .attack = 5'000, .attack_lvl = 280,
- .def = 2'600, .edef = 2'800, .as = 64, .attack_range = 500,
+ .def = 2'600, .edef = 2'800, .as = 64, .attack_range = 750,
  .w = {.name = "Tidal Coil", .kind = K::Wave, .sub = S::Water, .dmg = 75, .dmg_rank = 40, .ep = 55, .range = 850, .width = 160,
        .speed = 1'100, .cast_ms = 280, .cd_ms = 11'000, .cc = C::Slow, .cc_ms = 1'200, .cc_val = 30, .knock = 60,
        .desc = "Water wave: pushes and slows; the Avatar's water"},

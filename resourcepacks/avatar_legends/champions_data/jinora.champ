@@ -14,7 +14,7 @@ model.height = 1.58           # (the 3D body: tools/art/art_models.py; the game 
 model.clips = idle:sway attack:Air attack2:Air cast_w:rise cast_e:Air cast_r:meditate cast_t:palms_up cast_y:arms_v
 hp = 500
 attack = 48
-attack_range = 480
+attack_range = 720
 autos.shape = Line           # Air Blade Flick: the small crescent passes through the first unit
 autos.line_length = 480
 # (no resource, like its base and its element: every skill costs nothing; cooldowns instead)

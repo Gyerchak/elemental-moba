@@ -56,7 +56,7 @@ Stat BONUSES (`learned.*`, `talentN.<side>.<stat>`, item `more`) are different: 
     base = Ember Monk        # copy everything from a champion first (required)
     name = Ash Monk          # new, unique
     hp = 560                 # also: attack, defence, elemental_defence, move_speed, hp_per_level, attack_per_level
-    attack_range = 90        # edge to edge          attack_speed = 65   (× 100)   ([U-762] melee 70 … 250; the default 70)
+    attack_range = 180       # edge to edge          attack_speed = 65   (× 100)   ([U-766] melee 140 … 500, ranged 300 … 975; the default 140; `range = Melee / Ranged` alone decides melee)
     hitbox_size = 100        # [U-536] the hitbox alone, %      collision_size = 50   ([U-761] the collision box: % of the hitbox that blocks)
     colour = ff9933
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)

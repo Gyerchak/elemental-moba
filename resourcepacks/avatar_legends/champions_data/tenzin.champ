@@ -13,7 +13,7 @@ model.height = 1.88           # (the 3D body: tools/art/art_models.py; the game 
 model.clips = idle:still attack:Air attack2:Air cast_w:spin_kick cast_e:Air cast_r:Air cast_t:meditate cast_y:Air
 hp = 640
 attack = 58
-attack_range = 175           # Palm Gale: a short flat gust of air from one palm
+attack_range = 350           # Palm Gale: a short flat gust of air from one palm
 autos.shape = Line
 autos.line_length = 220
 # (no resource, like its base and its element: every skill costs nothing; cooldowns instead)

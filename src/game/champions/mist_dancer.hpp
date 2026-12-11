@@ -5,7 +5,7 @@
 namespace em::data {
 
 inline constexpr ChampionDef kMistDancer{.name = "Mist Dancer", .element = Element::Air, .sub = S::Steam, .body = &kSlimBody, .range = Range::Ranged,
- .ep_lvl = 250, .hp = 51'000, .attack = 5'000, .attack_range = 480,
+ .ep_lvl = 250, .hp = 51'000, .attack = 5'000, .attack_range = 720,
  .w = {.name = "Mist Veil", .kind = K::Field, .sub = S::Steam, .range = 700, .radius = 260, .cast_ms = 250,
        .cd_ms = 16'000, .dur_ms = 4'000, .cc = C::Blind, .cc_ms = 600, .cc_val = 50,
        .desc = "Fog that blocks vision"},

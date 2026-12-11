@@ -5,7 +5,7 @@
 namespace em::data {
 
 inline constexpr ChampionDef kWindNomad{.name = "Wind Nomad", .element = Element::Air, .sub = S::Air, .body = &kSlimBody, .hp = 53'000, .hp_lvl = 9'000,
- .attack = 6'200, .as = 70, .ms = 35'000, .attack_range = 80,
+ .attack = 6'200, .as = 70, .ms = 35'000, .attack_range = 160,
  .w = {.name = "Air Scooter", .kind = K::Haste, .sub = S::Air, .cast_ms = 0, .cd_ms = 9'000, .dur_ms = 2'500,
        .cc_val = 45, .desc = "+45 % move speed"},
  .e = {.name = "Air Step", .kind = K::Blink, .sub = S::Air, .range = 320, .cast_ms = 0, .cd_ms = 8'000,

@@ -5,7 +5,7 @@
 namespace em::data {
 
 inline constexpr ChampionDef kMagmaHerald{.name = "Magma Herald", .element = Element::Earth, .sub = S::Lava, .range = Range::Ranged, .ep_lvl = 300,
- .hp = 55'000, .attack = 5'000, .attack_range = 450,
+ .hp = 55'000, .attack = 5'000, .attack_range = 675,
  .w = {.name = "Lava Pool", .kind = K::Field, .sub = S::Lava, .dmg = 22, .dmg_rank = 10, .ep = 12, .range = 800,
        .radius = 200, .cast_ms = 450, .cd_ms = 15'000, .dur_ms = 8'000, .cc = C::Burn, .cc_ms = 1'000,
        .cc_val = 1'200, .desc = "Lava pool → cools into a stone wall after 8 s"},
