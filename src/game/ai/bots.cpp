@@ -181,7 +181,7 @@ std::int64_t incoming(const World& w, const Look& L, const Unit& me, const Unit&
         const Unit& h = *L.hitters[std::size_t(i)];
         if (h.order.target != m.id || &h == &me) continue;
         const std::int64_t period = std::max(100, w.attack_period_ms(h));
-        std::int64_t hit = h.windup_end_ms && h.windup_target == m.id ? h.windup_end_ms : std::max(w.now_ms, h.attack_ready_ms) + period * 30 / 100;
+        std::int64_t hit = h.windup_end_ms && h.windup_target == m.id ? h.windup_end_ms : std::max(w.now_ms, h.attack_ready_ms) + w.attack_windup_ms(h);  // ([U-765])
         const std::int64_t fly = shoots(h) ? isqrt(dist2(h.ux(), h.uy(), m.ux(), m.uy())) * 1'000 / (h.kind == UnitKind::Turret || h.kind == UnitKind::Nexus ? 1'400 : 1'800) : 0;
         const std::int64_t per = auto_hit(w, h, m);
         for (int k = 0; k < 4 && hit + fly <= at; ++k, hit += period) sum += per;
@@ -903,7 +903,7 @@ void World::step_bot(Unit& u) {
             const std::int64_t gap = edge_gap(u, m);
             const std::int64_t walk = gap > u.attack_range ? (gap - u.attack_range) * 1'000 / speed : 0;
             // (a swing already running lands on whatever I attack now: World::update_attack)
-            const std::int64_t swing = u.windup_end_ms && walk == 0 ? u.windup_end_ms : std::max(now_ms + walk, u.attack_ready_ms) + period * 30 / 100;
+            const std::int64_t swing = u.windup_end_ms && walk == 0 ? u.windup_end_ms : std::max(now_ms + walk, u.attack_ready_ms) + attack_windup_ms(u);  // ([U-765])
             const std::int64_t land = swing + (fly ? isqrt(dist2(u.ux(), u.uy(), m.ux(), m.uy())) * 1'000 / 1'800 : 0);
             const std::int64_t mine = auto_hit(*this, u, m);
             const std::int64_t left = m.hp - incoming(*this, L, u, m, land);

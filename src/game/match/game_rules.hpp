@@ -134,6 +134,10 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     MinionSuperAll, MinionSuperReplaces,
     // ---- [U-732] the talent tree (core: every system that has talents on, game/champions/talents.hpp; written plain)
     TalentPoints, TalentLevel, TalentStep, TalentLateLevel,
+    // ---- [U-765] autoattacks (core; written plain): the windup of a champion's autoattack whose AutoAttackDef sets none (% of the attack
+    // time: melee, ranged); how far beyond its range a started swing still lands (units; 10 000 = it always completes) in the core and
+    // League-like hitbox systems, the Dota-like one, the Smite-like one
+    AttackWindupMelee, AttackWindupRanged, AttackSwingHold, DotaSwingHold, SmiteSwingHold,
     Count
 };
 struct RuleInfo {
@@ -547,6 +551,15 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("talent.level", "The first talent tier opens at this level", 10, 1, 100),
     EM_P("talent.step", "Levels between two talent tiers", 5, 1, 30),
     EM_P("talent.late_level", "From this level the other side of a tier can be learned too, one more each level (0 = never)", 27, 0, 200),
+    // [U-765] autoattacks. The windup: the user's numbers (League's own differ by champion: wiki.leagueoflegends.com/en-us/Attack_speed
+    // "windup percent"). The swing: League "The attack's windup is interrupted, if the … Target moves too far away"
+    // (wiki.leagueoflegends.com/en-us/Basic_attack; no distance given: ours 16, the bodies' sway); Dota "AttackRangeBuffer 250 — extra
+    // range … without canceling" (liquipedia.net/dota2/Attack_Range); Smite: aimed basic attacks have no target to leave (the core's 16)
+    EM_P("attack.windup_melee_pct", "A melee champion's autoattack windup, % of the attack time (when its autoattack sets none)", 20, 1, 90),
+    EM_P("attack.windup_ranged_pct", "A ranged champion's autoattack windup, % of the attack time (when its autoattack sets none)", 15, 1, 90),
+    EM_P("attack.swing_hold", "A started autoattack still lands when the target is this far out of range (units; 10000 = always)", 16, 0, 10'000),
+    EM_P("dota.swing_hold", "Dota-like: a started autoattack still lands this far out of range (units; 10000 = always)", 250, 0, 10'000),
+    EM_P("smite_swing_hold", "Smite-like: a started autoattack still lands this far out of range (units; 10000 = always)", 16, 0, 10'000),
 #undef EM_P
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));

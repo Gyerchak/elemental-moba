@@ -1400,6 +1400,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "ammo") ad.ammo = std::uint8_t(std::clamp(x, 0, 200));
             else if (f.size() == 5 && f.starts_with("prog") && f[4] >= '1' && f[4] <= '4') ad.prog[std::size_t(f[4] - '1')] = std::int16_t(std::clamp(x, 0, 1000));  // [U-614] Smite-like
             else if (f == "prog_reset_ms") ad.prog_reset_ms = std::int16_t(std::clamp(x, 0, 10'000));
+            else if (f == "windup_pct") ad.windup_pct = std::uint8_t(std::clamp(x, 0, 90));  // [U-765] (0 = the rule's default)
             else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k.size() >= 6 && k.starts_with("combo") && k[5] >= '1' && k[5] <= '6' &&
                    (k.size() == 6 || k.substr(6) == ".keys" || k.substr(6) == ".window_ms" || k.substr(6) == ".any_order" || k.substr(6) == ".meet" ||

@@ -2867,6 +2867,8 @@ void Maker::tab_champion(float x, float& y, float w) {
         as(pre + "hit_pct", "Each hit %", a.hit_pct, 0, 500, "3 hits x 35 % = split; 1 hit x 150 % with 200 % time = two merged into one");
         as(pre + "hit_gap_ms", "Between the hits (ms)", a.hit_gap_ms, 0, 1000);
         as(pre + "period_pct", "Time between autoattacks %", a.period_pct, 10, 500, "200 = as slow as two autoattacks");
+        as(pre + "windup_pct", "Windup % of the attack time", a.windup_pct, 0, 90,
+           "The swing before the hit leaves; the animation's hit lands then (0 = the default: melee 20 %, ranged 15 %)");  // [U-765]
         as(pre + "pellets", "Heavy shot: pellets", a.pellets, 0, 12, "A fan of straight shots, each stops on the first enemy (0 = a normal autoattack)");
         as(pre + "spread", "Heavy shot: fan degrees", a.spread, 0, 180);
         as(pre + "land_ms", "Lands as an area after (ms)", a.land_ms, 0, 3000, "The shot lands where the target stood, after this long (0 = no)");

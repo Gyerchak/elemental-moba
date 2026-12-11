@@ -666,6 +666,25 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
     return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
 }
 
+// [U-765] champions (and their copies) by their AutoAttackDef's windup_pct, else the rule's melee / ranged default (20 / 15 % of the
+// attack time); other units 30 % as before. The recovery is the rest of the attack time.
+std::int32_t World::attack_windup_ms(const Unit& u) const {
+    const std::int32_t period = attack_period_ms(u);
+    if (u.champ < 0) return period * 30 / 100;
+    const std::int32_t pct = auto_def(u).windup_pct
+                                 ? auto_def(u).windup_pct
+                                 : rule_value(u.stats.range == Range::Melee ? RuleKey::AttackWindupMelee : RuleKey::AttackWindupRanged, u.champ) / 100;
+    return period * pct / 100;
+}
+
+// [U-765] League (core, League-like): the swing is interrupted when the target moves too far (our 16: the bodies' sway); Dota-like: its
+// attack range buffer (250); Smite-like: the core's. 10 000 = it always completes.
+std::int32_t World::swing_hold(const Unit& u) const {
+    const RuleKey k = hitbox_sys_ == StatSystem::Dota ? RuleKey::DotaSwingHold : hitbox_sys_ == StatSystem::Smite ? RuleKey::SmiteSwingHold : RuleKey::AttackSwingHold;
+    const std::int32_t hold = rule_value(k, u.champ) / 100;
+    return hold >= 10'000 ? 1'000'000'000 : hold;
+}
+
 bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t sx, std::int32_t sy) const {
     auto no = [&](const char* w) {
         if (why) *why = w;
@@ -1121,6 +1140,12 @@ void World::command(std::uint32_t id, const Cmd& c) {
         u.channel_end_ms = 0;
         std::erase_if(clouds, [&](const Cloud& k) { return k.kind == CloudKind::Arrival && k.owner == u.id; });  // [U-508] nobody comes
     }
+    // [U-765] finish the swing (kMoveAfterSwing): a move during the windup waits for the hit (movement.cpp sends it then)
+    const std::int16_t move_bits = c.kind == CmdKind::Move && c.item > 0 ? c.item : 0;
+    if ((move_bits & kMoveAfterSwing) && u.windup_end_ms > now_ms && u.order.kind == OrderKind::Attack && !u.casting) {
+        u.queued = c, u.has_queued = true;
+        return;
+    }
     u.auto_acquired = false;
     u.st.remove(StatusKind::Channel);
     if (c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackWall || c.kind == CmdKind::AttackMove ||
@@ -1132,16 +1157,17 @@ void World::command(std::uint32_t id, const Cmd& c) {
     switch (c.kind) {
         case CmdKind::Move:
             // [U-333] Shift + right click: one more point at the end of the plan while a move is walked (else it starts one)
-            if (c.item == kMoveAppend && u.order.kind == OrderKind::Move) {
+            u.windup_end_ms = 0;  // [U-765] League-like: a move cancels the swing (no cost: the attack timer only starts with the hit)
+            if ((move_bits & kMoveAppend) && u.order.kind == OrderKind::Move) {
                 if (u.waypoints.empty() || u.waypoints.front() != std::pair{u.order.x, u.order.y}) u.waypoints = {{u.order.x, u.order.y}};
                 if (u.waypoints.size() < kMaxWaypoints) u.waypoints.push_back({c.x, c.y});
                 else refuse(u, "the planned way is full (10 points)");
                 break;
             }
             u.waypoints.clear();
-            if (c.item == kMoveAppend) u.waypoints.push_back({c.x, c.y});
+            if (move_bits & kMoveAppend) u.waypoints.push_back({c.x, c.y});
             u.order = {OrderKind::Move, 0, c.x, c.y};
-            if (c.item == kMoveStraight) {  // [U-704] straight to the point (follow_path walks to the order's point, move_towards slides)
+            if (move_bits & kMoveStraight) {  // [U-704] straight to the point (follow_path walks to the order's point, move_towards slides)
                 u.path = {{std::int16_t(std::clamp(c.x / kCellUnits, 0, kGridSize - 1)), std::int16_t(std::clamp(c.y / kCellUnits, 0, kGridSize - 1))}};
                 u.path_i = 0, u.path_pending = false, u.repath_ms = now_ms;
             } else {
@@ -1173,7 +1199,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         }
         case CmdKind::AttackMove:  // slot 1 = closest champion only [X-98]
-            u.order = {OrderKind::AttackMove, 0, c.x, c.y, std::uint8_t(c.slot & 3)};  // [U-303] bit 2 = to the cursor
+            u.order = {OrderKind::AttackMove, 0, c.x, c.y, std::uint8_t(c.slot & 7)};  // [U-303] bit 2 = to the cursor ([U-765] 4: cursor first)
             path_to(u, c.x, c.y);
             break;
         case CmdKind::Cast: {
@@ -1249,6 +1275,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
         case CmdKind::Stop:  // [U-265] S stops moving / attacking; the cast or channel goes on
             u.order = {};
             u.path.clear();
+            u.windup_end_ms = 0;  // [U-765] (the swing too: it landed at once on the next target before)
             break;
         case CmdKind::SourceForm: break;  // [U-674] the water / ice switch is gone (an old client's command does nothing)
         case CmdKind::CancelCast:  // [U-265] Z cancels the cast windup or a channel (recall, portal)

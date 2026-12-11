@@ -1099,6 +1099,9 @@ struct AutoAttackDef {
     // [U-650] (worker hunt-sim) autoattacks from inside deep water (swimming): 0 = only waterbending autoattacks (they bend the water
     // around), 1 = this autoattack can too, 2 = never
     std::uint8_t from_water = 0;
+    // [U-765] (worker autoattack) the windup: % of the attack time before the hit leaves; the animation's hit frame lands then (0 = the
+    // rule's default: attack.windup_melee_pct 20, attack.windup_ranged_pct 15)
+    std::uint8_t windup_pct = 0;
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].

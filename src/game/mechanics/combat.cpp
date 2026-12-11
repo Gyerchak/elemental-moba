@@ -585,10 +585,10 @@ void World::update_attack(Unit& u) {
         }
     }
     // [U-712] Dota-like: a swing that has started holds up to 250 beyond the range (the attack range buffer, npc_units.txt); [U-758] in the
-    // other systems kSwingHold (the bodies' sway and turning moved the edge in and out of range by a few units: the swing started over)
-    constexpr std::int32_t kSwingHold = 16;
+    // other systems 16 (the bodies' sway and turning moved the edge in and out of range by a few units: the swing started over);
+    // [U-765] rule values (attack.swing_hold, dota.swing_hold, smite_swing_hold: swing_hold)
     const bool swinging = u.windup_end_ms != 0 && u.windup_target == t->id;
-    const std::int32_t buffer = !swinging ? 0 : hitbox_sys_ == StatSystem::Dota ? 250 : kSwingHold;
+    const std::int32_t buffer = !swinging ? 0 : swing_hold(u);
     const std::int64_t gap = edge_gap(u, *t);
     // [U-758] in range, the next swing not ready yet: a chaser that was walking closes in to close_in inside its range (League: it "may
     // finish its movement at a slightly closer distance"), so the target's next step does not take it out of range again (it stood and
@@ -626,18 +626,17 @@ void World::update_attack(Unit& u) {
         const Element el = champions()[std::size_t(u.champ)].element;
         if (sky_boost(el, sky).muted) return;
     }
-    const std::int32_t period = attack_period_ms(u);
     if (u.windup_end_ms == 0) {
         if (now_ms < u.attack_ready_ms) return;
         // [U-715] Dota-like: the swing starts only once the attacker faces the target (within 11.5°)
         if (turn_sys_ == StatSystem::Dota && (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
-        u.windup_end_ms = now_ms + period * 30 / 100;
+        u.windup_end_ms = now_ms + std::max(1, attack_windup_ms(u));  // [U-765] (it was 30 % of the attack time for everyone)
         u.windup_target = t->id;
         return;
     }
     if (now_ms < u.windup_end_ms) return;
     u.windup_end_ms = 0;
-    u.attack_ready_ms = now_ms + period * 70 / 100;
+    u.attack_ready_ms = now_ms + attack_period_ms(u) - attack_windup_ms(u);  // [U-765] the recovery: the rest of the attack time
     fire_auto(u, *t);
 }
 
@@ -663,15 +662,14 @@ void World::update_attack_wall(Unit& u) {
     turn_towards(u, dir_of(std::int64_t(wx) - u.ux(), std::int64_t(wy) - u.uy()));
     const bool elemental = champions()[std::size_t(u.champ)].element != Element::None;
     if (!auto_allowed(u) || u.st.has(StatusKind::Blind)) return;  // [U-474]
-    const std::int32_t period = attack_period_ms(u);
     if (u.windup_end_ms == 0) {
         if (now_ms < u.attack_ready_ms) return;
-        u.windup_end_ms = now_ms + period * 30 / 100;
+        u.windup_end_ms = now_ms + std::max(1, attack_windup_ms(u));  // [U-765]
         return;
     }
     if (now_ms < u.windup_end_ms) return;
     u.windup_end_ms = 0;
-    u.attack_ready_ms = now_ms + period * 70 / 100;
+    u.attack_ready_ms = now_ms + attack_period_ms(u) - attack_windup_ms(u);
     if (bush) {  // [U-614] the hit cuts the bush (and the ones touching it)
         cut_bushes(wx, wy, kCellUnits);
         u.order = {};

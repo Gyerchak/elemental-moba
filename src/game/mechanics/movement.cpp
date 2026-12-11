@@ -685,7 +685,8 @@ void World::step_units() {
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }
-        if (u.has_queued && !u.casting) {  // [U-580] the cast is over (or broken): the queued skill now
+        // [U-580] the cast is over (or broken): the queued skill now; [U-765] a move queued during the windup waits for the hit
+        if (u.has_queued && !u.casting && !(u.queued.kind == CmdKind::Move && u.windup_end_ms > now_ms && u.order.kind == OrderKind::Attack)) {
             u.has_queued = false;
             const Cmd q = u.queued;
             command(u.id, q);
@@ -735,10 +736,12 @@ void World::step_units() {
             case OrderKind::AttackWall: update_attack_wall(u); break;  // [U-393]
             case OrderKind::AttackMove: {
                 // nearest visible enemy within 600 → attack it. slot bit 1 = champions only [X-98];
-                // bit 2 = nearest to the CLICKED point instead of to me [U-303] (an option in Controls)
-                std::uint32_t best = 0;
-                std::int64_t bd = 600LL * 600;
-                const bool champs_only = (u.order.slot & 1) != 0, to_cursor = (u.order.slot & 2) != 0;
+                // bit 2 = nearest to the CLICKED point instead of to me [U-303] (an option in Controls);
+                // [U-765] bit 4 (League-like attack-move): nearest the clicked point within 600 of it, none there: the nearest to me
+                std::uint32_t best = 0, near_me = 0;
+                std::int64_t bd = 600LL * 600, bm = 600LL * 600;
+                const bool champs_only = (u.order.slot & 1) != 0, to_cursor = (u.order.slot & (2 | kAmoveCursorFirst)) != 0;
+                const bool then_me = (u.order.slot & kAmoveCursorFirst) != 0;
                 for (const Unit& o : units)
                     if (o.alive && o.team != u.team && (o.team != Team::Neutral || !champs_only) && targetable(o) && vulnerable(o) &&  // [U-542] "anything": neutral monsters too
                         (!champs_only || o.kind == UnitKind::Champion) && visible_to(u.team, o)) {
@@ -747,7 +750,9 @@ void World::step_units() {
                             bd = d;
                             best = o.id;
                         }
+                        if (const std::int64_t m = dist2(o.ux(), o.uy(), u.ux(), u.uy()); then_me && m < bm) bm = m, near_me = o.id;
                     }
+                if (!best) best = near_me;
                 if (best) {
                     const Order am = u.order;  // [U-628] it follows this target, then goes on with the attack-move
                     u.order = {OrderKind::Attack, best};
