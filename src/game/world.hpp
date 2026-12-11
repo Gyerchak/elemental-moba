@@ -18,6 +18,7 @@
 #include "core/channel_rules.hpp"
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
+#include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
@@ -898,10 +899,7 @@ struct Unit {
 // … and: it has not happened for more than ms (or never)
 [[nodiscard]] bool quiet_for(const Unit& u, Quiet e, std::int64_t ms, std::int64_t now_ms);
 
-enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lantern, Auto, TowerShot, Boulder, Heal, Steam,
-                                   Dropped,   // [U-599] a thing a skill left on the ground (SkillDef drop_ms): picked up, or it ends
-                                   Barrier,   // [U-614] a walkable wall that destroys what it blocks (SkillDef barrier)
-                                   Orb };     // [U-614] a controlled ball: skills are cast from it, it is moved, attached to an ally (SkillDef ball)
+// ([U-726] FxKind, the shape helpers fx_shape … hit_pose: game/fx_script.hpp, the shape script shared by the sim and the client)
 
 struct Effect {
     std::uint32_t id = 0;
@@ -1309,6 +1307,12 @@ public:
     [[nodiscard]] std::int64_t target_gap(const Unit& a, const Unit& b) const;
     [[nodiscard]] std::int64_t face_min() const;  // [U-715] the facing (Q14 cosine) needed to walk / cast: ours 60°, Dota-like 11.5°
     [[nodiscard]] Shape shape_of(const Effect& e) const;
+    [[nodiscard]] FxScript script_of(const Effect& e) const;
+    // [U-726] the size of a unit's cast now: its multicast stage's own (stage_sized), an empowered cast's (+ boost_size %), a charge-up's
+    // range so far; how full a charge-up is now (0 … 1 000; 1 000: none held); how long its cast takes (a charge-up: until full)
+    void cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;
+    [[nodiscard]] std::int64_t charged(const Unit& u, const SkillDef& d) const;
+    [[nodiscard]] std::int64_t cast_time(const Unit& u, Slot s) const;  // [U-726] its shape script now (fx_script.hpp: the client reads the same)
     [[nodiscard]] bool targetable(const Unit& u) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
     [[nodiscard]] std::int64_t edge_gap(const Unit& a, const Unit& b) const;
@@ -2505,24 +2509,6 @@ inline void mark_hit(Effect& e, std::uint32_t id) {
 // [X-58] mark every connected shallow-water cell from (sx, sy) (mechanics/interactions.cpp)
 void flood_water(const Grid& g, int sx, int sy, std::vector<std::uint8_t>& mark, std::vector<std::pair<int, int>>& cells);
 
-// Shared by server and client: the exact fluid shape of an effect at a tick [U-131] — the client
-// draws precisely what the server tests [U-132].
-[[nodiscard]] Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width,
-                             std::int32_t length, Dir dir, Flow flow, std::uint32_t seed, std::uint32_t tick,
-                             std::uint8_t geo = 0, std::int32_t inner = 0);  // [U-462]
-// [U-461] the sweet spot rules, shared by the server (damage) and the client (drawing)
-[[nodiscard]] SweetZone sweet_zone_for(FxKind kind, Geo geo, SweetZone z);
-[[nodiscard]] int sweet_size_for(SweetZone z, int size);
-[[nodiscard]] bool from_caster(FxKind kind, Geo geo);  // Line / Cone / Arc start at the caster
-// the sweet part of a shape as circles (empty for Tip: that is a moment of the flight, drawn by the preview)
-[[nodiscard]] Shape sweet_shape(FxKind kind, Geo geo, SweetZone z, int size, std::int32_t x, std::int32_t y, std::int32_t radius,
-                                std::int32_t width, std::int32_t length, Dir dir, int from = 0);
-// [U-510] the exact outline of a polygon shape (Geo::Square …); pts = Geo::Custom's forward, side pairs in % of the radius
-[[nodiscard]] Poly fx_poly(FxKind kind, std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir, Geo geo,
-                           const std::int8_t* pts = nullptr, int npts = 0);
-// [U-510] where a skill's hitbox keys are at this moment (q = 0 … 1000 of its life); also used by the champion maker's preview
-struct HitPose { std::int32_t size = 100, len = 100, rot = 0, fwd = 0; };
-[[nodiscard]] HitPose hit_pose(const SkillDef& d, std::int32_t q);
 // Body table for the network (index ↔ BodyDef).
 [[nodiscard]] const BodyDef& body_by_index(int i);
 [[nodiscard]] int body_index(const BodyDef* b);  // −1: not one of the standard bodies

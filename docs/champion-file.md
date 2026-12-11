@@ -136,6 +136,16 @@ Any existing skill works too: `w = Fire Whip`.
   `H I J K` (the 1st of Q W E R), `S T U V` (the 2nd), `W X Y Z` (the 3rd). When a part or an evolution fires, the client plays its own file;
   with none, the sound of its skill (a part: the key it is set off by, `partN.key`; an evolution: the key it evolved), and with that none too,
   the usual sound of its shape and element. Test: `EM_SOUND_LOG=1` prints, for every new skill effect, the file it plays.
+- **Shape scripts: the hitbox and its look** [U-726] — one script per effect: the look is drawn from the same resolved numbers
+  (every rank, item, aspect, stat, rule and version change of size / range / speed / time) by the same code as the hitbox, so the two
+  always match (`docs/RENDER3D.md` §14). The **hitbox script**: `key1` … `key6 = at% size% [length%] [turn°] [forward]` (size: % of
+  radius and width; length: % of length, = size when left out; turn in degrees; forward in units along the aim), `key_count` (fewer
+  keys), `key_loop_ms` (> 0: the keys repeat over this time, else over the flight of a projectile, else over its life). A skill may
+  have its own **look script**: `look.key1` … `look.key6` (same format) and `look.key_count` change only how it looks, on top of the
+  hitbox at that moment and at the same phase (one clock: `key_loop_ms` is shared), so the look follows every change of the hitbox.
+  Ready-made scripts: `script = grows / shrinks / sweeps / pulses / appears` (the hitbox's keys) and `look.script = …` (the look's):
+  `grows` 40 → 150 %, `shrinks` 150 → 40 %, `sweeps` turns −60° → +60°, `pulses` 70 → 130 → 70 % every 800 ms, `appears` 0 → 100 %
+  (what a picture with `vis.mode = 2` does). Champion maker: page "Change with time", "Hitbox script" / "Look script" and the quick buttons.
 - **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
 - **Damage numbers** [U-734] — `popup = Usual / Small / Big / Quiet / None`: how the numbers of this skill's hits show
   (a part's own: `part1.popup`). Champion maker: page "What it is", section "Damage numbers".

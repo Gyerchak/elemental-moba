@@ -288,8 +288,42 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
     return {};
 }
 
-Shape World::shape_of(const Effect& e) const {
+Shape World::shape_of(const Effect& e) const {  // (= script_shape(script_of(e), tick), without its phase: the hot path)
     return fx_shape(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, e.flow, e.seed, std::uint32_t(tick), e.geo, e.inner);
+}
+
+// [U-726] an effect's shape script now: the numbers the hits use and the server sends (net_fx), so the client draws the same
+FxScript World::script_of(const Effect& e) const {
+    FxScript s;
+    s.kind = e.kind, s.geo = Geo(e.geo), s.flow = e.flow;
+    s.x = e.ux(), s.y = e.uy();
+    s.radius = e.radius, s.width = e.width, s.length = e.length, s.inner = e.inner;
+    s.dir = e.dir, s.seed = e.seed;
+    if (e.def) s.poly = e.def->poly.data(), s.npoly = e.def->npoly;
+    s.zone = SweetZone(e.sweet_zone), s.sweet_size = e.sweet_size, s.sweet_from = e.def ? e.def->sweet_from : 0;
+    s.sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;
+    s.left = e.travel_left, s.total = e.travel_total;
+    s.q = e.def ? script_q(*e.def, now_ms, e.born_ms, e.end_ms, e.travel_total, e.travel_left) : 0;
+    // how far its life is: its flight; a thing still falling ([U-614]) or a map hazard on its way ([U-638]) to its landing; else its time
+    const bool coming = now_ms < e.arm_ms && (e.kind == FxKind::Dropped || (!e.def && e.kind == FxKind::Burst));
+    const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 1'000 / e.travel_total
+                            : coming ? (now_ms - e.born_ms) * 1'000 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
+                                     : (now_ms - e.born_ms) * 1'000 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
+    s.life = std::int32_t(std::clamp<std::int64_t>(life, 0, 1'000));
+    return s;
+}
+
+void World::cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const {
+    if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) stage_sized(d, *st, r.range, r.width, r.radius);  // (keeps the scaling of items / sky)
+    if (u.boost_size) r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
+    if (d.charge_up_ms > 0 && u.charge_from_ms > 0) r.range = r.range * (100'000 + (d.charge_range_pct - 100) * charged(u, d)) / 100'000;  // [U-614]
+}
+std::int64_t World::charged(const Unit& u, const SkillDef& d) const {
+    return d.charge_up_ms > 0 && u.charge_from_ms > 0 ? std::clamp<std::int64_t>((now_ms - u.charge_from_ms) * 1'000 / d.charge_up_ms, 0, 1'000) : 1'000;
+}
+std::int64_t World::cast_time(const Unit& u, Slot s) const {
+    const SkillDef* d = u.skill[std::size_t(s)];
+    return d && d->charge_up_ms > 0 ? d->charge_up_ms : resolved(u, s).cast_time_ms;  // [U-614] a charge-up: held until let go (or full)
 }
 
 // ---------------------------------------------------------------- [U-461] sweet spots

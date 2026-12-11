@@ -836,6 +836,11 @@ struct SkillDef {
     // again), its aura. .champ: same_source, other_source, max_stacks, source_is, values. Usual parts: the unit's, the version's table,
     // the game's table (core/status.hpp usual_stack). Replaces cc_rule [U-524] and fx_stack / fx_reapply / fx_source [U-242].
     StackRule stack{};
+    // ---- [skillsync] [U-726] the skill's own LOOK script (game/fx_script.hpp): keys like `keys` (the hitbox script) that change only how
+    // it looks, on top of the hitbox now and at the same phase (its life, its flight, or key_loop_ms: one clock for both). None = the look
+    // is exactly the hitbox. .champ look.key1 … look.key6, look.key_count, look.script (a named script: kNamedScripts)
+    std::array<HitKey, 6> look_keys{};
+    std::uint8_t look_nkeys = 0;
 };
 inline constexpr std::string_view kPopupNames[] = {"Usual", "Small", "Big", "Quiet", "None"};  // [U-734] SkillDef popup
 // [U-763] the bits of SkillDef::stage_vis_set, one per look key (vis.colour, vis.fill … vis.mode)

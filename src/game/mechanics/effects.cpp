@@ -145,7 +145,7 @@ bool World::area_hits(const Effect& e, const Unit& o) const {
         const bool f_first = how == Stack::Newest ? f.id > e.id : how == Stack::Strongest && f.damage != e.damage ? f.damage > e.damage : f.id < e.id;
         if (!f_first) continue;
         const bool poly = geo_is_poly(Geo(f.geo));
-        if (poly ? touches(fx_poly(f.kind, f.ux(), f.uy(), f.radius, f.width, f.length, f.dir, Geo(f.geo), f.def->poly.data(), f.def->npoly), hitbox(o))
+        if (poly ? touches(script_poly(script_of(f)), hitbox(o))
                  : touches(shape_of(f), hitbox(o)))
             return false;
     }
@@ -182,9 +182,9 @@ void World::effect_hits(Effect& e) {
                 else c.kind = CloudKind::Steam, c.until_ms = now_ms + elements::kSteamMs;
             }
     if (e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
+    const FxScript sc = script_of(e);  // [U-726] its shape script now: the polygon
     const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
-    const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
-                                      e.def ? e.def->npoly : 0) : Poly{};
+    const Poly pl = script_poly(sc);
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& o = units[i];
         if (!o.alive || !targetable(o) || already_hit(e, o.id)) continue;
@@ -300,25 +300,7 @@ void World::effect_hits(Effect& e) {
         bool sweet = false;
         const std::int32_t sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;  // [U-456] per cast stage
         if (e.def && sweet_pct > 0 && allows(Mech::SweetSpots)) {  // [U-461] one rule for every shape (see SweetZone) ([U-591])
-            const SweetZone z = sweet_zone_for(e.kind, Geo(e.geo), SweetZone(e.sweet_zone));
-            const std::int64_t sz = sweet_size_for(z, e.sweet_size);
-            const std::int64_t rx = o.ux() - e.ux(), ry = o.uy() - e.uy();
-            const bool caster = from_caster(e.kind, Geo(e.geo));
-            const std::int64_t along = (rx * e.dir.x + ry * e.dir.y) / kOne;
-            const std::int64_t r = Geo(e.geo) == Geo::Rect ? std::abs(along) : isqrt(rx * rx + ry * ry);
-            switch (z) {
-                case SweetZone::Centre:
-                    sweet = caster ? std::abs(along - e.length / 2) <= e.length * sz / 200 : r <= e.radius * sz / 100;
-                    break;
-                case SweetZone::Edge: sweet = caster ? along >= e.length * (100 - sz) / 100 : r >= e.radius * (100 - sz) / 100; break;
-                case SweetZone::Tip: sweet = e.travel_left <= e.travel_total * sz / 100; break;
-                case SweetZone::Band: {  // [U-510] custom: from sweet_from %, sweet_size % wide
-                    const std::int64_t base = caster ? e.length : e.radius, from = base * (e.def ? e.def->sweet_from : 0) / 100, at = caster ? along : r;
-                    sweet = at >= from && at <= from + base * sz / 100;
-                    break;
-                }
-                case SweetZone::Auto: break;
-            }
+            sweet = script_sweet_at(script_of(e), o.ux(), o.uy());  // [U-726] the shape script's rule now (the client draws the same zone)
             if (sweet) dmg = dmg * (100 + sweet_pct) / 100;
             // [U-523] the sweet part may burn at another heat than the rest of the skill
             if (sweet && e.sweet_heat)
@@ -544,38 +526,16 @@ void World::lava_on_own(const Effect& e, Unit* owner, Unit& o) {
     if (e.cc == StatusKind::Burn && o.alive) apply_cc(e.src, e.owner, o, StatusKind::Burn, e.cc_ms, std::int32_t(std::int64_t(e.cc_val) * pct / 10'000), e.sub);
 }
 
-HitPose hit_pose(const SkillDef& d, std::int32_t q) {
-    const int n = std::min<int>(d.nkeys, int(d.keys.size()));
-    if (n <= 0) return {};
-    int b = 0;
-    while (b < n && d.keys[std::size_t(b)].at * 10 < q) ++b;
-    const SkillDef::HitKey& k1 = d.keys[std::size_t(std::min(b, n - 1))];
-    const SkillDef::HitKey& k0 = d.keys[std::size_t(std::max(b - 1, 0))];
-    const std::int64_t span = std::int64_t(k1.at - k0.at) * 10;
-    const std::int64_t f = span > 0 ? std::clamp<std::int64_t>(q - k0.at * 10, 0, span) * 1000 / span : 0;
-    auto mix = [&](std::int64_t a, std::int64_t c) { return std::int32_t(a + (c - a) * f / 1000); };
-    return {mix(k0.size, k1.size), mix(k0.len, k1.len), mix(k0.rot, k1.rot), mix(k0.fwd, k1.fwd)};
-}
-
 // [U-510] the hitbox changes with time: straight lines between the skill's keys, over its life or in a loop
+// ([U-726] the same script code as the client's look: script_q, hit_pose and posed in game/fx_script.cpp)
 void World::animate_hitbox(Effect& e) {
     const SkillDef& d = *e.def;
-    std::int64_t q = 0;  // 0 … 1000 of the life
-    if (d.key_loop_ms > 0) q = (now_ms - e.born_ms) % d.key_loop_ms * 1000 / d.key_loop_ms;
-    else if (e.travel_total > 0) q = std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 1000 / e.travel_total;
-    else q = (now_ms - e.born_ms) * 1000 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
-    q = std::clamp<std::int64_t>(q, 0, 1000);
-    const HitPose pose = hit_pose(d, std::int32_t(q));
-    const std::int64_t size = pose.size, len = pose.len, rot = pose.rot, fwd = pose.fwd;
-    e.radius = std::int32_t(std::max<std::int64_t>(1, e.base_radius * size / 100));
-    e.width = std::int32_t(e.base_width * size / 100);
-    e.length = std::int32_t(e.base_length * len / 100);
-    e.dir = e.base_dir;
-    if (rot) {  // turn by a table direction: 64 steps per full circle
-        const Dir t = kDirs[std::size_t((rot * 64 / 360 % 64 + 64) % 64)];
-        e.dir = Dir{std::int32_t((std::int64_t(e.base_dir.x) * t.x - std::int64_t(e.base_dir.y) * t.y) / kOne),
-                    std::int32_t((std::int64_t(e.base_dir.x) * t.y + std::int64_t(e.base_dir.y) * t.x) / kOne)};
-    }
+    const HitPose pose = hit_pose(d, script_q(d, now_ms, e.born_ms, e.end_ms, e.travel_total, e.travel_left));
+    FxScript base;  // the cast's resolved numbers, before the keys
+    base.radius = e.base_radius, base.width = e.base_width, base.length = e.base_length, base.dir = e.base_dir;
+    const FxScript now = posed(base, pose);
+    e.radius = now.radius, e.width = now.width, e.length = now.length, e.dir = now.dir;
+    const std::int64_t fwd = pose.fwd;
     if (fwd != e.key_fwd) {
         const std::int64_t step = fwd - e.key_fwd;
         e.x += std::int32_t(e.base_dir.x * step / kOne * kSub);

@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "core/grid.hpp"
+#include "core/hitbox.hpp"  // [U-726] (a look kept on its hitbox)
 #include "render3d/renderer.hpp"
 #include "render3d/shaders/shaders_spv.hpp"
 #if __has_include("render3d/shaders/shaders_msl.hpp")  // [U-667] made by the macOS CI (docs/RENDER3D.md "Shaders")
@@ -148,6 +149,10 @@ float Effects::cover(Vec3 p) const {
 }
 
 void Effects::sprite(const FxSprite& sp) {
+    if (clip_pieces_) {  // [U-726] (a look laid over a shape that is no disc)
+        const Circle at{std::int32_t(sp.at.x), std::int32_t(sp.at.z), clip_margin_};
+        if (clip_poly_ && clip_poly_->n ? !contains(*clip_poly_, at.x, at.y) && !touches(*clip_poly_, at) : !touches(*clip_pieces_, at)) return;
+    }
     FxSprite s = sp;
     if (fading_) {  // [U-682]
         const float k = cover(s.at);

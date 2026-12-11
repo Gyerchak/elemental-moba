@@ -410,3 +410,60 @@ art, the minimap. The champion maker shows the champion's 3D model.
 
 **Parallel:** B1, B2, B3, B4 and C at the same time (separate files). D1–D4 can start right away with
 the phase A test models and fill in as B delivers; D5–D7 after D1; D8 last, alone.
+
+## 14. A skill's look and its hitbox: one shape script [U-726] [U-725]
+
+**The rule.** Every effect has ONE shape script (`game/fx_script.hpp`, `struct FxScript`): its point, direction, Geo, the resolved
+radius / width / length / inner / corners, its flow and seed (the wobble), its sweet spot, its flight (`left` / `total`), `q` (the
+phase of its keys) and `life`. The sim fills it from the Effect (`World::script_of`), the client from the snapshot (`net::fx_script`,
+`net/protocol.hpp`), and both evaluate it with the same functions: `script_shape` / `script_shape_at` (the circles), `script_poly`
+(the polygon), `script_sweet` / `script_sweet_at` (the sweet spot drawn / tested), `script_pieces` (the plain shape tiled by circles),
+`script_bounds` (a circle round it). Every modification of a skill (rank, item, aspect, stat, Avatar State, scepter,
+shard, practice size, a version line, a multicast's cast, an empowered cast, the hitbox keys) is already in the numbers the sim
+resolves, and the server sends those numbers, so the look follows them by construction; nothing on the client sizes a skill from
+its SkillDef.
+
+**The two paths (before U-726).** Hitbox: `cast_skill` (resolved numbers, the stage's sizes, the empowered cast) → the Effect →
+`animate_hitbox` (keys: size %, length %, turn, forward over the life / flight / `key_loop_ms`) → `shape_of` / `fx_poly` / the sweet
+test in `effect_hits`. Look: `net_fx` (the Effect's numbers) → interpolation (`game_view.cpp`) → `look_sized` (vis.size_pct) →
+`Effects::add` → `look_levels` (levels 0–3) / `look_drawn` · `look_soft` · `look_plant` (level 4) / `fx_look` (glow, particles,
+trail, flash, mark); the wind-ups (`skill_objects.cpp`) and the aim preview (`game_view.cpp`) from the SkillDef.
+
+**Where the look computed on its own (found, then fixed):**
+
+| # | Where (before) | What differed | Now |
+|---|---|---|---|
+| D1 | `skill_objects.cpp` windups | the cone being cast from the SkillDef's base range / width / radius and `cast_ms`: no rank, item, aspect, stat or empowered size, no stat-changed cast time | NetUnit `cast_range cast_width cast_radius cast_ms` = `World::cast_sized` (the sim's own numbers), drawn from an FxScript (`script_shape`, `script_sweet`) |
+| D2 | `effects_looks.cpp` `add` / `look_levels` | the wobble on the client's clock (`now × 30`), not the server's tick | `FxView::tick` = the server's tick of the frame, `script_shape_at` |
+| D3 | `look_drawn` / `look_soft` / `look_plant` | level 4 drawn on a disc `max(radius, width/2, 12)` round the point: a cone at the caster, lines / rings / arcs as discs | a shape that is no disc gets the look on each of its circles (`script_pieces`), a polygon on one disc round it, every sprite kept on the shape (`Effects::clip_pieces_` / `clip_poly_`); projectiles, waves, tornadoes and the lightning beam keep their own shape-aware looks |
+| D4 | `fx_look`, `look_levels` | glow, flash, sparks, impact and mark round the point | round `script_bounds` (the whole shape); particles on each piece |
+| D5 | `Effects::add` | a blast's look timed from its telegraph (its first sight), so a longer delay showed a fading blast at the hit | timed from the first armed sight (`Track::armed`) |
+| D6 | `look_levels` | a growing picture (vis.mode 2) scaled on its own | `picture_script`: the named script `appears` on the look |
+| D7 | `look_sized` | vis.size_pct | kept on purpose, now part of `look_script` |
+| D8 | `look_levels`, `sweet_shape` | the Tip sweet spot was never drawn | `script_sweet`: the whole shape while the flight is in its last part (the flight from `life`, `net::fx_flies`) |
+| D9 | `net_fx` | the twist sent as degrees / 3 | unchanged (a decoration of the ground under a field, not its hitbox) |
+| D10 | `game_view.cpp` aim preview | a float copy of the stage sizing | `stage_sized` (the sim's rule); the per-kind minimum radii of the preview stay its own |
+| D11 | `world_draw.cpp` | a transformation's ring | unchanged (a decoration) |
+
+**Custom synced scripts.** By default the look IS the hitbox script. A skill may add its own LOOK script: `look.key1 … look.key6`
+(+ `look.key_count`) in the same format as the hitbox keys, or a named one (`look.script = grows / shrinks / sweeps / pulses /
+appears`; the hitbox: `script = …`). The look keys are laid ON TOP of the hitbox now (`look_script`: `posed` by `hit_pose` at the same
+`q`), so they get the same resolved parameters and the same clock (`key_loop_ms` is shared); the hitbox never reads them. The server
+sends `q` (NetFx `keyq`, 0 … 255, the old `pad5`), the client glides it between snapshots (round a loop, never back). Champion maker:
+page "Change with time": "Hitbox script" / "Look script" and the quick buttons; its preview uses the same functions. Keys:
+`docs/champion-file.md` §3 "Shape scripts".
+
+**Wire.** NetFx stays 64 bytes (`pad5` → `keyq`). NetUnit + 8 bytes at its end (`cast_range`, `cast_width`, `cast_radius` int16,
+`cast_ms` uint16; 0 when not casting; XOR-delta like the rest).
+
+**The check** (a program in the work folder: every skill of every champion, built-in, own and the avatar_legends pack, five ways: as it
+is, the practice size +40 %, rank 5 at level 18, Avatar State + scepter + shard, a version line of +30 % range / radius / width,
++20 % speed and cast time, +30 % duration): every tick of every effect, the sim's hitbox against the client's evaluation of the
+snapshot, and the wind-up against the cone it becomes.
+Result (166 champions × 5 ways: 4 965 casts, 3 926 with effects, 786 skills, 4 277 effects, 650 755 tick samples; effects that differed
+at least once, before → after): the drawn hitbox's wobble clock 3 203 → 0, the level-4 look's placement 800 → 0, glow / flash /
+sparks / mark 945 → 0, the Tip sweet spot 240 of 265 → 0, a blast's look timing 545 of 656 → 0, the wind-up's size 298 of 570 → 0
+(10 charge-ups one tick of charge short, ≤ 1 %: the last snapshot before the key is let go), the wind-up's time 10 of 570 → 0; the
+look script = the hitbox, the key phase (± 4/1000), the life and the flight on the client: 0 differences. Not covered by it: the aim
+preview's own minimum radii, the twist and the transformation ring (decorations), projectiles / waves / tornadoes still drawn round
+their point (size from radius / half width), the ground decals of a level-4 look on a polygon (its sprites are kept on it).

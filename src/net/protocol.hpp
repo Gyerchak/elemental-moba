@@ -15,12 +15,14 @@
 #include "core/abilities.hpp"  // (kSkillSlots: the header compiles on its own, whatever came before it)
 #include "core/items.hpp"
 #include "game/content.hpp"  // [roster16] ChampId, kMaxChampions
+#include "game/fx_script.hpp"  // [U-726] FxScript (fx_script)
 #include "game/loadout/loadout.hpp"
 
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 39;  // 39: [leftovers] Q / F / G picks int16 (LobbySlot, FinalRow 196 bytes), the cell own-bending bits for 2-8 teams (CellChange.more), the Spectate byte = a team index
+inline constexpr std::uint16_t kProtocol = 40;  // 40: [U-726] NetFx key phase (keyq), NetUnit cast_range / cast_width / cast_radius / cast_ms (112 bytes)
+//inline constexpr std::uint16_t kProtocol = 39;  // 39: [leftovers] Q / F / G picks int16 (LobbySlot, FinalRow 196 bytes), the cell own-bending bits for 2-8 teams (CellChange.more), the Spectate byte = a team index
 //inline constexpr std::uint16_t kProtocol = 38;  // 38: [roster16] champion numbers are int16 (ChampId: lobby picks / bans, the bench, the roster, units, ghosts, mix labels, final rows, kill / recap sources), the own-champion list counts in u16; the loading screen, the pause, the collision box, the batch-3 … 5 unit flags; [U-745] shop Buy parts + sell / undo values in NetMe; [U-735] shared development data; [U-748] Ping / Pong and the slow snapshot parts sent as changes; [U-742] setup parts in the lobby; [U-755] the timeline carries damage to minions / monsters
 //inline constexpr std::uint16_t kProtocol = 37;  // 37: the real 3D world, the section systems (League vision / roles / objectives / modes, Dota, Smite), 2–8 teams, aspects, accounts and friends, waypoints, the game-setup pipeline and packs
 //inline constexpr std::uint16_t kProtocol = 36;  // 36: match accept, match files, loadouts in MatchStart, shop undo, skill upgrades, new statuses / effects / stats of the core, League, Dota and Smite sections
@@ -416,6 +418,10 @@ struct NetUnit {
     // index (as `body`) and size % (as `size_pct`)
     std::uint8_t move_body, pad_move;
     std::uint16_t move_pct;
+    // [U-726] the cast being cast now (0: none): the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
+    // clients draw is the hitbox it becomes, with every rank, item, aspect, stat and empowered-cast change
+    std::int16_t cast_range, cast_width, cast_radius;
+    std::uint16_t cast_ms;
 };
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
 // (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
@@ -462,7 +468,8 @@ struct NetFx {
     std::uint8_t life, pad4;                    // life 0 … 255 of the skill; pad4 = heat level [U-523]
     std::int16_t vchamp;                        // [U-510] whose skill (−1 none): its picture and sound come from that champion's slot
     std::uint8_t vslot, pad3;                   // pad3 = heat of the sweet spot [U-523]
-    std::uint8_t vstage, pad5;                  // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
+    std::uint8_t vstage;                        // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
+    std::uint8_t keyq;                          // [U-726] the phase of its keys 0 … 255 (FxScript::q): the look script's clock (was pad5)
 };
 static_assert(sizeof(NetFx) == 64);  // [U-763] vstage took the 2 padding bytes at the end: the size (and every other offset) stays
 
@@ -472,6 +479,30 @@ struct NetFxPoly {
     std::int8_t pts[48];
     std::uint8_t n, pad[3];
 };
+
+// [U-726] the kinds that fly: their life is how far the flight went (World::script_of), so the Tip sweet spot is known from it
+[[nodiscard]] constexpr bool fx_flies(FxKind k) {
+    return k == FxKind::Bolt || k == FxKind::Wave || k == FxKind::Tornado || k == FxKind::Lantern || k == FxKind::Boulder || k == FxKind::Auto ||
+           k == FxKind::TowerShot;
+}
+// [U-726] an effect's shape script from the snapshot: the client evaluates the same script the sim tests (game/fx_script.hpp)
+[[nodiscard]] inline FxScript fx_script(const NetFx& f, const NetFxPoly* poly) {
+    FxScript s;
+    s.kind = FxKind(f.kind), s.geo = Geo(f.geo), s.flow = Flow(f.flow);
+    s.x = f.x, s.y = f.y, s.radius = f.radius, s.width = f.width, s.length = f.length, s.inner = f.inner;
+    s.dir = Dir{f.dx, f.dy}, s.seed = f.seed;
+    if (poly) s.poly = poly->pts, s.npoly = poly->n;
+    s.zone = SweetZone(f.szone), s.sweet_size = f.ssize, s.sweet_from = f.sfrom, s.sweet_pct = f.spct;
+    if (fx_flies(s.kind)) s.total = 255, s.left = 255 - f.life;
+    s.q = f.keyq * 1'000 / 255, s.life = f.life * 1'000 / 255;
+    return s;
+}
+// [U-726] a script written back on the effect (the look the client draws: its place, size and turn)
+[[nodiscard]] inline NetFx with_script(NetFx f, const FxScript& s) {
+    f.x = s.x, f.y = s.y, f.radius = std::int16_t(s.radius), f.width = std::int16_t(s.width), f.length = std::int16_t(s.length), f.inner = std::int16_t(s.inner);
+    f.dx = std::int16_t(std::clamp(s.dir.x, -32'767, 32'767)), f.dy = std::int16_t(std::clamp(s.dir.y, -32'767, 32'767));
+    return f;
+}
 
 // [U-456] a chain between a caster and an enemy: pulled to the anchor if still inside the circle when it ends
 struct NetTether {

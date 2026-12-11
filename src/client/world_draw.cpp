@@ -1316,14 +1316,11 @@ void GameView::draw_hits(NetClient& net, double now_s) {
     }
 }
 
-// [U-538] an effect at the size its look is drawn (the developer view: its real size)
-net::NetFx GameView::look_sized(net::NetFx f) const {
-    if (const SkillDef* d = set_.dev_mode ? nullptr : fx_def(f)) {  // [U-538] how big it looks; the developer view shows the real size
-        if (const int look = fx_look(*d, f).size_pct; look != 100) {  // ([U-763] its cast stage's own size)
-            f.radius = decltype(f.radius)(f.radius * look / 100), f.width = decltype(f.width)(f.width * look / 100), f.length = decltype(f.length)(f.length * look / 100);
-            f.inner = decltype(f.inner)(f.inner * look / 100);
-        }
-    }
+// [U-538] [U-726] an effect as its look is drawn: the look script on top of its hitbox (the skill's own look keys at the hitbox's phase,
+// how big it looks: [U-763] its cast stage's own size); none = the hitbox itself; the developer view shows the real size
+net::NetFx GameView::look_script_of(const net::NetFx& f, const net::NetFxPoly* poly) const {
+    if (const SkillDef* d = set_.dev_mode ? nullptr : fx_def(f))
+        if (const SkillDef::Visual v = fx_look(*d, f); d->look_nkeys || v.size_pct != 100) return net::with_script(f, look_script(net::fx_script(f, poly), *d, v));
     return f;
 }
 
@@ -1407,6 +1404,13 @@ void GameView::draw_world(NetClient& net, double now_s) {
         bolt.id = 899'000 + std::uint32_t(now_s / 0.3), bolt.seed = 7, bolt.kind = std::uint8_t(FxKind::Burst), bolt.sub = std::uint8_t(SubElement::Lightning), bolt.team = std::uint8_t(Team::Neutral);
         bolt.x = std::int32_t(view_.cx + 500), bolt.y = std::int32_t(view_.cy + 125), bolt.radius = 120, bolt.dx = 20'000, bolt.dy = -9'000, bolt.armed = true, bolt.life = 90, bolt.vchamp = -1;
         fx_draw_.push_back(bolt);
+        for (int a = 0; a < 8; a += 2) {  // [U-726] cones from a caster, below the sheet: their look lies on the cone, not at the caster
+            net::NetFx c = bolt;
+            c.id = 896'000 + std::uint32_t(a) + std::uint32_t(now_s / 1.6) * 64, c.seed = 11u + std::uint32_t(a), c.kind = std::uint8_t(FxKind::Cone), c.sub = std::uint8_t(kS[a]);
+            c.team = 0, c.x = std::int32_t(view_.cx + (float(a) - 3.5f) * 250 - 100), c.y = std::int32_t(view_.cy + 560), c.radius = 0, c.width = 180, c.length = 230;
+            c.dx = 32'000, c.dy = 0;
+            fx_draw_.push_back(c);
+        }
         net::NetFx rock = bolt;  // [U-638] an eruption's rock in the air (from the nearest crater) onto its marked ring
         rock.id = 897'000, rock.sub = std::uint8_t(SubElement::Lava), rock.armed = false, rock.life = std::uint8_t(int(now_s * 90) % 256);
         rock.x = std::int32_t(view_.cx - 500), rock.y = std::int32_t(view_.cy + 300), rock.radius = std::int16_t(elements::kEruptionRockRadius);

@@ -280,6 +280,7 @@ void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell 
 // [U-667] one effect as the server sends it (the snapshot; em_view3d --fx-record writes the same records for the 3D effects)
 NetFx net_fx(const World& W, const Effect& e) {
     NetFx n{};
+    const FxScript sc = W.script_of(e);  // [U-726] its shape script (game/fx_script.hpp)
     n.id = e.id;
     n.seed = e.seed;
     n.kind = std::uint8_t(e.kind);
@@ -306,11 +307,8 @@ NetFx net_fx(const World& W, const Effect& e) {
         n.sfrom = e.def->sweet_from;  // [U-510]
         n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
         n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
-        const bool falling = e.kind == FxKind::Dropped && W.now_ms < e.arm_ms;  // [U-614] life = how far its flight is
-        const std::int64_t life = e.travel_total > 0 ? std::int64_t(e.travel_total - std::max(0, e.travel_left)) * 255 / e.travel_total
-                                : falling ? (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms)
-                                          : (W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.end_ms - e.born_ms);
-        n.life = std::uint8_t(std::clamp<std::int64_t>(life, 0, 255));
+        n.life = std::uint8_t(sc.life * 255 / 1'000);  // [U-726] how far its life is (its flight, a falling thing's landing, its time)
+        n.keyq = std::uint8_t(sc.q * 255 / 1'000);    // [U-726] the phase of its keys: the look script runs on the hitbox's clock
         n.vchamp = -1;
         if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {
             const ChampionDef& cd = champions()[std::size_t(ow->champ)];
@@ -324,7 +322,7 @@ NetFx net_fx(const World& W, const Effect& e) {
         }
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
-        n.life = std::uint8_t(std::clamp<std::int64_t>((W.now_ms - e.born_ms) * 255 / std::max<std::int64_t>(1, e.arm_ms - e.born_ms), 0, 255));
+        n.life = std::uint8_t(sc.life * 255 / 1'000);
     if (e.kind == FxKind::Auto && !e.def)  // [U-684] a champion's autoattack: whose it is (vslot 9 = the autoattack), the client draws its look
         if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) n.vchamp = std::int16_t(ow->champ), n.vslot = 9;
     if ((e.kind == FxKind::Auto || e.kind == FxKind::TowerShot) && !e.def)  // [U-541] what a monster, minion or tower throws has its own colour and trail
@@ -435,6 +433,12 @@ void Server::send_snapshot(Player& p) {
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = std::uint8_t(std::min<int>(mc.casts_used, 127));
         if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot] && u.skill[u.cast.slot]->casts > 1)  // [U-763] any key's skill (a Q
             n.cast_stage |= kCastMulti;                                                                                // option, a form's …)
+        if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot]) {  // [U-726] the size and time of the cast being cast
+            ResolvedAbility r = W.resolved(u, Slot(u.cast.slot));
+            W.cast_sized(u, *u.skill[u.cast.slot], r);
+            n.cast_range = std::int16_t(std::clamp<std::int64_t>(r.range, 0, 32'000)), n.cast_width = std::int16_t(std::clamp<std::int64_t>(r.width, 0, 32'000));
+            n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(W.cast_time(u, Slot(u.cast.slot)), 0, 60'000));
+        }
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
@@ -467,6 +471,7 @@ void Server::send_snapshot(Player& p) {
                 n.vis = ghost == 1 ? kVisShimmer : kVisObscured;
                 n.hp = n.hp_max = n.res = n.res_max = 0, n.level = 0, n.status = 0, n.status_hi = n.status_top = 0, n.shield = 0;
                 n.atk = n.def = n.edef = n.range = 0, n.cc_kind = 255, n.cc_left_cs = 0, n.casting = 0, n.emote = 255, n.target = 0;
+                n.cast_range = n.cast_width = n.cast_radius = 0, n.cast_ms = 0;  // [U-726]
             }
         }
         us.push_back(n);

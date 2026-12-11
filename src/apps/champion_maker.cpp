@@ -1060,6 +1060,7 @@ private:
     int speed_ = 100;
     float aim_x_ = 4400, aim_y_ = 3900;
     bool edit_corners_ = false;
+    bool look_keys_ = false;  // [U-726] the time page edits the look script's keys (look.keyN), else the hitbox's (keyN)
     // [U-531][U-733] how the model faces and how the camera looks at it (sin of the look down: 0.72 the game camera, 1 from above):
     // a drag turns it to any side and tilts the view, the numbers below glide to a side; the zoom glides too
     OrbitView orbit_ = OrbitView::at(1.5707963f, 0.8038f, 0.4115f);
@@ -1719,13 +1720,23 @@ void Maker::page_time(float x, float& y, float w) {
     const SkillDef& d = sk();
     text_fit(r, x, y, tr("The hitbox over the skill's life. Between two keys it changes evenly."), w, {255, 220, 150});
     y += 20;
-    int n = d.nkeys;
+    // [U-726] two scripts at the same moment of its life: the hitbox's keys, or the look's own (only how it looks, on top of the hitbox)
+    if (button(r, ui, x, y, 170, 24, tr("Hitbox script"), !look_keys_)) look_keys_ = false;
+    if (button(r, ui, x + 176, y, 170, 24, tr("Look script"), look_keys_)) look_keys_ = true;
+    y += 28;
+    if (look_keys_) {
+        text_fit(r, x, y, tr("Only the look changes, on top of the hitbox (none: the look is exactly the hitbox)"), w, {170, 210, 255});
+        y += 18;
+    }
+    const std::string pre = look_keys_ ? "look." : "";
+    const auto& keys = look_keys_ ? d.look_keys : d.keys;
+    int n = look_keys_ ? d.look_nkeys : d.nkeys;
     auto write_key = [&](int i, int at, int size, int len, int rot, int fwd) {
-        set_skill(std::format("key{}", i + 1), std::format("{} {} {} {} {}", at, size, len, rot, fwd));
+        set_skill(std::format("{}key{}", pre, i + 1), std::format("{} {} {} {} {}", at, size, len, rot, fwd));
     };
     for (int i = 0; i < n; ++i) {
-        const SkillDef::HitKey k = d.keys[std::size_t(i)];
-        const std::string base = std::format("{}key{}", slot_, i);
+        const SkillDef::HitKey k = keys[std::size_t(i)];
+        const std::string base = std::format("{}{}key{}", slot_, pre, i);
         text(r, x, y + 2, trf("Key {}", i + 1), {255, 200, 120});
         y += 16;
         int at = k.at, size = k.size, len = k.len, rot = k.rot, fwd = k.fwd;
@@ -1744,30 +1755,34 @@ void Maker::page_time(float x, float& y, float w) {
     }
     if (n < 6 && button(r, ui, x, y, 160, 28, tr("Add a key"))) {
         if (n == 0) write_key(0, 0, 100, 100, 0, 0), write_key(1, 100, 100, 100, 0, 0);
-        else write_key(n, 100, d.keys[std::size_t(n - 1)].size, d.keys[std::size_t(n - 1)].len, d.keys[std::size_t(n - 1)].rot, d.keys[std::size_t(n - 1)].fwd);
+        else write_key(n, 100, keys[std::size_t(n - 1)].size, keys[std::size_t(n - 1)].len, keys[std::size_t(n - 1)].rot, keys[std::size_t(n - 1)].fwd);
     }
     if (n > 0 && button(r, ui, x + 170, y, 170, 28, tr("Remove the last key"))) {
         const Draft before = d_;
         // [U-707] its line goes, and key_count says how many stay (a key of the copied skill could not be removed)
-        set_kv(kv(), std::format("key{}", n), "");
-        set_kv(kv(), "key_count", std::to_string(n - 1));
-        if (n == 1) set_kv(kv(), "key_loop_ms", get_kv(kv(), "key_loop_ms") ? "" : "0");
+        set_kv(kv(), std::format("{}key{}", pre, n), "");
+        set_kv(kv(), pre + "key_count", std::to_string(n - 1));
+        if (n == 1 && (look_keys_ ? d.nkeys : d.look_nkeys) == 0) set_kv(kv(), "key_loop_ms", get_kv(kv(), "key_loop_ms") ? "" : "0");
         changed(before);
     }
     y += 36;
     int loop = d.key_loop_ms;
-    if (hover(ui, x, y, w, 26)) tip_ = tr("Above 0: the keys repeat with this period (a pulsing or spinning hitbox)");
+    if (hover(ui, x, y, w, 26)) tip_ = tr("Above 0: the keys repeat with this period (a pulsing or spinning hitbox); one clock for the hitbox and the look");
     if (slider(r, ui, id_for(std::string(1, slot_) + "loop"), x, y, w, loop, 0, 5000, tr("Repeats every (ms)"), -kTyped, kTyped)) set_skill("key_loop_ms", std::to_string(loop / 50 * 50));
     y += 30;
     text_fit(r, x, y, tr("Quick:"), w, {210, 210, 220});
     const float qx = x + 60;
-    if (button(r, ui, qx, y - 4, 110, 24, tr("Grows"))) write_key(0, 0, 40, 40, 0, 0), write_key(1, 100, 150, 150, 0, 0);
-    if (button(r, ui, qx + 114, y - 4, 110, 24, tr("Shrinks"))) write_key(0, 0, 150, 150, 0, 0), write_key(1, 100, 40, 40, 0, 0);
-    if (button(r, ui, qx + 228, y - 4, 110, 24, tr("Sweeps"))) write_key(0, 0, 100, 100, -60, 0), write_key(1, 100, 100, 100, 60, 0);
-    if (button(r, ui, qx + 342, y - 4, 110, 24, tr("Pulses"))) {
-        write_key(0, 0, 70, 70, 0, 0), write_key(1, 50, 130, 130, 0, 0), write_key(2, 100, 70, 70, 0, 0);
-        set_skill("key_loop_ms", "800");
-    }
+    // [U-726] the named scripts (fx_script.hpp kNamedScripts; .champ script = grows / look.script = grows)
+    static constexpr const char* kQuick[] = {"Grows", "Shrinks", "Sweeps", "Pulses", "Appears"};
+    static_assert(std::size(kQuick) == std::size(kNamedScripts));
+    for (std::size_t i = 0; i < std::size(kNamedScripts); ++i)
+        if (button(r, ui, qx + 92 * float(i), y - 4, 88, 24, tr(kQuick[i]))) {
+            const Draft before = d_;
+            set_kv(kv(), pre + "script", std::string(kNamedScripts[i].name));
+            for (int k = 1; k <= 6; ++k) set_kv(kv(), std::format("{}key{}", pre, k), "");  // (the script's keys replace the old ones)
+            set_kv(kv(), pre + "key_count", "");
+            changed(before);
+        }
     y += 30;
     text_fit(r, x, y, tr("Cast stages (a skill with more casts): set Casts on the Numbers page, each cast may have its own shape"), w, {150, 150, 170});
     y += 18;
@@ -3406,7 +3421,8 @@ void Maker::preview(float x, float y, float w, float h) {
             if (life_ > 1.25f) life_ = 0;  // a short rest between the plays
         }
         const float q = std::clamp(life_, 0.f, 1.f);
-        const HitPose pose = d.nkeys ? hit_pose(d, d.key_loop_ms > 0 ? std::int32_t(std::fmod(q * life_s * 1000.f, float(d.key_loop_ms)) * 1000.f / float(d.key_loop_ms)) : std::int32_t(q * 1000)) : HitPose{};
+        const std::int32_t qk = d.key_loop_ms > 0 ? std::int32_t(std::fmod(q * life_s * 1000.f, float(d.key_loop_ms)) * 1000.f / float(d.key_loop_ms)) : std::int32_t(q * 1000);
+        const HitPose pose = d.nkeys ? hit_pose(d, qk) : HitPose{};
         const bool moves = fk == FxKind::Bolt || fk == FxKind::Wave;
         const bool caster = from_caster(fk, d.geo);
         const float afx = float(aim.x) / kOne, afy = float(aim.y) / kOne;
@@ -3417,47 +3433,38 @@ void Maker::preview(float x, float y, float w, float h) {
             sx += afx * travel * qm, sy += afy * travel * qm;
         } else if (moves) sx += afx * range * q, sy += afy * range * q;
         else if (!caster) sx += afx * clamped, sy += afy * clamped;
-        sx += afx * float(pose.fwd), sy += afy * float(pose.fwd);
-        std::int32_t radius = d.kind == SkillKind::Blink ? 20 : moves ? std::max(12, d.width / 2) : d.radius;
-        radius = std::max<std::int32_t>(1, radius * pose.size / 100);
-        const std::int32_t width = d.width * pose.size / 100;
-        const std::int32_t length = (fk == FxKind::Cone || caster ? d.range : d.range) * pose.len / 100;
-        Dir sd = aim;
-        if (pose.rot) {
-            const Dir t = kDirs[std::size_t((pose.rot * 64 / 360 % 64 + 64) % 64)];
-            sd = Dir{std::int32_t((std::int64_t(aim.x) * t.x - std::int64_t(aim.y) * t.y) / kOne), std::int32_t((std::int64_t(aim.x) * t.y + std::int64_t(aim.y) * t.x) / kOne)};
-        }
+        // [U-726] the hitbox script posed as the engine poses it, and the look script on top of it (fx_script.hpp)
+        FxScript sc;
+        sc.kind = fk, sc.geo = d.geo, sc.flow = flow_of(d.sub), sc.x = std::int32_t(sx), sc.y = std::int32_t(sy), sc.dir = aim, sc.seed = 7;
+        sc.radius = d.kind == SkillKind::Blink ? 20 : moves ? std::max(12, d.width / 2) : d.radius;
+        sc.width = d.width, sc.length = d.range, sc.inner = d.inner, sc.poly = d.poly.data(), sc.npoly = d.npoly, sc.q = qk, sc.life = std::int32_t(q * 1000);
+        sc = posed(sc, pose);
+        sx = float(sc.x), sy = float(sc.y);
+        const std::int32_t radius = sc.radius, width = sc.width, length = sc.length;
+        const Dir sd = sc.dir;
+        const FxScript lsc = look_script(sc, d, lv), psc = picture_script(lsc, lv.mode);
         const Rgba col = lv.colour ? hex(lv.colour) : hex(element_colour(base_element(d.sub)));
         const std::uint8_t alpha = lv.fill ? lv.fill : fk == FxKind::Field ? 70 : 130;
         const float tick_q = float(win.now_s * 128);
-        const Shape s = fx_shape(fk, std::int32_t(sx), std::int32_t(sy), radius, width, length, sd, flow_of(d.sub), 7, std::uint32_t(tick_q), std::uint8_t(d.geo), d.inner);
+        const Shape s = script_shape(sc, std::uint32_t(tick_q));
         const bool poly = geo_is_poly(d.geo);
-        const Poly pl = poly ? fx_poly(fk, std::int32_t(sx), std::int32_t(sy), radius, width, length, sd, d.geo, d.poly.data(), d.npoly) : Poly{};
+        const Poly pl = script_poly(sc);
         // range
         if (range > 0) ground_ring(r, v, float(ux), float(uy), range, {255, 255, 255, 60}, 96);
         const bool armed = (fk != FxKind::Burst || q * life_s * 1000.f >= float(d.delay_ms)) && d.kind != SkillKind::Blink;  // (a blink hurts nobody)
-        // its picture: always the size of the hitbox
+        // its picture: on the look script, as in the game
         bool pictured = false;
         const auto shown = picked_.find("show_picture_" + std::string(1, slot_) + (look_stage_ ? std::to_string(look_stage_) : std::string()));
         const std::string pic_rel = shown != picked_.end() ? shown->second : std::string(lv.sheet);
         if (!pic_rel.empty() && !mover)
             if (SDL_Texture* pic = res_->texture("skills/" + pic_rel)) {
-                const float grow = lv.mode == 2 ? q : 1.f;
-                const float hf = (caster ? float(length) / 2 : float(radius)) * grow, hs = (width > 0 ? float(width) / 2 : float(radius)) * grow;
-                const float off = caster ? float(length) / 2 : 0.f;
-                const float ddx = float(sd.x) / kOne, ddy = float(sd.y) / kOne;
+                // [U-726] the picture lies on the look script (the hitbox; its own keys, vis.size_pct, a growing picture on top of it)
+                const float hf = caster ? float(psc.length) / 2 : float(psc.radius), hs = psc.width > 0 ? float(psc.width) / 2 : float(psc.radius);
+                const float off = caster ? float(psc.length) / 2 : 0.f;
+                const float ddx = float(psc.dir.x) / kOne, ddy = float(psc.dir.y) / kOne;
                 const int frame = lv.mode == 1 ? int(q * float(lv.frames)) : int(win.now_s * double(lv.fps));
-                if (poly) {
-                    ground_picture(r, v, pic, sx + ddx * off, sy + ddy * off, ddx, ddy, hf, hs, frame, lv.frames);
-                } else {  // [U-639] as in the game: over the exact hitbox, growing from its start point
-                    Shape ps = s;
-                    for (int ci = 0; grow < 1.f && ci < ps.n; ++ci) {
-                        Circle& c = ps.c[std::size_t(ci)];
-                        c.x = std::int32_t(sx + float(c.x - std::int32_t(sx)) * grow), c.y = std::int32_t(sy + float(c.y - std::int32_t(sy)) * grow);
-                        c.r = std::max(1, std::int32_t(float(c.r) * grow));
-                    }
-                    fill_shape_picture(r, v, ps, pic, ddx, ddy, frame, lv.frames);
-                }
+                if (poly) ground_picture(r, v, pic, float(psc.x) + ddx * off, float(psc.y) + ddy * off, ddx, ddy, hf, hs, frame, lv.frames);
+                else fill_shape_picture(r, v, script_shape(psc, std::uint32_t(tick_q)), pic, ddx, ddy, frame, lv.frames);  // [U-639] as in the game
                 pictured = true;
             }
         if (mover) {  // [U-601] a thin line on the way, an arrow at the end in its direction, the hitbox only outlined; the champion on top
@@ -3502,9 +3509,9 @@ void Maker::preview(float x, float y, float w, float h) {
             ground_fill(r, v, float(tx), float(ty), 30, hit ? Rgba{255, 70, 60, 200} : Rgba{120, 120, 135, 170}, 16);
             ground_ring(r, v, float(tx), float(ty), 30, {220, 220, 230, 200}, 16);
         }
-        if (const int look = lv.size_pct; look != 100) {  // [U-538] how big it looks, around the real hitbox
-            const Shape ls = fx_shape(fk, std::int32_t(sx), std::int32_t(sy), radius * look / 100, width * look / 100, length * look / 100, sd, flow_of(d.sub), 7, std::uint32_t(tick_q), std::uint8_t(d.geo), d.inner * look / 100);
-            if (!poly) outline_shape(r, v, ls, {255, 255, 255, 120}, 1.f);
+        if (d.look_nkeys || lv.size_pct != 100) {  // [U-538] [U-726] how it looks (its look script), around the real hitbox
+            if (!poly) outline_shape(r, v, script_shape(lsc, std::uint32_t(tick_q)), {255, 255, 255, 120}, 1.f);
+            else outline_poly(r, v, script_poly(lsc), {255, 255, 255, 120}, 1);
         }
         if (draw_mode_ == 2) {  // [U-536] draw the shape of the skill
             if (over && ui.clicked && ui.my > y + 64) stroking_ = true, stroke_.clear(), ui.clicked = false;

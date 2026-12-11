@@ -56,32 +56,31 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
     for (const DrawUnit& du : draw_) {
         const net::NetUnit& u = du.u;
         const SkillDef* d = u.alive ? cast_skill(u) : nullptr;
-        if (!d || d->cast_ms < 150) continue;
+        if (!d || u.cast_ms < 150) continue;  // [U-726] its real cast time (the server's: stats, items, ranks)
         const std::size_t stage = u.cast_stage & ~net::kCastMulti;  // [U-763] (the flag: a skill with more casts)
-        const SkillDef::CastStage* st = d->casts > 1 && stage < d->stages.size() && d->stages[stage].kind != SkillKind::None ? &d->stages[stage] : nullptr;
+        const SkillDef::CastStage* st = cast_stage_of(*d, stage);
         const SkillKind kind = st ? st->kind : d->kind;
         const Geo geo = st && st->geo != Geo::Auto ? st->geo : d->geo;
         if (kind != SkillKind::Cone || geo_is_poly(geo)) continue;
         const auto am = anim_mem_.find(u.id);
-        const float q = am == anim_mem_.end() ? 0.f : std::clamp(float((now_s - am->second.cast_from) * 1000.0 / d->cast_ms), 0.f, 1.f);
+        const float q = am == anim_mem_.end() ? 0.f : std::clamp(float((now_s - am->second.cast_from) * 1000.0 / u.cast_ms), 0.f, 1.f);
         const float fl = std::max(1.f, std::hypot(float(u.fx), float(u.fy)));
-        const Dir dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))};
-        const std::int32_t len = st && st->range ? st->range : d->range, wid = st && st->width ? st->width : d->width;
-        const std::int32_t rad = st && st->radius ? st->radius : d->radius, inner = st && st->inner >= 0 ? st->inner : d->inner;
-        const Shape s = fx_shape(FxKind::Cone, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, Flow::Plain, 0, 0, std::uint8_t(geo), inner);
+        // [U-726] the cone it becomes: its script from the size the server will give it (rank, items, aspects, stats, its cast, empowered)
+        FxScript sc;
+        sc.kind = FxKind::Cone, sc.geo = geo, sc.x = std::int32_t(du.x), sc.y = std::int32_t(du.y);
+        sc.dir = Dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))};
+        sc.length = u.cast_range, sc.width = u.cast_width, sc.radius = u.cast_radius, sc.inner = st && st->inner >= 0 ? st->inner : d->inner;
+        sc.sweet_pct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct, sc.zone = st && st->sweet_zone != SweetZone::Auto ? st->sweet_zone : d->sweet_zone;
+        sc.sweet_size = st && st->sweet_size > 0 ? st->sweet_size : d->sweet_size, sc.sweet_from = d->sweet_from;
+        const Shape s = script_shape(sc, 0);
         const SkillDef::Visual look = stage_look(*d, stage);  // [U-763] this cast's own look
         Windup w{s, {}, look.colour ? hex(look.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255}, q, {}, float(u.fx), float(u.fy),
                  std::max<int>(1, look.frames)};
         net::NetFx& f = w.f;  // (the effect it will be: its picture)
-        f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = std::int16_t(len), f.width = std::int16_t(wid), f.radius = std::int16_t(rad);
+        f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = u.cast_range, f.width = u.cast_width, f.radius = u.cast_radius;
         f.vstage = std::uint8_t(d->casts > 1 && stage < d->stage_vis.size() ? stage + 1 : 0);
         f.vslot = std::uint8_t(u.casting - 1 == int(Slot::P) ? 0 : std::clamp(u.casting - 2, 1, 5));
-        const std::int16_t spct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct;
-        if (spct > 0) {
-            const SweetZone z = st && st->sweet_zone != SweetZone::Auto ? st->sweet_zone : d->sweet_zone;
-            const int size = st && st->sweet_size > 0 ? st->sweet_size : d->sweet_size;
-            w.sweet = sweet_shape(FxKind::Cone, geo, z, size, std::int32_t(du.x), std::int32_t(du.y), rad, wid, len, dir, d->sweet_from);
-        }
+        w.sweet = script_sweet(sc, 0);
         out(w);
     }
 }
