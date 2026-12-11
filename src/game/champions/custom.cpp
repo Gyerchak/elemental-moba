@@ -1742,7 +1742,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 if (!(ws >> at >> size)) return std::format("line {}: write at% size% [length%] [turn] [forward]", n);
                 len = size;
                 ws >> len >> rot >> fwd;
-                const std::size_t ki = std::size_t(f.back() - '1');
+                const std::size_t ki = std::size_t(std::clamp(f.back() - '1', 0, 5));  // (1 … 6, checked above)
                 (look ? sk.look_keys : sk.keys)[ki] = {std::uint8_t(std::clamp(at, 0, 100)), std::int16_t(std::clamp(size, 0, 1000)), std::int16_t(std::clamp(len, 0, 1000)),
                                                        std::int16_t(std::clamp(rot, -3600, 3600)), std::int16_t(std::clamp(fwd, -3000, 3000))};
                 std::uint8_t& nk = look ? sk.look_nkeys : sk.nkeys;
