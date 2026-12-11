@@ -208,7 +208,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
         }
         if (v.hitbox_line) {
             FxDecal d = fx_decal(s);
-            d.edge = fx_fade(col, 60.f / 255.f), d.edge_px = 1;
+            d.edge = fx_mix(col, kWhite, 0.7f), d.edge_px = 1.5f;  // [U-720] (was a 60 / 255 line: lost over the look; the real edge must be seen)
             decal(d);
         }
         return;

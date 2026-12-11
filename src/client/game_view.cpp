@@ -132,6 +132,7 @@ void GameView::reset() {
         }
     if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
+    if (std::getenv("EM_HITBOX_LINE")) set_.show_hitboxes_real = true;  // [U-720] (a test: the real hitbox's edge over the best look, to see how the picture fills it)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     corpses_.clear(), mob_seen_.clear(), corpse_snap_ = -1;  // [U-713]
