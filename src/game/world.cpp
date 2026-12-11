@@ -1142,7 +1142,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
     // [U-765] finish the swing (kMoveAfterSwing): a move during the windup waits for the hit (movement.cpp sends it then)
     const std::int16_t move_bits = c.kind == CmdKind::Move && c.item > 0 ? c.item : 0;
-    if ((move_bits & kMoveAfterSwing) && u.windup_end_ms > now_ms && u.order.kind == OrderKind::Attack && !u.casting) {
+    // (until the tick after the hit is due, as movement.cpp waits: the move never goes before the hit, and a swing held up lets it go)
+    if ((move_bits & kMoveAfterSwing) && u.windup_end_ms != 0 && now_ms <= u.windup_end_ms + std::int64_t(1'000 / cfg.tick_hz) &&
+        u.order.kind == OrderKind::Attack && !u.casting) {
         u.queued = c, u.has_queued = true;
         return;
     }

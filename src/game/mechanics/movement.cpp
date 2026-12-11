@@ -685,8 +685,10 @@ void World::step_units() {
             else if (now_ms >= u.cast_end_ms) finish_cast(u);
             if (d && d->move == CastMove::Rooted && u.casting) continue;  // [U-53]
         }
-        // [U-580] the cast is over (or broken): the queued skill now; [U-765] a move queued during the windup waits for the hit
-        if (u.has_queued && !u.casting && !(u.queued.kind == CmdKind::Move && u.windup_end_ms > now_ms && u.order.kind == OrderKind::Attack)) {
+        // [U-580] the cast is over (or broken): the queued skill now; [U-765] a move queued during the windup waits for the hit (also the
+        // tick it is due: update_attack below lands it; a swing held up past that, e.g. muted, lets the move go)
+        const bool swing_due = u.windup_end_ms != 0 && now_ms <= u.windup_end_ms + tick_ms && u.order.kind == OrderKind::Attack;
+        if (u.has_queued && !u.casting && !(u.queued.kind == CmdKind::Move && swing_due)) {
             u.has_queued = false;
             const Cmd q = u.queued;
             command(u.id, q);
