@@ -460,3 +460,10 @@ page "Change with time": "Hitbox script" / "Look script" and the quick buttons; 
 is, the practice size +40 %, rank 5 at level 18, Avatar State + scepter + shard, a version line of +30 % range / radius / width,
 +20 % speed and cast time, +30 % duration): every tick of every effect, the sim's hitbox against the client's evaluation of the
 snapshot, and the wind-up against the cone it becomes.
+Result (166 champions × 5 ways: 4 965 casts, 3 926 with effects, 786 skills, 4 277 effects, 650 755 tick samples; effects that differed
+at least once, before → after): the drawn hitbox's wobble clock 3 203 → 0, the level-4 look's placement 800 → 0, glow / flash /
+sparks / mark 945 → 0, the Tip sweet spot 240 of 265 → 0, a blast's look timing 545 of 656 → 0, the wind-up's size 298 of 570 → 0
+(10 charge-ups one tick of charge short, ≤ 1 %: the last snapshot before the key is let go), the wind-up's time 10 of 570 → 0; the
+look script = the hitbox, the key phase (± 4/1000), the life and the flight on the client: 0 differences. Not covered by it: the aim
+preview's own minimum radii, the twist and the transformation ring (decorations), projectiles / waves / tornadoes still drawn round
+their point (size from radius / half width), the ground decals of a level-4 look on a polygon (its sprites are kept on it).
