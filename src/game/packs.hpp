@@ -42,6 +42,8 @@ struct PackManifest {
 [[nodiscard]] const PackManifest* pack_manifest(const std::string& dir);  // cached per folder (read and checked once); nullptr = none / old
 [[nodiscard]] std::vector<std::string> pack_folders();                      // resourcepacks/* (sorted)
 [[nodiscard]] std::vector<std::string> split_pack_list(std::string_view packs);  // "a, b" → {a, b} (no "default", no twice)
+// [U-768] the packs whose pack.txt says "lobby = on", as a list ("a, b"): a new lobby starts with them (a server with no packs set)
+[[nodiscard]] std::string default_lobby_packs();
 // the version lines of these packs' data files (JSON turned into lines), the first pack's last; "" = none. error: a bad JSON file
 [[nodiscard]] std::string pack_data_text(const std::vector<std::string>& packs, std::string* error = nullptr);
 // the lobby's packs' data (the server: its own files; a client: the server's text). The version is applied again with it; a line

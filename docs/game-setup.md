@@ -133,7 +133,8 @@ hud.stats attack,defence        # any game key
 
 ```
 rules = rule.crit_damage 200; allow.denies 0; champions all, -Avatar Kyren
-packs = autumn_realm            # the lobby's resource packs (players who have them use them after their own)
+packs = autumn_realm            # the lobby's resource packs (players who have them use them after their own); none set = the packs
+                                # whose pack.txt says "lobby = on" (Avatar Legends); "none" = no packs [U-768]
 lobby_versions = 1              # the lobby owner may switch the game version (players without it download it)
 parts = turret league_s9; spawns league_2015   # [U-742] the lobby's setup parts (the owner changes them)
 ```

@@ -41,6 +41,7 @@ writes it):
 name = Sample: variants and data
 description = Numbered variants and data lines
 kind = sample                     # what it is: full, textures, models, sounds, music, skins, map, sample …
+lobby = on                        # [U-768] every new lobby starts with this pack on (the owner can still take it off)
 author = elemental-moba
 loadout = Sample: autumn swamp | official-0.1 | foggy_swamp | sample_variants, autumn_realm | twin_altars | 1 | 0 | the Twin Altars with this pack
 ```

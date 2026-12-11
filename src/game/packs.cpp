@@ -36,6 +36,7 @@ std::string read_file(const fs::path& p) {
 struct PackTxt {
     std::string name, desc, kind;
     std::vector<std::string> loadouts;
+    bool lobby = false;  // [U-768] "lobby = on": one of every new lobby's packs
 };
 PackTxt read_pack_txt(const fs::path& dir) {
     PackTxt t;
@@ -55,6 +56,7 @@ PackTxt read_pack_txt(const fs::path& dir) {
         else if (k == "description" || k == "desc") t.desc = v;
         else if (k == "kind") t.kind = v;
         else if (k == "loadout") t.loadouts.push_back(v);
+        else if (k == "lobby") t.lobby = v == "on" || v == "1" || v == "yes";  // [U-768]
     }
     if (t.name.empty() && !plain.empty()) t.name = plain[0];  // (the old format: the name, then the description)
     if (t.desc.empty() && plain.size() > 1) t.desc = plain[1];
@@ -154,6 +156,13 @@ std::vector<std::string> pack_folders() {
     for (const auto& e : fs::directory_iterator("resourcepacks", ec))
         if (e.is_directory()) out.push_back(e.path().filename().string());
     std::ranges::sort(out);
+    return out;
+}
+
+std::string default_lobby_packs() {  // [U-768]
+    std::string out;
+    for (const std::string& p : pack_folders())
+        if (read_pack_txt(fs::path("resourcepacks") / p).lobby) out += (out.empty() ? "" : ", ") + p;
     return out;
 }
 
