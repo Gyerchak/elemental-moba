@@ -136,7 +136,7 @@ FinalRow read_old_row(Reader& r, bool proto37) {
     std::array<std::uint8_t, kOldRowSize> raw{};
     r.bytes(raw.data(), raw.size());
     FinalRow row{};
-    std::memcpy(&row, raw.data(), offsetof(FinalRow, q));
+    std::memcpy(static_cast<void*>(&row), raw.data(), offsetof(FinalRow, q));  // (the plain fields before the picks; FinalRow has default member initialisers, so GCC wants the void* cast)
     constexpr std::size_t kPicks = offsetof(FinalRow, q);
     row.q = std::int8_t(raw[kPicks]), row.f = std::int8_t(raw[kPicks + 1]), row.g = std::int8_t(raw[kPicks + 2]);
     std::memcpy(&row.loadout, raw.data() + kPicks + 4, sizeof(Loadout));
