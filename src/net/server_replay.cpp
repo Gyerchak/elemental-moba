@@ -154,11 +154,11 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
         return false;
     };
     if (data.empty() || r.get<std::uint32_t>() != kHistoryMagic) return fail("this is not a match history file");
-    // [roster16] protocol 37 rows are read too; [leftovers] so are rows of the layout before the picks were int16 (read_old_row)
+    // [roster16] protocol 37 (and 38) rows are read too; [leftovers] so are rows of the layout before the picks were int16 (read_old_row)
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if ((proto != kProtocol && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if ((proto != kProtocol && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
