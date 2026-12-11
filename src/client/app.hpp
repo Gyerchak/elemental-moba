@@ -242,6 +242,7 @@ private:
     bool force_tex_ = false, dup_names_ = false, registration_ = false, soft_cap_ = false, bans_ = false;
     bool own_emotes_ = true;  // [U-414] host option: pass players' own emotes on
     bool dev_share_ = false;  // [U-735] host option: players share their makers' files through this server (lobby only)
+    bool last_hit_ = false;   // [U-765] host option: the last-hit marker may be shown
     bool queue_mode_ = false; // [U-423] dedicated server option
     bool ranked_ = true, matchmaking_ = true, pick_timer_ = true;  // [U-276]
     bool match_accept_ = true, pick_ends_ = true;  // [U-623] dedicated server options

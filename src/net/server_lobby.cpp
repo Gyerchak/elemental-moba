@@ -413,6 +413,7 @@ void Server::join(int pid, Hello h) {
         // [U-735] (at the end: older clients stop before it) shared development data here, its limits per file and per upload
         w.put<std::uint8_t>(cfg_.dev_share ? 1 : 0);
         w.put<std::uint32_t>(std::uint32_t(cfg_.dev_share_file_kb) << 10), w.put<std::uint32_t>(std::uint32_t(cfg_.dev_share_upload_mb) << 20);
+        w.put<std::uint8_t>(last_hit_on() ? 1 : 0);  // [U-765] (at the end) the last-hit marker may be shown here
         send(to.peer, w, true);
         send_custom_maps(to);      // [U-518]
         send_custom_champions(to);  // [U-277] before any lobby state that names champions

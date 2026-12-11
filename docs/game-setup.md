@@ -153,6 +153,11 @@ The biggest file (KB, at most 16000), one upload or download (MB), the whole col
 Files named in the player's own `dev_share_private.txt` (the game folder, one file name per line, `#` = a comment) are never
 sent, moved or replaced by any of the three buttons, and a dedicated server on that PC never offers them to its players.
 
+[U-765] The last-hit marker (a mark on a minion or monster the player's next autoattack kills, from the real damage after its
+defences) is off by default: `last_hit_marker=1` in `server.cfg` (or the host's toggle) lets players switch it on in their own
+Options (Gameplay; also off by default). While the server has it off nobody sees it. A practice game of your own on this PC
+always allows it (your own setting decides).
+
 ### Game loadouts (settings.cfg, the player's own)
 
 ```

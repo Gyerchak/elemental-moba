@@ -1665,6 +1665,9 @@ public:
     void update_attack_wall(Unit& u);  // [U-393]
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
+    // [U-765] one autoattack of `a` on `t` after its defences, hundredths of HP, as fire_auto + land_auto + deal_damage would deal it now
+    // without crits, dice (a chance block) or on-hit extras (the last-hit marker, the bots' last hits)
+    [[nodiscard]] std::int64_t auto_damage_preview(const Unit& a, const Unit& t) const;
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
     // [U-217][U-614] jumps from `from` to up to `count` more enemies within `range` of the last one, each pct % of the one before
     void chain_hits(Unit& u, Unit& from, std::int32_t dmg, int count, std::int32_t range, int pct, SubElement sub, bool physical);

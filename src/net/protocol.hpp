@@ -640,6 +640,11 @@ struct NetMe {
     std::int32_t sell_gold[kItemSlots];
     std::int32_t undo_gold;
     std::uint8_t shop_at, undo_n, shop_pad[2];
+    // ---- [U-765] my autoattack's timer (the attack-timer bar under my health bar): the windup left / its whole time, then the recovery
+    // left / its whole time (ms; 0 = none); the units my next autoattack kills (the last-hit marker; only while the server allows it)
+    std::int32_t windup_left_ms, windup_total_ms, recover_left_ms, recover_total_ms;
+    std::uint8_t last_hit_n, aa_pad[3];
+    std::uint32_t last_hit[12];
 };
 
 // [U-407] a travel companion on its way (or carrying its rider home)

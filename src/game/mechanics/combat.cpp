@@ -757,6 +757,67 @@ void World::fire_auto(Unit& u, Unit& target) {
     }
 }
 
+// [U-765] the same steps as fire_auto, land_auto (a divided autoattack's second element), deal_damage and apply_hit for one plain hit
+// (all hits of a split one), read-only: the Smite-like progression is only looked at, a chance damage block never counted
+std::int64_t World::auto_damage_preview(const Unit& a, const Unit& t) const {
+    const ChampionDef* c = a.kind == UnitKind::Champion ? &champions()[std::size_t(a.champ)] : nullptr;
+    const bool elemental = c && c->element != Element::None;
+    std::int64_t dmg = (elemental ? elemental_auto_damage(a.stats) : a.stats.attack.total()) / 100;
+    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;
+    if (a.kind == UnitKind::Turret && t.kind == UnitKind::Minion)  // (the turret part's share of a minion's health: what it takes, defences or not)
+        if (const std::int32_t pct = turrets::minion_hit_pct(std::size_t(t.mtype)); pct > 0) return std::int64_t(t.stats.health.total()) * pct / 100;
+    if (c && a.chirush_until > now_ms && keystone_on(a, KeystoneId::ChiRush)) dmg = dmg * 130 / 100;
+    const AutoAttackDef& ad = auto_def(a);
+    if (ad.prog[0] > 0 && allows(Mech::AttackProgression)) {  // (smite_progression, without stepping it)
+        const bool again = now_ms - a.prog_ms > ad.prog_reset_ms || a.prog_step >= ad.prog.size() || ad.prog[a.prog_step] <= 0;
+        dmg = dmg * ad.prog[again ? 0 : a.prog_step] / 100;
+    }
+    SubElement sub = SubElement::Physical;
+    if (elemental) {
+        sub = ad.sub != 255 ? SubElement(ad.sub) : c->sub;
+        dmg = dmg * sky_boost(base_element(sub), sky_for(a)).power_pm() / 1000;
+        if (const HeatLevel* hl = heat_of(c->auto_heat)) dmg = dmg * hl->dmg_pct / 100;
+    } else if (ad.sub != 255 || a.magic_until > now_ms) {
+        sub = SubElement(ad.sub != 255 ? ad.sub : a.magic_sub);
+        dmg = dmg * sky_boost(base_element(sub), sky_for(a)).power_pm() / 1000;
+    } else if (a.summon_def && a.summon_def->summon_elem && a.summon_def->sub != SubElement::Physical) {
+        sub = a.summon_def->sub;
+        dmg = dmg * sky_boost(base_element(sub), sky_for(a)).power_pm() / 1000;
+    }
+    if (c && a.overheat_until > now_ms) dmg = dmg * (100 + c->own.full_pct) / 100;
+    if (const SkillDef* emp = a.emp_hits && now_ms < a.emp_until ? a.emp_def : nullptr) {
+        dmg = dmg * (100 + emp->empower_pct) / 100;
+        if (emp->monster_pct && (t.kind == UnitKind::Monster || t.kind == UnitKind::Boss)) dmg = dmg * emp->monster_pct / 100;
+        dmg += emp->empower_dmg;
+    }
+    const std::int64_t each = dmg * ad.hit_pct / 100;
+    // one hit's part of one element after the defences (deal_damage with dmg_type_ 0, then apply_hit's sleep and wet-against-fire)
+    const auto landed = [&](std::int64_t points, SubElement s) -> std::int64_t {
+        if (points <= 0) return 0;
+        const bool physical = s == SubElement::Physical;
+        points = mode_damage(&a, t, std::int32_t(points));
+        if (const std::int32_t dd = lol_damage_dealt(a)) points = points * std::max(0, 10'000 + dd) / 10'000;
+        points = lol_monster_damage(&a, t, std::int32_t(points));
+        std::int64_t d = points;
+        if (physical) {
+            std::int64_t def = t.stats.defence.total();
+            if (def > 0 && t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+            const std::int64_t pierced = smite_pierce(a.stats, def);
+            const std::int64_t old_dota = allowed().section[std::size_t(Section::Dota)] ? dota_armour_mitigate(d, pierced, dota_rule(RuleKey::DotaArmourFormula)) : -1;
+            d = old_dota >= 0 ? old_dota : mitigate(d, pierced);
+            if (t.stats.damage_block > 0 && !t.st.has(StatusKind::Break) && t.stats.block_chance <= 0) d = std::max<std::int64_t>(0, d - t.stats.damage_block / 100);
+        } else {
+            d = after_element_resist(std::int32_t(dota_magic_resist(elemental_damage(std::int32_t(d), a.stats, t.stats), t)), base_element(s), t.stats);
+        }
+        std::int64_t hund = post_mitigation(&a, t, reduce_damage(&a, t, d, physical, true) * 100, false);
+        if (t.st.has(StatusKind::Sleep)) hund = hund * (100 + t.st.value(StatusKind::Sleep)) / 100;
+        if (fire_family(s) && s != SubElement::Lightning && t.st.has(StatusKind::Wet)) hund = hund * (100 - elements::kWetVsFirePct) / 100;
+        return hund;
+    };
+    const std::int64_t part = ad.sub2 != 255 && ad.sub2_pct > 0 ? each * std::clamp<int>(ad.sub2_pct, 0, 100) / 100 : 0;
+    return (landed(part, SubElement(ad.sub2)) + landed(each - part, sub)) * std::max<int>(1, ad.hits);
+}
+
 // [U-217] the special shapes of an autoattack, after the main hit: splash around the target, a line behind it,
 // or chain jumps. Champions use their AutoAttackDef; plain single hits do nothing here.
 void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
