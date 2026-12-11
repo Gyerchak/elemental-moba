@@ -669,7 +669,7 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         }
         if (net.spectator) {  // [X-20] watching: whose vision, speed, pause; [U-584] camera, ±10 s, follow, panels (a watching key does nothing else)
             const bool replay = replay_total_ms > 0;
-            if (key(Action::WatchVision)) return void((net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true));
+            if (key(Action::WatchVision)) return net.cycle_vision();
             if (key(Action::WatchReset)) return director_reset();
             if (key(Action::WatchFollow)) return watch_follow_next();
             if (key(Action::WatchPanels)) return watch_panels(!dir_.hud);
@@ -995,6 +995,7 @@ Shape GameView::fx_shape_now(FxKind kind, std::int32_t ux, std::int32_t uy, std:
 // paint of the map. A model asked for later comes the same way (never a long frame: its far model or the placeholder meanwhile).
 float GameView::preload(NetClient& net, double now_s) {
     constexpr double kModelMs = 6.0, kSoundMs = 2.0;  // a frame's share, so the loading screen stays smooth
+    const bool grid_ok = net.grid_ready();  // [leftovers] the map's grid is built on a worker (net_client.cpp): the first paint below waits for it
     if (!preload_started_ && !net.roster.empty()) {
         preload_started_ = true;
         load_from_ = now_s;
@@ -1023,7 +1024,7 @@ float GameView::preload(NetClient& net, double now_s) {
     const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : kModelMs) : 0;
     if (!preload_started_ || first_paint_) return first_paint_ ? 1.f : 0.f;
     const int sounds_left = res_.preload_sounds_step(kSoundMs);
-    if (left == 0 && sounds_left == 0 && net.have_snapshot) {  // [U-505] the first full paint of the map also happens behind it
+    if (left == 0 && sounds_left == 0 && net.have_snapshot && grid_ok) {  // [U-505] the first full paint of the map also happens behind it
         first_paint_ = true;
         SDL_Log("match loaded in %.2f s: %.0f MiB of 3D models on the GPU, %d sounds", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0, sounds_total_);  // [U-639][U-669]
         rebuild_textures(net, net.cur.now_ms, true);
@@ -1756,7 +1757,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     // top-right: time, sky, score [U-30..U-35][U-107][U-122..U-126][U-206]
     const float bx0 = W - 480;
     fill_rect(r_, bx0, 0, 480, 64, {0, 0, 0, 160});
-    text(r_, bx0 + 8, 6, std::format("{}   {} {} : {} {}", mmss(now_ms), tr("Fire"), cur.kills[0], cur.kills[1], tr("Earth")), {255, 255, 255}, 2);
+    // (the kills of Fire : Earth; with more teams there is no one pair — the time only, the teams' score is in the mode's own panel)
+    const bool two_teams = !cur.has_mode || cur.mode.teams <= 2;
+    text(r_, bx0 + 8, 6, two_teams ? std::format("{}   {} {} : {} {}", mmss(now_ms), tr("Fire"), cur.kills[0], cur.kills[1], tr("Earth")) : mmss(now_ms), {255, 255, 255}, 2);
     {  // [U-493][U-488] right end of the chip row (free space): my CS, then ping + FPS
         std::string right;
         for (const auto& s : cur.scores)
@@ -2177,7 +2180,8 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
         text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
     }
     // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
-    const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? 2 : 0)) * 20);
+    const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);  // ([U-695] a mode may have up to 8)
+    const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? std::size_t(teams) : 0)) * 20);
     fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
     fill_rect(r_, sx + 724, sy, 236, bh, {0, 0, 0, 220});  // [U-553]
     text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
@@ -2185,8 +2189,9 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
     if (allows(Mech::VisionScore)) text(r_, sx + 420, sy + 8, tr("vision"), {190, 220, 255});  // [sec-vision] [U-688]
     float ry = sy + 28;
-    for (int team = 0; team < 2; ++team) {
-        int n = 0;
+    for (int ti = 0; ti < teams; ++ti) {
+        const int team = int(team_of_index(ti));  // (the Team value, as the roster holds it: Fire 0, Earth 1, Team 3 = 3 …)
+        int n = 0, kills = 0;
         double levels = 0;
         std::int64_t gold = 0;
         for (const auto& s : cur.scores) {
@@ -2204,7 +2209,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             text(r_, sx + 490, ry, bs, bc);
             if (allows(Mech::VisionScore)) text(r_, sx + 420, ry, std::format("{:.1f}", s.vscore / 10.0), {190, 220, 255});  // [sec-vision] [U-688] the vision score
             if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
-            ++n, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
+            ++n, kills += s.kills, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
             if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
                 const std::string& nm = r->second.name;
                 const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
@@ -2232,7 +2237,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             ry += 20;
         }
         if (net.spectator && n > 0) {
-            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", tr(team == 0 ? "Fire Nation" : "Earth Nation"), levels / n, gold, cur.kills[team]);
+            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", team_display_name(team), levels / n, gold, team < 2 ? cur.kills[team] : kills);  // (the wire has the team kills of the first two only)
             fill_rect(r_, sx + 6, ry - 3, 708, 18, mixc(team_colour(team), {0, 0, 0, 255}, 75));
             text(r_, sx + 10, ry, sum, {255, 255, 255});
             ry += 20;

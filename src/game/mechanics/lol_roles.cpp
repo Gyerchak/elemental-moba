@@ -55,7 +55,7 @@ void World::lol_set_position(Unit& u, std::uint8_t pos) {
         const int smite = summoner_special(std::uint8_t(Summoner::Smite)), flash = summoner_special(std::uint8_t(Summoner::Flash));
         const bool jungle = is(u, Position::Jungle);
         const auto put = [&](Slot s, int special) {
-            (s == Slot::F ? u.f_pick : u.g_pick) = std::int8_t(special);
+            (s == Slot::F ? u.f_pick : u.g_pick) = PickId(special);
             u.skill[std::size_t(s)] = special >= 0 ? &specials()[std::size_t(special)] : nullptr;
             u.ab[std::size_t(s)] = {};
             u.ab[std::size_t(s)].rank = 1;
@@ -170,7 +170,7 @@ void World::trial_done(Unit& u) {
             u.recall_ready_ms = now_ms;
             break;
         case Position::Bot:  // gold now, more per minion and takedown (lol_minion_killed, lol_role_takedown); the role quest slot opens
-            u.gold += lol::kFarGold, u.stat_gold += lol::kFarGold;
+            earn_gold(u, lol::kFarGold);
             break;
         default: break;  // (the Spirit Hunter: lol_jungle.cpp; the Lotus Keeper: bounty_gold)
     }
@@ -240,7 +240,7 @@ void World::lol_role_takedown(Unit& x, const Unit& dead) {
     if (!trials_on()) return;
     if (laner(x)) trial_points(x, lol::kTrials[x.position].champ);
     if (!x.trial_done) return;
-    if (is(x, Position::Bot)) x.gold += lol::kFarTakedownGold, x.stat_gold += lol::kFarTakedownGold;
+    if (is(x, Position::Bot)) earn_gold(x, lol::kFarTakedownGold);
     if (is(x, Position::Mid)) x.recall_ready_ms -= lol::kHeartRecallCutMs;
 }
 
@@ -358,7 +358,7 @@ bool World::lol_bounty_hit(Unit& u, Unit& target, bool is_auto) {
 
 // the quest's gold (Shared Bounty and the item's gold per 10 s): enough of it turns the item into the next one (the Lotus Keeper's trial)
 void World::bounty_gold(Unit& u, std::int32_t gold) {
-    u.gold += gold, u.stat_gold += gold;
+    earn_gold(u, gold);
     u.trials_gold += gold;
     const int bs = bounty_slot(u);
     if (bs < 0 || !allows(Mech::SupportQuest)) return;

@@ -126,7 +126,7 @@ void World::step_turret(Unit& u) {
                     if (Unit* o = find(id); o && o->alive) deal_damage(&u, *o, hit, SubElement::Physical, true, false);
             }
         // [sec-dota] [U-692] while the glyph is up, a turret hits several targets with each shot (rule dota.glyph_shots) [M]
-        if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) {
+        if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[team_slot(u.team)] > now_ms) {
             int more = dota_rule(RuleKey::DotaGlyphShots) - 1;
             for (Unit& o : units)
                 if (more > 0 && o.alive && o.id != u.order.target && o.team != u.team && o.team != Team::Neutral && targetable(o) && !o.is_structure() &&
@@ -161,7 +161,7 @@ void World::turret_plates(Unit& t) {
             if (c.alive && c.kind == UnitKind::Champion && !c.master && c.team != t.team && c.team != Team::Neutral && dist2(c.ux(), c.uy(), t.ux(), t.uy()) <= r * r)
                 near.push_back(&c);
         const std::int32_t gold = rule_value(RuleKey::TurretPlateGold) / 100;
-        for (Unit* c : near) c->gold += gold / std::int32_t(near.size());
+        for (Unit* c : near) earn_gold(*c, gold / std::int32_t(near.size()));
         if (!near.empty()) add_feed(std::format("A turret plate broke: {} gold", gold));
     }
 }

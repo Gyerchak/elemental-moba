@@ -415,7 +415,7 @@ bool World::use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, s
 // ---------------------------------------------------------------- Spirit Sight (scan)
 void World::dota_scan(Unit& u, std::int32_t x, std::int32_t y) {
     if (!allows(Mech::Scan)) return refuse(u, "Spirit Sight is off in this match");
-    const std::size_t t = std::size_t(u.team) & 1;
+    const std::size_t t = team_slot(u.team);
     if (!use_charge(scan_n[t], scan_ready[t], R(K::DotaScanCharges), std::int64_t(R(K::DotaScanCdS)) * 1'000))  // (2 charges since 7.34)
         return refuse(u, std::format("Spirit Sight ready in {} s", (scan_ready[t] - now_ms + 999) / 1000));
     scan_x[t] = std::clamp(x, 0, kMapUnits - 1), scan_y[t] = std::clamp(y, 0, kMapUnits - 1);
@@ -423,7 +423,7 @@ void World::dota_scan(Unit& u, std::int32_t x, std::int32_t y) {
 }
 
 bool World::scan_found(Team team) const {
-    const std::size_t t = std::size_t(team) & 1;
+    const std::size_t t = team_slot(team);
     if (team == Team::Neutral || scan_until[t] <= now_ms) return false;
     const std::int64_t r = sq(R(K::DotaScanRadius));
     for (const Unit& o : units) {
@@ -622,7 +622,7 @@ bool World::in_side_shop(const Unit& u) const {
 // turret; with no enemy champion near: runes, neutral items for its team and the Colossus' drops, an Eye to open, an enemy Watchtower
 // Camp, a lotus when hurt, and a camp to stack at :53 of its minute. true = it acted (step_bot stops there)
 bool World::dota_bot(Unit& u) {
-    const std::size_t t = std::size_t(u.team) & 1;
+    const std::size_t t = team_slot(u.team);
     const auto enemy_near = [&](std::int32_t x, std::int32_t y, std::int64_t r) {
         return std::ranges::any_of(units, [&](const Unit& e) {
             return e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && dist2(e.ux(), e.uy(), x, y) <= sq(r);

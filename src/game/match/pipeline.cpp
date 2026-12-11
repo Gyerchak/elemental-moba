@@ -2,6 +2,7 @@
 #include "game/match/pipeline.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <format>
 #include <map>
@@ -74,6 +75,19 @@ bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
     for (const std::string& w : words) norm += (norm.empty() ? "" : ", ") + w;
     g.v[std::size_t(i)] = norm, g.set[std::size_t(i)] = true;
     return true;
+}
+
+bool set_pick_loadout(GameKeys& g, std::string_view bits) {  // [leftovers] (the alias of loadout.parts)
+    int x = 0;
+    const std::string v = trim(bits);
+    const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), x);
+    if (ec != std::errc() || end != v.data() + v.size()) return false;
+    static constexpr std::pair<int, const char*> kBits[] = {{1, "keystone"}, {2, "tree"}, {4, "shards"}, {8, "runes, quints"}, {16, "masteries"}};
+    x = std::clamp(x, 0, 31);
+    std::string list = "aspects";  // (the old key never touched the aspects)
+    for (const auto& [bit, parts] : kBits)
+        if (x & bit) list += std::string(", ") + parts;
+    return set_game_key(g, "loadout.parts", x == 31 ? "all" : list);
 }
 
 std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g) {

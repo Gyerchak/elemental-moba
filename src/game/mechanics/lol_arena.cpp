@@ -80,7 +80,7 @@ void World::round_start_shop() {
                     for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})
                         if (s == Slot::Y || u.ab[std::size_t(s)].rank <= u.ab[std::size_t(Slot::Q)].rank) level_up(u, s);
         }
-        u.gold += m.at(ML::RoundGold, r, 0) * (r <= int(m.list(ML::RoundGold).size()) ? 1 : 1);
+        earn_gold(u, m.at(ML::RoundGold, r, 0) * (r <= int(m.list(ML::RoundGold).size()) ? 1 : 1));
         if (aug >= 0 && mode_on(MB::Augments)) offer_charms(u, m.at(ML::AugRarity, aug + 1, 0));
         else if (anvil >= 0 && mode_on(MB::Augments)) offer_forge(u, m.at(ML::AnvilKind, anvil + 1, 0));
     }
@@ -410,7 +410,7 @@ void World::pick_offer(Unit& u, int i) {
         case 1:
             if (what >= 0 && std::size_t(what) < augments().size() && int(u.charms.size()) < m[MK::AugMax]) {
                 u.charms.push_back(std::uint8_t(what));
-                if (augments()[std::size_t(what)].fx == AugEffect::Gold) u.gold += augments()[std::size_t(what)].value;
+                if (augments()[std::size_t(what)].fx == AugEffect::Gold) earn_gold(u, augments()[std::size_t(what)].value);
                 add_feed(std::format("{} took the charm {}", u.name, augments()[std::size_t(what)].name));
             }
             break;
@@ -419,7 +419,7 @@ void World::pick_offer(Unit& u, int i) {
             if (what >= 0 && std::size_t(what) < kItems.size()) {
                 const int slot = bag_slot(u.items, kItems[std::size_t(what)]);
                 if (slot >= 0) put_in_bag(u, slot, what, std::uint8_t(kItems[std::size_t(what)].charges));
-                else u.gold += kItems[std::size_t(what)].cost;  // (a full bag: its worth in gold)
+                else earn_gold(u, kItems[std::size_t(what)].cost);  // (a full bag: its worth in gold)
             }
             break;
         case 4: {
@@ -427,7 +427,7 @@ void World::pick_offer(Unit& u, int i) {
             const SkillDef* ult = ultimate_of(champions()[std::size_t(what)]);
             if (!ult) break;
             const bool swap = u.book_champ >= 0;
-            if (swap && what != u.book_champ && u.book_swaps < m[MK::BookSwapBonus]) u.gold += m[MK::BookSwapGold];
+            if (swap && what != u.book_champ && u.book_swaps < m[MK::BookSwapBonus]) earn_gold(u, m[MK::BookSwapGold]);
             if (swap) ++u.book_swaps;
             if (what != u.book_champ) u.ab[std::size_t(Slot::G)].cd_end_ms = std::max(u.ab[std::size_t(Slot::G)].cd_end_ms, now_ms);
             u.book_champ = what;

@@ -29,12 +29,65 @@ namespace em {
 
 using namespace net;
 
+// [leftovers] the map's start grid: its cells, then the rules' places ([U-638] …). EM_TIME_GRID=1 logs what it costs (the hitch at the match start)
+void NetClient::build_grid(const char* where) {
+    static const bool timed = std::getenv("EM_TIME_GRID") != nullptr;
+    grid_job_ = {}, cells_wait_.clear();  // (a match grid still being built is dropped: this one replaces it)
+    const auto t0 = std::chrono::steady_clock::now();
+    grid = map_grid(cur_map());
+    const auto t1 = std::chrono::steady_clock::now();
+    prepare_match_grid(grid);
+    if (timed) {
+        const auto t2 = std::chrono::steady_clock::now();
+        std::fprintf(stderr, "grid %-10s map_grid %6.1f ms  prepare_match_grid %6.1f ms  total %6.1f ms\n", where, std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                     std::chrono::duration<double, std::milli>(t2 - t1).count(), std::chrono::duration<double, std::milli>(t2 - t0).count());
+    }
+}
+
+// [leftovers] the MatchStart: the grid of this match is made on a worker thread. Safe there: map_grid() only reads the MapDef (its `make`
+// is a plain function of the map, own maps copy their cells) — the rules-dependent part (prepare_match_grid: allows(), the places) runs
+// in grid_ready() on this thread, as before.
+void NetClient::start_match_grid() {
+    static const bool timed = std::getenv("EM_TIME_GRID") != nullptr;
+    grid_job_ = {}, cells_wait_.clear();
+    const MapDef& m = cur_map();  // (the maps never move: cur_map() references stay good)
+    grid_started_ = std::chrono::steady_clock::now();
+    grid_job_ = std::async(std::launch::async, [&m] { return map_grid(m); });
+    if (timed) std::fprintf(stderr, "grid MatchStart   started on a worker (the frame's share: %.2f ms)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - grid_started_).count());
+}
+
+bool NetClient::grid_ready() {
+    if (!grid_job_.valid()) return true;
+    if (grid_job_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    static const bool timed = std::getenv("EM_TIME_GRID") != nullptr;
+    const auto t0 = std::chrono::steady_clock::now();
+    grid = grid_job_.get();
+    prepare_match_grid(grid);
+    seen = grid;
+    for (const CellChange& c : cells_wait_) apply_cell(c);
+    cells_wait_.clear();
+    grid_dirty = true;
+    if (timed) {
+        const auto t1 = std::chrono::steady_clock::now();
+        std::fprintf(stderr, "grid MatchStart   done %6.1f ms after the MatchStart; the frame that took it: %.2f ms (prepare_match_grid + copies)\n",
+                     std::chrono::duration<double, std::milli>(t0 - grid_started_).count(), std::chrono::duration<double, std::milli>(t1 - t0).count());
+    }
+    return true;
+}
+
+void NetClient::apply_cell(const CellChange& c) {
+    if (!Grid::in_bounds(c.x, c.y)) return;
+    grid.at(c.x, c.y) = Cell(c.raw);
+    // [U-288] changes by time: every map, seen or not; [U-436] my team's own bending: mine at once
+    const int mine = team_index(Team(my_team));  // (my team's index; a spectator's is the team it watches)
+    if ((c.pub & 1) || (mine >= 0 && mine <= 1 && (c.pub & (2 << mine))) || (mine >= 2 && (c.more & (1 << (mine - 2))))) seen.at(c.x, c.y) = Cell(c.raw);
+}
+
 // [U-420] the server's map: the same terrain here (and its resource pack, see Resources::map_pack)
 void NetClient::use_map(int index) {
     set_map(index);
     map = cur_map().id;
-    grid = map_grid(cur_map());
-    prepare_match_grid(grid);
+    build_grid("use_map");
     seen = grid;
     grid_dirty = true;
 }
@@ -72,8 +125,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     allow_skins_ = allow_skins;
     client_version = std::move(version);
     state = State::Connecting;
-    grid = map_grid(cur_map());
-    prepare_match_grid(grid);
+    build_grid("connect");
     seen = grid;
     have_snapshot = false;
     forget_bases();  // [U-572]
@@ -117,6 +169,7 @@ void NetClient::disconnect() {
         enet_host_destroy(host_);
         host_ = nullptr;
     }
+    grid_job_ = {}, cells_wait_.clear();  // [leftovers]
     std::scoped_lock lk(mu_);
     inbox_.clear();
     outbox_.clear();
@@ -199,9 +252,9 @@ void NetClient::send_pick(int team, int champ, int q, int f, int g, bool ready, 
     w.put(Msg::Pick);
     w.put(std::int8_t(team));
     w.put(ChampId(champ));  // [roster16] (int16)
-    w.put(std::int8_t(q));
-    w.put(std::int8_t(f));
-    w.put(std::int8_t(g));
+    w.put(PickId(q));  // [leftovers] (int16)
+    w.put(PickId(f));
+    w.put(PickId(g));
     w.put<std::uint8_t>(ready);
     w.put(lo);
     w.put(std::uint8_t(pos)), w.put(std::uint8_t(pos2));  // [sec-roles] [U-687]
@@ -272,6 +325,14 @@ void NetClient::send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>
     w.put<std::uint32_t>(std::uint32_t(wav.size()));
     for (std::uint8_t b : wav) w.put(b);
     send_raw(w, true);
+}
+
+void NetClient::cycle_vision() {
+    const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);
+    spec_team = (spec_team + 1) % teams;
+    my_team = std::uint8_t(team_of_index(spec_team));
+    send_spectate();
+    grid_dirty = true;
 }
 
 void NetClient::send_spectate() {  // [X-20]
@@ -465,9 +526,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 s.team = r.get<std::int8_t>();
                 s.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (s.champ < -1 || s.champ >= int(champions().size())) s.champ = -1;  // [U-383]
-                s.q = r.get<std::int8_t>();
-                s.f = r.get<std::int8_t>();
-                s.g = r.get<std::int8_t>();
+                s.q = r.get<PickId>();  // [leftovers] (int16)
+                s.f = r.get<PickId>();
+                s.g = r.get<PickId>();
                 s.ready = r.get<std::uint8_t>() != 0;
                 s.bot = r.get<std::uint8_t>() != 0;
                 s.host = r.get<std::uint8_t>() != 0;
@@ -568,9 +629,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 e.team = r.get<std::uint8_t>();
                 e.champ = r.get<ChampId>();  // [roster16] (int16)
                 if (e.champ < 0 || e.champ >= int(champions().size())) e.champ = 0;  // [U-383] a server can't make me index past the roster
-                e.q = r.get<std::int8_t>();
-                e.f = r.get<std::int8_t>();
-                e.g = r.get<std::int8_t>();
+                e.q = r.get<PickId>();  // [leftovers] (int16)
+                e.f = r.get<PickId>();
+                e.g = r.get<PickId>();
+                // [leftovers] a server can't make me index past the Q / special tables either (the picks are int16 now)
+                if (e.q < -1 || e.q >= int(q_options().size())) e.q = -1;
+                if (e.f < -1 || e.f >= int(specials().size())) e.f = -1;
+                if (e.g < -1 || e.g >= int(specials().size())) e.g = -1;
                 e.name = r.str();
                 order.push_back(e.id);
                 roster[e.id] = std::move(e);
@@ -580,9 +645,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (r.bad()) break;
                 roster[id].loadout = validated(lo);
             }
-            grid = map_grid(cur_map());
-            prepare_match_grid(grid);
-            seen = grid;
+            start_match_grid();  // (not here: 85-210 ms of the frame; the loading screen waits for grid_ready())
             grid_dirty = true;
             have_snapshot = false;
             forget_bases();  // [U-572] (a table of the last match with the same tick was taken as the base: wrong units until a whole one)
@@ -622,10 +685,9 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             const std::uint32_t k = r.get<std::uint32_t>();
             for (std::uint32_t i = 0; i < k && !r.bad(); ++i) {
                 const CellChange c = r.get<CellChange>();
-                if (!Grid::in_bounds(c.x, c.y)) continue;
-                grid.at(c.x, c.y) = Cell(c.raw);
-                // [U-288] changes by time: every map, seen or not; [U-436] my team's own bending: mine at once
-                if ((c.pub & 1) || (my_team <= 1 && (c.pub & (2 << my_team)))) seen.at(c.x, c.y) = Cell(c.raw);
+                if (r.bad()) break;
+                if (grid_job_.valid()) cells_wait_.push_back(c);  // (the grid of this match is still being built)
+                else apply_cell(c);
             }
             grid_dirty = true;
             break;

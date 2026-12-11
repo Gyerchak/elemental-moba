@@ -125,7 +125,7 @@ bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t targe
         }
         if (scav) {  // an enemy-jungle great monster: the next charge comes twice as fast; its kill: 30 gold and a burst of speed
             refund_cooldown(u, std::size_t(slot), 50, 0);
-            if (!t->alive) u.gold += 30, u.stat_gold += 30, u.st.add(StatusKind::Haste, now_ms + 2'000, 60, u.id);
+            if (!t->alive) earn_gold(u, 30), u.st.add(StatusKind::Haste, now_ms + 2'000, 60, u.id);
         }
     }
     dmg_type_ = 0, dmg_tag_ = keep;

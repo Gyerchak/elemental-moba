@@ -109,8 +109,9 @@ void World::set_cell(int cx, int cy, Cell c) {
         for (VisionCache& vc : vision_cache_)  // [U-592] the ground a structure looks over changed: its rays again
             if (vc.valid && std::abs(cx * kCellUnits - vc.v.x) <= vc.v.sight + 2 * kCellUnits && std::abs(cy * kCellUnits - vc.v.y) <= vc.v.sight + 2 * kCellUnits)
                 vc.valid = false;
+    const int by = team_index(cell_team_);  // (−1: nobody's; 0 / 1: the Fire / Earth bits of pub; 2 …: the bits of `more`)
     cell_changes.push_back({std::int16_t(cx), std::int16_t(cy), c.raw(),
-                            std::uint8_t((cell_public_ ? 1 : 0) | (cell_team_ != Team::Neutral ? 2 << (int(cell_team_) & 1) : 0))});
+                            std::uint8_t((cell_public_ ? 1 : 0) | (by >= 0 && by <= 1 ? 2 << by : 0)), std::uint8_t(by >= 2 ? 1 << (by - 2) : 0)});
     if (c.wall() == Wall::None) walls.erase(std::uint32_t(cy) * kGridSize + std::uint32_t(cx));  // [U-288]
 }
 
@@ -414,7 +415,7 @@ bool World::targetable(const Unit& u) const { return u.alive && u.untargetable_u
 
 bool World::vulnerable(const Unit& u) const {
     if (!u.is_structure()) return true;
-    if (u.team != Team::Neutral && glyph_until[std::size_t(u.team) & 1] > now_ms) return false;  // [U-478] glyph
+    if (u.team != Team::Neutral && glyph_until[team_slot(u.team)] > now_ms) return false;  // [U-478] glyph
     auto dead_struct = [&](UnitKind k, int lane, int tier) {
         for (const Unit& o : units)
             if (o.team == u.team && o.kind == k && (lane < 0 || o.lane == lane) && (tier < 0 || o.tier == tier) &&
@@ -486,7 +487,7 @@ bool World::hit_seen(Team t, const HitEvent& h) const {
     const Unit* d = find(h.dst);
     if (!d) return false;
     if (visible_to(t, *d)) return true;
-    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> (std::size_t(t) & 1)) & 1);
+    return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> team_slot(t)) & 1);
 }
 
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
@@ -497,7 +498,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
     }
-    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team) & 1] * kLionTurtlePctPerStack;  // [U-364] ([U-695] a 2-team epic)
+    if (u.team != Team::Neutral) b.power_pct += lion_stacks[team_slot(u.team)] * kLionTurtlePctPerStack;  // [U-364]
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms)  // [U-366] ([U-484] buff power makes it stronger)
         b.cd_pct = b.cd_pct * std::max(10, 100 - lol_buff(&u, 100 - kWisdomCdPct)) / 100;
     if (u.scepter && d->ultimate) {  // [U-478] scepter upgrade of the ultimate
@@ -982,7 +983,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.name = name.empty() ? std::string(d.name) : std::move(name);
     u.body = d.body;
     u.collision_pct = std::uint8_t(std::clamp<int>(d.collision_pct, 10, 100));  // [U-761]
-    u.q_pick = std::int8_t(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
+    u.q_pick = PickId(q_allowed(champ, q_pick) ? q_pick : default_q(champ));  // [U-178] first allowed if unset
     // [U-71] specials must fit the element, else take the first allowed ones
     auto pick = [&](int want, int other) {  // ([fin-bending] [U-76] Iron Armour: only as the second pick after metalbending)
         if (special_allowed(want, d) && want != other && special_after_ok(want, other, d)) return want;
@@ -1000,8 +1001,8 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
             std::ranges::none_of(units, [&](const Unit& o) { return o.kind == UnitKind::Champion && o.team == team && o.bot; }))
             g_pick = summoner_special(std::uint8_t(Summoner::Smite));
     }
-    u.f_pick = std::int8_t(pick(f_pick, -1));
-    u.g_pick = std::int8_t(pick(g_pick, u.f_pick));
+    u.f_pick = PickId(pick(f_pick, -1));
+    u.g_pick = PickId(pick(g_pick, u.f_pick));
     u.skill[std::size_t(Slot::P)] = &d.p;
     u.skill[std::size_t(Slot::Q)] = u.q_pick >= 0 ? &q_options()[std::size_t(u.q_pick)] : nullptr;
     u.skill[std::size_t(Slot::W)] = &d.w;
@@ -1018,7 +1019,7 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
-    u.loadout = match_loadout(mode_loadout(validated(loadout), champ, bot));  // [U-177] bad indices → nothing [X-24]; [U-699] the mode's parts only; [U-698] the parts this match does not use: none
+    u.loadout = mode_loadout(validated(loadout), champ, bot);  // [U-177] bad indices → nothing [X-24]; [U-698] [U-699] the parts this match does not use: none (the game key loadout.parts; a bot keeps old pages)
     // [U-680] [fin-aspects] the aspects that fit this champion (none when the mechanic is off) change its skills from the start
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})

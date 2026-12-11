@@ -35,8 +35,7 @@ enum class MK : std::uint16_t {
     CampsFirstMs, GroupMs, LanePush,  // [tune-3v3] the jungle camps' first spawn; the bots push together from then on (before: own lanes)
     Unstick,                          // [tune-3v3] a bot whose move does not move steps to open ground first
     // champion select
-    PickMode, PickOffers, PickThirdPct, PickRerolls,
-    PickLoadout,  // [U-699] the loadout parts the mode allows
+    PickMode, PickOffers, PickThirdPct, PickRerolls,  // ([leftovers] pick.loadout is an alias of the game key loadout.parts: pipeline.hpp set_pick_loadout)
     // capture points (Dominion points, Twisted Treeline altars, Ascension relics)
     CapMs, CapStyle, CapRadius, CapRevertMs, CapInterruptMs, CapTwoStep, CapMinionsCount, CapShoot, CapShootDamage, CapShootRange,
     CapShootMs, CapUnlockMs, CapSealMs, CapRewardGold, CapVision, CapMinions, CapMinionMs, CapMinionMelee, CapMinionSuper,
@@ -218,11 +217,8 @@ void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules 
 [[nodiscard]] const ModeRules& mode_rules();
 // [U-695] the teams of a match with these rules (match.teams where the match block is on, else the usual two): the World, the lobby
 [[nodiscard]] int mode_team_count();
-// [U-699] the loadout parts the mode allows (pick.loadout bits: kLoadoutKeystone …; all where the pick block is off) and whether a
-// summoner spell (its Summoner value) may be picked (the list pick.summoners)
-inline constexpr std::int32_t kLoadoutKeystone = 1, kLoadoutTree = 2, kLoadoutShards = 4, kLoadoutClassicRunes = 8, kLoadoutMasteries = 16,
-                              kLoadoutAll = 31;
-[[nodiscard]] std::int32_t mode_loadout_parts();
+// [U-699] whether a summoner spell (its Summoner value) may be picked (the list pick.summoners); [leftovers] the loadout parts a mode allows
+// are the game key loadout.parts (pick.loadout is its alias)
 [[nodiscard]] bool mode_summoner_allowed(std::uint8_t summoner);
 [[nodiscard]] bool mode_summoner_listed(std::uint8_t summoner);  // (named in that list: a mode's own spell, Moon Calm)
 // a named in-match item list ("a, b, c"): is `name` one of them

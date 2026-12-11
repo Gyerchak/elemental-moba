@@ -284,7 +284,7 @@ void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
         for (int i = 0; i < 4; ++i)
             if (button(r_, ui, x + jw * float(i), y, jw - 3, 26, std::format("{:+} s", jumps[i]))) d.target_ms = std::max(0.0, double(now_ms) + jumps[i] * 1000.0);
         y += 34;
-        if (button(r_, ui, x, y, w, 26, trf("Vision of: {} (O)", tr(net.my_team == 0 ? "Fire" : "Earth")))) net.spec_team = 1 - net.spec_team, net.my_team = net.spec_team, net.send_spectate(), net.grid_dirty = true;
+        if (button(r_, ui, x, y, w, 26, trf("Vision of: {} (O)", net.my_team == 0 ? tr("Fire") : net.my_team == 1 ? tr("Earth") : trf("Team {}", team_index(Team(net.my_team)) + 1)))) net.cycle_vision();
         y += 30;
     } else {
         text(r_, x, y, fit_text(tr("Move the camera, press Add a key, go on. Playing goes smoothly through the keys."), w), {170, 170, 190});

@@ -3,8 +3,10 @@
 // millisecond (acks + packets are not delayed by the frame rate); the game thread reads the decoded
 // state in poll(). Pure data — rendering lives in game_view / hud.
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <deque>
+#include <future>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -56,7 +58,7 @@ struct RosterEntry {
     std::uint32_t id = 0;
     std::uint8_t team = 0;
     ChampId champ = 0;  // [roster16] was int8
-    std::int8_t q = 0, f = -1, g = -1;
+    PickId q = 0, f = -1, g = -1;  // [leftovers] was int8
     std::string name;
     Loadout loadout{};  // [U-586] (a server without it: nothing picked)
 };
@@ -191,8 +193,9 @@ public:
     int version_expected = 0;
     std::vector<std::pair<std::string, std::string>> version_got;
     bool spectator = false;                  // [X-20] the next join only watches
-    int spec_team = 0, replay_speed = 100;   // whose vision, replay speed % (0 = pause)
+    int spec_team = 0, replay_speed = 100;   // whose vision (a team INDEX 0 … teams − 1; my_team holds it as the Team value), replay speed % (0 = pause)
     void send_spectate();
+    void cycle_vision();                     // a watcher: the next team's vision (every team of the match, not only Fire / Earth)
     // [U-553] the voice server of this match (0 = none)
     std::uint16_t voice_port = 0;
     std::uint32_t voice_token = 0;
@@ -235,6 +238,12 @@ public:
     double accept_at = 0;
     bool pick_timeout_ends = true;                       // [U-623] the server ends the champion select when the pick time is over
     void use_map(int index);
+    void build_grid(const char* where);  // grid = the map's start grid, now (lobby: the map the server names; EM_TIME_GRID=1 times it)
+    // [leftovers] the match's start grid is built on a worker behind the loading screen (it took 85-210 ms in the frame the MatchStart
+    // came in): grid / seen are this match's once grid_ready() says so (the loading screen asks every frame; the first paint waits for it);
+    // terrain changes that come meanwhile wait in cells_wait_
+    bool grid_ready();
+    void start_match_grid();
     // [U-414] other players' own emotes: unit → 4 × (PNG, WAV)
     std::unordered_map<std::uint32_t, std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4>> own_emotes;
     void send_own_emote(std::uint8_t idx, const std::vector<std::uint8_t>& png, const std::vector<std::uint8_t>& wav);
@@ -297,6 +306,10 @@ private:
         std::vector<std::uint8_t> data;
         int event = 0;  // 0 data, 1 connected, 2 disconnected
     };
+    std::future<Grid> grid_job_;           // [leftovers] the worker building this match's grid (valid until grid_ready() took it)
+    std::vector<CellChange> cells_wait_;   // … the terrain changes that came before it was done
+    std::chrono::steady_clock::time_point grid_started_{};
+    void apply_cell(const CellChange& c);  // one terrain change: grid, and seen where my team sees it ([U-288] [U-436])
     std::mutex mu_;
     std::deque<Packet> inbox_;
     std::deque<std::pair<std::vector<std::uint8_t>, bool>> outbox_;

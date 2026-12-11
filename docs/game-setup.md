@@ -71,7 +71,7 @@ mistake refuses the whole version with the line and the reason (the official num
 
 | Key | Value | Default (by the sections on) |
 |---|---|---|
-| `loadout.parts` | `keystone, tree, shards, runes, quints, masteries, aspects` (or `all`, `none`) | all |
+| `loadout.parts` | `keystone, tree, shards, runes, quints, masteries, aspects` (or `all`, `none`). The mode key `pick.loadout <0…31>` (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes + quints, 16 masteries; the aspects stay) is only another way to write this key: it sets `loadout.parts`, so a mode preset and this key are one setting and the levels decide which wins | all |
 | `champions` | left to right: `all`, `builtin`, `own`, a name, `-`a name | `all` |
 | `hud.stats` | stats in order (the first six always, the rest with C) | ours: attack, elemental power, defences …; League-like: ability power instead of elemental power; Dota-like: strength / agility / intelligence; + every section's own |
 | `tooltip.stats` | `elemental_power, attack, bonus_attack, ability_power, health` | the first three and health; ability power where League / Smite are on |

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <format>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -97,6 +98,9 @@ constexpr auto kQ = [] {
     for (std::size_t i = 0; i < a.size(); ++i) a[i] = data::kQOptions[i].def;
     return a;
 }();
+// [leftovers] the most each table can hold (the built-in rows + the own skills) must fit PickId, the number every pick travels as
+static_assert(kQ.size() + kMaxOwnSkills <= std::size_t(std::numeric_limits<PickId>::max()), "Q options: the table outgrew PickId");
+static_assert(kSpecials.size() + kMaxOwnSkills <= std::size_t(std::numeric_limits<PickId>::max()), "specials: the table outgrew PickId");
 
 // [X-43] A kit with this Q: max 1 targeted skill; non-mages scale with attack [U-110].
 constexpr bool kit_ok_with(const ChampionDef& c, const SkillDef& q) {
@@ -143,8 +147,7 @@ namespace {
 std::vector<std::pair<std::size_t, ChampionDef>> g_replaced;  // [U-519] what own files replaced: reset puts them back
 std::vector<std::string_view> g_own_q, g_own_special;         // [U-520] who owns each own Q / special
 }
-// [U-520] own Q / F / G skills join at the end; reserved, so pointers to skills stay valid
-constexpr std::size_t kMaxOwnSkills = 300;
+// [U-520] own Q / F / G skills join at the end; reserved, so pointers to skills stay valid ([leftovers] kMaxOwnSkills: content.hpp)
 template <class A>
 std::vector<SkillDef> table_of(const A& a) {
     std::vector<SkillDef> v;

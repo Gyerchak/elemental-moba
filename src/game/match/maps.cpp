@@ -355,6 +355,7 @@ bool set_map_rule(MapRules& r, std::string_view key, std::string_view value) {  
         r.units.push_back(std::move(l));
         return true;
     }
+    if (key == "pick.loadout") return set_pick_loadout(r.keys, value);                    // [leftovers] (an alias of the game key loadout.parts)
     return set_mode_rule(r.mode, key, value);                                             // [U-691] [sec-modes]
 }
 std::vector<std::pair<std::string, std::string>> map_rule_lines(const MapRules& r) {

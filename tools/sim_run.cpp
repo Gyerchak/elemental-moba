@@ -512,8 +512,8 @@ int main(int argc, char** argv) {
     }
     for (const Unit& u : w.units)
         if (u.kind == UnitKind::Champion)
-            std::println("  {:<15} {} lvl {:>2}  {}/{}/{}  cs {:>3}  gold {:>5}  items {}  F {} / G {}  aspects {:06b}  to champions {} taken {} healed {}", u.name,
-                         u.team == Team::FireNation ? "Fire " : "Earth", u.level, u.kills, u.deaths, u.assists, u.cs, u.gold,
+            std::println("  {:<15} {} lvl {:>2}  {}/{}/{}  cs {:>3}  gold {:>5} (earned {:>5})  items {}  F {} / G {}  aspects {:06b}  to champions {} taken {} healed {}", u.name,
+                         u.team == Team::FireNation ? "Fire " : "Earth", u.level, u.kills, u.deaths, u.assists, u.cs, u.gold, u.stat_gold,  // [leftovers] (earned = the post-game gold statistic)
                          std::count_if(u.items.begin(), u.items.end(), [](auto i) { return i >= 0; }),
                          u.skill[std::size_t(Slot::F)] ? u.skill[std::size_t(Slot::F)]->name : "-", u.skill[std::size_t(Slot::G)] ? u.skill[std::size_t(Slot::G)]->name : "-",
                          u.loadout.aspects, u.stat_dmg_champs, u.stat_dmg_taken, u.stat_healing);  // [final-sim] ([U-719] damage dealt and taken)

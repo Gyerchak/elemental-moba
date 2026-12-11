@@ -61,8 +61,6 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"pick.offers", "Random champions offered", 2, 1, 5, MB::Pick},
     {"pick.third_pct", "Chance of one more offer %", 0, 0, 100, MB::Pick},
     {"pick.rerolls", "Redraws", 0, 0, 10, MB::Pick},
-    // [U-699] (the old 3v3 mode: the old runes and masteries only; its summoner spells)
-    {"pick.loadout", "Loadout parts (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes, 16 masteries)", kLoadoutAll, 0, kLoadoutAll, MB::Pick},
     // capture points (S-DOM-1, S-TT-1)
     {"capture.ms", "Capture time, one champion (ms)", 10'000, 500, 120'000, MB::Capture},
     {"capture.style", "Capture: 0 stand in the circle, 1 channel standing still", 1, 0, 1, MB::Capture},
@@ -700,7 +698,6 @@ const ModeRules& mode_rules() {
 
 const std::vector<ModeObject>& mode_objects() { return mode_rules().objects; }
 int mode_team_count() { return mode_on(MB::Match) ? std::clamp(mode_rules()[MK::Teams], 2, kMaxTeams) : 2; }
-std::int32_t mode_loadout_parts() { return mode_on(MB::Pick) ? mode_rules()[MK::PickLoadout] : kLoadoutAll; }
 bool mode_summoner_listed(std::uint8_t s) {
     const auto& l = mode_rules().list(ML::PickSummoners);
     return mode_on(MB::Pick) && std::ranges::find(l, std::int32_t(s)) != l.end();

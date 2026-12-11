@@ -122,7 +122,7 @@ void World::dota_buyback(Unit& u) {
 // (7 s since 7.23); it is refreshed once (dota_world.cpp); turrets hit several targets meanwhile (structures.cpp)
 void World::dota_glyph(Unit& u) {
     if (!feature(kFeatGlyph)) return refuse(u, "the glyph is off in this match");
-    const std::size_t t = std::size_t(u.team) & 1;
+    const std::size_t t = team_slot(u.team);
     if (now_ms < glyph_until[t]) return refuse(u, "the glyph is already up");  // ([sec-dota] two charges since 7.42: not both at once)
     if (!use_charge(glyph_n[t], glyph_ready[t], dota_rule(RuleKey::DotaGlyphCharges), std::int64_t(dota_rule(RuleKey::DotaGlyphCdS)) * 1'000))
         return refuse(u, std::format("glyph ready in {} s", (glyph_ready[t] - now_ms + 999) / 1000));
@@ -188,7 +188,7 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     if (era == 3) return;
     const int tier = neutral_tier(dota);
     if (tier == 0) return;
-    const std::size_t t = std::size_t(killer.team) & 1, ti = std::size_t(tier - 1);
+    const std::size_t t = team_slot(killer.team), ti = std::size_t(tier - 1);
     if (dota && neutral_drops[t][ti] >= 4) return;
     if (!chance(era == 0 ? 2'500 : std::int64_t(1'000) >> neutral_drops[t][ti])) return;
     const std::size_t first = dota ? kNeutralItems.size() : 0, last = dota ? neutral_items().size() : kNeutralItems.size();

@@ -667,7 +667,7 @@ void World::lol_items_step(Unit& u) {
         }
         if (d.income > 0 && now_ms >= u.income_next_ms) {
             if (d.quest_gold > 0 && allows(Mech::SupportQuest)) bounty_gold(u, d.income);  // [sec-roles] [U-687] the support quest counts it
-            else u.gold += d.income, u.stat_gold += d.income;
+            else earn_gold(u, d.income);
         }
     });
     if (now_ms >= u.income_next_ms) u.income_next_ms = now_ms + 10'000;
@@ -789,7 +789,7 @@ void World::lol_pickups() {
             u.pickups = std::int16_t(std::min(u.pickups + 1, 30'000));
             if (p->drop_buff != StatusKind::Count && p->drop_buff_ms > 0) apply_cc(u.stats, u.id, u, p->drop_buff, p->drop_buff_ms, p->drop_buff_val, p->sub);
             if (p->drop_heal_pct > 0) heal(u, u.stats.health.total() / 100 * p->drop_heal_pct, &u);
-            if (p->gold_give > 0) u.gold += p->gold_give, u.stat_gold += p->gold_give, rewards.push_back({u.id, u.ux(), u.uy(), p->gold_give, 0, now_ms});
+            if (p->gold_give > 0) earn_gold(u, p->gold_give), rewards.push_back({u.id, u.ux(), u.uy(), p->gold_give, 0, now_ms});
             if (p->xp_on_hit > 0) give_xp(u, p->xp_on_hit);
             if (p->empower_skills) u.esk_n = p->empower_skills, u.esk_def = p, u.esk_until = now_ms + (p->empower_skill_ms > 0 ? p->empower_skill_ms : 8'000);
             wall_flash(u, p->sub);

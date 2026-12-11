@@ -35,6 +35,13 @@ namespace data { struct SummonerRow; }  // [U-695] (game/skills/summoners.hpp)
 
 inline constexpr std::int32_t kSub = 256;  // [X-04] positions: 1 game unit = 256 sub-units (Q24.8)
 inline constexpr int kTeams = 2;  // the usual match ([U-695] a mode may have up to kMaxTeams: World::modes.teams)
+// An array of N copies of v (the per-team arrays that do not start at 0; N is kMaxTeams, they are indexed by team_slot)
+template <class T, std::size_t N>
+[[nodiscard]] constexpr std::array<T, N> filled_array(const T& v) {
+    std::array<T, N> a{};
+    a.fill(v);
+    return a;
+}
 // Amount for this tick of a per-second rate, exact over time (no rounding drift).
 [[nodiscard]] constexpr std::int64_t per_tick(std::int64_t per_s, std::uint64_t tick, std::uint32_t hz) {
     return per_s * std::int64_t(tick) / hz - per_s * std::int64_t(tick - 1) / hz;
@@ -362,7 +369,7 @@ struct Unit {
     std::array<ItemStack, kItemSlots> item_stack{};
     std::int64_t respawn_ms = 0;
     std::int32_t kills = 0, deaths = 0, assists = 0, cs = 0;
-    std::int8_t q_pick = 0, f_pick = -1, g_pick = -1;
+    PickId q_pick = 0, f_pick = -1, g_pick = -1;  // [leftovers] was int8: the Q option / specials the champion plays with
     bool stance_b = false;  // [U-72]
     bool no_cooldowns = false;  // practice cheat
     std::int64_t wind_sense_until = 0;
@@ -659,7 +666,7 @@ struct Unit {
     std::int32_t tp_x = -1, tp_y = -1;      // a teleport item's channel (OrderKind::Recall) ends here (units; −1 = the fountain)
     std::uint32_t pick_id = 0;              // walking to this thing on the ground to take it (Pickup::id)
     bool respawn_guard = false;             // [U-695] Dota-like: born with an enemy champion in its base: invulnerable until it acts
-    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 / 1 (bits): Smite-like camp timers ([U-738] a minion's too: its killing hit)
+    std::uint8_t death_seen = 0;            // [U-695] a monster's last death was seen by team 0 … 7 (bit = team_slot): Smite-like camp timers ([U-738] a minion's too: its killing hit)
     // ---- [fin-sections] sections worker
     std::uint8_t scepter_slot = 255;          // [U-657] the key a scepter changed (255: none) …
     const SkillDef* scepter_keep = nullptr;   // … and what it held before (nullptr: the key was free, the skill was added)
@@ -984,9 +991,11 @@ struct WaveOut {
 struct CellChange {
     std::int16_t x = 0, y = 0;
     std::uint32_t raw = 0;
-    std::uint8_t pub = 0, pad[3]{};  // [U-288] bit 1 = a change by time: every map shows it at once; [U-436] bit 2 / 4 = only
-                                     // the Fire / Earth team's map (its own bending: the creator's team sees it without vision)
+    std::uint8_t pub = 0, more = 0, pad[2]{};  // [U-288] pub bit 1 = a change by time: every map shows it at once; [U-436] bit 2 / 4 = only
+                                               // the Fire / Earth team's map (its own bending: the creator's team sees it without vision);
+                                               // `more` (was a pad byte, same size): bit i = the team with index i + 2 (teams 3 … 8)
 };
+static_assert(sizeof(CellChange) == 12, "CellChange goes over the wire as it is: `more` took a pad byte");
 struct Tether {  // [U-456] a chain from a skill hit: still in the area at `until` → pulled to the anchor
     std::uint32_t src = 0, dst = 0;
     std::int32_t ax = 0, ay = 0, radius = 0, pull = 0;
@@ -1153,7 +1162,7 @@ inline constexpr int kFeatureCount = 7;
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 [[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
 [[nodiscard]] bool mode_item_allowed(const ItemDef& d);  // [U-691] [sec-modes] shop.deny / shop.allow of the mode (lol_modes.cpp)
-// [U-699] only the loadout parts the mode allows (pick.loadout); a bot with none of them left gets the old pages of its class
+// [U-699] only the loadout parts this match uses (the game key loadout.parts; [leftovers] pick.loadout is its alias); a bot with none of them left gets the old pages of its class
 [[nodiscard]] Loadout mode_loadout(Loadout l, int champ, bool bot);
 inline constexpr const char* kFeatureNames[] = {"Buyback", "Courier", "Neutral items", "Scepter upgrades", "Talents", "Invisibility", "Glyph"};
 inline constexpr const char* kFeatureDescs[] = {
@@ -1483,6 +1492,7 @@ public:
     void cool_lava(std::int32_t x, std::int32_t y, std::int32_t radius);  // [U-225][U-241]
     void dry(Unit& u);                     // [U-241] remove wet
     void reward(Unit& champ, const Unit& dead, std::int32_t gold, std::int64_t xp);
+    void earn_gold(Unit& u, std::int32_t gold);  // [leftovers] EVERY gold a unit earns: its purse and the post-game "gold earned" (stat_gold)
     void keystone_used(Unit& u, std::int64_t value, Unit* on = nullptr);  // [U-587] counts what the keystone did (value: see KeystoneDef::impact)
     void refuse(Unit& u, std::string why); // tell the player why an order did nothing [X-103]
     std::array<std::int32_t, kMaxTeams> team_kills{};  // ([U-695] by team_slot)
@@ -1492,7 +1502,7 @@ public:
     std::unordered_map<std::uint32_t, std::size_t> index;
     std::vector<CellTimer> cell_timers;
     std::int64_t lava_melt_next_ = 0;  // [U-356]
-    std::array<std::int32_t, 2> lion_stacks{};
+    std::array<std::int32_t, kMaxTeams> lion_stacks{};  // [U-364] by team_slot (the epic is a 2-team thing, but any team may kill it)
     std::vector<Companion> companions;          // [U-407]
     void step_companions();
     void call_companion(Unit& u);  // [U-364] Lion Turtle stacks per team (permanent)
@@ -1839,7 +1849,7 @@ public:
     bool unavoid_cc_ = false;     // [U-588] the CC being applied cannot be evaded
     // ---- [U-478] switchable Dota features (dota.cpp)
     [[nodiscard]] bool feature(std::uint16_t f) const { return (cfg.features & allowed_features() & f) != 0; }  // ([U-591] allowed here)
-    std::array<std::int64_t, 2> glyph_until{}, glyph_ready{};
+    std::array<std::int64_t, kMaxTeams> glyph_until{}, glyph_ready{};  // (by team_slot)
     [[nodiscard]] std::int32_t buyback_cost(const Unit& u) const;
     void dota_buyback(Unit& u);
     void dota_glyph(Unit& u);
@@ -1881,7 +1891,7 @@ public:
     [[nodiscard]] bool in_enemy_fountain(Team mine, std::int64_t x, std::int64_t y, std::int64_t margin = 0) const;  // (the bots keep out)
     std::uint32_t next_pickup_id = 1;
     std::array<std::int64_t, 3> rune_next_ms{};  // the next power / bounty / wisdom runes (0 = not counted yet)
-    std::array<std::array<std::uint8_t, 5>, 2> neutral_drops{};  // Dota-like neutral items dropped per team and tier
+    std::array<std::array<std::uint8_t, 5>, kMaxTeams> neutral_drops{};  // Dota-like neutral items dropped per team (team_slot) and tier
     [[nodiscard]] bool in_secret_shop(const Unit& u) const;
     [[nodiscard]] static int bag_slot(const Bag& bag, const ItemDef& d);  // where a new item goes (boots / special / 1…8; −1 = full)
     void put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges);
@@ -2279,20 +2289,20 @@ public:
     bool dota_made_ = false;                       // the map objects were made
     std::int32_t colossus_kills = 0;               // the Ancient Colossus died this often
     Team colossus_by = Team::Neutral;              // … the team that killed it last (its roar is for them)
-    std::array<std::int64_t, 2> scan_until{}, scan_ready{};  // Spirit Sight of each team: looking until, ready again then …
-    std::array<std::int32_t, 2> scan_x{}, scan_y{};         // … where (units)
-    std::array<std::int8_t, 2> scan_n{-1, -1}, glyph_n{-1, -1};  // charges of each team's Spirit Sight / glyph (−1: full, not counted yet)
+    std::array<std::int64_t, kMaxTeams> scan_until{}, scan_ready{};  // Spirit Sight of each team (by team_slot): looking until, ready again then …
+    std::array<std::int32_t, kMaxTeams> scan_x{}, scan_y{};         // … where (units)
+    std::array<std::int8_t, kMaxTeams> scan_n = filled_array<std::int8_t, kMaxTeams>(-1), glyph_n = filled_array<std::int8_t, kMaxTeams>(-1);  // charges of each team's Spirit Sight / glyph (−1: full, not counted yet)
     bool use_charge(std::int8_t& n, std::int64_t& ready, std::int32_t most, std::int64_t every_ms);
     // [U-695] the shop's ward stock of each team (Owl Totem, Truth Totem; −1: not counted yet = the start stock): dota.observer_* / sentry_*
-    std::array<std::array<std::int8_t, 2>, 2> ward_stock{{{-1, -1}, {-1, -1}}};
-    std::array<std::array<std::int64_t, 2>, 2> ward_stock_ready{};
+    std::array<std::array<std::int8_t, 2>, kMaxTeams> ward_stock = filled_array<std::array<std::int8_t, 2>, kMaxTeams>({std::int8_t(-1), std::int8_t(-1)});
+    std::array<std::array<std::int64_t, 2>, kMaxTeams> ward_stock_ready{};
     bool take_ward_stock(Unit& u, const ItemDef& d, bool take);
     void dota_respawn_guard(Unit& u, bool born);  // [U-695] (respawn: born; command / the economy step: it acted, or the enemies left)
     [[nodiscard]] int neutral_tier(bool dota) const;  // [U-695] D5: the neutral item tier now (one table for drops and offers)  // a Dota-like ward: one left? (false: none, refused) take: bought, one less
     std::uint16_t rune_bag_ = 0;                   // power runes already drawn in this cycle (bit per RuneKind)
     std::int32_t rune_cycle = 0;                   // cycles of power runes so far
-    std::array<std::array<std::uint64_t, 2>, 2> neutral_got{};  // neutral items a team got (bit per index in neutral_items())
-    std::array<bool, 2> glyph_refreshed{};         // the glyph's one refresh (rule dota.glyph_refresh) happened
+    std::array<std::array<std::uint64_t, 2>, kMaxTeams> neutral_got{};  // neutral items a team got (by team_slot) (bit per index in neutral_items())
+    std::array<bool, kMaxTeams> glyph_refreshed{};         // the glyph's one refresh (rule dota.glyph_refresh) happened
     std::int64_t outpost_xp_next = 0;
     void step_dota_world();                        // every tick (step_sections)
     void dota_make_objects();

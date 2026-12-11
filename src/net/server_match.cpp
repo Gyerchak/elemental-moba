@@ -55,7 +55,7 @@ void Server::start_match() {
     match_stem_.clear();  // [U-587]
     world_->profile = true;  // [U-469] the watchdog below names the slow part
     // [U-276] skill-based matchmaking: humans are split into two teams of equal strength (snake draft by MMR)
-    if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice) {
+    if (cfg_.ranked && cfg_.matchmaking && !cfg_.practice && mode_team_count() == 2) {  // (the rating is a two-team thing: ranking.cpp)
         std::vector<std::pair<int, Player*>> hs;
         for (Player& p : players_)
             if (p.connected && p.joined && p.slot.plays && !p.spectator) {  // (only who plays: a watcher took a place in the snake)
@@ -443,17 +443,21 @@ void Server::send_snapshot(Player& p) {
                                     | (u.project_until > W.now_ms ? 128 : 0));  // [avl-b2] [U-719] E1 128 = a projected spirit (its body sits elsewhere)
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         {  // [sec-vision] [U-688] what this team may know of its hiding, its ward, its sweeper
-            const Team foe = team == Team::FireNation ? Team::EarthNation : Team::FireNation;
+            // (the foes: every team but mine, not "the other one of two")
             if (u.camo_until > W.now_ms && !u.st.has(StatusKind::Invisible) && u.team == team) n.vis |= kVisCamo, n.camo_r = std::int16_t(std::min(u.camo_r, 32'000));
             if (u.team == team && W.stealthed(u) && u.kind == UnitKind::Champion) {
                 const std::int64_t r = u.camo_until > W.now_ms && !u.st.has(StatusKind::Invisible) ? u.camo_r : 0;
                 for (const Unit& o : W.units)
-                    if (o.alive && o.team == foe && o.kind == UnitKind::Champion) {
+                    if (o.alive && o.team != team && o.team != Team::Neutral && o.kind == UnitKind::Champion) {
                         const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy());
                         if (r > 0 && d2 <= r * r) n.vis |= kVisSpotted;
                         else if (d2 <= (r + kCamoNearCue) * (r + kCamoNearCue)) n.vis |= kVisNear;
                     }
-                if (W.visible_to(foe, u)) n.vis |= kVisExposed;
+                for (int t = 0; t < W.modes.teams; ++t)
+                    if (team_of_index(t) != team && W.visible_to(team_of_index(t), u)) {
+                        n.vis |= kVisExposed;
+                        break;
+                    }
             }
             if (u.disabled_until > W.now_ms) n.vis |= kVisDisabled;
             if (u.arm_until > W.now_ms) n.vis |= kVisArming;
@@ -717,7 +721,7 @@ void Server::send_snapshot(Player& p) {
         for (const Unit& u : W.units)
             if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && cp.size() < 250 && (u.alive || W.respawn_at(u) >= 0)) {  // ([U-695] waiting: no timer)
                 // [U-695] Smite-like (OB8 [S2MAP]): a camp's respawn timer only for a team that saw it cleared (the other sees nothing there)
-                if (!u.alive && u.smite_camp && allows(Mech::SmiteCamps) && team != Team::Neutral && !((u.death_seen >> (std::size_t(team) & 1)) & 1)) continue;
+                if (!u.alive && u.smite_camp && allows(Mech::SmiteCamps) && team != Team::Neutral && !((u.death_seen >> team_slot(team)) & 1)) continue;
                 // [U-689] [sec-epic] an objective: its kind, bounties, when it leaves ([U-750] shown while Tab is held); gone for good / not placed yet: none
                 if (u.obj && (u.team != Team::Neutral || (!u.alive && u.respawn_ms <= 0) || (u.obj == 1 + int(ObjKind::Atakhan) && W.obj_.atakhan_side == 255))) continue;
                 NetCamp c{std::int16_t(u.home_x / kSub / kCellUnits), std::int16_t(u.home_y / kSub / kCellUnits), World::mob_name_id(u),
@@ -950,7 +954,7 @@ void Server::send_snapshot(Player& p) {
     m.mres = me->stats.magic_resist, m.hp_regen = me->stats.hp_regen;
     m.eva = me->stats.evasion + me->stats.auto_evasion;  // [U-588] what an autoattack meets
     {  // [U-478]
-        const std::size_t tm = std::size_t(me->team) & 1;
+        const std::size_t tm = team_slot(me->team);
         m.buyback_cost = W.buyback_cost(*me);
         m.buyback_left_ms = std::int32_t(std::max<std::int64_t>(0, me->buyback_ready_ms - W.now_ms));
         m.glyph_left_ms = W.glyph_n[tm] != 0 ? 0 : std::int32_t(std::max<std::int64_t>(0, W.glyph_ready[tm] - W.now_ms));  // ([sec-dota] a charge left: ready)
@@ -1260,7 +1264,7 @@ void Server::finish_match() {
         end_msgs_.push_back(w);  // [U-755]
         // [U-276] ranking: every human player's MMR + LP (bots count as 1200; practice / unranked: nothing)
         std::vector<Ratings::Result> rated;
-        const bool ranked = cfg_.ranked && !cfg_.practice && (world_->winner == Team::FireNation || world_->winner == Team::EarthNation);
+        const bool ranked = cfg_.ranked && !cfg_.practice && world_->modes.teams == 2 && (world_->winner == Team::FireNation || world_->winner == Team::EarthNation);
         if (ranked) {
             for (const Unit& u : world_->units) {
                 if (u.kind != UnitKind::Champion) continue;
