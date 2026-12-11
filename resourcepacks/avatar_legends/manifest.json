@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-10",
+ "generated": "2026-12-11",
  "assets": [
   {
    "id": "CREDITS",
@@ -1291,8 +1291,8 @@
    "id": "champions_data/ghazan",
    "kind": "champion",
    "path": "champions_data/ghazan.champ",
-   "size": 4107,
-   "hash": "ae2a4275e26e8dcf"
+   "size": 4105,
+   "hash": "cf63136c30689a84"
   },
   {
    "id": "champions_data/gyatso",
@@ -1396,8 +1396,8 @@
    "id": "champions_data/kuruk",
    "kind": "champion",
    "path": "champions_data/kuruk.champ",
-   "size": 3841,
-   "hash": "fef47f87d73acae5"
+   "size": 3839,
+   "hash": "5aedf6b94a2364ca"
   },
   {
    "id": "champions_data/kuvira",
@@ -1522,8 +1522,8 @@
    "id": "champions_data/roku",
    "kind": "champion",
    "path": "champions_data/roku.champ",
-   "size": 4277,
-   "hash": "ad68c9399071dc80"
+   "size": 4276,
+   "hash": "c32b1d79b92290a3"
   },
   {
    "id": "champions_data/ruhi",
@@ -1613,22 +1613,22 @@
    "id": "champions_data/ty_lee",
    "kind": "champion",
    "path": "champions_data/ty_lee.champ",
-   "size": 3840,
-   "hash": "993906df06fd550b"
+   "size": 3839,
+   "hash": "1809ed71619a3f20"
   },
   {
    "id": "champions_data/unavaatu",
    "kind": "champion",
    "path": "champions_data/unavaatu.champ",
-   "size": 4216,
-   "hash": "d08eb4cdf9645abd"
+   "size": 4215,
+   "hash": "674bec94b7435959"
   },
   {
    "id": "champions_data/wan",
    "kind": "champion",
    "path": "champions_data/wan.champ",
-   "size": 4228,
-   "hash": "0815f1382ff4a66b"
+   "size": 4227,
+   "hash": "d429d5d47459efa6"
   },
   {
    "id": "champions_data/wei",
@@ -1655,8 +1655,8 @@
    "id": "champions_data/yangchen",
    "kind": "champion",
    "path": "champions_data/yangchen.champ",
-   "size": 4173,
-   "hash": "4bf61826d0d2cec2"
+   "size": 4172,
+   "hash": "50f041b0a224ab4c"
   },
   {
    "id": "champions_data/zaheer",
@@ -1676,8 +1676,8 @@
    "id": "champions_data/zuko",
    "kind": "champion",
    "path": "champions_data/zuko.champ",
-   "size": 3802,
-   "hash": "03c98be6a8b2f65c"
+   "size": 3800,
+   "hash": "7c678947d67bd36a"
   },
   {
    "id": "data/avatar_legends",

@@ -86,7 +86,7 @@ t.ep = 12
 t.cc = Burn
 t.cc_ms = 1000
 t.cc_val = 800
-t.stat1 = move_speed_pct 35% 4000 self
+t.stat1 = move_speed_pct 35 4000 self
 t.cd_ms = 18000
 t.cost = 0
 t.desc = Ride a flow of lava for 4 s, 35 % faster: you leave a road of lava behind you (each piece 4 s) that burns the enemies on it.
@@ -128,7 +128,7 @@ aspect4.change = r.radius = +60
 aspect5.name = Magma Road
 aspect5.desc = Lava Surf lasts 6 s
 aspect5.group = 0
-aspect5.change = t.dur_ms = 6000; t.stat1 = move_speed_pct 35% 6000 self
+aspect5.change = t.dur_ms = 6000; t.stat1 = move_speed_pct 35 6000 self
 aspect6.name = Dormant Volcano
 aspect6.desc = Eruption comes 0.4 s sooner but is 100 smaller
 aspect6.group = 0

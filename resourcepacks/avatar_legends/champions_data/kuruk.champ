@@ -22,7 +22,7 @@ p.name = Hunter's Eye
 p.sub = Water
 p.proc = 2
 p.proc_cd_ms = 4000
-p.stat1 = move_speed_pct 25% 2000 self
+p.stat1 = move_speed_pct 25 2000 self
 p.desc = Passive: enemy champions under 50 % health are sensed by you and you run 25 % faster toward them; and once every 4 s, a skill of yours that hits an enemy makes you run 25 % faster for 2 s.
 w = @gate                    # Pai Sho Gate: a tile placed on the ground
 w.name = Pai Sho Gate
@@ -89,7 +89,7 @@ y.desc = Ultimate: mark the prey with a bolt: for 3 s it is revealed, and when t
 aspect1.name = Spirit Hunter
 aspect1.desc = Hunter's Eye: the hunt speed lasts 1 s longer
 aspect1.group = 0
-aspect1.change = p.stat1 = move_speed_pct 25% 3000 self
+aspect1.change = p.stat1 = move_speed_pct 25 3000 self
 aspect2.name = Wide Gate
 aspect2.desc = Pai Sho Gate is 30 % wider
 aspect2.group = 0

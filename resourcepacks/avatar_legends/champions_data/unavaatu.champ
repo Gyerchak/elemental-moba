@@ -109,7 +109,7 @@ aspect1.change = p.proc_every = 3
 aspect2.name = Thorn Crown
 aspect2.desc = Spirit Vines also slows 30 % after the hold
 aspect2.group = 0
-aspect2.change = w.stat1 = move_speed_pct -30% 2400 hit
+aspect2.change = w.stat1 = move_speed_pct -30 2400 hit
 aspect3.name = Pack of Spirits
 aspect3.desc = Dark Spirits calls three spirits
 aspect3.group = 0

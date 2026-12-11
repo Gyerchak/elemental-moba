@@ -81,7 +81,7 @@ y.sub = Fire
 y.range = 0
 y.radius = 430
 y.dur_ms = 8000
-y.stat1 = damage_dealt 20% 8000 self
+y.stat1 = damage_dealt 20 8000 self
 y.cd_ms = 100000
 y.cost = 50
 y_ultimate = 1
@@ -109,5 +109,5 @@ aspect5.change = t.width = +20%
 aspect6.name = Duel of Honour
 aspect6.desc = The Agni Kai lasts 3 s longer
 aspect6.group = 0
-aspect6.change = y.dur_ms = +3000; y.stat1 = damage_dealt 20% 11000 self
+aspect6.change = y.dur_ms = +3000; y.stat1 = damage_dealt 20 11000 self
 aspect6.ultimate = 1
