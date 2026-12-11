@@ -12,7 +12,8 @@
                     the shirshu companion: one animal), ("edit", <id>, words) an edit of that champion's front picture (Wing =
                     his twin Wei's, so the two share a face and a build)
     FORM_B6         a second look of a champion in its form (form_ clips: Hei Bai's six-legged rage): an edit of its side picture
-                    → art/raw/companion_side/<id>_form.png (+ its front / back views)
+                    → art/raw/companion_side/<id>_form.png (+ its front / back views); [avl-polish] SIX_LEGS_B6: that side picture
+                    on six legs (tools/art/six_legs.py)
     SPLASH_REF_B6   a second reference picture for a splash (June rides the shirshu: its side picture)
     NO_MODEL_B6     pictures only, no 3D model here (Appa: a fan-made model comes from another worker)
 
@@ -221,6 +222,10 @@ FORM_B6 = {"hei_bai": "Make the same spirit in its rage form: a huge hunched six
                       "pairs, long shaggy black and dark grey fur, a long body, a pale white mask-like face with glowing red eyes and a "
                       "wide dark mouth, the same size in the picture, full body side view facing left, the whole monster visible"}
 SPLASH_REF_B6 = {"june": "companion_shirshu"}
+# [avl-polish] the rage form's side picture on SIX legs, made by hand from the four-legged one (tools/art/six_legs.py: FLUX counts no
+# legs): id → (the column the body is cut at, the strip of columns stretched into the new room, its width, the far / near front leg's
+# copies' shift to the right)
+SIX_LEGS_B6 = {"hei_bai": (565, 562, 578, 300, 350, 325)}
 LEGS_B6 = {"appa": "six"}  # (an animal's splash: on four legs, else these)
 # skill icons drawn from the creature's side picture (the words alone gave the shirshu eyes and a wolf's head): what to keep
 ICON_REF_B6 = {"nyla": f"the same animal as in the picture: NO EYES at all, smooth violet-grey fur where eyes would be, {NOSE}"}

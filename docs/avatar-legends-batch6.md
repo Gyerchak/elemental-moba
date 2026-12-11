@@ -86,7 +86,9 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   condition rows change damage only); the +10 % is.
 - Appa has no model of ours: the fan-made Appa (`models3d/appa.glb`, see CREDITS.txt) is his model; our pipeline made his
   pictures only (`tools/art/avatar_b6.py NO_MODEL_B6`).
-- Hei Bai's rage monster stands on four legs, not six (the picture edit kept the panda's four; the four-legged rig moves four).
+- Hei Bai's rage monster has six legs (avl-polish: FLUX drew four every time, so its side picture is made by hand from the four-legged one,
+  `tools/art/six_legs.py`; the champion file's `model.form_legs = 6` makes `art_model_blender.quad_look` build a middle pair of legs on the
+  bones `mid_upper_R/L`, `mid_lower_R/L`, stepping with the other side's front leg).
 
 ## How they were made
 

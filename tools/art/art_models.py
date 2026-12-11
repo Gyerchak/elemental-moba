@@ -67,7 +67,9 @@ def model_keys():
                         # [avl-art6] model.rig = serpent / koi (a long body: long_main; model.length, model.hover, model.extras wings),
                         # rigid (a machine: every part moves whole)
                         "rig": kv.get("model.rig", ""), "length": float(kv.get("model.length", 0) or 0),
-                        "hover": float(kv.get("model.hover", 0) or 0), "wings": "wings" in kv.get("model.extras", "").split()}
+                        "hover": float(kv.get("model.hover", 0) or 0), "wings": "wings" in kv.get("model.extras", "").split(),
+                        # [avl-polish] model.legs = 6: six legs (a middle pair); model.form_legs = 6: the form's (Hei Bai's rage monster)
+                        "six": kv.get("model.legs") == "6", "form_six": kv.get("model.form_legs") == "6"}
             for k, v in kv.items():  # [avl-art] a skin's own height
                 if k.startswith("model.height."):
                     out[f"{cid}__{k.removeprefix('model.height.')}"] = out[cid] | {"height": float(v)}
@@ -140,10 +142,11 @@ def main():
             continue
         job = {"kind": "quad", "picture": str(pic), "front": str(raw / "companion_front" / pic.name), "back": str(raw / "companion_back" / pic.name),
                "glb": str(mm.MODELS3D / f"{cid}.glb"), "lod": str(mm.MODELS3D / f"{cid}_lod.glb"), "work": str(mm.WORK / "glb" / cid),
-               "height": height, "grid": 160, "tex": 2048}
+               "height": height, "grid": 160, "tex": 2048, "six": b.get("six", False)}
         if (raw / "companion_side" / f"{cid}_form.png").exists():  # [avl-art6] its second look in the form (Hei Bai's rage)
             job["form"] = {v: str(raw / f"companion_{v}" / f"{cid}_form.png") for v in ("front", "back")} | {
-                "picture": str(raw / "companion_side" / f"{cid}_form.png"), "grid": 160}
+                "picture": str(raw / "companion_side" / f"{cid}_form.png"), "grid": 200 if b.get("form_six") else 160,
+                "six": b.get("form_six", False)}  # (a six-legged side picture is a third longer)
         blender(job, cid)
     for look, (comp, pack) in PACK_LOOKS.items():  # [avl-art] into resourcepacks/<pack>/models3d
         pic = raw / "companion_side" / f"{comp}.png"
