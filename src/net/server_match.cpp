@@ -437,7 +437,7 @@ void Server::send_snapshot(Player& p) {
             ResolvedAbility r = W.resolved(u, Slot(u.cast.slot));
             W.cast_sized(u, *u.skill[u.cast.slot], r);
             n.cast_range = std::int16_t(std::clamp<std::int64_t>(r.range, 0, 32'000)), n.cast_width = std::int16_t(std::clamp<std::int64_t>(r.width, 0, 32'000));
-            n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(r.cast_time_ms, 0, 60'000));
+            n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(W.cast_time(u, Slot(u.cast.slot)), 0, 60'000));
         }
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,

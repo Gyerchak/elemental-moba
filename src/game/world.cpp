@@ -314,6 +314,14 @@ FxScript World::script_of(const Effect& e) const {
 void World::cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const {
     if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) stage_sized(d, *st, r.range, r.width, r.radius);  // (keeps the scaling of items / sky)
     if (u.boost_size) r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
+    if (d.charge_up_ms > 0 && u.charge_from_ms > 0) r.range = r.range * (100'000 + (d.charge_range_pct - 100) * charged(u, d)) / 100'000;  // [U-614]
+}
+std::int64_t World::charged(const Unit& u, const SkillDef& d) const {
+    return d.charge_up_ms > 0 && u.charge_from_ms > 0 ? std::clamp<std::int64_t>((now_ms - u.charge_from_ms) * 1'000 / d.charge_up_ms, 0, 1'000) : 1'000;
+}
+std::int64_t World::cast_time(const Unit& u, Slot s) const {
+    const SkillDef* d = u.skill[std::size_t(s)];
+    return d && d->charge_up_ms > 0 ? d->charge_up_ms : resolved(u, s).cast_time_ms;  // [U-614] a charge-up: held until let go (or full)
 }
 
 // ---------------------------------------------------------------- [U-461] sweet spots

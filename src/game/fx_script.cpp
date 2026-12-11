@@ -111,7 +111,7 @@ bool script_sweet_at(const FxScript& s, std::int32_t ux, std::int32_t uy) {
 }
 
 Shape script_pieces(const FxScript& s) {
-    if (geo_is_poly(s.geo) && !(s.geo == Geo::Triangle && s.kind == FxKind::Cone)) {  // one disc round the polygon (clipped: script_inside)
+    if (geo_is_poly(s.geo) && !(s.geo == Geo::Triangle && s.kind == FxKind::Cone)) {  // one disc round the polygon (a look on it is kept on the polygon)
         std::int64_t r = std::max(8, s.radius);
         if (s.geo == Geo::Ellipse) r = std::max<std::int64_t>(r, s.width / 2);
         if (s.geo == Geo::Custom)
@@ -156,18 +156,6 @@ bool script_is_disc(const FxScript& s) {
     if (geo_is_poly(s.geo) || s.geo == Geo::Ring) return false;
     const Shape p = script_pieces(s);
     return p.n == 1 && p.c[0].x == s.x && p.c[0].y == s.y;
-}
-
-bool script_inside(const FxScript& s, std::int32_t x, std::int32_t y, std::int32_t margin) {
-    if (geo_is_poly(s.geo) && !(s.geo == Geo::Triangle && s.kind == FxKind::Cone)) {
-        const Poly pl = script_poly(s);
-        return contains(pl, x, y) || (margin > 0 && touches(pl, Circle{x, y, margin}));
-    }
-    if (s.geo == Geo::Ring) {  // the band between the hole and the edge
-        const std::int64_t d = isqrt(dist2(x, y, s.x, s.y));
-        return d + margin >= s.inner && d - margin <= s.radius;
-    }
-    return touches(script_pieces(s), Circle{x, y, std::max(0, margin)});
 }
 
 }  // namespace em

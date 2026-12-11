@@ -1297,8 +1297,11 @@ public:
     [[nodiscard]] std::int64_t face_min() const;  // [U-715] the facing (Q14 cosine) needed to walk / cast: ours 60°, Dota-like 11.5°
     [[nodiscard]] Shape shape_of(const Effect& e) const;
     [[nodiscard]] FxScript script_of(const Effect& e) const;
-    // [U-726] the size of a unit's cast now: its multicast stage's own (stage_sized), an empowered cast's (+ boost_size %)
-    void cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;  // [U-726] its shape script now (fx_script.hpp: the client reads the same)
+    // [U-726] the size of a unit's cast now: its multicast stage's own (stage_sized), an empowered cast's (+ boost_size %), a charge-up's
+    // range so far; how full a charge-up is now (0 … 1 000; 1 000: none held); how long its cast takes (a charge-up: until full)
+    void cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;
+    [[nodiscard]] std::int64_t charged(const Unit& u, const SkillDef& d) const;
+    [[nodiscard]] std::int64_t cast_time(const Unit& u, Slot s) const;  // [U-726] its shape script now (fx_script.hpp: the client reads the same)
     [[nodiscard]] bool targetable(const Unit& u) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
     [[nodiscard]] std::int64_t edge_gap(const Unit& a, const Unit& b) const;

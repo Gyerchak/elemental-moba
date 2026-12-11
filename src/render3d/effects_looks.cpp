@@ -195,7 +195,8 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
         if (own_shape || script_is_disc(sc)) look(f);
         else {
             const Shape pieces = script_pieces(sc);
-            clip_ = &sc, clip_margin_ = 12;
+            const Poly outline = script_poly(sc);
+            clip_pieces_ = &pieces, clip_poly_ = &outline, clip_margin_ = 12;
             for (int i = 0; i < pieces.n; ++i) {
                 const Circle& c = pieces.c[std::size_t(i)];
                 net::NetFx p = f;
@@ -203,7 +204,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
                 p.seed = f.seed + std::uint32_t(i) * 7'919u;
                 look(p);
             }
-            clip_ = nullptr;
+            clip_pieces_ = nullptr, clip_poly_ = nullptr;
         }
         if (v.hitbox_line) {
             FxDecal d = fx_decal(s);

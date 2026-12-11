@@ -316,7 +316,9 @@ private:
 
     int quality_ = 2;
     float comet_q_ = 0;  // the comet's power on this frame's fire (FxView::comet)
-    const FxScript* clip_ = nullptr;  // [U-726] a look laid over a hitbox that is no disc: its sprites stay on that shape (+ clip_margin_)
+    // [U-726] a look laid over a hitbox that is no disc: its sprites stay on that shape (its circles, or its polygon; + clip_margin_)
+    const Shape* clip_pieces_ = nullptr;
+    const Poly* clip_poly_ = nullptr;
     std::int32_t clip_margin_ = 0;
     // this frame
     Camera cam_;

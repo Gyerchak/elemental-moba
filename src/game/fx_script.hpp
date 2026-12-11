@@ -89,8 +89,6 @@ struct FxScript {
 [[nodiscard]] Circle script_bounds(const FxScript& s);
 // the hitbox is one plain disc round its point (a look drawn on a disc of its radius covers exactly it)
 [[nodiscard]] bool script_is_disc(const FxScript& s);
-// a point is in the plain shape (grown by margin)
-[[nodiscard]] bool script_inside(const FxScript& s, std::int32_t x, std::int32_t y, std::int32_t margin);
 
 // [U-726] a multicast's cast (0 = the first): its own shape when it has one (null: the skill's)
 [[nodiscard]] const SkillDef::CastStage* cast_stage_of(const SkillDef& d, std::size_t stage);
