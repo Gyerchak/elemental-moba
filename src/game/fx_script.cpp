@@ -136,6 +136,25 @@ void stage_sized(const SkillDef& d, const SkillDef::CastStage& st, std::int64_t&
     if (st.radius) radius = d.radius ? st.radius * radius / d.radius : st.radius;
 }
 
+CastShape cast_shape(SkillKind kind, std::int64_t range, std::int64_t width, std::int64_t radius) {
+    CastShape c;
+    switch (kind) {
+        case SkillKind::Bolt: case SkillKind::Wave:  // a front or a ball: at least 12 round, half its width otherwise
+            c.kind = kind == SkillKind::Bolt ? FxKind::Bolt : FxKind::Wave;
+            c.radius = std::int32_t(std::max<std::int64_t>(12, width / 2)), c.width = std::int32_t(width);
+            break;
+        case SkillKind::Dash: c.kind = FxKind::Bolt, c.radius = std::int32_t(std::max<std::int64_t>(20, width / 2)); break;
+        case SkillKind::Cone: c.kind = FxKind::Cone, c.length = std::int32_t(range), c.width = std::int32_t(width); break;
+        case SkillKind::Field: c.kind = FxKind::Field, c.radius = std::int32_t(radius); break;
+        case SkillKind::Heal: c.kind = FxKind::Heal, c.radius = std::int32_t(radius); break;
+        case SkillKind::Tornado: c.kind = FxKind::Tornado, c.radius = std::int32_t(radius); break;
+        case SkillKind::Lantern: c.kind = FxKind::Lantern, c.radius = std::int32_t(radius); break;
+        case SkillKind::Boulder: c.kind = FxKind::Boulder, c.radius = std::int32_t(width / 2); break;
+        default: c.kind = FxKind::Burst, c.radius = std::int32_t(radius); break;
+    }
+    return c;
+}
+
 Circle script_bounds(const FxScript& s) {
     const Shape p = script_pieces(s);
     if (p.n == 0) return {s.x, s.y, s.radius};
