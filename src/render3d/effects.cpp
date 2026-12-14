@@ -148,12 +148,22 @@ float Effects::cover(Vec3 p) const {
     return k;
 }
 
+FxColor Effects::tinted(FxColor c) const {  // [U-720]
+    if (!tint_on_) return c;
+    const float r = float(c.r), g = float(c.g), b = float(c.b);
+    const float y = 0.299f * r + 0.587f * g + 0.114f * b, i = 0.596f * r - 0.274f * g - 0.322f * b, q = 0.211f * r - 0.523f * g + 0.312f * b;
+    if (std::hypot(i, q) < 22.f) return c;  // (white, grey, ink: stay)
+    const float i2 = i * tint_cos_ - q * tint_sin_, q2 = i * tint_sin_ + q * tint_cos_;
+    return {u8(y + 0.956f * i2 + 0.621f * q2), u8(y - 0.272f * i2 - 0.647f * q2), u8(y - 1.106f * i2 + 1.703f * q2), c.a};
+}
+
 void Effects::sprite(const FxSprite& sp) {
     if (clip_pieces_) {  // [U-726] (a look laid over a shape that is no disc)
         const Circle at{std::int32_t(sp.at.x), std::int32_t(sp.at.z), clip_margin_};
         if (clip_poly_ && clip_poly_->n ? !contains(*clip_poly_, at.x, at.y) && !touches(*clip_poly_, at) : !touches(*clip_pieces_, at)) return;
     }
     FxSprite s = sp;
+    s.col = tinted(s.col), s.col2 = tinted(s.col2);  // [U-720]
     if (fading_) {  // [U-682]
         const float k = cover(s.at);
         s.col.a = std::uint8_t(float(s.col.a) * k), s.col2.a = std::uint8_t(float(s.col2.a) * k);
@@ -185,7 +195,7 @@ void Effects::strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, F
             v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
             if (pat == FxPattern::Picture) v.uv[0] = (total > 0 ? (u - u0) / total : 0) + u0, v.uv[1] = k ? 1.f : 0.f;  // (u0: how far it has scrolled, pictures)
             else v.uv[0] = u, v.uv[1] = k ? -1.f : 1.f;
-            FxColor pc = pts[i].col;
+            FxColor pc = tinted(pts[i].col);  // [U-720]
             if (fading_) pc.a = std::uint8_t(float(pc.a) * cover(pts[i].p));  // [U-682]
             put_col(v.col, pc);
             std::memcpy(v.info, info, 4);
@@ -245,7 +255,7 @@ void Effects::tri(std::vector<GpuVertex>& vb, std::vector<std::uint32_t>& ib, Ve
         GpuVertex v{};
         v.pos[0] = p[k].x, v.pos[1] = p[k].y, v.pos[2] = p[k].z;
         v.uv[0] = uv[std::size_t(2 * k)], v.uv[1] = uv[std::size_t(2 * k + 1)];
-        put_col(v.col, col);
+        put_col(v.col, tinted(col));  // [U-720]
         v.nrm[0] = std::int8_t(n.x * 127), v.nrm[1] = std::int8_t(n.y * 127), v.nrm[2] = std::int8_t(n.z * 127);
         v.info[0] = std::uint8_t(pat), v.info[2] = u8(ink_px);
         vb.push_back(v);
@@ -386,6 +396,11 @@ void Effects::dome(Vec3 c, float r, FxColor col, float rim) {
 // ---------------------------------------------------------------- decals, labels, pictures
 void Effects::decal(const FxDecal& d) {
     if (d.n <= 0 && d.shape != FxDecalShape::Box) return;
+    if (clip_swap_ && clip_poly_ && d.shape == FxDecalShape::Circles) {  // [U-720] a look laid on a polygon: its ground decals are the polygon itself
+        FxDecal p = fx_decal(*clip_poly_);
+        p.look = d.look, p.blend = d.blend, p.fill = d.fill, p.edge = d.edge, p.edge_px = d.edge_px, p.age = d.age, p.seed = d.seed, p.q = d.q;
+        return decal(p);
+    }
     GpuDecal g{};
     float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
     const auto grow = [&](float x, float z, float r) { lx = std::min(lx, x - r), hx = std::max(hx, x + r), lz = std::min(lz, z - r), hz = std::max(hz, z + r); };
@@ -411,7 +426,7 @@ void Effects::decal(const FxDecal& d) {
         }
     put4(g.box, cx, cz, hx2, hz2);
     put4(g.span, ylo - 40, yhi + 40, float(int(d.shape)), float(d.n));
-    put_colf(g.fill, d.fill), put_colf(g.edge, d.edge);
+    put_colf(g.fill, d.picture >= 0 ? d.fill : tinted(d.fill)), put_colf(g.edge, d.picture >= 0 ? d.edge : tinted(d.edge));  // [U-720]
     put4(g.p, float(int(d.look)), d.edge_px, d.age, d.seed);
     put4(g.q, d.q[0], d.q[1], d.q[2], d.q[3]);
     put4(g.pad, d.blend == FxBlend::Add ? 1.f : 0.f, 0, 0, 0);  // [U-760] (fx_out)
