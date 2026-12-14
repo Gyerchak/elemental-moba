@@ -162,6 +162,13 @@ inline constexpr std::int16_t kMoveAppend = 1;
 // path (8 ways) for a point that is sent again every 110 ms walked only the path's first leg, at 0 / 45 / 90° — up to 22° off the way held in the
 // turning cameras. (Older servers read it as a plain move.)
 inline constexpr std::int16_t kMoveStraight = 2;
+// [U-765] Cmd::item bit of a Move: the player's "finish the swing" setting — a move clicked during an autoattack's windup waits and goes
+// right after the hit (without it, League-like: the move cancels the swing, at no cost). Move bits are tested as bits now (older servers
+// read 1 / 2 alone)
+inline constexpr std::int16_t kMoveAfterSwing = 4;
+// [U-765] CmdKind::AttackMove slot bits: 1 champions only [X-98], 2 the enemy nearest the clicked point [U-303], 4 League-like: the enemy
+// nearest the clicked point within the attack-move area, none there: the nearest to me (as it walks on)
+inline constexpr std::uint8_t kAmoveCursorFirst = 4;
 inline constexpr std::size_t kMaxWaypoints = 10;
 
 enum class OrderKind : std::uint8_t { None, Move, Attack, AttackMove, Cast, Recall, AttackWall, UseItem,  // [U-654] UseItem: walking into an item's range ([U-695] Recall: every teleport channel, D1)
@@ -533,7 +540,7 @@ struct Unit {
     std::array<std::pair<std::uint8_t, std::int64_t>, 2> presses{};  // [U-579] the last skill keys pressed before this one, and when
     const SkillDef* combo_cast = nullptr;  // [U-579] the last combination cast …
     std::uint8_t combo_slot = 0;           // … on this key (steering, the recap tag)
-    Cmd queued{};              // [U-580] the skill pressed during a cast: cast right after it …
+    Cmd queued{};              // [U-580] the skill pressed during a cast: cast right after it ([U-765] or a move during the windup: after the hit) …
     bool has_queued = false;   // … unless another action (a move, another skill) replaces it
     std::string fail;          // last refused order, shown to the player [X-103]
     std::int64_t fail_ms = -1;
@@ -1322,6 +1329,9 @@ public:
     [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall || (mode_on(MB::Economy) && mode_rules()[MK::Recall] == 2); }  // [U-574] match or map setting ([sec-modes] shop.recall 2)
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> fountain(Team t) const;  // units
     [[nodiscard]] std::int32_t attack_period_ms(const Unit& u) const;
+    // [U-765] the windup of u's autoattack (ms) and how far out of range its started swing still lands (units; the hitbox system's rule)
+    [[nodiscard]] std::int32_t attack_windup_ms(const Unit& u) const;
+    [[nodiscard]] std::int32_t swing_hold(const Unit& u) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
     // [U-426] a skill that only acts on something in the world (lava, water, a lifted stone…) is refused when there is
     // nothing — it is never "burned" on nothing (no cooldown, no cost). Returns the reason, or "" when it may be cast.
@@ -1669,6 +1679,9 @@ public:
     void update_attack_wall(Unit& u);  // [U-393]
     void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
+    // [U-765] one autoattack of `a` on `t` after its defences, hundredths of HP, as fire_auto + land_auto + deal_damage would deal it now
+    // without crits, dice (a chance block) or on-hit extras (the last-hit marker, the bots' last hits)
+    [[nodiscard]] std::int64_t auto_damage_preview(const Unit& a, const Unit& t) const;
     void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
     // [U-217][U-614] jumps from `from` to up to `count` more enemies within `range` of the last one, each pct % of the one before
     void chain_hits(Unit& u, Unit& from, std::int32_t dmg, int count, std::int32_t range, int pct, SubElement sub, bool physical);

@@ -5,7 +5,7 @@
 namespace em::data {
 
 inline constexpr ChampionDef kTideHealer{.name = "Tide Healer", .element = Element::Water, .sub = S::Water, .range = Range::Ranged,
- .resource = ResourceKind::Water, .ep_lvl = 250, .hp = 52'000, .attack = 4'800, .attack_range = 500,
+ .resource = ResourceKind::Water, .ep_lvl = 250, .hp = 52'000, .attack = 4'800, .attack_range = 750,
  .res_max = 30'000, .res_regen = 300,
  .w = {.name = "Healing Water", .kind = K::Heal, .sub = S::Water, .dmg = 70, .dmg_rank = 35, .ep = 40, .range = 700,
        .radius = 220, .cast_ms = 300, .cd_ms = 12'000, .cost = 60, .ally = true, .desc = "Heals allies"},

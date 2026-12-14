@@ -5,7 +5,7 @@
 namespace em::data {
 
 inline constexpr ChampionDef kFrostHunter{.name = "Frost Hunter", .element = Element::Water, .sub = S::Ice, .resource = ResourceKind::Water,
- .hp = 58'000, .attack = 6'400, .attack_lvl = 380, .as = 70, .attack_range = 80, .res_max = 30'000,
+ .hp = 58'000, .attack = 6'400, .attack_lvl = 380, .as = 70, .attack_range = 160, .res_max = 30'000,
  .res_regen = 300,
  .w = {.name = "Ice Slide", .kind = K::Dash, .sub = S::Ice, .range = 500, .width = 80, .speed = 1'500, .cast_ms = 0,
        .cd_ms = 11'000, .cost = 30, .desc = "Slide on ice"},

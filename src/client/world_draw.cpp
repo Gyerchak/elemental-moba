@@ -475,6 +475,8 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     if (!u.alive) tint = {150, 150, 150, 220};
     if (const float ht = float(now_s - am.hit); u.alive && ht >= 0 && ht < 0.15f)  // [U-633] being hit: a short flash of its own picture
         tint = mixc(tint, mixc(am.hit_col, {255, 255, 255, 255}, 50), int(70 * (1 - ht / 0.15f)));
+    if (const double ft = now_s - feel_hit_; set_.hit_flash && u.id == feel_target_ && u.alive && ft >= 0 && ft < set_.hit_flash_ms / 1000.0)  // [U-765] the hit feel
+        tint = mixc(tint, {255, 255, 255, tint.a}, int(set_.hit_flash_pct * (1 - ft * 1000.0 / set_.hit_flash_ms)));
     return tint;
 }
 
@@ -520,6 +522,9 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
             am.attacked = std::max(am.attacked, h.born);
         }
+    if (net.cur.me.windup_total_ms > 0) my_windup_s_ = net.cur.me.windup_total_ms / 1000.0;  // [U-765] my swing animation, my last hit (the hit feel)
+    for (const LocalHit& h : net.hits)
+        if (h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0 && h.born > feel_hit_) feel_hit_ = h.born, feel_target_ = h.h.dst;
     for (const LocalHit& h : net.hits)  // [U-633] who was just hit → its picture flashes in the colour of the hit
         if (h.h.amount > 0)
             if (AnimMem& am = anim_mem_[h.h.dst]; h.born > am.hit)
@@ -857,6 +862,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const Rgba hc = u.team == net.my_team ? (u.id == net.my_unit ? Rgba{90, 220, 70} : Rgba{70, 160, 255})
                         : u.team == 2 ? Rgba{230, 170, 60} : Rgba{230, 60, 50};
         draw_health_bar(bx, by, bw, bh, u.hp / 100, u.hp_max / 100, u.shield, u.shield_sub, hc, kind == UnitKind::Champion || is_struct || kind == UnitKind::Boss);
+        // [U-765] the last-hit marker: my next autoattack kills it (the server's list: only where the server allows it, and I want it)
+        if (set_.last_hit_marker && net.last_hit_ok && kind != UnitKind::Champion && !is_struct)
+            for (std::size_t i = 0; i < std::min<std::size_t>(net.cur.me.last_hit_n, std::size(net.cur.me.last_hit)); ++i)
+                if (net.cur.me.last_hit[i] == u.id) {
+                    const auto a = std::uint8_t(170 + 85 * std::sin(double(SDL_GetTicks()) * 0.012));
+                    rect(r_, bx - 2, by - 2, bw + 4, bh + 4, {255, 215, 70, a});
+                    rect(r_, bx - 3, by - 3, bw + 6, bh + 6, {255, 215, 70, std::uint8_t(a / 2)});
+                    fill_tri(r_, {bx + bw / 2 - 6, by - 13}, {bx + bw / 2 + 6, by - 13}, {bx + bw / 2, by - 5}, {255, 215, 70, a});
+                }
         if (kind == UnitKind::Boss || (kind == UnitKind::Monster && u.size_pct > 100)) {  // [U-364] big / epic monsters: the exact HP
             const std::string hs = std::format("{} / {}", u.hp / 100, u.hp_max / 100);
             text(r_, bx + (bw - text_w(hs, 0.7f)) / 2, by + std::max(0.f, (bh - 7) / 2), hs, {255, 255, 255}, 0.7f);  // inside the bar [U-389]
@@ -868,6 +882,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
             fill_rect(r_, bx - 1, below - 1, bw + 2, 6, {0, 0, 0, 220});
             fill_rect(r_, bx, below, bw * float(std::clamp(u.res, 0, u.res_max)) / float(u.res_max), 4, rc);
             below += 6;
+        }
+        if (u.id == net.my_unit && kind == UnitKind::Champion && set_.attack_timer_bar) {  // [U-765] my attack timer (always there: the rows below keep still)
+            const net::NetMe& me = net.cur.me;  // the swing fills (moving now cancels it, or waits: finish the swing), the recovery empties (safe to move)
+            const bool swing = me.windup_total_ms > 0;
+            const float f = swing ? 1.f - float(me.windup_left_ms) / float(me.windup_total_ms)
+                                  : me.recover_total_ms > 0 ? float(me.recover_left_ms) / float(me.recover_total_ms) : 0.f;
+            fill_rect(r_, bx - 1, below - 1, bw + 2, 5, {0, 0, 0, 200});
+            fill_rect(r_, bx, below, bw * std::clamp(f, 0.f, 1.f), 3, swing ? Rgba{255, 240, 175} : Rgba{135, 135, 150});
+            below += 5;
         } else if (kind == UnitKind::Minion && u.res_max > 0 && u.res_max <= 2'000 && model_id(u) == "spirit_lotus_pond") {
             // [U-695] a Spirit Lotus Pond: its lotuses, one pip each (both teams see them, like Dota's pools)
             const int most = u.res_max / 100, have = std::clamp(u.res / 100, 0, most);

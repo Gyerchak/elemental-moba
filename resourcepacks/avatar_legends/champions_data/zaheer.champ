@@ -13,7 +13,7 @@ model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game 
 model.clips = idle:still attack:jabs attack2:jabs cast_w:jabs cast_e:None cast_r:Air cast_t:Air cast_y:rise
 hp = 520
 attack = 66
-attack_range = 100
+attack_range = 200
 # (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
 p = @takedown_rush           # (the pack's data switches takedown effects on)
 p.name = Beyond Nations

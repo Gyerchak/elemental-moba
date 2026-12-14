@@ -153,6 +153,15 @@ private:
     [[nodiscard]] std::int16_t cast_flags(int slot) const {
         return std::int16_t((set_.cast_queue ? 0 : kCastNoQueue) | (set_.walk_in(slot) ? kCastWalkIn : 0));
     }
+    // [U-765] my move switches (Cmd::item of a Move): its own bits + "finish the swing" (−1 = none, as before)
+    [[nodiscard]] std::int16_t move_flags(std::int16_t bits) const {
+        bits = std::int16_t(bits | (set_.swing_move == 1 ? kMoveAfterSwing : 0));
+        return bits ? bits : std::int16_t(-1);
+    }
+    // [U-765] the AttackMove slot bits of my attack-move style: League-like = the enemy nearest the cursor first; classic [U-148][U-303]
+    [[nodiscard]] std::uint8_t amove_bits(bool champs) const {
+        return std::uint8_t((champs ? 1 : 0) | (set_.attack_move_style == 0 ? kAmoveCursorFirst : set_.attack_move_cursor ? 2 : 0));
+    }
     void draw_health_bar(float x, float y, float w, float h, std::int32_t hp, std::int32_t hp_max, std::int32_t shield,
                          std::uint8_t shield_sub, gfx::Rgba colour, bool ticks);
     void draw_portraits(NetClient& net, gfx::Ui& ui);
@@ -277,7 +286,10 @@ private:
     int pending_ = -1;          // skill waiting for a click (normal cast)
     std::int32_t src_x_ = -1, src_y_ = -1;  // [U-340] the source picked by the first click (−1 = none yet)
     [[nodiscard]] bool source_at(const NetClient& net, float wx, float wy, const SkillDef* d = nullptr) const;
-    int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98]
+    int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98] ([U-765] League-like: A / D arm it, 1)
+    double feel_hit_ = -10;     // [U-765] my last autoattack hit (the hit feel: hit-stop, flash, lean) …
+    std::uint32_t feel_target_ = 0;  // … on whom
+    double my_windup_s_ = 0;         // [U-765] my autoattack's windup (NetMe), kept for my swing animation (unit3d has no NetClient)
     bool scan_arm_ = false;     // [sec-dota] [U-692] the SCAN button was pressed: the next click (world or minimap) is where it looks
     std::string hint_;
     double hint_t_ = -10;

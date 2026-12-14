@@ -831,7 +831,7 @@ bool GameView::key_held(Action a) const {
 // way (while I walk a plain move, its point comes first, like the server does). The plan shows at once; draw_plan takes the
 // server's list once it can have answered.
 void GameView::plan_click(NetClient& net, float wx, float wy, bool append, double now_s) {
-    net.send_cmd({.kind = CmdKind::Move, .item = append ? kMoveAppend : std::int16_t(-1), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+    net.send_cmd({.kind = CmdKind::Move, .item = move_flags(append ? kMoveAppend : 0), .x = std::int32_t(wx), .y = std::int32_t(wy)});  // ([U-765] finish the swing)
     if (append) {
         const DrawUnit* me = me_unit();
         if (plan_.empty() && now_s - click_t_ < 30 && me && std::hypot(me->x - click_x_, me->y - click_y_) > 40) plan_.push_back({click_x_, click_y_});
@@ -936,14 +936,14 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             }
             break;
         case Action::AttackMoveChamp:  // [U-148] fires at the cursor at once, champions only
-            net.send_cmd({.kind = CmdKind::AttackMove, .slot = std::uint8_t(1 | (set_.attack_move_cursor ? 2 : 0)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
-            click_x_ = wx, click_y_ = wy, click_t_ = last_frame_;
-            pending_ = -1;
-            break;
         case Action::AttackMoveAny:
-            net.send_cmd({.kind = CmdKind::AttackMove, .slot = std::uint8_t(set_.attack_move_cursor ? 2 : 0), .x = std::int32_t(wx), .y = std::int32_t(wy)});
-            click_x_ = wx, click_y_ = wy, click_t_ = last_frame_;
             pending_ = -1;
+            if (set_.attack_move_style == 0) {  // [U-765] League-like: A (or D) + left click; the held key = champions only
+                attack_move_ = 1;
+                break;
+            }
+            net.send_cmd({.kind = CmdKind::AttackMove, .slot = amove_bits(a == Action::AttackMoveChamp), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+            click_x_ = wx, click_y_ = wy, click_t_ = last_frame_;
             break;
         case Action::ChampsOnly:
             if (set_.champs_only_toggle) {
@@ -1450,7 +1450,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             net.send_cmd({.kind = CmdKind::Attack, .target = own->u.id});  // [U-657] A + click on an own unit: attack it (a deny, Dota-like)
             attack_move_ = 0;
         } else if (attack_move_) {
-            net.send_cmd({.kind = CmdKind::AttackMove, .slot = std::uint8_t((attack_move_ == 2 ? 1 : 0) | (set_.attack_move_cursor ? 2 : 0)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
+            net.send_cmd({.kind = CmdKind::AttackMove, .slot = amove_bits(attack_move_ == 2 || key_held(Action::AttackMoveChampsHold)), .x = std::int32_t(wx), .y = std::int32_t(wy)});
             attack_move_ = 0;
             click_x_ = wx, click_y_ = wy, click_t_ = now_s;
         }
@@ -2131,7 +2131,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
     draw_loadout_side(net, ui);  // [U-586]
-    if (attack_move_) text(r_, ui.mx + 14, ui.my + 14, tr(attack_move_ == 2 ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click"), {255, 200, 200});
+    if (attack_move_)
+        text(r_, ui.mx + 14, ui.my + 14, tr(attack_move_ == 2 || key_held(Action::AttackMoveChampsHold) ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click"), {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat
         const std::string hint_fit = fit_text(hint_, W - 460, hs);
@@ -2380,6 +2381,9 @@ void GameView::play_sounds(NetClient& net) {
         if (h.born == net.cur.arrived)
             for (const DrawUnit& d : draw_)
                 if (d.u.id == h.h.dst) at(h.h.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(h.h.sub)))), d.x, d.y, float(kHearLoud));
+    for (const LocalHit& h : net.hits)  // [U-765] the hit feel: my autoattack's hit sounds stronger (Options)
+        if (set_.hit_sound && h.born == net.cur.arrived && h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0)
+            audio_.play(res_.sound("hit_auto"), SoundCat::Effects, float(set_.hit_sound_vol) / 100.f);
     for (const LocalHit& h : net.hits)  // [U-541] who struck: a monster or minion has its own voice (minions quieter: there are many)
         if (h.born == net.cur.arrived && h.h.is_auto)
             for (const DrawUnit& d : draw_)

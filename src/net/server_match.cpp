@@ -1051,6 +1051,16 @@ void Server::send_snapshot(Player& p) {
     m.uses = champions()[std::size_t(me->champ)].crits && allows(StatKey::CritChance) ? 1 : 0;  // ([U-591] crits allowed here)
     for (const SkillDef* k : me->skill)
         if (k) m.uses |= std::uint8_t((k->arcane ? 2 : k->sub == SubElement::Physical && k->dmg > 0 ? 4 : 0) | (k->ap ? 8 : 0));  // 8 = AP skills
+    {  // [U-765] my autoattack's timer, and the units my next autoattack kills (the server allows the marker)
+        const std::int32_t windup = W.attack_windup_ms(*me), period = W.attack_period_ms(*me);
+        if (me->windup_end_ms > W.now_ms) m.windup_left_ms = std::int32_t(me->windup_end_ms - W.now_ms), m.windup_total_ms = windup;
+        else if (me->attack_ready_ms > W.now_ms) m.recover_left_ms = std::int32_t(std::min<std::int64_t>(me->attack_ready_ms - W.now_ms, 60'000)), m.recover_total_ms = std::max(1, period - windup);
+        if (last_hit_on() && me->alive)
+            for (const Unit& o : W.units)
+                if (o.alive && o.team != me->team && (o.kind == UnitKind::Minion || o.kind == UnitKind::Monster || o.kind == UnitKind::Boss) && m.last_hit_n < std::size(m.last_hit) &&
+                    dist2(o.ux(), o.uy(), me->ux(), me->uy()) <= 1'500LL * 1'500 && W.targetable(o) && W.visible_to(me->team, o) && o.hp <= W.auto_damage_preview(*me, o))
+                    m.last_hit[m.last_hit_n++] = o.id;
+    }
     w.put<std::uint8_t>(base ? 1 : 0);  // [U-572]
     if (!base) w.put(m);
     else {

@@ -102,6 +102,9 @@ struct ServerConfig {
     // and download them, in the lobby while no match runs. Limits: per file, per upload (one press of Send), the whole collection
     bool dev_share = false;
     int dev_share_file_kb = 16'000, dev_share_upload_mb = 64, dev_share_total_mb = 1'024;
+    // [U-765] the last-hit marker (a mark on a minion / monster my next autoattack kills): off by default; while off nobody sees it
+    // (a practice game of my own on this PC: the player's setting alone decides)
+    bool last_hit_marker = false;
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -351,6 +354,8 @@ private:
     void resume(std::string_view why);
     void step_pause();
     void send_pause_state();
+
+    [[nodiscard]] bool last_hit_on() const { return cfg_.last_hit_marker || (cfg_.practice && cfg_.loopback_only); }  // [U-765]
 
     ServerConfig cfg_;
     _ENetHost* host_ = nullptr;

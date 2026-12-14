@@ -6,7 +6,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kStormDaughter{.name = "Storm Daughter", .element = Element::Fire, .sub = S::Lightning, .range = Range::Ranged,
  .resource = ResourceKind::Rage, .ep_lvl = 200, .hp = 52'000, .hp_lvl = 8'800, .attack = 6'000,  // [U-268] rage (Claude idea)
- .attack_lvl = 300, .as = 68, .as_lvl = 300, .attack_range = 520, .res_max = 10'000, .res_regen = 800,  // regen = drain out of combat
+ .attack_lvl = 300, .as = 68, .as_lvl = 300, .attack_range = 780, .res_max = 10'000, .res_regen = 800,  // regen = drain out of combat
  .w = {.name = "Ion Field", .kind = K::Field, .sub = S::Lightning, .dmg = 12, .dmg_rank = 6, .ep = 8, .range = 800,
        .radius = 240, .cd_ms = 13'000, .cost = 35, .dur_ms = 2'500, .cc = C::Slow, .cc_ms = 600, .cc_val = 35,
        .desc = "Crackling field, slows"},

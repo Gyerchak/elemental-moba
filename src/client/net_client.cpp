@@ -146,6 +146,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     cnonce_ = random16(), account_key_got.clear(), account_name.clear();  // [U-103]
     friends_online.clear(), friend_requests.clear(), friend_events.clear();  // [U-182] (another server)
     dev_share = false, dev = {};  // [U-735] (the new server says its own)
+    last_hit_ok = false;          // [U-765]
     rtt_ = 0, own_rtt_ = -1, ping_sent_s_ = 0;  // [U-748] (measured again on this server)
     thread_ =std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
@@ -500,6 +501,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             dev_share = r.get<std::uint8_t>() != 0;           // [U-735] (an older server sends none: off)
             dev_file_max = r.get<std::uint32_t>(), dev_upload_max = r.get<std::uint32_t>();
             if (r.bad()) dev_share = false;
+            last_hit_ok = r.get<std::uint8_t>() != 0;          // [U-765] (an older server sends none: off)
+            if (r.bad()) last_hit_ok = false;
             if (state != State::Match) state = State::Lobby;
             break;
         case Msg::Reject: {

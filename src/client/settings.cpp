@@ -29,8 +29,8 @@ constexpr ActionInfo kInfo[kActions] = {
     {"portal", "Spirit portal", SDL_SCANCODE_V},  {"shop", "Shop", SDL_SCANCODE_I},  // [U-291] I like "item"
     {"score", "Scoreboard (hold)", SDL_SCANCODE_TAB}, {"cam_lock", "Camera lock", SDL_SCANCODE_U},
     {"center_self", "Centre camera on me", SDL_SCANCODE_SPACE},
-    {"attack_move_champ", "Attack-move: champions only", SDL_SCANCODE_A},
-    {"attack_move_any", "Attack-move: anything", SDL_SCANCODE_D},
+    {"attack_move_champ", "Attack-move (+ click; classic: champions only at once)", SDL_SCANCODE_A},  // [U-765]
+    {"attack_move_any", "Attack-move: anything (classic: at once)", SDL_SCANCODE_D},
     {"champs_only", "Target champions only", SDL_SCANCODE_X},
     {"toggle_autoattack", "Autoattack on / off", SDL_SCANCODE_J},
     {"chat", "Chat", SDL_SCANCODE_RETURN},
@@ -70,6 +70,7 @@ constexpr ActionInfo kInfo[kActions] = {
     {"emote_wheel", "Emote wheel (hold + right click)", SDL_SCANCODE_LCTRL},             // [U-414][U-333]
     {"waypoint_queue", "Waypoint (hold + right click)", SDL_SCANCODE_LSHIFT},           // [U-333]
     {"talent_tree", "Talent tree: pick a talent", SDL_SCANCODE_F},                       // [U-732] (F: watching only follows with it)
+    {"attack_move_champs_hold", "Attack-move: champions only (hold)", SDL_SCANCODE_GRAVE},  // [U-765] League's ` (shared with the range circle)
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -235,6 +236,20 @@ bool Settings::load(const std::string& path) {
         else if (k == "pick_by_picture") pick_by_picture = b;  // [U-616]
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
+        else if (k == "attack_move_style") attack_move_style = std::clamp(to_int(v, 0), 0, 1);  // [U-765]
+        else if (k == "swing_move") swing_move = std::clamp(to_int(v, 0), 0, 1);
+        else if (k == "attack_timer_bar") attack_timer_bar = b;
+        else if (k == "last_hit_marker") last_hit_marker = b;
+        else if (k == "hit_stop") hit_stop = b;
+        else if (k == "hit_stop_ms") hit_stop_ms = std::clamp(to_int(v, 60), 10, 300);
+        else if (k == "hit_flash") hit_flash = b;
+        else if (k == "hit_flash_pct") hit_flash_pct = std::clamp(to_int(v, 60), 5, 100);
+        else if (k == "hit_flash_ms") hit_flash_ms = std::clamp(to_int(v, 120), 20, 600);
+        else if (k == "hit_sound") hit_sound = b;
+        else if (k == "hit_sound_vol") hit_sound_vol = std::clamp(to_int(v, 80), 5, 200);
+        else if (k == "hit_lean") hit_lean = b;
+        else if (k == "hit_lean_deg") hit_lean_deg = std::clamp(to_int(v, 12), 1, 45);
+        else if (k == "hit_lean_ms") hit_lean_ms = std::clamp(to_int(v, 160), 30, 600);
         else if (k == "system_cursor") system_cursor = b;  // [U-727]
         else if (k == "companion") companion = std::clamp(to_int(v, 0), 0, int(CompanionKind::Count) - 1);  // [U-560] (was 0..5)
         else if (k == "ruleset") ruleset = std::clamp(to_int(v, 0), 0, int(RuleSet::Count) - 1);
@@ -512,6 +527,10 @@ void Settings::save(const std::string& path) const {
         << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nface_camera_name=" << face_camera_name << "\nface_indicator=" << face_indicator << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_mode=" << hands_mode << "\nhands_indicator=" << hands_indicator << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
         << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_level=" << auto_level << '\n';
+    // [U-765] autoattacks (new keys: a file without them keeps the defaults, no settings_version step needed)
+    out << "attack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
+        << "\nhit_stop=" << hit_stop << "\nhit_stop_ms=" << hit_stop_ms << "\nhit_flash=" << hit_flash << "\nhit_flash_pct=" << hit_flash_pct << "\nhit_flash_ms=" << hit_flash_ms
+        << "\nhit_sound=" << hit_sound << "\nhit_sound_vol=" << hit_sound_vol << "\nhit_lean=" << hit_lean << "\nhit_lean_deg=" << hit_lean_deg << "\nhit_lean_ms=" << hit_lean_ms << '\n';
     for (std::size_t m = 0; m < cam_tune.size(); ++m) {  // [U-706]
         const CamTune& t = cam_tune[m];
         out << "cam_tune_" << m << '=' << t.pitch << ',' << t.pitch_lo << ',' << t.pitch_hi << ',' << t.yaw << ',' << t.dist << ',' << t.zoom_near << ','

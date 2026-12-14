@@ -56,10 +56,12 @@ Stat BONUSES (`learned.*`, `talentN.<side>.<stat>`, item `more`) are different: 
     base = Ember Monk        # copy everything from a champion first (required)
     name = Ash Monk          # new, unique
     hp = 560                 # also: attack, defence, elemental_defence, move_speed, hp_per_level, attack_per_level
-    attack_range = 90        # edge to edge          attack_speed = 65   (× 100)   ([U-762] melee 70 … 250; the default 70)
+    attack_range = 180       # edge to edge          attack_speed = 65   (× 100)   ([U-766] melee 140 … 500, ranged 300 … 975; the default 140; `range = Melee / Ranged` alone decides melee)
     hitbox_size = 100        # [U-536] the hitbox alone, %      collision_size = 50   ([U-761] the collision box: % of the hitbox that blocks)
     colour = ff9933
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)
+    autos.windup_pct = 20    # [U-765] the windup, % of the attack time: the hit leaves then, the attack clip's strike lands then (0 / none = melee 20, ranged 15:
+                             #   rule values attack.windup_melee_pct / attack.windup_ranged_pct); the recovery is the rest
 
 Model (3D body, `EM_ONLY=<id> python3 tools/art/make_models.py` → `models3d/<id>.glb`, `<id>` = the name in lower case with `_`): `model.body = humanoid / slim / broad`, `model.height = 2.1`,
 `model.weapon = sword / staff / greatsword`, `model.extras = wings horns pauldrons glow_eyes`, `model.accent = ff2020`.

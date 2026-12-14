@@ -98,6 +98,21 @@ The Dota versions: `dota-6.88` has `talents = none` (no talents before Dota 7.00
 `rule.talent.late_level = 0` (max level 25 then; the late talents came with level 30 in 7.23). Check:
 `./build/dump_content --check-version <name>` prints the rule sets with talents and the four levels.
 
+[U-765] **Autoattacks.** The windup (the hit leaves and the attack clip's strike lands at its end; the recovery is the rest)
+and how far a started autoattack still lands when its target walks out of range. Rule values (`rule.<key>`, any level, also
+per champion `rule.<champion>.<key>`; a champion's own `autos.windup_pct` wins over the windup rules):
+
+| Rule | Default | Meaning |
+|---|---|---|
+| `attack.windup_melee_pct` | 20 | a melee champion's windup, % of the attack time |
+| `attack.windup_ranged_pct` | 15 | a ranged champion's windup, % of the attack time |
+| `attack.swing_hold` | 16 | core and League-like: units out of range a started autoattack still lands (10000 = always) |
+| `dota.swing_hold` | 250 | Dota-like (hitbox system dota): the same (Dota's attack range buffer) |
+| `smite_swing_hold` | 16 | Smite-like (hitbox system smite): the same |
+
+Other units (minions, monsters, turrets) keep a 30 % windup. A move order during the windup cancels the attack at no cost
+(the player's own Options can make it wait for the hit instead).
+
 ### Setup parts ([U-742]; game keys at any level, or the lobby owner's pick in the Game loadout tab, step 6)
 
 Six parts of a match, each set to one historical version: the turrets' behaviour, the fountain, the nexus (ancient, titan),
@@ -153,6 +168,11 @@ The biggest file (KB, at most 16000), one upload or download (MB), the whole col
 `server_data/shared_dev/<kind>/` with `index.txt` (who sent each file); nothing is taken while a match runs.
 Files named in the player's own `dev_share_private.txt` (the game folder, one file name per line, `#` = a comment) are never
 sent, moved or replaced by any of the three buttons, and a dedicated server on that PC never offers them to its players.
+
+[U-765] The last-hit marker (a mark on a minion or monster the player's next autoattack kills, from the real damage after its
+defences) is off by default: `last_hit_marker=1` in `server.cfg` (or the host's toggle) lets players switch it on in their own
+Options (Game → Autoattacks; also off by default). While the server has it off nobody sees it. A practice game of your own on this PC
+always allows it (your own setting decides).
 
 ### Game loadouts (settings.cfg, the player's own)
 

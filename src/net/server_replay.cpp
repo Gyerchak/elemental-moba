@@ -158,7 +158,7 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if ((proto != kProtocol && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if ((proto != kProtocol && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();

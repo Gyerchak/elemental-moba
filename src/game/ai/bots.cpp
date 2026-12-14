@@ -64,34 +64,6 @@ std::pair<std::int64_t, std::int64_t> velocity(const World& w, const Unit& t) {
     return {vx, vy};
 }
 
-// one autoattack of `a` on `t` after defences, hundredths of HP (like World::fire_auto + deal_damage, without crits)
-std::int64_t auto_hit(const World& w, const Unit& a, const Unit& t) {
-    if (a.kind == UnitKind::Turret || a.kind == UnitKind::Nexus) {  // ([U-742] the turret part's share of a minion's health, 0 = the attack)
-        const std::int32_t pct = t.kind == UnitKind::Minion ? turrets::minion_hit_pct(std::size_t(t.mtype)) : 0;
-        return pct > 0 ? std::int64_t(t.stats.health.total()) * pct / 100 : a.stats.attack.total();
-    }
-    const ChampionDef* c = a.kind == UnitKind::Champion ? &champions()[std::size_t(a.champ)] : nullptr;
-    const bool elemental = c && c->element != Element::None;
-    std::int64_t dmg = (elemental ? elemental_auto_damage(a.stats) : a.stats.attack.total()) / 100;
-    SubElement sub = SubElement::Physical;
-    if (elemental) {
-        sub = c->sub;
-        dmg = dmg * sky_boost(base_element(sub), w.sky).power_pm() / 1000;
-        if (const HeatLevel* hl = heat_of(c->auto_heat)) dmg = dmg * hl->dmg_pct / 100;
-    } else if (c && a.magic_until > w.now_ms) {
-        sub = SubElement(a.magic_sub);
-        dmg = dmg * sky_boost(base_element(sub), w.sky).power_pm() / 1000;
-    }
-    if (a.kind == UnitKind::Minion && t.kind == UnitKind::Champion) dmg = dmg * (rule_value(RuleKey::MinionChampPct) / 100) / 100;  // ([U-742] minion.champ_pct)
-    if (sub == SubElement::Physical) {
-        std::int64_t def = t.stats.defence.total();
-        if (t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
-        dmg = dmg * 10'000 / (10'000 + std::max<std::int64_t>(0, def));
-    } else {
-        dmg = after_element_resist(std::int32_t(w.dota_magic_resist(elemental_damage(std::int32_t(dmg), a.stats, t.stats), t)), base_element(sub), t.stats);
-    }
-    return dmg * 100;
-}
 bool shoots(const Unit& a) {  // its autoattacks fly (a projectile) — like World::fire_auto
     if (a.kind == UnitKind::Turret || a.kind == UnitKind::Nexus) return true;
     if (a.kind == UnitKind::Minion) return a.mtype != MinionType::Melee && a.mtype != MinionType::Super;
@@ -181,9 +153,9 @@ std::int64_t incoming(const World& w, const Look& L, const Unit& me, const Unit&
         const Unit& h = *L.hitters[std::size_t(i)];
         if (h.order.target != m.id || &h == &me) continue;
         const std::int64_t period = std::max(100, w.attack_period_ms(h));
-        std::int64_t hit = h.windup_end_ms && h.windup_target == m.id ? h.windup_end_ms : std::max(w.now_ms, h.attack_ready_ms) + period * 30 / 100;
+        std::int64_t hit = h.windup_end_ms && h.windup_target == m.id ? h.windup_end_ms : std::max(w.now_ms, h.attack_ready_ms) + w.attack_windup_ms(h);  // ([U-765])
         const std::int64_t fly = shoots(h) ? isqrt(dist2(h.ux(), h.uy(), m.ux(), m.uy())) * 1'000 / (h.kind == UnitKind::Turret || h.kind == UnitKind::Nexus ? 1'400 : 1'800) : 0;
-        const std::int64_t per = auto_hit(w, h, m);
+        const std::int64_t per = w.auto_damage_preview(h, m);  // ([U-765] the World's, as the last-hit marker's)
         for (int k = 0; k < 4 && hit + fly <= at; ++k, hit += period) sum += per;
     }
     return sum;
@@ -730,7 +702,7 @@ void World::step_bot(Unit& u) {
     if (enemy) {
         const int their = hp_pct(*enemy);
         // what I can do to them now: my ready skills + three autoattacks
-        std::int64_t burst = auto_hit(*this, u, *enemy) * 3;
+        std::int64_t burst = auto_damage_preview(u, *enemy) * 3;
         for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G})
             if (const SkillDef* d = u.skill[std::size_t(s)]; d && offensive(d->kind) && can_cast_now(u, s)) burst += resolved(u, s).damage * 100;
         const bool lethal = burst >= enemy->hp;
@@ -899,13 +871,13 @@ void World::step_bot(Unit& u) {
         std::int64_t best = INT64_MAX;
         for (int i = 0; i < L.nfoes; ++i) {
             Unit& m = *L.foes[std::size_t(i)];
-            if (turret_unsafe && in_turret_reach(*this, *turret, m.ux(), m.uy(), u.attack_range < kMeleeReachMax ? 0 : -u.attack_range + 60)) continue;  // not under their turret
+            if (turret_unsafe && in_turret_reach(*this, *turret, m.ux(), m.uy(), u.stats.range == Range::Melee ? 0 : -u.attack_range + 60)) continue;  // not under their turret
             const std::int64_t gap = edge_gap(u, m);
             const std::int64_t walk = gap > u.attack_range ? (gap - u.attack_range) * 1'000 / speed : 0;
             // (a swing already running lands on whatever I attack now: World::update_attack)
-            const std::int64_t swing = u.windup_end_ms && walk == 0 ? u.windup_end_ms : std::max(now_ms + walk, u.attack_ready_ms) + period * 30 / 100;
+            const std::int64_t swing = u.windup_end_ms && walk == 0 ? u.windup_end_ms : std::max(now_ms + walk, u.attack_ready_ms) + attack_windup_ms(u);  // ([U-765])
             const std::int64_t land = swing + (fly ? isqrt(dist2(u.ux(), u.uy(), m.ux(), m.uy())) * 1'000 / 1'800 : 0);
-            const std::int64_t mine = auto_hit(*this, u, m);
+            const std::int64_t mine = auto_damage_preview(u, m);
             const std::int64_t left = m.hp - incoming(*this, L, u, m, land);
             if (left <= 0) continue;  // gone before my hit
             const std::int64_t value = left - (m.mtype == MinionType::Siege ? mine : 0);  // (the siege minion first)
@@ -987,7 +959,7 @@ void World::step_bot(Unit& u) {
         std::int64_t bx = lane[back_i].first * kCellUnits + kCellUnits / 2, by = lane[back_i].second * kCellUnits + kCellUnits / 2;
         if (dist2(cx, cy, bx, by) < 200LL * 200 || dist2(cx, cy, u.ux(), u.uy()) > 2'500LL * 2'500) bx = fx_, by = fy_;
         const Dir back = dir_of(bx - cx, by - cy);
-        const std::int64_t keep = u.attack_range < kMeleeReachMax ? 220 : u.attack_range + 30;  // ([U-762])
+        const std::int64_t keep = u.stats.range == Range::Melee ? 220 : u.attack_range + 30;  // ([U-762] [U-766] melee by the flag)
         const std::int64_t sx = cx + std::int64_t(back.x) * keep / kOne, sy = cy + std::int64_t(back.y) * keep / kOne;
         if (dist2(sx, sy, u.ux(), u.uy()) > 160LL * 160) move_to(sx, sy, 400);
         else if (u.order.kind == OrderKind::Attack) send({.kind = CmdKind::Stop});

@@ -268,6 +268,7 @@ public:
     // [U-735] shared development data (a server with dev_share on; only in the lobby, no match running): the server's limits, the job
     // running now and the result of the last one (the lobby's panel shows them), the collection as the server listed it last
     bool dev_share = false;
+    bool last_hit_ok = false;  // [U-765] this server allows the last-hit marker (Welcome)
     std::uint32_t dev_file_max = 0, dev_upload_max = 0;
     enum class DevJob : std::uint8_t { None, Send, Missing, Full };
     struct DevStatus {

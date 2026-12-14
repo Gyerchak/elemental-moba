@@ -65,8 +65,8 @@ enum class Action : std::uint8_t {
     Q, W, E, R, T, Y, F, G,        // skills (Ctrl + key = learn / rank up); F / G = the specials (keys G / H) [U-289]
     Stop, Stance, Recall, Portal, Shop, Score,
     CamLock, CenterSelf,
-    AttackMoveChamp,   // [U-148] A: attack-move, closest champion only — fires at the cursor at once
-    AttackMoveAny,     // [U-148] D: attack-move, anything
+    AttackMoveChamp,   // [U-148] A: attack-move, closest champion only — fires at the cursor at once ([U-765] League-like style: A + click)
+    AttackMoveAny,     // [U-148] D: attack-move, anything ([U-765] League-like style: as A)
     ChampsOnly,        // [U-162] X (hold): right click and targeted skills pick champions only
     ToggleAutoAttack,  // [U-158] H
     Chat,
@@ -87,6 +87,7 @@ enum class Action : std::uint8_t {
     EmoteWheel,        // [U-414][U-333] held + right click (drag): the emote wheel (Left Ctrl)
     WaypointQueue,     // [U-333] held + right click: one more point of the planned way (Left Shift)
     TalentTree,        // [U-732] F: the talent tree opens (pick a talent), again = closes
+    AttackMoveChampsHold,  // [U-765] ` (hold): the League-like attack-move (A + click) picks champions only (and the range circle shows)
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -173,7 +174,19 @@ struct Settings {
     int map = 0;                           // [U-420] practice / hosting: index in maps()
     bool show_other_emotes = true;         // [U-414] show other players' own emotes (pictures + sounds)
     std::vector<std::string> own_emotes;   // [U-414] my own emotes in the wheel (folders in custom_emotes/), max 4                     // [U-407] CompanionKind of my travel animal (recall)
-    bool attack_move_cursor = false;       // [U-303] attack-move picks the enemy nearest the CURSOR (false = nearest me)
+    bool attack_move_cursor = false;       // [U-303] attack-move picks the enemy nearest the CURSOR (false = nearest me) ([U-765] the classic style)
+    // ---- [U-765] autoattacks: attack-move 0 League-like (A + click: the enemy nearest the cursor, none there: the nearest to me; the held
+    // key: champions only), 1 classic [U-148] (A champions only, D anything, at once); a move clicked during the windup 0 cancels the swing
+    // (League-like, no cost), 1 waits for the hit (finish the swing); the small attack-timer bar under my health bar; the last-hit marker
+    // (only where the server allows it)
+    int attack_move_style = 0;
+    int swing_move = 0;
+    bool attack_timer_bar = true;
+    bool last_hit_marker = false;
+    // [U-765] the hit feel of my autoattacks (client only; all off = as before): hit-stop (the two bodies hold still), a flash on the
+    // target (strength %), a stronger hit sound (volume %), the target leaning back (degrees)
+    bool hit_stop = false, hit_flash = false, hit_sound = false, hit_lean = false;
+    int hit_stop_ms = 60, hit_flash_pct = 60, hit_flash_ms = 120, hit_sound_vol = 80, hit_lean_deg = 12, hit_lean_ms = 160;
     bool system_cursor = false;            // [U-727] the system's mouse cursor instead of ours (the Equalist glove, client/cursor.hpp)
     bool both_buttons_center = true;       // [U-164] left + right click together = camera on me
     std::array<SDL_Scancode, kActions> keys{};

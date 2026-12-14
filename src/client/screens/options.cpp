@@ -12,7 +12,10 @@ using namespace gfx;
 void reset_options_page(Settings& s, int page) {
     const Settings d;
     switch (page) {
-        case 0: s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
+        case 0: s.attack_move_style = d.attack_move_style; s.swing_move = d.swing_move; s.attack_timer_bar = d.attack_timer_bar; s.last_hit_marker = d.last_hit_marker;  // [U-765]
+            s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
+            s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
+            s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
         case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.mix_labels = d.mix_labels; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
@@ -74,7 +77,33 @@ void App::options(bool in_game) {
             toggle(tr("Left + right click together = camera on me"), set_.both_buttons_center);
             toggle(tr("Champions-only key switches on / off (off = hold)"), set_.champs_only_toggle);
             toggle(tr("Clicking a unit's picture picks it too (autoattacks, targeted skills)"), set_.pick_by_picture);  // [U-616]
-            toggle(tr("Attack-move: the enemy nearest the cursor (off = nearest to me)"), set_.attack_move_cursor);  // [U-303]
+            {  // [U-765] autoattacks: the swing, the attack-move, the last-hit marker, the hit feel
+                text(ren_, x, y + 6, tr("Autoattacks"), {255, 200, 120});
+                y += 28;
+                if (button(ren_, ui_, x, y, 640, 26, set_.swing_move == 0 ? tr("A move during the swing: cancels it (League-like, no cost)")
+                                                                          : tr("A move during the swing: waits for the hit (finish the swing)"), false))
+                    set_.swing_move = 1 - set_.swing_move, changed = true;
+                y += 30;
+                toggle(tr("Attack timer under my health bar (white: the swing, moving cancels it; grey: safe to move)"), set_.attack_timer_bar);
+                if (button(ren_, ui_, x, y, 640, 26, set_.attack_move_style == 0 ? tr("Attack-move: League-like (A + click: the enemy nearest the cursor; hold ` = champions only)")
+                                                                                 : tr("Attack-move: classic (A = champions only, D = anything, at once)"), false))
+                    set_.attack_move_style = 1 - set_.attack_move_style, changed = true;
+                y += 30;
+                if (set_.attack_move_style == 1) toggle(tr("Attack-move: the enemy nearest the cursor (off = nearest to me)"), set_.attack_move_cursor);  // [U-303]
+                const bool server_off = in_game && !net_.last_hit_ok;
+                toggle(server_off ? tr("Last-hit marker (this server has it off: nobody sees it)") : tr("Last-hit marker: a mark on the minion my next autoattack kills"),
+                       set_.last_hit_marker);
+                text(ren_, x, y + 6, tr("Hit feel (my autoattacks; all off = as before)"), {255, 200, 120});
+                y += 28;
+                toggle(tr("Hit-stop: both bodies hold still a moment"), set_.hit_stop);
+                if (set_.hit_stop) slide(9101, tr("Hit-stop (ms)"), set_.hit_stop_ms, 10, 300);
+                toggle(tr("Flash on the target"), set_.hit_flash);
+                if (set_.hit_flash) slide(9102, tr("Flash strength %"), set_.hit_flash_pct, 5, 100), slide(9103, tr("Flash (ms)"), set_.hit_flash_ms, 20, 600);
+                toggle(tr("Stronger hit sound"), set_.hit_sound);
+                if (set_.hit_sound) slide(9104, tr("Hit sound volume %"), set_.hit_sound_vol, 5, 200);
+                toggle(tr("The target leans back"), set_.hit_lean);
+                if (set_.hit_lean) slide(9105, tr("Lean (degrees)"), set_.hit_lean_deg, 1, 45), slide(9106, tr("Lean (ms)"), set_.hit_lean_ms, 30, 600);
+            }
             toggle(tr("Mouse cursor: the system's (off = the Equalist glove)"), set_.system_cursor);  // [U-727]
             {  // [U-407] the travel companion that comes when you recall (B)
                 if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Travel companion (recall)"), tr(kCompanionNames[std::size_t(set_.companion)])), false))

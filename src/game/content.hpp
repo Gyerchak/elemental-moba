@@ -1104,6 +1104,9 @@ struct AutoAttackDef {
     // [U-650] (worker hunt-sim) autoattacks from inside deep water (swimming): 0 = only waterbending autoattacks (they bend the water
     // around), 1 = this autoattack can too, 2 = never
     std::uint8_t from_water = 0;
+    // [U-765] (worker autoattack) the windup: % of the attack time before the hit leaves; the animation's hit frame lands then (0 = the
+    // rule's default: attack.windup_melee_pct 20, attack.windup_ranged_pct 15)
+    std::uint8_t windup_pct = 0;
 };
 
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].
@@ -1162,9 +1165,8 @@ inline constexpr std::string_view kAutoLookNames[] = {"Auto", "Fireball", "BlueF
                                                       "RockShard", "Lava", "MetalShard", "MudBall", "Gust", "WindBlade", "Arrow", "Bullet", "ChiDart", "Dagger"};
 static_assert(std::size(kAutoLookNames) == std::size_t(AutoLook::Count));
 
-// [U-762] a champion's autoattack range below this is melee (it was 200, still so for the other units; the melee ranges grew 30 % + 20,
-// rounded to 5: 40 → 70, 45 → 80, 175 → 250)
-inline constexpr std::int32_t kMeleeReachMax = 260;
+// [U-766] a champion's autoattack is melee by its melee / ranged flag alone (`range`; U-762's "below 260" no longer fits: the melee
+// ranges doubled, 140 … 500; the ranged ones grew 50 %). Other units: below 200.
 struct ChampionDef {
     std::string_view name;
     Element element = Element::None;
@@ -1179,7 +1181,7 @@ struct ChampionDef {
     std::int32_t def = 3'000, def_lvl = 420, edef = 3'000, edef_lvl = 130;
     std::int32_t as = 65, as_lvl = 200;                 // attacks/s × 100; per level +% × 100
     std::int32_t ms = 33'500;                           // units/s × 100
-    std::int32_t attack_range = 70;                     // EDGE to edge [U-133] ([U-762] melee +30 % + 20: was 40)
+    std::int32_t attack_range = 140;                    // EDGE to edge [U-133] ([U-762] melee +30 % + 20: was 40; [U-766] melee × 2: was 70)
     std::int32_t res_max = 0, res_regen = 0;            // per second, hundredths
     // Q is NOT here: Q options belong to the element (game/skills/q_options.hpp) [U-11][U-183]
     SkillDef w, e, r, t, y;                             // [U-70][U-289] y = the sixth skill (key Y)

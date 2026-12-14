@@ -6,7 +6,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kIronSentinel{.name = "Iron Sentinel", .element = Element::Earth, .sub = S::Metal, .body = &kBroadBody, .mage = false,
  .hp = 62'000, .hp_lvl = 10'500, .attack = 6'800, .attack_lvl = 420, .def = 3'600, .ms = 34'000,
- .attack_range = 85,
+ .attack_range = 170,
  .w = {.name = "Iron Armour", .kind = K::Shield, .sub = S::MetalArmor, .dmg = 120, .dmg_rank = 60, .bonus_ad = 120,
        .cast_ms = 0, .cd_ms = 18'000, .dur_ms = 4'000, .size_bonus = 1'500,
        .desc = "Shield + 15 % bigger model"},

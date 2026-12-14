@@ -6,7 +6,7 @@ namespace em::data {
 
 inline constexpr ChampionDef kEmberMonk{.name = "Ember Monk", .element = Element::Fire, .sub = S::Fire, .range = Range::Ranged,
  .resource = ResourceKind::Fuel, .ep_lvl = 300, .hp = 54'000, .hp_lvl = 9'000, .attack = 5'200,
- .attack_range = 480, .res_max = 10'000, .res_regen = 500,
+ .attack_range = 720, .res_max = 10'000, .res_regen = 500,
  .w = {.name = "Blaze Ring", .kind = K::Field, .sub = S::Fire, .dmg = 18, .dmg_rank = 8, .ep = 10, .range = 850,
        .radius = 220, .cd_ms = 12'000, .cost = 35, .dur_ms = 3'000, .tick_ms = 500, .cc = C::Burn, .cc_ms = 1'000,
        .cc_val = 1'000, .group = true, .desc = "Fire field; other firebenders can feed it (wildfire)"},

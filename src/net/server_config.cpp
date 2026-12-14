@@ -65,6 +65,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("dev_share_file_kb", c.dev_share_file_kb);
     f("dev_share_upload_mb", c.dev_share_upload_mb);
     f("dev_share_total_mb", c.dev_share_total_mb);
+    f("last_hit_marker", c.last_hit_marker);  // [U-765] the last-hit marker may be shown (each player's own setting too)
 }
 void read_into(std::string& dst, const std::string& v) { dst = v; }
 void read_into(bool& dst, const std::string& v) { dst = v == "1" || v == "yes" || v == "true"; }
