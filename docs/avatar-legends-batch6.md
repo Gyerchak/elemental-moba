@@ -164,3 +164,5 @@ The network sends champion numbers as int8, so the roster holds at most 127 cham
 pack = 144: when every pack champion loads, the last 17 files by name (Szeto … Zuko, with Tui, Wei and Wing of this batch, and Toph,
 Zuko, Yangchen) do not register. It needs a decision outside this batch: wider champion numbers on the wire (a protocol change), or
 a lobby that loads only the pack champions it picked.
+- La's portrait was a frontal catfish with a spike on its head (its dorsal fin seen end on): `avatar_b6.ICON_WORDS_B6` gives it words of its
+  own (a koi in three-quarter profile, a round pale eye, swirl markings, whiskers) and `ICON_SEED_B6` the seed (16 of six tried).
