@@ -2,7 +2,7 @@
 
 Fan champions of the Avatar series with their **real names**, carried by the resource pack `resourcepacks/avatar_legends/`
 (how packs carry champions: [making-a-pack.md](making-a-pack.md) section 6b). Put `avatar_legends` in the lobby's packs (step 3):
-the champions come with it and leave with it; with the pack off the game is exactly as without it. The design of all 71:
+the champions come with it and leave with it; with the pack off the game is exactly as without it. The design of all 72 (Ozai, batch 7, is the newest):
 `research/avatar-legends-design.md` (work folder). The kits follow the user's method: the most iconic abilities are the skills,
 the most common attacks the basic attack, the biggest feats the ultimate.
 
@@ -100,3 +100,10 @@ model of every skin is the champion's own `_lod.glb` (a "classic" skin far away 
 - Ty Lee's Betrayal at Boiling Rock: Subdue 3 s and an 80 % slow for 1 s (a skill has one crowd control), not a stun.
 - Mai's knives: the autoattack's ammo (6 throws, then 2 stabs), not charges shared with the skills.
 - Sokka's passive: every 3rd hit on one enemy (the design's "out of combat" vision share is not in the engine).
+
+## Batch 7
+
+[avatar-legends-batch7.md](avatar-legends-batch7.md): **Ozai**, the Fire Lord (Fire, Mage), Zuko's and Azula's father. Unflinching
+Flame (his fire grows with every skill hit, stronger by day and under a comet), Imperial Sweep, Scarring Palm (the Agni Kai palm: the
+wound heals badly), Dominion Blast (a star of fire around him), Twin Lightning, and Phoenix King's Wrath: the final battle under a full
+Sozin's Comet (`comet = 100`). Skin: the Phoenix King (flying on jets of fire).

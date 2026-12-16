@@ -2,7 +2,7 @@
  "format": 1,
  "pack": "avatar_legends",
  "name": "Avatar Legends",
- "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
+ "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing; batch 7, the Fire Lord: Ozai with a Phoenix King skin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
  "generated": "2026-12-16",
  "assets": [
@@ -733,6 +733,34 @@
    "path": "champions/opal/base/splash.png",
    "size": 855619,
    "hash": "08063d337d948d25"
+  },
+  {
+   "id": "champions/ozai/base/icon",
+   "kind": "picture",
+   "path": "champions/ozai/base/icon.png",
+   "size": 98506,
+   "hash": "0de330c4d83d4708"
+  },
+  {
+   "id": "champions/ozai/base/splash",
+   "kind": "picture",
+   "path": "champions/ozai/base/splash.png",
+   "size": 867896,
+   "hash": "cad06b3f2c801f97"
+  },
+  {
+   "id": "champions/ozai/skins/phoenix_king/icon",
+   "kind": "picture",
+   "path": "champions/ozai/skins/phoenix_king/icon.png",
+   "size": 107656,
+   "hash": "5a63a69a3ae8ccaf"
+  },
+  {
+   "id": "champions/ozai/skins/phoenix_king/splash",
+   "kind": "picture",
+   "path": "champions/ozai/skins/phoenix_king/splash.png",
+   "size": 76516,
+   "hash": "648570bc7bdc0a49"
   },
   {
    "id": "champions/pakku/base/icon",
@@ -1489,6 +1517,13 @@
    "path": "champions_data/opal.champ",
    "size": 3597,
    "hash": "6996f09ad1a6d442"
+  },
+  {
+   "id": "champions_data/ozai",
+   "kind": "champion",
+   "path": "champions_data/ozai.champ",
+   "size": 6380,
+   "hash": "68dfe5f195bdf541"
   },
   {
    "id": "champions_data/pakku",
@@ -2387,6 +2422,13 @@
    "hash": "7e7059bedf0c2764"
   },
   {
+   "id": "icons/skills/dominion_blast",
+   "kind": "icon",
+   "path": "icons/skills/dominion_blast.png",
+   "size": 14636,
+   "hash": "4f0ec99b50dde2ba"
+  },
+  {
    "id": "icons/skills/dragon_flight",
    "kind": "icon",
    "path": "icons/skills/dragon_flight.png",
@@ -2966,6 +3008,13 @@
    "path": "icons/skills/ice_support.png",
    "size": 11405,
    "hash": "aef2bf1b2f7cf474"
+  },
+  {
+   "id": "icons/skills/imperial_sweep",
+   "kind": "icon",
+   "path": "icons/skills/imperial_sweep.png",
+   "size": 9788,
+   "hash": "49015c9f232ab175"
   },
   {
    "id": "icons/skills/infused_vaatu",
@@ -3556,6 +3605,13 @@
    "hash": "cd36b51891456922"
   },
   {
+   "id": "icons/skills/phoenix_kings_wrath",
+   "kind": "icon",
+   "path": "icons/skills/phoenix_kings_wrath.png",
+   "size": 12090,
+   "hash": "ff8a90da95f2a3b4"
+  },
+  {
    "id": "icons/skills/pilots_dash",
    "kind": "icon",
    "path": "icons/skills/pilots_dash.png",
@@ -3813,6 +3869,13 @@
    "path": "icons/skills/satomobile.png",
    "size": 12003,
    "hash": "9602793b7f4d8def"
+  },
+  {
+   "id": "icons/skills/scarring_palm",
+   "kind": "icon",
+   "path": "icons/skills/scarring_palm.png",
+   "size": 13197,
+   "hash": "55b0d2f6790193eb"
   },
   {
    "id": "icons/skills/scars_resolve",
@@ -4347,6 +4410,13 @@
    "hash": "47ca9bf4776355c0"
   },
   {
+   "id": "icons/skills/twin_lightning",
+   "kind": "icon",
+   "path": "icons/skills/twin_lightning.png",
+   "size": 8915,
+   "hash": "f548c357e85101bd"
+  },
+  {
    "id": "icons/skills/twin_rhythm",
    "kind": "icon",
    "path": "icons/skills/twin_rhythm.png",
@@ -4359,6 +4429,13 @@
    "path": "icons/skills/unbroken_warrior.png",
    "size": 12973,
    "hash": "8086b65be5107522"
+  },
+  {
+   "id": "icons/skills/unflinching_flame",
+   "kind": "icon",
+   "path": "icons/skills/unflinching_flame.png",
+   "size": 11099,
+   "hash": "d50949121e0b5fbb"
   },
   {
    "id": "icons/skills/unite_the_havens",
@@ -5297,6 +5374,34 @@
    "path": "models3d/opal_lod.glb",
    "size": 1604852,
    "hash": "aef80bfaf99d0d0e"
+  },
+  {
+   "id": "models3d/ozai",
+   "kind": "model",
+   "path": "models3d/ozai.glb",
+   "size": 4326596,
+   "hash": "e27509fe7866031f"
+  },
+  {
+   "id": "models3d/ozai__phoenix_king",
+   "kind": "model",
+   "path": "models3d/ozai__phoenix_king.glb",
+   "size": 4237888,
+   "hash": "b39672e8f253eee6"
+  },
+  {
+   "id": "models3d/ozai__phoenix_king_lod",
+   "kind": "model",
+   "path": "models3d/ozai__phoenix_king_lod.glb",
+   "size": 1569620,
+   "hash": "090037f3733f00ac"
+  },
+  {
+   "id": "models3d/ozai_lod",
+   "kind": "model",
+   "path": "models3d/ozai_lod.glb",
+   "size": 1591476,
+   "hash": "c0f9b216d411f666"
   },
   {
    "id": "models3d/pakku",
@@ -7917,6 +8022,55 @@
    "hash": "db3cbaa88b46d2a9"
   },
   {
+   "id": "sounds/champions/ozai/cast_e",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_e.wav",
+   "size": 55168,
+   "hash": "7e8e227405978995"
+  },
+  {
+   "id": "sounds/champions/ozai/cast_p",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_p.wav",
+   "size": 21652,
+   "hash": "9d62058e140e07d8"
+  },
+  {
+   "id": "sounds/champions/ozai/cast_r",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_r.wav",
+   "size": 72806,
+   "hash": "73c66a12925369f1"
+  },
+  {
+   "id": "sounds/champions/ozai/cast_t",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_t.wav",
+   "size": 41936,
+   "hash": "6ba53b31982fac95"
+  },
+  {
+   "id": "sounds/champions/ozai/cast_w",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_w.wav",
+   "size": 63988,
+   "hash": "c2157d996c623092"
+  },
+  {
+   "id": "sounds/champions/ozai/cast_y",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/cast_y.wav",
+   "size": 72806,
+   "hash": "3ec7b5d4861a72f2"
+  },
+  {
+   "id": "sounds/champions/ozai/death",
+   "kind": "sound",
+   "path": "sounds/champions/ozai/death.wav",
+   "size": 138076,
+   "hash": "ee6fc9b2f9712c3e"
+  },
+  {
    "id": "sounds/champions/pakku/cast_e",
    "kind": "sound",
    "path": "sounds/champions/pakku/cast_e.wav",
@@ -9288,6 +9442,7 @@
   "champions_data/noatak.champ",
   "champions_data/nyla.champ",
   "champions_data/opal.champ",
+  "champions_data/ozai.champ",
   "champions_data/pakku.champ",
   "champions_data/pavi.champ",
   "champions_data/piandao.champ",

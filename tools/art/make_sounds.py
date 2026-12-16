@@ -627,6 +627,12 @@ AVATAR_SND = {
     "wing": ("Earth", 0.95, {"p": ("auto", [("rock", 0.6)]), "w": ("boulder", [("rock", 1.2), ("rumble", 0.5)]),
                              "e": ("burst", [("rock", 1), ("rumble", 0.9)]), "r": ("heal", [("metal", 1), ("rock", 0.3)]),
                              "t": ("dash", [("wind", 0.9), ("rock", 0.4)]), "y": ("boulder", [("rock", 1.3), ("rumble", 1), ("metal", 0.3)])}),
+    # [U-770] batch 7: Ozai (research/avatar-legends-design.md entry 72, part 6; heavy and low, no voice: the death is a collapsing roar of flame)
+    "ozai": ("Fire", 0.65, {"p": ("auto", [("fire", 0.9), ("drone", 0.3)]), "w": ("wave", [("fire", 1.2), ("rumble", 0.5), ("hiss", 0.3)]),
+                            "e": ("cone", [("fire", 1), ("boom", 0.5)]), "r": ("burst", [("boom", 1.1), ("fire", 1), ("rumble", 0.7)]),
+                            "t": ("bolt", [("zap", 1.1), ("thunder", 0.9)]),
+                            "y": ("burst", [("boom", 1.2), ("drone", 1), ("rumble", 0.9), ("fire", 0.8)]),
+                            "death": ("field", [("fire", 0.9), ("rumble", 0.8), ("boom", 0.4)])}),
 }
 
 

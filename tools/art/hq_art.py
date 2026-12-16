@@ -298,7 +298,9 @@ AVATAR.update(AVATAR_B5)
 from avatar_b6 import (AVATAR_B6, FORM_B6, FROM_B6, FX_B6, ICON_B6, ICON_NOTE_B6, NO_MODEL_B6, SIDE_B6,  # noqa: E402  [avl-art6] batch 6
                        ICON_REF_B6, LEGS_B6, SPLASH_NOTE_B6, SPLASH_REF_B6, ICON_WORDS_B6, ICON_SEED_B6, SPLASH_PICS_B6, SPLASH_SEED_B6)
 AVATAR.update(AVATAR_B6)
-ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6  # [avl-art] what a portrait must keep
+from avatar_b7 import AVATAR_B7, FROM_B7, FX_B7, ICON_B7, ICON_NOTE_B7  # noqa: E402  [U-770] batch 7 (Ozai)
+AVATAR.update(AVATAR_B7)
+ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6 | ICON_NOTE_B7  # [avl-art] what a portrait must keep
 AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
@@ -329,7 +331,7 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                      "proportions, no clothes" if quad else "Make a full splash art of this same creature, a creature and not a person: "
                      "the same colours, markings and proportions, no clothes" if kind == "long" else "Make a full splash art of this "
                      "same character: the same face, hair, clothes, colours and proportions")
-        src = FROM_B6.get(cid, ())
+        src = FROM_B6.get(cid) or FROM_B7.get(cid, ())  # [U-770] (the Phoenix King: an edit of Ozai's front)
         if kind != "front":
             # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
             # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them.
@@ -430,6 +432,7 @@ OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
 OWN_ICON.update(ICON_B4)  # [avl-art] batch 4's
 OWN_ICON.update(ICON_B5)  # [avl-art] batch 5's
 OWN_ICON.update(ICON_B6)  # [avl-art6] batch 6's
+OWN_ICON.update(ICON_B7)  # [U-770] batch 7's
 
 
 def champ_file(cid):
@@ -536,7 +539,7 @@ def main():
         return
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5 | FX_B6)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5 | FX_B6 | FX_B7)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)
