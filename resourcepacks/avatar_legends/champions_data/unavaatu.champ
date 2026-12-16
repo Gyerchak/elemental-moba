@@ -1,7 +1,12 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Unavaatu, Unalaq fused with Vaatu, the Dark Avatar (skin: Unalaq).
 # Design: research/avatar-legends-design.md entry 31 (E6 dark spirits; the giant form is a stand-in until E7).
 # Check: ./build/dump_content --check-champ <this file>
-base = Rain Caller
+range = Ranged
+resource = Water
+attack = 47
+ep_per_level = 2.7
+resource_max = 300
+resource_regen = 3.3
 name = Unavaatu
 element = Water
 sub = Water

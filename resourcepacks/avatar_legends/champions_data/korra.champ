@@ -2,7 +2,13 @@
 # Avatar), a pro-bending combo fighter. Kit method: her boxing-style bending = the basic attack and the style passive, the tide surf /
 # heel stomp / spinning fire kick = the skills, the all-element flurry = T, the Spirit Giant of Harmonic Convergence = the ultimate.
 # Style grades need the "style" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-base = Tidal Duelist
+resource = Water
+attack_per_level = 3.9
+ep_per_level = 1.5
+resource_max = 300
+resource_regen = 3
+stance = 1
+auto_projectile = 0
 name = Korra
 element = Water
 sub = Water

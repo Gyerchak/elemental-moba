@@ -2,7 +2,12 @@
 # his best beside his sister: a ward of water on an ally, arms of water that drag a unit to him, a pulling current, a healing splash,
 # and a spirit tide that slows the enemies and shields the allies it passes. Design: research/avatar-legends-design.md entry 55.
 # Check: ./build/dump_content --check-champ <this file>
-base = Marsh Shaman
+range = Ranged
+resource = Water
+ep_per_level = 2.5
+resource_max = 300
+resource_regen = 3.3
+q3 = Ice Shards
 name = Desna
 element = Water
 sub = Water

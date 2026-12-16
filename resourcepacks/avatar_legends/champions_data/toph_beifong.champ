@@ -1,7 +1,14 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 03): Toph Beifong, the Blind Bandit. Earth (metal, sand),
 # a bruiser-controller who sees through the ground. Kit method: the pebble flicks = the basic attack, the stone gloves / Earth Rumble
 # pillars / the metal she invented / sandbending = the skills, shaking a whole city block = the ultimate.
-base = Rill Quarrier
+range = Ranged
+attack_per_level = 4
+autos.move_while_attacking = 1
+autos.hits_walls = 1
+autos2.move_while_attacking = 1
+autos2.hits_walls = 1
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Toph Beifong
 element = Earth
 sub = Earth

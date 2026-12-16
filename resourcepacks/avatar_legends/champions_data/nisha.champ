@@ -2,7 +2,13 @@
 # An emotional burst fighter: fire punches and kicks, her strongest earthbending, frozen waves, a whirlwind round a person, and the
 # red spirit energy of her childhood bursting outward. Design: research/avatar-legends-design.md entry 38 (E8 chakras: her stone at level 11).
 # Check: ./build/dump_content --check-champ <this file>
-base = Sunspear Zealot
+resource = Fuel
+hp_per_level = 96
+attack_per_level = 3.7
+ep_per_level = 2.1
+resource_max = 100
+resource_regen = 6
+stance = 1
 name = Nisha
 element = Fire
 sub = Fire

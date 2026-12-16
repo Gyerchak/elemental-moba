@@ -2,7 +2,13 @@
 # lightning), a burst mage. Kit method: the quick blue jabs = the basic attack, the blue flame blasts / jet propulsion / her cold
 # terror / the bolt she shot at Aang in Ba Sing Se = the skills, Sozin's Comet Azula = the ultimate (her own comet, the design's E9:
 # y.comet, like Sozin's; [leftovers] it was missing, and her cast_speed line had a % that works on a base of 0 = nothing).
-base = Azure Pyre
+range = Ranged
+resource = Fuel
+hp_per_level = 87
+attack = 49
+ep_per_level = 3.4
+resource_max = 110
+resource_regen = 5.5
 name = Azula
 element = Fire
 sub = BlueFire

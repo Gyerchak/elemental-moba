@@ -2,7 +2,13 @@
 # palm gales, a calm that turns skills aside, spiral kicks, a wind barrier, a holding whirlwind, a meditation that heals, and the
 # guardian gale that nothing outside gets through. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/tenzin.champ
-base = Gale Warden
+hp_per_level = 100
+defence = 34
+elemental_defence = 34
+body = Broad
+q1 = Air Gust
+q2 = Mist Bolt
+q3 = Air Blade
 name = Tenzin
 element = Air
 sub = Air

@@ -2,7 +2,19 @@
 # wide, conquest that grows in every fight, a blindfold-and-bind fan, a spiral of blades, a cable climb, a colossus stomp, and the
 # spirit energy cannon steered with the mouse. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/kuvira.champ
-base = Plate Vanguard
+mage = 0
+hp_per_level = 103
+attack_per_level = 4.2
+defence = 37
+stance = 1
+autos.hits_walls = 1
+autos.wall_pct = 130
+q1 = Lift and Throw
+q2 = Raise Stone
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Iron Cleave
 name = Kuvira
 element = Earth
 sub = Metal

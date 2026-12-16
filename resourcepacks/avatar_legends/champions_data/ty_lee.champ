@@ -2,7 +2,16 @@
 # assassin. Kit method: her pressure-point jabs = the basic attack (with the passive's chi block on every 4th), the limb-by-limb chi
 # block / handsprings / pirouettes / circus flips = the skills, blocking Azula at the Boiling Rock = the ultimate.
 # Her evasion needs the "auto_evasion" stat: the pack's data switches it on (data/avatar_legends.txt).
-base = Chi Blocker
+resource = Energy
+attack_per_level = 4.2
+attack_speed_per_level = 3
+resource_max = 200
+resource_regen = 10
+stance = 1
+body = Slim
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Ty Lee
 element = None
 sub = Physical

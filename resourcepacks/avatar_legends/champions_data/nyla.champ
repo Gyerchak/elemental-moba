@@ -2,7 +2,14 @@
 # the nose that finds the wounded, the paralysing tongue, the scent that cannot be hidden, the climb onto her prey, the bite on
 # the paralysed, and the chase that never ends. No voice: a wet tongue, paws. Design: research/avatar-legends-design.md entry 63.
 # Check: ./build/dump_content --check-champ <this file>
-base = Hush Fang
+hp_per_level = 92
+attack_per_level = 4.3
+attack_speed_per_level = 3
+resource_max = 200
+resource_regen = 10
+stance = 1
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Nyla
 element = None
 sub = Physical

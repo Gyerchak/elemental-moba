@@ -1,7 +1,12 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Daemin, the cheerful waterbender of Ellora's Bending Brigade (Seven Havens).
 # A control support: a squad mate who frees his allies, a steered water lash, ice handcuffs, a healing ice bridge, a redirected stream,
 # and the mass restraint of the Faceless. Design: research/avatar-legends-design.md entry 42. Check: ./build/dump_content --check-champ <this file>
-base = Brine Sage
+resource = Water
+attack = 46
+ep_per_level = 2.6
+resource_max = 300
+resource_regen = 3.4
+q3 = Ice Shards
 name = Daemin
 element = Water
 sub = Water

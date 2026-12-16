@@ -2,7 +2,12 @@
 # Kit method: the boulder lobs = the basic attack, his test boulders / tunnels / the Omashu chutes / the cage puzzles = the skills,
 # dropping hundreds of boulders on the Fire Nation army = the ultimate.
 # Multicast and rolled damage need the "multicast" and "random_rolls" mechanics: the pack's data switches them on.
-base = Basalt Hermit
+range = Ranged
+hp_per_level = 92
+attack = 48
+ep_per_level = 2.9
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Bumi
 element = Earth
 sub = Earth
@@ -41,7 +46,13 @@ w.ep = 80
 w.cd_ms = 8000
 w.cost = 0
 w.desc = A test boulder: its damage rolls between 50 % and 200 %; a weak roll stuns the first enemy longer (1 … 4 s).
-e = Burrow
+e.kind = Dash
+e.sub = Earth
+e.width = 80
+e.speed = 900
+e.cast_ms = 150
+e.needs = Earth
+e.burrow = 1
 e.name = Burrow
 e.range = 550
 e.cc = Airborne

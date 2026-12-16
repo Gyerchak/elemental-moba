@@ -2,7 +2,15 @@
 # "Zhao (?: zi)": the design's note gives the slot to Zi). An acrobatic assassin: an edge on lone targets, fire daggers thrown out and
 # called back, a spinning fire kick, a blade at the throat, and the Faceless raid. Design: research/avatar-legends-design.md entry 43.
 # Check: ./build/dump_content --check-champ <this file>
-base = Bolt Dancer
+resource = Rage
+hp_per_level = 85
+attack_per_level = 3.3
+ep_per_level = 2.5
+attack_speed_per_level = 3
+resource_max = 100
+resource_regen = 9
+body = Slim
+q3 = Fire Whip
 name = Zi
 element = Fire
 sub = Fire

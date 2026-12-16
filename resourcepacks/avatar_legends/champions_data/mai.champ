@@ -1,7 +1,19 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 12): Mai, the knife-thrower. A non-bender marksman.
 # Kit method: her endless sleeve knives = the basic attack (6 in the pouch, then a stab), the knife fans / pinning Aang and Katara to
 # the wall by the sleeves / the darts / her boredom = the skills, standing against Azula at the Boiling Rock = the ultimate.
-base = Thornwick Trapper
+range = Ranged
+attack_per_level = 4.2
+attack_speed_per_level = 2.9
+resource_max = 200
+resource_regen = 10
+body = Slim
+autos.line_length = 160
+autos.line_width = 50
+autos2.line_length = 160
+autos2.line_width = 50
+q1 = Knife Throw
+q2 = Bolas Throw
+q3 = Chi Strike
 name = Mai
 element = None
 sub = Physical

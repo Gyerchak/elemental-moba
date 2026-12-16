@@ -2,7 +2,17 @@
 # Senlin Village). A spirit tank: the calm panda that heals among the trees, the bamboo it grows, the blast that flattens houses,
 # the doorway it carries people through, the rage of the six-legged monster, and the rampage through the village. No voice: the
 # blast is a shockwave. Design: research/avatar-legends-design.md entry 68. Check: ./build/dump_content --check-champ <this file>
-base = Siege Breaker
+hp_per_level = 105
+attack_per_level = 4.5
+resource_max = 200
+resource_regen = 9
+auto_projectile = 0
+autos.shape = Splash
+autos.splash_radius = 120
+autos.hits_walls = 1
+autos.wall_pct = 200
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Hei Bai
 element = None
 sub = Physical

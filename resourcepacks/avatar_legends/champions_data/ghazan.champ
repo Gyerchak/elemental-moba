@@ -1,6 +1,11 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Ghazan, the lavabender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 32. Check: ./build/dump_content --check-champ <this file>
-base = Magma Herald
+range = Ranged
+attack = 50
+ep_per_level = 3
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Lava Glob
 name = Ghazan
 element = Earth
 sub = Lava

@@ -1,6 +1,9 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Yangchen, the compassionate Air Avatar.
 # Design: research/avatar-legends-design.md entry 27. Check: ./build/dump_content --check-champ <this file>
-base = Mist Dancer
+range = Ranged
+attack = 50
+ep_per_level = 2.5
+body = Slim
 name = Yangchen
 element = Air
 sub = Air

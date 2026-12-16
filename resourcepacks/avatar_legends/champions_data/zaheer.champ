@@ -2,7 +2,15 @@
 # takedowns that reset his skills, a three-strike combo, the suffocation he steers with the mouse, a cyclone throw, an air step
 # through units, and the true flight that defied the Avatar. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/zaheer.champ
-base = Cloud Courier
+hp_per_level = 85
+attack_per_level = 4
+attack_speed = 72
+attack_speed_per_level = 2.8
+move_speed = 355
+body = Slim
+q1 = Air Blade
+q2 = Air Gust
+q3 = Mist Bolt
 name = Zaheer
 element = Air
 sub = Air

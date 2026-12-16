@@ -4,7 +4,16 @@
 # Element: Earth as the user's list says (flagged in the design: in the series Appa is the Air Nomads' animal; switching to Air
 # is the element line and the subs of W and E). Design: research/avatar-legends-design.md entry 61.
 # Check: ./build/dump_content --check-champ <this file>
-base = Moss Titan
+hp_per_level = 115
+attack_per_level = 3.6
+defence_per_level = 5
+elemental_defence = 36
+autos.hits_walls = 1
+autos.wall_pct = 120
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Heavy Stone
 name = Appa
 element = Earth
 sub = Physical               # (his paws: no bending in an autoattack)

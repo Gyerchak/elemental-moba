@@ -2,7 +2,12 @@
 # occupied South Pole). A machine marksman: armour plating, the rocket fist, the grapple cable, the electrified hull, the missile
 # pod, and the siege mode that plants it and turns its cannon into a long lance. No voice: servos, metal clanks, electric arcs, a
 # cannon boom. Design: research/avatar-legends-design.md entry 69. Check: ./build/dump_content --check-champ <this file>
-base = Iron Warden
+hp_per_level = 110
+attack_per_level = 3.8
+elemental_defence = 33
+resource_max = 200
+resource_regen = 9
+q3 = Bolas Throw
 name = Mecha Tank
 element = None
 sub = Physical               # (a machine, not a bender: metalbenders can still shackle and bend it)

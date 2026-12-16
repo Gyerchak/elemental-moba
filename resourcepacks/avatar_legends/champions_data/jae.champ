@@ -2,7 +2,11 @@
 # airbending teacher (Seven Havens; the user's list wrote "Jay"). A squad support: a leader's pace, an air skimmer, a redirect, a gust,
 # a quiet mind, and the speech that united the Havens. Design: research/avatar-legends-design.md entry 40.
 # Check: ./build/dump_content --check-champ <this file>
-base = Hollow Breeze
+hp_per_level = 84
+attack = 50
+ep_per_level = 2.6
+body = Slim
+q3 = Steam Burst
 name = Jae
 element = Air
 sub = Air

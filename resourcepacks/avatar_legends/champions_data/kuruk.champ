@@ -1,6 +1,12 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Kuruk, the Water Avatar and spirit hunter.
 # Design: research/avatar-legends-design.md entry 28. Check: ./build/dump_content --check-champ <this file>
-base = Moon Weaver
+range = Ranged
+resource = Water
+attack = 49
+ep_per_level = 2.7
+resource_max = 300
+resource_regen = 3
+body = Slim
 name = Kuruk
 element = Water
 sub = Water

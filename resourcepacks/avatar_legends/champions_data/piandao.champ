@@ -2,7 +2,17 @@
 # non-bender duelist: exact cuts that crit, the paper test, a three-part sword dance, a riposte, finding the opening and the cut that
 # goes through anything he finds the line for. Design: research/avatar-legends-design.md entry 50.
 # Check: ./build/dump_content --check-champ <this file>
-base = Blade Wanderer
+attack_per_level = 4.2
+attack_speed_per_level = 2.8
+resource_max = 200
+resource_regen = 10
+stance = 1
+auto_projectile = 0
+autos.shape = Chain
+autos.chain_count = 1
+autos.chain_range = 180
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Piandao
 element = None
 sub = Physical

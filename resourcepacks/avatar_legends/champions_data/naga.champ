@@ -2,7 +2,14 @@
 # fighter: the run that builds and builds, the bite, the charge through a line of enemies, the dive into the snow, the pounce,
 # and the stampede with the Avatar on her back. No voice: paws, fur, snow. Design: research/avatar-legends-design.md entry 62.
 # Check: ./build/dump_content --check-champ <this file>
-base = Dusk Hunter
+range = Ranged
+attack_per_level = 4.2
+attack_speed_per_level = 2.8
+resource_max = 200
+resource_regen = 10
+autos.move_while_attacking = 1
+q2 = Bolas Throw
+q3 = Chi Strike
 name = Naga
 element = None
 sub = Physical

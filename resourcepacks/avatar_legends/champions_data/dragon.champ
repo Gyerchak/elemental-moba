@@ -3,7 +3,16 @@
 # cannot hurt, the breath it turns where it looks, the tail, the dive, the dance it taught the masters, and the judgment that
 # tested Aang and Zuko. No voice: flame, wings, the dive's boom. Design: research/avatar-legends-design.md entry 64.
 # Check: ./build/dump_content --check-champ <this file>
-base = Pyre Colossus
+hp_per_level = 112
+attack_per_level = 3.4
+ep_per_level = 1.4
+resource_max = 120
+resource_regen = 6
+stance = 1
+autos.shape = Splash
+autos.splash_radius = 110
+autos.hits_walls = 1
+q3 = Lightning Bolt
 name = Dragon
 element = Fire
 sub = Fire

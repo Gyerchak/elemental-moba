@@ -2,7 +2,14 @@
 # quick ice darts, cold needles that freeze, a water dome, a barrage of darts, a puppet hold without a moon, a task-force raid,
 # and the council of puppets: three champions moved, made to strike and to cast at their own team. Fan rendition: own pictures, model, sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/tarrlok.champ
-base = Boil Caller
+range = Ranged
+resource = Water
+ep_per_level = 2.8
+resource_max = 300
+resource_regen = 3.2
+q1 = Water Whip
+q2 = Ice Shards
+q3 = Water Wave
 name = Tarrlok
 element = Water
 sub = Blood
@@ -46,7 +53,10 @@ e.ep = 45
 e.cd_ms = 8000
 e.cost = 40
 e.desc = Hurl six ice darts fanned out toward the point.
-r = Bloodbending
+r.kind = Bloodbend
+r.sub = Blood
+r.targeted = 1
+r.cc = Bloodbound
 r.name = Puppet Hold
 r.full_moon_only = 0
 r.range = 650

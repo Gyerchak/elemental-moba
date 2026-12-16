@@ -2,7 +2,14 @@
 # that bounce on to a second target, a triple disc volley, the pebble snipe (only its tip stuns), a lifted boulder, a pool of
 # lava of a random size and a great lava surge. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/bolin.champ
-base = Magma Herald
+range = Ranged
+ep_per_level = 3
+q1 = Lift and Throw
+q2 = Raise Stone
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Lava Glob
 name = Bolin
 element = Earth
 sub = Earth

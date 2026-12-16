@@ -2,7 +2,19 @@
 # the Equalist electro-glove she kept (every 3rd hit stuns), a sparking cable, the Satomobile rush, a grapple hook, an electro-net
 # and the Hummingbird mecha suit (fly, then a fan of missiles). Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/asami_sato.champ
-base = Glider Scout
+mage = 0
+range = Ranged
+resource = Energy
+hp_per_level = 86
+attack_per_level = 4
+attack_speed_per_level = 2.9
+resource_max = 200
+resource_regen = 10
+body = Slim
+autos.move_while_attacking = 1
+q1 = Knife Throw
+q2 = Bolas Throw
+q3 = Chi Strike
 name = Asami Sato
 element = None
 role = Marksman

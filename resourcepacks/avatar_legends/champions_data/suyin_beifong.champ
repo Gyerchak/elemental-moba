@@ -3,7 +3,13 @@
 # brings both together, armour forged onto the whole team, and the Zaofu dome that no damage gets into.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/suyin_beifong.champ
-base = Tremor Sage
+range = Ranged
+ep_per_level = 2.8
+q1 = Lift and Throw
+q2 = Raise Stone
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Suyin Beifong
 element = Earth
 sub = Metal
@@ -23,7 +29,10 @@ p = @forge_anywhere          # (the pack's data switches forging on)
 p.name = Master Craftsman
 p.sub = Metal
 p.desc = Passive: the Zaofu workshops go with you: you buy items anywhere after 3 s without taking damage.
-w = Metal Wall
+w.kind = Wall
+w.sub = Metal
+w.width = 320
+w.dur_ms = 4000
 w.name = Metal Wall
 w.cost = 0
 w.range = 700

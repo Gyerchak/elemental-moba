@@ -1,6 +1,19 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): P'Li, the combustionbender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 34. Check: ./build/dump_content --check-champ <this file>
-base = Dusk Marshal
+range = Ranged
+resource = Fuel
+hp_per_level = 87
+attack_per_level = 3.4
+ep_per_level = 2
+attack_speed = 66
+attack_speed_per_level = 2.6
+resource_max = 100
+resource_regen = 5.5
+autos.shape = Line
+autos.line_length = 220
+autos.line_width = 50
+autos.hits_walls = 1
+autos.wall_pct = 80
 name = P'Li
 element = Fire
 sub = Combustion

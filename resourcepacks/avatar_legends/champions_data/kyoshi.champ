@@ -1,6 +1,11 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Kyoshi, the Earth Avatar who split the land.
 # Design: research/avatar-legends-design.md entry 26. Check: ./build/dump_content --check-champ <this file>
-base = Iron Sentinel
+hp_per_level = 105
+attack_per_level = 4.2
+body = Broad
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
 name = Kyoshi
 element = Earth
 sub = Earth

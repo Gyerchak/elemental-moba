@@ -1,7 +1,13 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Ruhi, Nisha's cat monkey (Seven Havens). An animal guardian: she takes a
 # part of her friends' hurt, ties herself to them, rides with them, pounces, shakes it off, and holds the line. No voice: claws, paws, fur.
 # Design: research/avatar-legends-design.md entry 45. Check: ./build/dump_content --check-champ <this file>
-base = Iron Warden
+hp_per_level = 110
+attack_per_level = 3.8
+resource_max = 200
+resource_regen = 9
+body = Broad
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Ruhi
 element = None
 sub = Physical
