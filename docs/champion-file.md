@@ -43,7 +43,7 @@ With ANY problem (unknown key, bad number) the game ignores the file — the che
 |---|---|
 | `570` / `2.8` / `=570` | set it (decimals are scaled to the key's unit) |
 | `+40` / `-40` | add / subtract |
-| `+30%` / `-20%` | 30 % more / 20 % less than the value before this line (the base champion's, the copied skill's, the official one) |
+| `+30%` / `-20%` | 30 % more / 20 % less than the value before this line (the neutral one, the base champion's, the copied skill's, the official one) |
 | `150%` | 150 % of the value before |
 | `*1.5` | multiply |
 
@@ -53,8 +53,8 @@ Stat BONUSES (`learned.*`, `talentN.<side>.<stat>`, item `more`) are different: 
 
 ## 1. The champion
 
-    base = Ember Monk        # copy everything from a champion first (required)
-    name = Ash Monk          # new, unique
+    base = Aang              # optional: copy everything from a champion first (only as the first line)
+    name = Air Novice        # new, unique
     hp = 560                 # also: attack, defence, elemental_defence, move_speed, hp_per_level, attack_per_level
     attack_range = 180       # edge to edge          attack_speed = 65   (× 100)   ([U-766] melee 140 … 500, ranged 300 … 975; the default 140; `range = Melee / Ranged` alone decides melee)
     hitbox_size = 100        # [U-536] the hitbox alone, %      collision_size = 50   ([U-761] the collision box: % of the hitbox that blocks)
@@ -62,6 +62,21 @@ Stat BONUSES (`learned.*`, `talentN.<side>.<stat>`, item `more`) are different: 
     crits = 1                # [U-463] its autoattacks can crit (crit chance 0 %, crit damage 175 % — items add chance)
     autos.windup_pct = 20    # [U-765] the windup, % of the attack time: the hit leaves then, the attack clip's strike lands then (0 / none = melee 20, ranged 15:
                              #   rule values attack.windup_melee_pct / attack.windup_ranged_pct); the recovery is the rest
+
+[U-769] **Without `base`** the champion starts from the neutral values: no element (`element = None`, `sub = Physical`), a
+mage (`mage = 1`), melee (`range = Melee`, `attack_range = 140`), `resource = None`, `hp = 580`, `hp_per_level = 95`, `attack = 60`,
+`attack_per_level = 3.5`, `defence = 30`, `defence_per_level = 4.2`, `elemental_defence = 30`, `elemental_defence_per_level = 1.3`,
+`attack_speed = 65`, `attack_speed_per_level = 2`, `move_speed = 335`, `body = Humanoid`, `colour = ffffff`, no skills, talents,
+aspects or combinations. `base = <any champion in the roster>` (a pack's or an own one) still copies that champion first.
+Every field has its key: also `stance = 1` (fists and knives on Space), `auto_projectile = 0` (the autoattack hits at once),
+`unique_group = <n>` (champions with the same number: one of them per game), `awaken_element = Water` and `awaken.q … awaken.r =
+<skill>` (a non-bender's element and skills at the planetary alignment), `autos.line_width`, and the rank rules on every skill
+(`w_ultimate = 1` or `form.q.ultimate = 1`, `unlock_level`, `rank_step`, `rank_cap`).
+
+A champion file that needs no other champion (every value written out; comments, `model.*`, `@template` lines and the order stay):
+
+    ./build/dump_content --flatten custom_champions/<name>.champ <out>.champ [packs]   # [packs]: when its base is a pack champion
+    ./build/dump_content --export <champion | all> <folder> [packs]                    # whole files of champions in the roster
 
 Model (3D body, `EM_ONLY=<id> python3 tools/art/make_models.py` → `models3d/<id>.glb`, `<id>` = the name in lower case with `_`): `model.body = humanoid / slim / broad`, `model.height = 2.1`,
 `model.weapon = sword / staff / greatsword`, `model.extras = wings horns pauldrons glow_eyes`, `model.accent = ff2020`.
