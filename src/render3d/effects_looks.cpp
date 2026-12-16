@@ -71,31 +71,57 @@ FxColor fx_colour(const net::NetFx& f) {
     if (f.vcol) c = f.vcol;  // [U-459] the skill's own colour
     return fx_hex(c);
 }
-// [U-720] where the hue of a skill's look is turned to: its own colour (vis.colour), else its champion's; none for a physical skill (its
-// colour is already exact) or a grey accent. The angle is in the IQ plane (Effects::tinted), clamped to ±50° round the element's own hue
-bool fx_hue_turn(const net::NetFx& f, float& cs, float& sn) {
+// [U-720] where the hue of a skill's look is turned to: its own colour (vis.colour), else its champion's. The angle is in the IQ plane
+// (Effects::tinted), from the hue its palette is made on to the accent's, at most ±50°; a palette with no hue (metal, steam) is coloured
+// towards the accent instead; a physical skill's colour is already exact (none); a pale or dark accent has no hue to give (none)
+FxTint fx_hue(const net::NetFx& f) {
     const auto iq = [](std::uint32_t rgb, float& chroma) {
         const float r = float((rgb >> 16) & 255), g = float((rgb >> 8) & 255), b = float(rgb & 255);
         const float i = 0.596f * r - 0.274f * g - 0.322f * b, q = 0.211f * r - 0.523f * g + 0.312f * b;
         chroma = std::hypot(i, q);
         return std::atan2(q, i);
     };
-    const Element el = base_element(SubElement(f.sub));
-    if (el == Element::None) return false;
+    FxTint none;
+    const SubElement sub = SubElement(f.sub);
+    const Element el = base_element(sub);
+    if (el == Element::None) return none;
     std::uint32_t accent = f.vcol;
     if (!accent && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) accent = champions()[std::size_t(f.vchamp)].colour;
-    if (!accent) return false;
-    const std::uint32_t base = el == Element::Air ? 0xB4D0F5 : element_colour(el);
     float ca = 0, cb = 0;
-    const float a = iq(accent, ca), b = iq(base, cb);
-    if (ca < 40.f) return false;  // (a pale or dark accent has no hue to give)
+    if (!accent) return none;
+    const float a = iq(accent, ca);
+    if (ca < 40.f) return none;
+    const float strength = f.vcol ? 1.f : 0.6f;
+    if (sub == SubElement::Metal || sub == SubElement::MetalArmor || sub == SubElement::Steam) {
+        FxTint t;
+        t.on = true, t.grey = true, t.accent = fx_hex(accent);
+        t.accent.a = std::uint8_t(255.f * strength);
+        return t;
+    }
+    std::uint32_t base = element_colour(el);  // the hue the look's palette is made on
+    switch (sub) {
+        case SubElement::Water: base = 0x36AEFB; break;
+        case SubElement::Ice: base = 0x7DCCFB; break;
+        case SubElement::Wood: base = 0x5AA040; break;
+        case SubElement::Blood: base = 0xC83040; break;
+        case SubElement::Mud: base = 0x966E3A; break;
+        case SubElement::Air: base = 0xB4D0F5; break;
+        case SubElement::Earth: case SubElement::EarthArmor: base = 0xA68460; break;
+        case SubElement::Lava: base = 0xF1631A; break;
+        case SubElement::Fire: case SubElement::Combustion: base = 0xF7740E; break;
+        case SubElement::BlueFire: base = 0x4EC3F6; break;
+        case SubElement::Lightning: base = 0x56D1DF; break;
+        default: break;
+    }
+    const float b = iq(base, cb);
     float turn = a - b;
     while (turn > 3.14159265f) turn -= kTau;
     while (turn < -3.14159265f) turn += kTau;
-    turn = std::clamp(turn, -0.87f, 0.87f) * (f.vcol ? 1.f : 0.6f);
-    if (std::abs(turn) < 0.07f) return false;
-    cs = std::cos(turn), sn = std::sin(turn);
-    return true;
+    turn = std::clamp(turn, -0.87f, 0.87f) * strength;
+    if (std::abs(turn) < 0.07f) return none;
+    FxTint t;
+    t.on = true, t.cs = std::cos(turn), t.sn = std::sin(turn);
+    return t;
 }
 const HeatLevel* fx_heat(const net::NetFx& f) {
     const SubElement sub = SubElement(f.sub);
@@ -183,9 +209,9 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     comet_q_ = v.comet;
     struct Tinting {  // [U-720] this skill's own hue for everything its look draws (zones and the edge are drawn with it off)
         Effects& e;
-        ~Tinting() { e.tint_on_ = false; }
+        ~Tinting() { e.tint_ = {}; }
     } tinting{*this};
-    tint_on_ = v.level >= 4 && !v.dev && fx_hue_turn(f, tint_cos_, tint_sin_);
+    if (v.level >= 4 && !v.dev) tint_ = fx_hue(f);
     group(Vec3{x, ground(x, z) + 30, z});
     // [U-614] the coreA objects have their own looks; [U-562][U-638] map hazards from the sky and the volcanoes
     if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) return skill_object(f, col, age);
@@ -246,7 +272,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
         // hole and the sweet spot; the look alone left margins, gaps and no zone at all (the test line EM_HITBOX_LINE is a bright one)
         FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
         const FxColor ecol = tinted(col);  // (its own hue; the line itself is drawn as it is)
-        tint_on_ = false;
+        tint_ = {};
         d.fill = fx_fade(ecol, 26.f / 255.f);
         d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
         decal(d);
@@ -336,8 +362,8 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
 // [U-720] the zones of a skill drawn on its real hitbox, on every level (the best look had none): the hole of a ring [U-462] and the sweet
 // spot [U-461] ([U-726] a Tip one: the whole shape while the flight is in its last part), magenta like the sweet hit's number
 void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured) {
-    const bool hue = tint_on_;  // (the sweet spot's magenta is the same on every skill)
-    tint_on_ = false;
+    const FxTint hue = tint_;  // (the sweet spot's magenta is the same on every skill)
+    tint_ = {};
     if (f.inner > 0) {  // the hole
         FxDecal h = fx_ring_decal(float(f.x), float(f.y), float(f.inner) + 1.5f, float(f.inner) - 1.5f);
         h.fill = {0, 0, 0, 120};
@@ -349,7 +375,7 @@ void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bo
         d.fill = pictured ? FxColor{0, 0, 0, 0} : FxColor{255, 80, 220, std::uint8_t(60 + 30 * pulse)}, d.edge = {255, 120, 230, std::uint8_t(200 + 40 * pulse)}, d.edge_px = 1.5f;
         decal(d);
     }
-    tint_on_ = hue;
+    tint_ = hue;
 }
 
 // [U-720] a soft light ON the hitbox, never past its edge: a glow on each circle the shape is tiled by (a polygon: a plain tint of it)

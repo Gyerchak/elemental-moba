@@ -120,6 +120,13 @@ struct FxHandBone {
 // where that hand is now: the posed joints (evaluate) and the model's placement
 [[nodiscard]] Vec3 hand_point(const FxHandBone& h, std::span<const JointRows> joints, const Mat4& world);
 
+// [U-720] a skill's own hue (the champion maker's vis.colour, else its champion's): how the look's colours are turned
+struct FxTint {
+    bool on = false, grey = false;  // grey: a palette with no hue of its own (metal, steam): its tones are coloured towards the accent
+    float cs = 1, sn = 0;           // the turn in the IQ plane (cosine, sine)
+    FxColor accent{};
+};
+
 // ---- the description table's inputs (Options and the view of this frame)
 struct FxView {
     int level = 4;               // "Look of skills": 0 flat, 1 core, 2 + glow, 3 full, 4 the best (drawn or soft)
@@ -324,8 +331,7 @@ private:
     std::int32_t clip_margin_ = 0;
     // [U-720] a skill's own hue: the look's colours turned (in the IQ plane, so the shading and the white stay) towards the skill's colour
     // (vis.colour) or its champion's, within ±50° of the element's: two skills of one element and kind no longer look the same
-    float tint_cos_ = 1, tint_sin_ = 0;
-    bool tint_on_ = false;
+    FxTint tint_;
     [[nodiscard]] FxColor tinted(FxColor c) const;
     bool clip_swap_ = false;  // [U-720] ... and a ground decal of that look is the polygon (clip_poly_)
     // this frame

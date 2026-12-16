@@ -149,11 +149,16 @@ float Effects::cover(Vec3 p) const {
 }
 
 FxColor Effects::tinted(FxColor c) const {  // [U-720]
-    if (!tint_on_) return c;
+    if (!tint_.on) return c;
     const float r = float(c.r), g = float(c.g), b = float(c.b);
     const float y = 0.299f * r + 0.587f * g + 0.114f * b, i = 0.596f * r - 0.274f * g - 0.322f * b, q = 0.211f * r - 0.523f * g + 0.312f * b;
+    if (tint_.grey) {  // a grey tone: its own luminance in the accent's colour, 38 % of the way
+        const FxColor a = tint_.accent;
+        const float ay = std::max(1.f, 0.299f * float(a.r) + 0.587f * float(a.g) + 0.114f * float(a.b)), k = std::clamp(y / ay, 0.15f, 1.8f);
+        return {u8(r + (float(a.r) * k - r) * 0.38f), u8(g + (float(a.g) * k - g) * 0.38f), u8(b + (float(a.b) * k - b) * 0.38f), c.a};
+    }
     if (std::hypot(i, q) < 22.f) return c;  // (white, grey, ink: stay)
-    const float i2 = i * tint_cos_ - q * tint_sin_, q2 = i * tint_sin_ + q * tint_cos_;
+    const float i2 = i * tint_.cs - q * tint_.sn, q2 = i * tint_.sn + q * tint_.cs;
     return {u8(y + 0.956f * i2 + 0.621f * q2), u8(y - 0.272f * i2 - 0.647f * q2), u8(y - 1.106f * i2 + 1.703f * q2), c.a};
 }
 
