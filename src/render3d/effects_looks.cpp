@@ -253,8 +253,11 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
         const bool own_shape = k == FxKind::Bolt || wide_wave || k == FxKind::Boulder || k == FxKind::Tornado ||
                                (SubElement(f.sub) == SubElement::Lightning && Geo(f.geo) == Geo::Line && v.drawn);
         const auto look = [&](const net::NetFx& p) { v.drawn ? look_drawn(p, tr, col, age, lift) : look_soft(p, tr, col, age, lift); };
-        if (own_shape || script_is_disc(sc)) look(f);
-        else {
+        if (own_shape || script_is_disc(sc)) {
+            disc_cap_ = k == FxKind::Wave ? 0.f : std::max(1.f, float(f.radius));  // [U-720]
+            look(f);
+            disc_cap_ = 0;
+        } else {
             const Shape pieces = script_pieces(sc);
             const Poly outline = script_poly(sc);
             clip_pieces_ = &pieces, clip_poly_ = &outline, clip_margin_ = 12;
@@ -264,8 +267,10 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
                 net::NetFx p = f;
                 p.x = c.x, p.y = c.y, p.radius = std::int16_t(c.r), p.width = 0, p.length = 0, p.inner = 0, p.geo = std::uint8_t(Geo::Auto);
                 p.seed = f.seed + std::uint32_t(i) * 7'919u;
+                disc_cap_ = float(c.r);  // [U-720]
                 look(p);
             }
+            disc_cap_ = 0;
             clip_pieces_ = nullptr, clip_poly_ = nullptr, clip_swap_ = false;
         }
         // [U-720] the real edge and the zones, always: a thin line along the exact hitbox (a polygon: its outline) with a faint tint inside, the

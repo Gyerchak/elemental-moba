@@ -334,6 +334,7 @@ private:
     FxTint tint_;
     [[nodiscard]] FxColor tinted(FxColor c) const;
     bool clip_swap_ = false;  // [U-720] ... and a ground decal of that look is the polygon (clip_poly_)
+    float disc_cap_ = 0;      // [U-720] ... and no ground disc of that look is wider than the hitbox disc it is laid on (0: no cap)
     // this frame
     Camera cam_;
     double now_ = 0, last_ = 0;

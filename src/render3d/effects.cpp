@@ -406,6 +406,14 @@ void Effects::decal(const FxDecal& d) {
         p.look = d.look, p.blend = d.blend, p.fill = d.fill, p.edge = d.edge, p.edge_px = d.edge_px, p.age = d.age, p.seed = d.seed, p.q = d.q;
         return decal(p);
     }
+    if (disc_cap_ > 0 && d.shape == FxDecalShape::Circles) {  // [U-720] a ring / pool / glow laid wider than the hitbox: no wider than it
+        FxDecal c = d;
+        for (int i = 0; i < c.n; ++i) c.pts[std::size_t(i)][2] = std::min(c.pts[std::size_t(i)][2], disc_cap_);
+        const float cap = std::exchange(disc_cap_, 0.f);
+        decal(c);
+        disc_cap_ = cap;
+        return;
+    }
     GpuDecal g{};
     float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f;
     const auto grow = [&](float x, float z, float r) { lx = std::min(lx, x - r), hx = std::max(hx, x + r), lz = std::min(lz, z - r), hz = std::max(hz, z + r); };
