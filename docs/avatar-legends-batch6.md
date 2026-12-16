@@ -86,7 +86,17 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   condition rows change damage only); the +10 % is.
 - Appa has no model of ours: the fan-made Appa (`models3d/appa.glb`, see CREDITS.txt) is his model; our pipeline made his
   pictures only (`tools/art/avatar_b6.py NO_MODEL_B6`).
-- Hei Bai's rage monster stands on four legs, not six (the picture edit kept the panda's four; the four-legged rig moves four).
+- Yue's face was lavender-blue in the front picture (a ghost's face on the model), her hair pink-brown and her gown mint green in the
+  side picture: `tools/art/yue_tint.py` makes the three pictures one colour (a pale warm skin on the face and the hands, silver hair,
+  the front's pale blue gown; the old pictures kept in `art/raw/old/`), then `art_models.py tui__yue` baked the model and its far model again.
+- The Mecha Tank's rigid-parts rig was mended (avl-polish): its right arm's bones lay along the cannon barrel on its shoulder plate
+  (the arm's hand is looked for well under the shoulder now, `skeleton(machine=True)`), the part edges keep a narrow soft band at each
+  joint (`rigid_weights`, no wedge of stretched triangles at a bent knee), and what the side picture cannot see (the far leg, an arm
+  beside the hull) takes the side picture all the same (`paint(see_through=True)`; it was the front picture stretched sideways: black
+  and white streaks as soon as a leg walked).
+- Hei Bai's rage monster has six legs (avl-polish: FLUX drew four every time, so its side picture is made by hand from the four-legged one,
+  `tools/art/six_legs.py`; the champion file's `model.form_legs = 6` makes `art_model_blender.quad_look` build a middle pair of legs on the
+  bones `mid_upper_R/L`, `mid_lower_R/L`, stepping with the other side's front leg).
 
 ## How they were made
 
@@ -154,3 +164,5 @@ The network sends champion numbers as int8, so the roster holds at most 127 cham
 pack = 144: when every pack champion loads, the last 17 files by name (Szeto … Zuko, with Tui, Wei and Wing of this batch, and Toph,
 Zuko, Yangchen) do not register. It needs a decision outside this batch: wider champion numbers on the wire (a protocol change), or
 a lobby that loads only the pack champions it picked.
+- La's portrait was a frontal catfish with a spike on its head (its dorsal fin seen end on): `avatar_b6.ICON_WORDS_B6` gives it words of its
+  own (a koi in three-quarter profile, a round pale eye, swirl markings, whiskers) and `ICON_SEED_B6` the seed (16 of six tried).

@@ -200,9 +200,11 @@ AVATAR.update(AVATAR_B4)
 from avatar_b5 import AVATAR_B5, FX_B5, ICON_B5, ICON_NOTE_B5  # noqa: E402  [avl-art] batch 5 (the chiefs, the twins, the air family, Republic City)
 AVATAR.update(AVATAR_B5)
 from avatar_b6 import (AVATAR_B6, FORM_B6, FROM_B6, FX_B6, ICON_B6, ICON_NOTE_B6, NO_MODEL_B6, SIDE_B6,  # noqa: E402  [avl-art6] batch 6
-                       ICON_REF_B6, LEGS_B6, SPLASH_NOTE_B6, SPLASH_REF_B6)
+                       ICON_REF_B6, LEGS_B6, SPLASH_NOTE_B6, SPLASH_REF_B6, ICON_WORDS_B6, ICON_SEED_B6, SPLASH_PICS_B6, SPLASH_SEED_B6)
 AVATAR.update(AVATAR_B6)
-ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6  # [avl-art] what a portrait must keep
+from avatar_b7 import AVATAR_B7, FROM_B7, FX_B7, ICON_B7, ICON_NOTE_B7  # noqa: E402  [U-770] batch 7 (Ozai)
+AVATAR.update(AVATAR_B7)
+ICON_NOTE = ICON_NOTE_B2 | ICON_NOTE_B5 | ICON_NOTE_B6 | ICON_NOTE_B7  # [avl-art] what a portrait must keep
 AVATAR_KEEP_ICON |= KEEP_ICON_B2
 
 
@@ -233,7 +235,7 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                      "proportions, no clothes" if quad else "Make a full splash art of this same creature, a creature and not a person: "
                      "the same colours, markings and proportions, no clothes" if kind == "long" else "Make a full splash art of this "
                      "same character: the same face, hair, clothes, colours and proportions")
-        src = FROM_B6.get(cid, ())
+        src = FROM_B6.get(cid) or FROM_B7.get(cid, ())  # [U-770] (the Phoenix King: an edit of Ozai's front)
         if kind != "front":
             # [avl-art] an animal (model.body = quadruped): its SIDE picture (facing left) is the reference, its front and back
             # pictures are edits of it (like views_art.py companions); tools/art/art_models.py builds the four-legged rig from them.
@@ -268,13 +270,17 @@ def own(only, table=None, seed=6100, style=OWN_STYLE, art="hand painted fantasy 
                                    f"each arm and the body, both hands visible, {look}, plain flat white "
                                    f"background, even lighting, no ground, no shadow, no text, {art}", seed + i)], 768, 1024, 12)
         if not (RAW / "icons" / f"{cid}.png").exists():
-            va.make(front, [(RAW / "icons" / f"{cid}.png", icon_of + ", " + (ICON_NOTE[cid] + ", " if cid in ICON_NOTE else "")
-                             + "a strong rim light, a dark painted background, " + STYLE + ", " + style, seed + 2000 + i)], 768, 768, 12)
+            # [avl-polish] ICON_WORDS_B6: a portrait of its own words (instead of the generic ones and the note); ICON_SEED_B6: its seed
+            words = ICON_WORDS_B6.get(cid) or icon_of + ", " + (ICON_NOTE[cid] if cid in ICON_NOTE else "")
+            va.make(front, [(RAW / "icons" / f"{cid}.png", words + ", a strong rim light, a dark painted background, " + STYLE + ", " + style,
+                             ICON_SEED_B6.get(cid, seed + 2000 + i))], 768, 768, 12)
         if not (RAW / "splash" / f"{cid}.png").exists():
-            ref2 = raw / "companion_side" / f"{SPLASH_REF_B6[cid]}.png" if cid in SPLASH_REF_B6 else None  # [avl-art6] (June's shirshu)
+            ref1, ref2 = front, raw / "companion_side" / f"{SPLASH_REF_B6[cid]}.png" if cid in SPLASH_REF_B6 else None  # [avl-art6] (June's shirshu)
+            if cid in SPLASH_PICS_B6:  # [avl-polish] (renders of the fan model: Appa's six legs)
+                ref1, ref2 = (raw / f"{p}.png" for p in SPLASH_PICS_B6[cid])
             keep = SPLASH_NOTE_B6[cid] + ", " if cid in SPLASH_NOTE_B6 else ""  # [avl-art6] (Nyla's first splash drew her eyes)
-            va.make(front, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {keep}{action}, a dynamic pose in the middle of the action, {place} in the background, "
-                             + STYLE + ", " + style, seed + 3000 + i)], 832, 1216, 12, src2=ref2)
+            va.make(ref1, [(RAW / "splash" / f"{cid}.png", f"{splash_of}, {keep}{action}, a dynamic pose in the middle of the action, {place} in the background, "
+                            + STYLE + ", " + style, SPLASH_SEED_B6.get(cid, seed + 3000 + i))], 832, 1216, 12, src2=ref2)
         # its skill icons (art/raw/skill/<skill>.png → tools/art/install_art.py): from each skill's description, no name in the picture
         look_of = lambda sid, sub: ((fx or {}).get(f"{cid}/{sid}") or (fx or {}).get(f"{cid}:{sub}") or (fx or {}).get(cid)  # noqa: E731
                                     or OWN_FX.get(sub, OWN_FX["Physical"]))
@@ -330,6 +336,7 @@ OWN_ICON.update(ICON_B2)  # [U-719] batch 2's
 OWN_ICON.update(ICON_B4)  # [avl-art] batch 4's
 OWN_ICON.update(ICON_B5)  # [avl-art] batch 5's
 OWN_ICON.update(ICON_B6)  # [avl-art6] batch 6's
+OWN_ICON.update(ICON_B7)  # [U-770] batch 7's
 
 
 def champ_file(cid):
@@ -431,12 +438,12 @@ def main():
                 shutil.move(pic, old)
                 w, h = (int(x) for x in subprocess.run(["magick", "identify", "-format", "%w %h", str(old)], capture_output=True,
                                                        text=True, check=True).stdout.split())
-                bg = "" if key.startswith("hq/") else ", plain flat white background, even lighting, no ground, no shadow, no text"  # (a reference)
+                bg = "" if key.startswith(("hq/", "skill/")) else ", plain flat white background, even lighting, no ground, no shadow, no text"  # (a reference)
                 va.make(old, [(pic, f"{EDIT_B6[key]}{bg}", 6900)], w, h, 12)
         return
     if "avatar" in what:  # [U-719] hq_art.py avatar [id,id]: the Avatar Legends pack's champions
         return own(set(filter(None, (sys.argv[2] if len(sys.argv) > 2 else "").split(","))), AVATAR, 6300, AVATAR_STYLE,
-                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5 | FX_B6)
+                   "clean 2D animated series style fan art, flat even colours", AVATAR_KEEP_ICON, FX_B2 | FX_B4 | FX_B5 | FX_B6 | FX_B7)
     if "textures" in what:
         for i, (k, v) in enumerate(TEX.items()):
             make(RAW / "textures" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7000 + i)

@@ -248,23 +248,28 @@ private:
                 y += 28;
             }
             {  // [U-718] its behaviour (unit_tweaks.hpp [U-698]): % of its own; attacks on sight: its own / yes / no
+                // (only sight works for minions and structures: World::apply_unit_tweak; the rest is read for monsters alone)
+                const bool mob = monster_index(chosen_) >= 0;
                 y += 4;
-                text(r, x, y, tr("Behaviour (monsters)"), {255, 220, 150});
+                text(r, x, y, tr("Behaviour"), {255, 220, 150});
                 y += 22;
                 for (const Row& row : kBehaviour) {
+                    if (!mob && row.field != &UnitTweak::sight) continue;
                     int n = v.*row.field;
                     const int was = n;
                     if (slider(r, ui, id++, x, y, w, n, row.lo, row.hi, tr(row.label)) && n != was) put(row.key, std::to_string(n));
                     y += 28;
                 }
                 static constexpr const char* kSight[] = {"Its own", "Yes", "No"};
-                if (hover(ui, x, y, w, 26)) tip_ = tr("Yes: it attacks whoever comes in sight. No: only what attacks it. Its own: as the game made it");
-                if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Attacks on sight"), tr(kSight[v.aggressive < 0 ? 0 : v.aggressive ? 1 : 2])), v.aggressive >= 0)) {
-                    if (v.aggressive < 0) put("aggressive", "1");
-                    else if (v.aggressive == 1) put("aggressive", "0");
-                    else drop("aggressive");
+                if (mob) {
+                    if (hover(ui, x, y, w, 26)) tip_ = tr("Yes: it attacks whoever comes in sight. No: only what attacks it. Its own: as the game made it");
+                    if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Attacks on sight"), tr(kSight[v.aggressive < 0 ? 0 : v.aggressive ? 1 : 2])), v.aggressive >= 0)) {
+                        if (v.aggressive < 0) put("aggressive", "1");
+                        else if (v.aggressive == 1) put("aggressive", "0");
+                        else drop("aggressive");
+                    }
+                    y += 32;
                 }
-                y += 32;
             }
             y += 6;
             const std::string body = !v.body ? "Usual" : v.body == &kHumanoidBody ? "Humanoid" : v.body == &kSlimBody ? "Slim" : v.body == &kBroadBody ? "Broad" : "Beast";
