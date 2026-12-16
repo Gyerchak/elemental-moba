@@ -73,6 +73,7 @@ r.dmg = 80
 r.dmg_rank = 40
 r.ad = 90
 r.cd_ms = 12000
+r.vis.colour = 70c030
 r.desc = Cast once to lift a boulder beside you, again to throw it along your aim.
 t = Magma Bending
 t.name = Lava Surprise

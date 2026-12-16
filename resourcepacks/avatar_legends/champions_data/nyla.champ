@@ -77,6 +77,7 @@ r.ad = 40
 r.if1 = status Revealed : dash_to
 r.cd_ms = 10000
 r.cost = 0
+r.vis.colour = ff9a30
 r.desc = She climbs 500 to the point over walls. A revealed enemy near the point: she climbs straight onto it, hitting it.
 t = @line                    # Snap Bite: on what cannot move
 t.name = Snap Bite

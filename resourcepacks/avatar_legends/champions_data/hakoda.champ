@@ -59,6 +59,7 @@ e.dmg_rank = 30
 e.ad = 60
 e.cd_ms = 11000
 e.cost = 0
+e.vis.colour = ff9a30
 e.desc = He throws a whale-tooth harpoon on a line along his aim: the first enemy it hits is hurt and reeled in to him.
 r = @shield_wall             # Tribal Shield Wall: the warriors' shield line
 r.name = Tribal Shield Wall

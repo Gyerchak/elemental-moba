@@ -67,6 +67,7 @@ e.cc = Frozen
 e.cc_ms = 1200
 e.cd_ms = 11000
 e.cost = 50
+e.vis.colour = 8070f0
 e.desc = A slow lance of water: the first enemy it hits is locked in a block of ice for 1.2 s (it cannot move or act).
 r = @missile_swarm           # Shard Volley: a fan of ice needles
 r.name = Shard Volley

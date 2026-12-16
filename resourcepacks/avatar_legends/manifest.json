@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-11",
+ "generated": "2026-12-16",
  "assets": [
   {
    "id": "CREDITS",
@@ -1193,8 +1193,8 @@
    "id": "champions_data/agam",
    "kind": "champion",
    "path": "champions_data/agam.champ",
-   "size": 4338,
-   "hash": "a054eba528dd8e38"
+   "size": 4360,
+   "hash": "29769087914bf17c"
   },
   {
    "id": "champions_data/appa",
@@ -1214,8 +1214,8 @@
    "id": "champions_data/azula",
    "kind": "champion",
    "path": "champions_data/azula.champ",
-   "size": 4235,
-   "hash": "e0dd453fa2b853ad"
+   "size": 4257,
+   "hash": "4d879c50f79f797c"
   },
   {
    "id": "champions_data/badgermole",
@@ -1228,15 +1228,15 @@
    "id": "champions_data/bolin",
    "kind": "champion",
    "path": "champions_data/bolin.champ",
-   "size": 3981,
-   "hash": "f3a1891784279905"
+   "size": 4003,
+   "hash": "565b6565510637d3"
   },
   {
    "id": "champions_data/bumi",
    "kind": "champion",
    "path": "champions_data/bumi.champ",
-   "size": 3500,
-   "hash": "a0a4af396290571c"
+   "size": 3544,
+   "hash": "924437a85a8d3e57"
   },
   {
    "id": "champions_data/bumi_ii",
@@ -1277,8 +1277,8 @@
    "id": "champions_data/eska",
    "kind": "champion",
    "path": "champions_data/eska.champ",
-   "size": 4710,
-   "hash": "8134756b96439ee7"
+   "size": 4732,
+   "hash": "8581ca86243b9535"
   },
   {
    "id": "champions_data/geet",
@@ -1291,22 +1291,22 @@
    "id": "champions_data/ghazan",
    "kind": "champion",
    "path": "champions_data/ghazan.champ",
-   "size": 4105,
-   "hash": "cf63136c30689a84"
+   "size": 4127,
+   "hash": "ffc8a61b3747b646"
   },
   {
    "id": "champions_data/gyatso",
    "kind": "champion",
    "path": "champions_data/gyatso.champ",
-   "size": 4859,
-   "hash": "8d5be042d17fa1ad"
+   "size": 4881,
+   "hash": "3e005277cba9a52d"
   },
   {
    "id": "champions_data/hakoda",
    "kind": "champion",
    "path": "champions_data/hakoda.champ",
-   "size": 4732,
-   "hash": "bc4cf74dcf974ade"
+   "size": 4754,
+   "hash": "7ff569fd2ba7d1be"
   },
   {
    "id": "champions_data/hei_bai",
@@ -1340,8 +1340,8 @@
    "id": "champions_data/iroh_ii",
    "kind": "champion",
    "path": "champions_data/iroh_ii.champ",
-   "size": 3879,
-   "hash": "c4c7cb78dfb23568"
+   "size": 3901,
+   "hash": "15584d6d19f87ab7"
   },
   {
    "id": "champions_data/jae",
@@ -1354,8 +1354,8 @@
    "id": "champions_data/jeong_jeong",
    "kind": "champion",
    "path": "champions_data/jeong_jeong.champ",
-   "size": 3723,
-   "hash": "101f652f35ccee87"
+   "size": 3745,
+   "hash": "576e454e35c7c491"
   },
   {
    "id": "champions_data/jinora",
@@ -1368,15 +1368,15 @@
    "id": "champions_data/june",
    "kind": "champion",
    "path": "champions_data/june.champ",
-   "size": 4216,
-   "hash": "7919e94b1685933b"
+   "size": 4238,
+   "hash": "a54ab0f5500a97ed"
   },
   {
    "id": "champions_data/karthik",
    "kind": "champion",
    "path": "champions_data/karthik.champ",
-   "size": 4531,
-   "hash": "30c03c2e5fa4ecf8"
+   "size": 4553,
+   "hash": "c373844a60d446f4"
   },
   {
    "id": "champions_data/katara",
@@ -1396,15 +1396,15 @@
    "id": "champions_data/kuruk",
    "kind": "champion",
    "path": "champions_data/kuruk.champ",
-   "size": 3839,
-   "hash": "5aedf6b94a2364ca"
+   "size": 3861,
+   "hash": "98d913b06862de6c"
   },
   {
    "id": "champions_data/kuvira",
    "kind": "champion",
    "path": "champions_data/kuvira.champ",
-   "size": 3731,
-   "hash": "2bc33b107d7bcaf1"
+   "size": 3753,
+   "hash": "d89a36e50b5a793e"
   },
   {
    "id": "champions_data/kyoshi",
@@ -1431,8 +1431,8 @@
    "id": "champions_data/mai",
    "kind": "champion",
    "path": "champions_data/mai.champ",
-   "size": 3825,
-   "hash": "e0bd730dfa99e36a"
+   "size": 3869,
+   "hash": "c293b2f2fadfe017"
   },
   {
    "id": "champions_data/mako",
@@ -1445,15 +1445,15 @@
    "id": "champions_data/mecha_tank",
    "kind": "champion",
    "path": "champions_data/mecha_tank.champ",
-   "size": 5012,
-   "hash": "9cda04c7de025d3f"
+   "size": 5034,
+   "hash": "93e53e70e58e7fed"
   },
   {
    "id": "champions_data/ming_hua",
    "kind": "champion",
    "path": "champions_data/ming_hua.champ",
-   "size": 3514,
-   "hash": "67e2099d7a8653b2"
+   "size": 3536,
+   "hash": "00feef291c48757c"
   },
   {
    "id": "champions_data/naga",
@@ -1480,8 +1480,8 @@
    "id": "champions_data/nyla",
    "kind": "champion",
    "path": "champions_data/nyla.champ",
-   "size": 4356,
-   "hash": "3e3f6d2ce2450f74"
+   "size": 4378,
+   "hash": "8110b5fc6ccb78e0"
   },
   {
    "id": "champions_data/opal",
@@ -1515,8 +1515,8 @@
    "id": "champions_data/pli",
    "kind": "champion",
    "path": "champions_data/pli.champ",
-   "size": 3653,
-   "hash": "4e1df5126d5f5b95"
+   "size": 3719,
+   "hash": "8056c561f6eb1338"
   },
   {
    "id": "champions_data/roku",
@@ -1536,8 +1536,8 @@
    "id": "champions_data/sokka",
    "kind": "champion",
    "path": "champions_data/sokka.champ",
-   "size": 3908,
-   "hash": "b40a6cbc68a3831c"
+   "size": 3930,
+   "hash": "65dfc30f2a208ab5"
   },
   {
    "id": "champions_data/sozin",
@@ -1550,8 +1550,8 @@
    "id": "champions_data/suki",
    "kind": "champion",
    "path": "champions_data/suki.champ",
-   "size": 3170,
-   "hash": "953fcc700d699b78"
+   "size": 3192,
+   "hash": "419275e9ead7e0c6"
   },
   {
    "id": "champions_data/suyin_beifong",
@@ -1564,8 +1564,8 @@
    "id": "champions_data/szeto",
    "kind": "champion",
    "path": "champions_data/szeto.champ",
-   "size": 3642,
-   "hash": "abc70fcb5e88c69a"
+   "size": 3664,
+   "hash": "587da66f4d3f8d8e"
   },
   {
    "id": "champions_data/tagah",
@@ -1613,8 +1613,8 @@
    "id": "champions_data/ty_lee",
    "kind": "champion",
    "path": "champions_data/ty_lee.champ",
-   "size": 3839,
-   "hash": "1809ed71619a3f20"
+   "size": 3861,
+   "hash": "59960db7ccddcbe8"
   },
   {
    "id": "champions_data/unavaatu",
@@ -1627,15 +1627,15 @@
    "id": "champions_data/wan",
    "kind": "champion",
    "path": "champions_data/wan.champ",
-   "size": 4227,
-   "hash": "d429d5d47459efa6"
+   "size": 4249,
+   "hash": "a9a7372e451479c5"
   },
   {
    "id": "champions_data/wei",
    "kind": "champion",
    "path": "champions_data/wei.champ",
-   "size": 4620,
-   "hash": "95700eb5325c06ce"
+   "size": 4664,
+   "hash": "b8d4f98f4b1d7bbd"
   },
   {
    "id": "champions_data/wing",
@@ -1662,8 +1662,8 @@
    "id": "champions_data/zaheer",
    "kind": "champion",
    "path": "champions_data/zaheer.champ",
-   "size": 3361,
-   "hash": "e48e626e2842d752"
+   "size": 3383,
+   "hash": "923722a6cbae5dc6"
   },
   {
    "id": "champions_data/zi",

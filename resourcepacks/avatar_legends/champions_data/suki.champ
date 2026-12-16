@@ -60,6 +60,7 @@ t.dmg_rank = 25
 t.ad = 50
 t.cd_ms = 10000
 t.cost = 30
+t.vis.colour = ff9a30
 t.desc = A run and a roll through the enemies and over walls, cutting the ones on the way. Usable during another cast.
 y = @mirror_images
 y.name = Kyoshi Warriors Form Up

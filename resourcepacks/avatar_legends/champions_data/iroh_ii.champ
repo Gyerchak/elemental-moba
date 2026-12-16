@@ -54,6 +54,7 @@ e.ep = 0
 e.ad = 100
 e.cd_ms = 14000
 e.cost = 30
+e.vis.colour = 7060f0
 e.desc = A long bolt of lightning along your aim, through every enemy on it.
 r = @missile_swarm           # Rapid Barrage
 r.name = Rapid Barrage
