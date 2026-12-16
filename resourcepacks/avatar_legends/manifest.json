@@ -1729,6 +1729,13 @@
    "hash": "02c8b1c607950150"
   },
   {
+   "id": "icons/skills/air_scooter",
+   "kind": "icon",
+   "path": "icons/skills/air_scooter.png",
+   "size": 13575,
+   "hash": "30ed6d4bbbb54472"
+  },
+  {
    "id": "icons/skills/air_scooter_spin",
    "kind": "icon",
    "path": "icons/skills/air_scooter_spin.png",
@@ -1818,6 +1825,13 @@
    "path": "icons/skills/artists_eye.png",
    "size": 8430,
    "hash": "f598c3a4e6e11228"
+  },
+  {
+   "id": "icons/skills/avatar_state",
+   "kind": "icon",
+   "path": "icons/skills/avatar_state.png",
+   "size": 16178,
+   "hash": "14ee6c0cb320c6c2"
   },
   {
    "id": "icons/skills/backflip",
@@ -2415,6 +2429,13 @@
    "hash": "5310711646ce6c0f"
   },
   {
+   "id": "icons/skills/dragons_breath",
+   "kind": "icon",
+   "path": "icons/skills/dragons_breath.png",
+   "size": 14128,
+   "hash": "632e65d7da92f39d"
+  },
+  {
    "id": "icons/skills/drowning_net",
    "kind": "icon",
    "path": "icons/skills/drowning_net.png",
@@ -2457,6 +2478,13 @@
    "hash": "19935e93ed31ee11"
   },
   {
+   "id": "icons/skills/earth_wall",
+   "kind": "icon",
+   "path": "icons/skills/earth_wall.png",
+   "size": 15438,
+   "hash": "d6334b34c28d58d3"
+  },
+  {
    "id": "icons/skills/earthen_heel",
    "kind": "icon",
    "path": "icons/skills/earthen_heel.png",
@@ -2483,6 +2511,13 @@
    "path": "icons/skills/electro_net.png",
    "size": 12561,
    "hash": "a7c6b4fe0157f192"
+  },
+  {
+   "id": "icons/skills/elemental_cycle",
+   "kind": "icon",
+   "path": "icons/skills/elemental_cycle.png",
+   "size": 14267,
+   "hash": "87d1625b2044640f"
   },
   {
    "id": "icons/skills/emotion_fed",
@@ -2835,6 +2870,13 @@
    "hash": "d963525e8619cf8a"
   },
   {
+   "id": "icons/skills/healing_water",
+   "kind": "icon",
+   "path": "icons/skills/healing_water.png",
+   "size": 14197,
+   "hash": "0252ed64fd6a718f"
+  },
+  {
    "id": "icons/skills/heat_mastery",
    "kind": "icon",
    "path": "icons/skills/heat_mastery.png",
@@ -2968,6 +3010,13 @@
    "hash": "aef2bf1b2f7cf474"
   },
   {
+   "id": "icons/skills/ice_wall",
+   "kind": "icon",
+   "path": "icons/skills/ice_wall.png",
+   "size": 15282,
+   "hash": "68429ca2cb4d76b8"
+  },
+  {
    "id": "icons/skills/infused_vaatu",
    "kind": "icon",
    "path": "icons/skills/infused_vaatu.png",
@@ -3092,6 +3141,13 @@
    "path": "icons/skills/lava_surprise.png",
    "size": 12357,
    "hash": "012a29344ee6c00e"
+  },
+  {
+   "id": "icons/skills/lava_wave",
+   "kind": "icon",
+   "path": "icons/skills/lava_wave.png",
+   "size": 14056,
+   "hash": "05dd16ff5df7398b"
   },
   {
    "id": "icons/skills/leaping_roll",
