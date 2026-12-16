@@ -215,6 +215,19 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
     return out;
 }
 
+int join_pack_champions(const std::vector<std::string>& packs, int* refused) {  // [U-769]
+    int n = 0, bad = 0;
+    for (const auto& [file, text] : pack_champion_files(packs)) {
+        ChampionDef d;
+        std::string why = parse_champion_text(text, d);
+        if (why.empty() && std::ranges::any_of(champions(), [&](const ChampionDef& c) { return c.name == d.name; })) continue;
+        if (why.empty() && register_champion(d, &why) >= 0) ++n;
+        else (void)champion_refused(why.empty() || d.name.empty() ? file : std::format("{} ({})", d.name, file), why), ++bad;
+    }
+    if (refused) *refused = bad;
+    return n;
+}
+
 std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs) {  // [U-719]
     std::vector<std::pair<std::string, std::string>> out;
     for (const std::string& p : packs) {

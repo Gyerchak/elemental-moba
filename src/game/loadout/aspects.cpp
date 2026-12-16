@@ -321,11 +321,6 @@ Loadout bot_classic_loadout(int champ) {  // [U-699] (Claude idea pages: kinds o
     return validated(lo);
 }
 
-void fill_builtin_aspects(ChampionDef& c) {
-    for (const BuiltinAspects& b : builtin_aspect_table())
-        if (b.champ == c.name) c.aspects = b.list;
-}
-
 std::string set_aspect_key(AspectDef& a, std::string_view key, std::string_view value) {
     const std::string v = trim(value);
     auto plain = [](std::string_view s, bool spaces) {

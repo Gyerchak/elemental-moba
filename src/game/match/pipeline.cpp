@@ -285,17 +285,18 @@ KeyCache& key_cache() {
             }
         c.list[k] = split_list(c.value[k]);
     }
-    // the champions available: left to right ("all", "builtin", "own", a name, "-" a name); a list that starts with "-": from all
+    // the champions available: left to right ("all", a name, "-" a name); a list that starts with "-": from all ([U-769] "own" is "all"
+    // now: no champion is built in)
     c.champs.reset();
     const auto& cl = c.list[std::size_t(GK::Champions)];
-    const int n = std::min<int>(int(champions().size()), int(kMaxChampions)), built = builtin_champion_count();
+    const int n = std::min<int>(int(champions().size()), int(kMaxChampions));
     if (cl.empty() || cl.front().starts_with('-'))
         for (int i = 0; i < n; ++i) c.champs[std::size_t(i)] = true;
     for (const std::string& w : cl) {
         const bool off = w.starts_with('-');
         const std::string name = off ? trim(std::string_view(w).substr(1)) : w;
         for (int i = 0; i < n; ++i)
-            if (name == "all" || (name == "builtin" && i < built) || (name == "own" && i >= built) || champions()[std::size_t(i)].name == name)
+            if (name == "all" || name == "own" || champions()[std::size_t(i)].name == name)
                 c.champs[std::size_t(i)] = !off;
     }
     // loadout parts

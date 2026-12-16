@@ -124,13 +124,8 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
             break;
         }
         case CondIf::Ally: {
-            const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& cd) { return cd.name == val; });
-            if (it != champions().end() && it - champions().begin() < builtin_champion_count()) {
-                c.value = std::int32_t(it - champions().begin());
-                break;
-            }
-            // [avl-b5] [U-719] an own or a pack's champion (a twin in another file of the pack, read later or not at all): kept by its
-            // name, found among the match's champions (its index would change with the roster)
+            // [avl-b5] [U-719] a champion (a twin in another file of the pack, read later or not at all): kept by its name, found among
+            // the match's champions (its index would change with the roster)
             if (!good_name(val)) return std::format("ally: '{}' is not a champion name", val);
             auto at = std::ranges::find(g_late_allies, val);
             if (at == g_late_allies.end()) g_late_allies.push_back(val), at = std::prev(g_late_allies.end());
@@ -1134,8 +1129,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             out.based_on = it->name;  // [U-707]
         } else if (k == "name") {
             name = v;
-        } else if (k == "replaces") {  // [U-519] replaces = 1: this file replaces the built-in champion of the same name
-            out.replaces = v == "1" || v == "yes";
+        } else if (k == "replaces") {  // [U-519] an older key: [U-769] no champion is built in, there is nothing to replace
         } else if (k == "hp") ok = number(out.hp, 100);
         else if (k == "attack") ok = number(out.attack, 100);
         else if (k == "ep_per_level") ok = number(out.ep_lvl, 100);
@@ -2408,14 +2402,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 if (talent_own[std::size_t(t * 2 + sd)]) return std::format("talent{}.{}: {}", t + 1, sd == 0 ? "left" : "right", talent_problem(out, tl));
                 tl = {};
             }
-    // only BUILT-IN names count here: an own champion that is already loaded must still read as valid
-    // (two own files with the same name: register_champion() refuses the second) [U-353]
-    for (int i = 0; i < builtin_champion_count(); ++i)
-        if (champions()[std::size_t(i)].name == name) {
-            if (!out.replaces) return std::format("the name '{}' is already used", name);
-            out.avatar = champions()[std::size_t(i)].avatar, out.dark = champions()[std::size_t(i)].dark;  // [U-519] still that champion
-            out.unique_group = champions()[std::size_t(i)].unique_group;
-        }
+    // (two files with the same name: register_champion() refuses the second) [U-353]
     auto kept = std::ranges::find(g_strings, name);  // one stored copy per name (files are re-read often)
     if (kept == g_strings.end()) g_strings.push_back(name), kept = std::prev(g_strings.end());
     out.name = *kept;
@@ -2539,8 +2526,7 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
             for (std::size_t i = 0; i < std::size(kUnitCats); ++i)
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;
-        case CondIf::Ally: val = c.value < 0 ? std::string(late_ally_name(c.value))  // ([avl-b5] by its name)
-                                 : std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
+        case CondIf::Ally: val = std::string(late_ally_name(c.value)); break;  // ([avl-b5] by its name)
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
         case CondIf::NotBeen: case CondIf::MeNotBeen:  // [U-740] <event> [ms]
             val = std::string(kQuietNames[std::size_t(quiet_event(c.value))]) + (c.value >> 6 ? " " + std::to_string(c.value >> 6) : "");

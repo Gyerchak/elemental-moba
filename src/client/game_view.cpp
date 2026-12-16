@@ -524,14 +524,11 @@ void GameView::save_practice_sizes() {
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories("custom_champions", ec);
-    const bool own = int(mu->u.champ) >= builtin_champion_count();
-    std::string file;
-    if (own) {
-        for (const CustomChampionFile& f : scan_custom_champions())
-            if (f.name == c.name) file = f.file;
-    }
+    std::string file;  // ([U-769] an own champion: its file)
+    for (const CustomChampionFile& f : scan_custom_champions())
+        if (f.name == c.name) file = f.file;
     std::string text;
-    if (file.empty()) {  // a built-in champion: its own tuned copy (the name must stay short)
+    if (file.empty()) {  // a pack's champion: its own tuned copy (the name must stay short)
         const std::string name = std::string(c.name).substr(0, 18) + " Tuned";
         file = name + ".champ";
         if (champion_file_path(file).empty()) text = std::format("base = {}\nname = {}\n", c.name, name);

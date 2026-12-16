@@ -92,10 +92,7 @@ void dota_split(StatProfile& p) {
     p.as_lvl = std::max(0, p.as_lvl - p.agi_lvl);
     p.ms = scaled(p.ms, kStatTypes[std::size_t(StatType::MoveSpeed)].base_pct[std::size_t(StatSystem::Dota)]);
 }
-void hand_written(const ChampionDef& c, StatSystem s, StatProfile& p) {  // kHandStats, then the .champ's own "<system>.<key>" lines
-    for (const HandStat& h : kHandStats)
-        if (h.champion == c.name && h.system == s)
-            if (const int k = profile_key(h.key); k >= 0) put(p, PK(k), std::int32_t(std::llround(h.value * kProfileScale[std::size_t(k)])));
+void hand_written(const ChampionDef& c, StatSystem s, StatProfile& p) {  // the .champ's own "<system>.<key>" lines
     const ProfileValues& own = c.sys_stats[std::size_t(s)];
     for (std::size_t k = 0; k < own.size(); ++k)
         if (own[k] != kProfileUnset) put(p, PK(k), own[k]);

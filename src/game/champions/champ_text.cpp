@@ -258,7 +258,7 @@ std::vector<ChampLine> champion_fields(const ChampionDef& c) {
     const auto t = [&](std::string key, std::string v) { o.push_back({std::move(key), std::move(v)}); };
     const auto n = [&](std::string key, std::int64_t v) { o.push_back({std::move(key), whole(v)}); };
     const auto p = [&](std::string key, std::int64_t v) { o.push_back({std::move(key), points(v)}); };
-    t("name", std::string(c.name)), n("replaces", c.replaces);
+    t("name", std::string(c.name));
     t("element", word(kElements, std::size_t(c.element))), t("sub", word(kSubs, std::size_t(c.sub))), t("role", word(kRoles, std::size_t(c.role)));
     t("groups", bits(kChampGroupNames, c.groups)), n("mage", c.mage), n("avatar", c.avatar), n("dark", c.dark), n("unique_group", c.unique_group);
     n("spirit_return", c.spirit_return), t("colour", colour(c.colour));

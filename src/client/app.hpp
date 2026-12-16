@@ -162,7 +162,6 @@ private:
     float pick_panel_h_ = 250;  // [U-596] how tall the pick panel's content was (last frame): the grid gets the rest
     double autotest_select_t_ = -1;
     int filter_avatar_ = 0;        // champion select: 0 any, 1 Avatars, 2 Dark Avatars [U-07]
-    int filter_origin_ = 0;        // champion select: 0 all, 1 built-in, 2 own champions [U-305]
     std::vector<CustomChampionFile> custom_scan_;  // [U-353] the own-champion files, read once a second
     double custom_scan_t_ = -10;        // champion select: scroll of the picks panel
     bool show_loadout_ = false;    // champion select: the loadout editor is folded until opened

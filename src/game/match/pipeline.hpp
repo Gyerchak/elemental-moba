@@ -37,7 +37,7 @@ static_assert(std::size(kLevelKeys) == std::size_t(Level::Count) && std::size(kL
 // level decides; at the bottom: the defaults for the sections that are on). Lists are comma separated.
 enum class GK : std::uint8_t {
     LoadoutParts,  // loadout.parts   which loadout parts players may pick: keystone tree shards runes quints masteries aspects (all / none)
-    Champions,     // champions       which champions are available: all builtin own <name> -<name> (left to right)
+    Champions,     // champions       which champions are available: all <name> -<name> (left to right)
     HudStats,      // hud.stats       the stats the HUD shows, in order (the first 6 always, the rest with C)
     TooltipStats,  // tooltip.stats   the stats the tooltips show in a skill's scaling: elemental_power attack bonus_attack ability_power health
     StatSystems,   // stats.system    whose stat system the champions' base stats follow: auto core league dota smite (stat_systems.hpp)

@@ -423,11 +423,6 @@ void App::champ_select() {
     // [U-07][U-279] Avatars / Dark Avatars (they still count for their native element in the element filters)
     if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
     if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
-    // [U-305] built-in / own champions, apart from the other filters (a gap before them)
-    fx += 12;
-    if (filter(tr("Built-in"), filter_origin_ == 1)) filter_origin_ = filter_origin_ == 1 ? 0 : 1;
-    if (filter(std::format("{} ({})", tr("Own champions"), int(roster.size()) - builtin_champion_count()), filter_origin_ == 2))
-        filter_origin_ = filter_origin_ == 2 ? 0 : 2;
     y = fy + 34;
 
     // ---- the grid, alphabetical
@@ -440,8 +435,6 @@ void App::champ_select() {
         if (filter_non_mage_ && c.mage) continue;
         if (filter_fav_ && !set_.prefs(c.name).favourite) continue;
         if (filter_avatar_ == 1 && !(c.avatar && !c.dark)) continue;
-        if (filter_origin_ == 1 && i >= builtin_champion_count()) continue;
-        if (filter_origin_ == 2 && i < builtin_champion_count()) continue;
         if (filter_avatar_ == 2 && !(c.avatar && c.dark)) continue;
         if (!champion_available(i)) continue;  // [U-698] not in this match (the version / mode / rules / a patch: champions)
         list.push_back(i);

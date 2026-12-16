@@ -13,7 +13,7 @@
 //   resourcepacks/<pack>/sounds/                          effects + interface sounds (*.wav)
 //   resourcepacks/<pack>/music/                           menu.wav  match.wav
 //
-// <id> = champion name in lower case with '_' for spaces (e.g. "stone_warden").
+// <id> = champion name in lower case with '_' for spaces (e.g. "toph_beifong").
 // [U-698] manifest.json (tools/pack_index.py): files are found through it; numbered variants <file>_01, <file>_02 … are used in the order
 // of the game key variant.<id> (game/packs.hpp, docs/making-a-pack.md).
 #include <SDL3/SDL.h>

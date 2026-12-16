@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "game/champions/custom.hpp"
+#include "game/packs.hpp"  // [U-769] the bases
 #include "game/match/game_rules.hpp"
 #include "game/world.hpp"
 
@@ -58,7 +59,9 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
     set_version_allow(all);
 
     const auto tmpl = skill_template_list();
-    const int builtins = builtin_champion_count();
+    // [U-769] the bases: the default lobby packs' champions (EM_PACKS=<pack, pack> another list; none = the neutral values)
+    const char* pk = std::getenv("EM_PACKS");
+    const int bases = join_pack_champions(split_pack_list(pk ? std::string(pk) : default_lobby_packs()));
     std::vector<int> champs;
     std::vector<std::string> kits;
     static std::deque<std::string> keep;
@@ -66,7 +69,8 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
         std::string kit;
         ChampionDef c;
         for (int tries = 0;; ++tries) {  // a kit with two click-targeted skills is refused (a rule): roll again
-            std::string text = std::format("base = {}\nname = Fuzz {}\n", champions()[std::size_t(pick(builtins))].name, i);
+            std::string text = bases > 0 ? std::format("base = {}\nname = Fuzz {}\n", champions()[std::size_t(pick(bases))].name, i)
+                                         : std::format("name = Fuzz {}\n", i);
             kit.clear();
             for (const char* s : kSlots) {
                 if (rng() % 4 == 0 && std::string_view(s) != "w") continue;  // some keys keep the base champion's skill
@@ -86,8 +90,9 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
         const int idx = register_champion(c);
         if (idx < 0) {
             std::println("  (champion {} not registered:{})", i, kit);
-            champs.push_back(pick(builtins));
-            kits.push_back("builtin");
+            if (bases <= 0) return std::println("  FAIL: seed {} mode {}: no champion to play (no pack champion)", seed, mode), 1;
+            champs.push_back(pick(bases));
+            kits.push_back("pack");
             continue;
         }
         champs.push_back(idx);

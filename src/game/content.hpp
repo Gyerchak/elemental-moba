@@ -1201,7 +1201,6 @@ struct ChampionDef {
     std::int16_t collision_pct = 50;                    // [U-761] the collision box, % of the hitbox (Elemental-Moba system): what blocks
     std::int16_t model_scale = 100;                     // [U-536] the picture alone, % (only seen; a special setting in the maker)
     SkillDef q_own, f_own, g_own;                       // [U-520] its OWN Q / F / G skill (kind None = none): only this champion can pick it
-    bool replaces = false;                              // [U-519] an own file that replaces the built-in champion of the same name
     std::uint32_t colour = 0xffffff;
     Role role = Role::Mage;                             // [U-180]
     std::uint16_t groups = 0;                           // [U-607] bits of kChampGroupNames (conditions can ask for them)
@@ -1263,7 +1262,7 @@ struct ChampionDef {
     // [fin-kits] [U-614] evolved skills of Q W E R (kind None = none): the key becomes it for good when its evolve_stat / evolve_level is
     // reached (SkillDef evolve_…; kit.cpp)
     std::array<SkillDef, 4> evolved{};
-    // ---- [U-680] [fin-aspects] its aspects (built-in ones: game/loadout/aspects_data.cpp by name; .champ aspect1 … aspect6)
+    // ---- [U-680] [fin-aspects] its aspects (.champ aspect1 … aspect6)
     std::array<AspectDef, kAspectOptions> aspects{};
     // ---- [sec-dota] [U-692] Dota-like section (Mech::Innates): its Birthright (innate) skill's key — Slot (0 = the passive, always on);
     // another key starts learned with a free point at level 1
@@ -1341,14 +1340,12 @@ int register_champion(const ChampionDef& c, std::string* why = nullptr);
 // line "Champion <name> did not join: <reason>" that the lobby / pack messages show (name: "<champion> (<file>)", or the file)
 std::string champion_refused(std::string_view name, std::string_view reason);
 void reset_custom_champions();
-void drop_builtin_champions();  // [U-769] no champion at all from here on (dump_content --flatten / --export)
 // [U-95] own game versions change numbers in these tables (only from the menu / server start, never in a match)
 std::span<ChampionDef> champions_mut();
 std::span<SkillDef> q_options_mut();
 std::span<SkillDef> specials_mut();
-void restore_official_numbers();  // [U-277] drop all own champions (before taking a server's list)
-[[nodiscard]] int builtin_champion_count();
-// [U-684] the look of a champion's autoattack: its own key, else its theme's entry (by name), else by its sub-element (a non-bender: ranged = arrow)
+void restore_official_numbers();  // [U-95] every champion as it joined, the Q options and specials as the code has them ([U-769])
+// [U-684] the look of a champion's autoattack: its own key, else by its sub-element (a non-bender: ranged = arrow)
 [[nodiscard]] AutoLook auto_look_of(const ChampionDef& c);
 [[nodiscard]] AutoLook auto_look_for(SubElement sub, bool ranged);  // the default of a sub-element (minions, monsters, a champion without a theme)
 

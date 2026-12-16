@@ -8,7 +8,7 @@
 //    · aspects with the same group > 0 exclude each other (the variants of a skill); the others stack, in their order;
 //    · an ultimate only by an aspect marked `ultimate` (rare: at most one per champion);
 //    · `w.if+ = …` / `w.stat+ = …` = the first free condition row / stat change of that skill.
-//  Data: built-in champions game/loadout/aspects_data.cpp (by name), own champions .champ aspect1 … aspect6, game versions
+//  Data: the .champ lines aspect1 … aspect6 ([U-769] no built-in table any more), game versions
 //  aspect.<champion>.<id>.<key>. Off: the mechanic "aspects" of the allow lists (allow.aspects = 0).
 //  Applied at match start (World::add_champion) like the other loadout parts; the client shows the same changed skill.
 // ======================================================================================
@@ -51,7 +51,6 @@ inline constexpr int kAspectPicks = 2, kAspectVariants = 3;
 // the picked aspects of `slot` (bits), for texts
 [[nodiscard]] std::uint8_t aspects_on_slot(const ChampionDef& c, int slot, std::uint8_t picks);
 
-void fill_builtin_aspects(ChampionDef& c);  // from the built-in table (roster.cpp)
 // one key of an aspect: name desc change group ultimate id removed ("" = fine, else the reason)
 std::string set_aspect_key(AspectDef& a, std::string_view key, std::string_view value);
 // a game version's line aspect.<champion>.<id>.<key> = value (place = new: a new aspect in a free place)
@@ -60,11 +59,5 @@ std::string check_all_aspects();  // every champion's aspects ("" = fine)
 void aspects_changed();           // the champions changed (version, own champions): the kept skills are made again
 [[nodiscard]] unsigned aspects_gen();  // [U-732] changes with every aspects_changed() (the kept talent trees too)
 [[nodiscard]] std::string_view keep_text(std::string_view s);  // [U-732] a text set at run time, in a stable home (one copy per text)
-
-struct BuiltinAspects {
-    std::string_view champ;
-    std::array<AspectDef, kAspectOptions> list;
-};
-[[nodiscard]] std::span<const BuiltinAspects> builtin_aspect_table();  // aspects_data.cpp
 
 }  // namespace em

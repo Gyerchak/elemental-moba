@@ -74,7 +74,7 @@ void Server::load_custom_champions() {
         }
     own_refused_ = refused_.size();
     custom_files_.clear();
-    for (int c = builtin_champion_count(); c < int(champions().size()); ++c)
+    for (int c = 0; c < int(champions().size()); ++c)
         for (auto& [file, text] : files)
             if (champions()[std::size_t(c)].name == name_of(text)) {
                 custom_files_.push_back({file, text});
@@ -84,13 +84,13 @@ void Server::load_custom_champions() {
 }
 
 // [U-719] the champions the lobby's packs carry (game/packs.hpp) join custom_files_ after the own champions (an own champion or an
-// earlier pack's of the same name wins). register_now: the roster becomes built-ins + custom_files_ here (the start; a dedicated server's
+// earlier pack's of the same name wins). register_now: the roster becomes custom_files_ here ([U-769] nothing else; the start; a dedicated server's
 // lobby). A hosting client shares its roster with this server: in its lobby its own client registers the list when it arrives
 // (Msg::CustomChampions), like every other player, so the roster is never changed by two threads.
 void Server::pack_champions(bool register_now) {
     custom_files_.resize(std::min(own_files_, custom_files_.size()));
     refused_.resize(std::min(own_refused_, refused_.size()));  // [roster16]
-    const std::size_t cap = kMaxChampions - std::size_t(builtin_champion_count());  // (the roster's cap: send_custom_champions; [roster16] was 127)
+    const std::size_t cap = kMaxChampions;  // (the roster's cap: send_custom_champions; [roster16] was 127)
     std::vector<std::string> names;
     for (const auto& [file, text] : custom_files_) {
         ChampionDef d;
@@ -112,8 +112,8 @@ void Server::pack_champions(bool register_now) {
         custom_files_.push_back({std::move(file), std::move(text)});
     }
     if (!register_now) return;
-    bool same = int(champions().size()) - builtin_champion_count() == int(names.size());
-    for (std::size_t i = 0; same && i < names.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == names[i];
+    bool same = champions().size() == names.size();  // ([U-769] every champion is in the list)
+    for (std::size_t i = 0; same && i < names.size(); ++i) same = champions()[i].name == names[i];
     if (same) return;
     reset_custom_champions();
     for (const auto& [file, text] : custom_files_) {
@@ -189,7 +189,7 @@ void Server::send_custom_champions(Player& p) {
     w.put(Msg::CustomChampions);
     // the same cap as the roster (kMaxChampions in total) → server and clients number the champions the same way ([roster16] was 127;
     // the count is a u16 now: more than 255 files fit)
-    const std::size_t cap = kMaxChampions - std::size_t(builtin_champion_count());
+    const std::size_t cap = kMaxChampions;
     w.put<std::uint16_t>(std::uint16_t(std::min(custom_files_.size(), cap)));
     for (std::size_t i = 0; i < custom_files_.size() && i < cap; ++i) {
         w.str(custom_files_[i].first);
