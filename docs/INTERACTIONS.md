@@ -24,6 +24,7 @@
 - Air + Air → Group bending (strong): a zone that can be fed grows +25 % and lasts +1 s
 - Eska: Tide Arms + Betrothal → Frozen Vow (strong)
 - La: Tidal Wave + Moonbeam → Yin and Yang (strong)
+- Ozai: key W + Gust Push → Fire Whirl (strong, its skill appears)
 - Roku: key W + Gust Push → Fire Whirl (strong, its skill appears)
 - Sozin: key W + Gust Push → Fire Whirl (strong, its skill appears)
 - Szeto: key W + Gust Push → Fire Whirl (strong, its skill appears)
