@@ -20,6 +20,7 @@
 #include "game/loadout/loadout.hpp"
 #include "game/world.hpp"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -115,7 +116,13 @@ int main(int argc, char** argv) {
     }
     if (argc > 3 && std::string_view(argv[1]) == "--export") {  // [U-769] --export <champion | all> <folder> [pack, pack]: whole files
         if (argc > 4) join_pack_champions(argv[4]);
-        const std::vector<ChampionDef> all(champions().begin(), champions().end());
+        std::vector<ChampionDef> all(champions().begin(), champions().end());
+        for (ChampionDef& c : all) {  // what the game finds by the champion's name goes into its file (those tables may go; the file stays)
+            if (const AutoLook l = auto_look_of(c); !c.auto_look && l != auto_look_for(c.sub, c.range == Range::Ranged)) c.auto_look = std::uint8_t(l);
+            for (const HandStat& h : kHandStats)  // (hand_written: kHandStats, then the file's own lines win)
+                if (const int k = profile_key(h.key); h.champion == c.name && k >= 0 && c.sys_stats[std::size_t(h.system)][std::size_t(k)] == kProfileUnset)
+                    c.sys_stats[std::size_t(h.system)][std::size_t(k)] = std::int32_t(std::llround(h.value * kProfileScale[std::size_t(k)]));
+        }
         drop_builtin_champions();
         int done = 0, bad = 0;
         for (const ChampionDef& c : all) {
