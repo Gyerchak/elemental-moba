@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-14",
+ "generated": "2026-12-16",
  "assets": [
   {
    "id": "CREDITS",
@@ -556,8 +556,8 @@
    "id": "champions/la/base/icon",
    "kind": "picture",
    "path": "champions/la/base/icon.png",
-   "size": 112022,
-   "hash": "d464f6373bef69bf"
+   "size": 114824,
+   "hash": "ca47b2184aea26bf"
   },
   {
    "id": "champions/la/base/splash",
@@ -1312,8 +1312,8 @@
    "id": "champions_data/hei_bai",
    "kind": "champion",
    "path": "champions_data/hei_bai.champ",
-   "size": 4333,
-   "hash": "7c113ba3458af4b4"
+   "size": 4435,
+   "hash": "e307fdc51f54e46c"
   },
   {
    "id": "champions_data/huan",
@@ -4875,15 +4875,15 @@
    "id": "models3d/hei_bai",
    "kind": "model",
    "path": "models3d/hei_bai.glb",
-   "size": 4183812,
-   "hash": "1769e5f26eb41635"
+   "size": 4222400,
+   "hash": "7cf1a92f7fd839f8"
   },
   {
    "id": "models3d/hei_bai_lod",
    "kind": "model",
    "path": "models3d/hei_bai_lod.glb",
-   "size": 1602044,
-   "hash": "985badf029265544"
+   "size": 1630728,
+   "hash": "efff27ac2bc3cdb3"
   },
   {
    "id": "models3d/huan",
@@ -5169,8 +5169,8 @@
    "id": "models3d/mecha_tank",
    "kind": "model",
    "path": "models3d/mecha_tank.glb",
-   "size": 5388660,
-   "hash": "3abcf28a4f9b11f4"
+   "size": 5382380,
+   "hash": "308ba9e3fffaa326"
   },
   {
    "id": "models3d/mecha_tank__fire_nation_tank",
@@ -5190,8 +5190,8 @@
    "id": "models3d/mecha_tank_lod",
    "kind": "model",
    "path": "models3d/mecha_tank_lod.glb",
-   "size": 1781620,
-   "hash": "ff6d8a02df63e01f"
+   "size": 1776964,
+   "hash": "bd633d86b71d2b14"
   },
   {
    "id": "models3d/metal_monument",
@@ -5575,15 +5575,15 @@
    "id": "models3d/tui__yue",
    "kind": "model",
    "path": "models3d/tui__yue.glb",
-   "size": 4556572,
-   "hash": "a4a88efb81dfeff6"
+   "size": 4502388,
+   "hash": "c9075bd8f7a5c09b"
   },
   {
    "id": "models3d/tui__yue_lod",
    "kind": "model",
    "path": "models3d/tui__yue_lod.glb",
-   "size": 1566516,
-   "hash": "3b4ac8525f6f80dd"
+   "size": 1552484,
+   "hash": "cabadab98263c401"
   },
   {
    "id": "models3d/tui_lod",

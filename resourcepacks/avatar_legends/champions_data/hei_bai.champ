@@ -25,6 +25,7 @@ q1 = Chi Strike
 # ears, shoulders and legs, black eye patches; its rage form (form_ clips) a six-legged monster with dark fur and a red-lit mask
 model.height = 2.0
 model.body = quadruped
+model.form_legs = 6          # (the rage form's middle pair of legs: art_model_blender.quad_look six)
 model.accent = 202020
 p = @storm_stacks            # Calm Panda: at peace among the trees
 p.name = Calm Panda

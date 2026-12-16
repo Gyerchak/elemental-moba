@@ -12,7 +12,8 @@
                     the shirshu companion: one animal), ("edit", <id>, words) an edit of that champion's front picture (Wing =
                     his twin Wei's, so the two share a face and a build)
     FORM_B6         a second look of a champion in its form (form_ clips: Hei Bai's six-legged rage): an edit of its side picture
-                    → art/raw/companion_side/<id>_form.png (+ its front / back views)
+                    → art/raw/companion_side/<id>_form.png (+ its front / back views); [avl-polish] SIX_LEGS_B6: that side picture
+                    on six legs (tools/art/six_legs.py)
     SPLASH_REF_B6   a second reference picture for a splash (June rides the shirshu: its side picture)
     NO_MODEL_B6     pictures only, no 3D model here (Appa: a fan-made model comes from another worker)
 
@@ -27,7 +28,9 @@ AVATAR_B6 = {
              "legs in three pairs with light brown fur on the lower legs, a broad flat beaver-like tail, a big brown arrow marking on the "
              "top of his head pointing forward to his face, big dark kind eyes, two short curved pale horns, a wide flat nose, a leather "
              "saddle with a red and yellow wooden frame on his back",
-             "flying through the clouds with his broad flat tail pumping, his six legs tucked under his white belly",
+             "flying through the clouds seen from the side, a three-quarter view from the front left like the reference pictures: his long fluffy body "
+             "level, his head turned a little toward us, ONE broad flat paddle tail streaming out behind him, all six short legs hanging down under "
+             "his belly, three on the near side in a row",
              "the sky above the snowy peaks of the Eastern Air Temple"),
     "naga": ("Naga the polar bear dog from The Legend of Korra, a big strong polar bear dog, a bear-like dog with thick white fur shading "
              "to pale grey on the legs and belly, a long snout with a black nose, small rounded ears, dark eyes, big furry paws, a thick "
@@ -221,11 +224,19 @@ FORM_B6 = {"hei_bai": "Make the same spirit in its rage form: a huge hunched six
                       "pairs, long shaggy black and dark grey fur, a long body, a pale white mask-like face with glowing red eyes and a "
                       "wide dark mouth, the same size in the picture, full body side view facing left, the whole monster visible"}
 SPLASH_REF_B6 = {"june": "companion_shirshu"}
+# [avl-polish] the rage form's side picture on SIX legs, made by hand from the four-legged one (tools/art/six_legs.py: FLUX counts no
+# legs): id → (the column the body is cut at, the strip of columns stretched into the new room, its width, the far / near front leg's
+# copies' shift to the right)
+SIX_LEGS_B6 = {"hei_bai": (565, 562, 578, 300, 350, 325)}
 LEGS_B6 = {"appa": "six"}  # (an animal's splash: on four legs, else these)
 # skill icons drawn from the creature's side picture (the words alone gave the shirshu eyes and a wolf's head): what to keep
 ICON_REF_B6 = {"nyla": f"the same animal as in the picture: NO EYES at all, smooth violet-grey fur where eyes would be, {NOSE}"}
 # what a splash must keep (June's shirshu kept getting eyes and a boar's snout)
-SPLASH_NOTE_B6 = {"nyla": ICON_NOTE_B6["nyla"],
+SPLASH_NOTE_B6 = {"appa": "EXACTLY SIX LEGS like in the two reference pictures: three short legs on each side in a row (a front, a middle and a "
+                          "hind leg, three brown feet on the near side), ONE broad flat paddle-shaped beaver tail with a rounded end behind "
+                          "the body (the tail is not a wing and there are no wings), a big brown arrow on top of the head pointing forward, two "
+                          "short curved horns, a gentle kind face, cream-white fur",
+                  "nyla": ICON_NOTE_B6["nyla"],
                   "june": f"the shirshu she rides has NO EYES at all, only smooth violet-grey fur where eyes would be, {NOSE}"}
 # a picture edited once more (hq_art.py edit <key>: art/raw/<key>.png, the old one kept as art/raw/old/<key>.png): what to change
 EDIT_B6 = {"companion_side/companion_shirshu": "Make the same animal in the same pose and the same picture, but its head has NO EYE at all: "
@@ -238,3 +249,20 @@ EDIT_B6 = {"companion_side/companion_shirshu": "Make the same animal in the same
            "hq/splash/june": "Make the same picture, but the violet-grey beast she rides has NO EYES: remove its eye and eyelid "
                              "completely, only smooth violet-grey fur on that part of its head, everything else the same"}
 NO_MODEL_B6 = {"appa"}
+# [avl-polish] a portrait made from its own words (ICON_NOTE_B6 and the generic "close portrait" words left out) and its own seed: La's
+# first portrait was a frontal catfish with a spike on its head (its dorsal fin seen end on)
+ICON_WORDS_B6 = {"la": "Make a close portrait of this same black koi fish spirit seen in three-quarter profile facing left: its head and the front "
+                       "third of its body fill the square picture, a big round calm pale glowing blue eye, a small rounded koi mouth with two "
+                       "long thin white whiskers flowing, the white swirl markings across its cheek and back, a wide pectoral fin spread like "
+                       "a wing, smooth glossy black scales with a faint blue glow inside, rings of glowing water and drops round it. A koi "
+                       "fish: a rounded blunt head, not a catfish, not a dragon, no horns, no spikes on the head, no tentacles"}
+ICON_SEED_B6 = {"la": 16}  # (the seed of the picture kept out of six tried: hq_art.own)
+# [avl-polish] a splash drawn from renders of the champion's fan-made model (art/raw/<name>.png: tools/art/fan_render.py) — FLUX counts no
+# legs, and Appa's splash kept four: two reference pictures show his six, his flat tail and the arrow on his head
+SPLASH_PICS_B6 = {"appa": ("fan_refs/appa_3q", "fan_refs/appa_side")}
+SPLASH_SEED_B6 = {}
+# the eyes in Nyla's skill icons (a closed lid, an eye with a pupil): edited out like her portrait's (hq_art.py edit skill/<id>)
+EDIT_B6.update({f"skill/{k}": "Make the same picture, but the violet-grey beast has NO EYES and no eyelids: remove the eye, the closed "
+                              "eyelid and the eye lines completely, only smooth flat violet-grey fur on that part of its head, everything "
+                              "else the same: the pink feelers, the claws, the glow"
+                for k in ("nose_for_trouble", "wall_climb", "snap_bite")})
