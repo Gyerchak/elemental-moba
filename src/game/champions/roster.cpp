@@ -142,7 +142,9 @@ std::vector<ChampionDef>& roster_vec() {
 }
 
 std::span<const ChampionDef> champions() { return roster_vec(); }
-int builtin_champion_count() { return int(kRoster.size()); }
+int g_builtin = int(kRoster.size());  // [U-769] (0: drop_builtin_champions)
+int builtin_champion_count() { return g_builtin; }
+void drop_builtin_champions() { roster_vec().clear(), g_builtin = 0; }  // [U-769] dump_content --flatten / --export: a file must read without them
 namespace {
 std::vector<std::pair<std::size_t, ChampionDef>> g_replaced;  // [U-519] what own files replaced: reset puts them back
 std::vector<std::string_view> g_own_q, g_own_special;         // [U-520] who owns each own Q / special

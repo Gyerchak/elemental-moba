@@ -1341,6 +1341,7 @@ int register_champion(const ChampionDef& c, std::string* why = nullptr);
 // line "Champion <name> did not join: <reason>" that the lobby / pack messages show (name: "<champion> (<file>)", or the file)
 std::string champion_refused(std::string_view name, std::string_view reason);
 void reset_custom_champions();
+void drop_builtin_champions();  // [U-769] no champion at all from here on (dump_content --flatten / --export)
 // [U-95] own game versions change numbers in these tables (only from the menu / server start, never in a match)
 std::span<ChampionDef> champions_mut();
 std::span<SkillDef> q_options_mut();

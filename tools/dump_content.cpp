@@ -27,6 +27,8 @@
 #include <vector>
 
 #include "game/packs.hpp"  // [roster16] --check-roster: the packs' champions
+#include "game/champions/stat_systems.hpp"
+#include "champ_export.hpp"  // [U-769] --flatten, --export
 
 using namespace em;
 
@@ -54,9 +56,78 @@ void talent_rows(int idx) {  // [U-732] a champion's talent tree as the game pla
                          tl.change.empty() ? std::string() : std::format(" [{}]", tl.change), tl.name.empty() ? std::string() : std::format(" \"{}\"", tl.name));
         }
 }
+std::string read_file(const std::filesystem::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), {});
+}
+// the packs' champions join as on a server; the packs: a list, or (none given) the ones a new lobby starts with
+int join_pack_champions(const char* packs) {  // [U-769]
+    int refused = 0;
+    for (const auto& [file, text] : pack_champion_files(split_pack_list(packs ? std::string(packs) : default_lobby_packs()))) {
+        ChampionDef d;
+        std::string why = parse_champion_text(text, d);
+        if (why.empty() && register_champion(d, &why) >= 0) continue;
+        std::println(stderr, "refused {}: {}", file, why), ++refused;
+    }
+    return refused;
+}
+// [U-769] --resolved: a champion as the game has it, every field under its .champ key, then what the game works out from it
+void resolved(int idx) {
+    const ChampionDef& c = champions()[std::size_t(idx)];
+    std::println("\nchampion {}", c.name);
+    for (const auto& [k, v] : champion_fields(c)) std::println("  {} = {}", k, v);
+    const std::vector<ChampLine> none = skill_fields(SkillDef{});
+    for (const auto& [slot, sk] : champion_skill_slots(c)) {
+        const std::vector<ChampLine> all = skill_fields(*sk);
+        if (std::ranges::equal(all, none, [](const ChampLine& a, const ChampLine& b) { return a.key == b.key && a.value == b.value; })) {
+            std::println("  {}: none", slot);
+            continue;
+        }
+        for (const auto& [f, v] : all) std::println("  {} = {}", skill_line_key(slot, f), v);
+    }
+    talent_rows(idx);
+    std::println("  (auto look {}, default Q {}, bots' aspects {:06b})", kAutoLookNames[std::size_t(auto_look_of(c))], default_q(idx), bot_aspects(idx));
+    for (int sys = 0; sys < int(StatSystem::Count); ++sys) {
+        const StatProfile p = system_profile(c, StatSystem(sys));
+        std::println("  ({} stats: hp {} {} attack {} {} ep {} defence {} {} {} {} speed {} {} move {} range {} attr {} {} {} {} {} {} {} turn {})", kStatSystemKeys[sys],
+                     p.hp, p.hp_lvl, p.attack, p.attack_lvl, p.ep_lvl, p.def, p.def_lvl, p.edef, p.edef_lvl, p.as, p.as_lvl, p.ms, p.attack_range, p.attr, p.str,
+                     p.str_lvl, p.agi, p.agi_lvl, p.intel, p.int_lvl, p.turn);
+    }
+}
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--resolved") {  // [U-769] --resolved [pack, pack]: every field of every champion as text
+        const int refused = join_pack_champions(argc > 2 ? argv[2] : nullptr);
+        for (int i = 0; i < int(champions().size()); ++i) resolved(i);
+        return refused ? 1 : 0;
+    }
+    if (argc > 3 && std::string_view(argv[1]) == "--flatten") {  // [U-769] --flatten <in.champ> <out.champ> [pack, pack]: the same champion without a base
+        const std::string text = read_file(argv[2]);
+        if (argc > 4) join_pack_champions(argv[4]);  // (its base is one of theirs)
+        static ChampionDef want;
+        if (const std::string err = parse_champion_text(text, want); !err.empty()) return std::println("ERROR {}: {}", argv[2], err), 1;
+        std::string out;
+        if (const std::string err = champ_export::flatten(text, want, drop_builtin_champions, out); !err.empty()) return std::println("ERROR {}: {}", argv[2], err), 1;
+        std::ofstream(argv[3], std::ios::binary) << out;
+        std::println("ok {} -> {} ({} -> {} lines)", want.name, argv[3], std::ranges::count(text, '\n'), std::ranges::count(out, '\n'));
+        return 0;
+    }
+    if (argc > 3 && std::string_view(argv[1]) == "--export") {  // [U-769] --export <champion | all> <folder> [pack, pack]: whole files
+        if (argc > 4) join_pack_champions(argv[4]);
+        const std::vector<ChampionDef> all(champions().begin(), champions().end());
+        drop_builtin_champions();
+        int done = 0, bad = 0;
+        for (const ChampionDef& c : all) {
+            if (std::string_view(argv[2]) != "all" && c.name != argv[2]) continue;
+            std::string out;
+            const std::string err = champ_export::export_text(c, std::format("# {}: every number of the champion (dump_content --export)", c.name), out);
+            if (!err.empty()) std::println("ERROR {}: {}", c.name, err), ++bad;
+            else std::ofstream(std::filesystem::path(argv[3]) / (slug(c.name) + ".champ"), std::ios::binary) << out, ++done;
+        }
+        std::println("{} champions written to {}, {} with a problem", done, argv[3], bad);
+        return bad || !done ? 1 : 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--check-icons") {  // [U-663] every item (and neutral item) has its icon: icons/items/<slug>.png
         const std::string dir = std::string(argc > 2 ? argv[2] : "resourcepacks/default") + "/icons/items/";
         int missing = 0, n = 0;

@@ -32,5 +32,12 @@ void reload_saved_skills();  // read the skill files again (the champion maker s
 [[nodiscard]] int status_by_name(std::string_view name);
 [[nodiscard]] int stack_kind_by_name(std::string_view name);
 [[nodiscard]] std::string_view stack_kind_name(int kind);
+// [U-769] a champion as the lines of its file (champ_text.cpp): every setting, also the usual ones, key and value as the parser reads them
+struct ChampLine { std::string key, value; };
+[[nodiscard]] std::vector<ChampLine> skill_fields(const SkillDef& d);        // the keys without the slot ("cd_ms")
+[[nodiscard]] std::vector<ChampLine> champion_fields(const ChampionDef& c);  // without its skills
+[[nodiscard]] std::vector<std::pair<std::string, const SkillDef*>> champion_skill_slots(const ChampionDef& c);  // "w", "form.q", "combo1", "part2" …
+[[nodiscard]] std::string skill_line_key(std::string_view slot, std::string_view field);  // "w.cd_ms"; a rank rule: "w_ultimate"
+[[nodiscard]] std::vector<ChampLine> champ_file_lines(const ChampionDef& c);   // both, skills with their slot
 
 }  // namespace em
