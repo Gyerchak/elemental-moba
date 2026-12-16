@@ -700,14 +700,22 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                 L.push_back(trf("{} = {:.1f}%{} = {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], l.base / 100.0,
                                         l.per_rank ? trf(" + {:.1f}%×(rank−1)", l.per_rank / 100.0) : "", (l.base + l.per_rank * rk) / 100.0));
     }
+    // [U-770] long lines wrap (an ultimate's text was wider than the screen: the box started left of it)
+    const float max_w = std::max(120.f, std::min(560.f, view_.sw - 24));
+    std::vector<std::pair<std::string, bool>> rows;  // (line, the title's)
+    for (std::size_t k = 0; k < L.size(); ++k)
+        if (text_w(L[k]) <= max_w) rows.emplace_back(L[k], k == 0);
+        else
+            for (std::string& part : wrap_lines(L[k], max_w)) rows.emplace_back(std::move(part), k == 0);
     float w = 0;
-    for (const auto& l : L) w = std::max(w, text_w(l));
-    const float h = float(L.size()) * 12 + 8;
-    x = std::clamp(x, 4.f, view_.sw - w - 16);
+    for (const auto& row : rows) w = std::max(w, text_w(row.first));
+    const float h = float(rows.size()) * 12 + 8;
+    x = std::clamp(x, 4.f, std::max(4.f, view_.sw - w - 16));
+    y = std::max(h + 4, y);
     y -= h;
     fill_rect(r_, x, y, w + 12, h, {8, 8, 14, 240});
     rect(r_, x, y, w + 12, h, {150, 130, 90});
-    for (std::size_t k = 0; k < L.size(); ++k) text(r_, x + 6, y + 5 + float(k) * 12, L[k], k == 0 ? Rgba{255, 220, 120} : Rgba{225, 225, 225});
+    for (std::size_t k = 0; k < rows.size(); ++k) text(r_, x + 6, y + 5 + float(k) * 12, rows[k].first, rows[k].second ? Rgba{255, 220, 120} : Rgba{225, 225, 225});
 }
 
 // ------------------------------------------------------------------ bottom panel [U-166][U-169][U-170]
