@@ -1,7 +1,7 @@
 #pragma once
 // [U-210] Own champions from text files `custom_champions/<file>.champ`. Example file:
 //
-//     name = Ash Monk           # must be new
+//     name = Ash Sage           # must be new
 //     base = Zuko               # (optional) copy everything from this champion first; [U-769] no base = the neutral values
 //     hp = 560                  # health (points)          attack, ep_per_level, defence, elemental_defence
 //     move_speed = 340          # units / s                attack_range (edge to edge), attack_speed (× 100)

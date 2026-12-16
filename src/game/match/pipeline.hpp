@@ -81,7 +81,8 @@ bool set_pick_loadout(GameKeys& g, std::string_view bits);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g);
 // [U-742] a game key as the levels set it, without the defaults (the setup parts: "" = auto; safe while the allow lists are built)
 [[nodiscard]] std::string picked_game_key(GK k);
-[[nodiscard]] std::string check_champion_list(std::string_view value);  // "" = every name is a champion, else the first unknown one
+// "" = fine, else the bad word ([U-769] names are not checked against the roster: pack champions join after the version and rules)
+[[nodiscard]] std::string check_champion_list(std::string_view value);
 
 enum class LoadoutPart : std::uint8_t { Keystone, Tree, Shards, Runes, Quints, Masteries, Aspects, Count };
 inline constexpr const char* kLoadoutPartKeys[] = {"keystone", "tree", "shards", "runes", "quints", "masteries", "aspects"};

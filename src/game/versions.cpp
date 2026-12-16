@@ -898,9 +898,7 @@ std::string apply_version(const std::string& name, int* changes) {
                     continue;
                 }
                 if (k == "when.champion") {
-                    patch->champions = list_words(v);
-                    for (const std::string& c : patch->champions)
-                        if (std::ranges::none_of(champions(), [&](const ChampionDef& d) { return d.name == c; })) error = std::format("{}: no champion named '{}'", at, c);
+                    patch->champions = list_words(v);  // ([U-769] a name not in the roster yet is fine: pack champions join later)
                     continue;
                 }
                 if (k == "when.systems") {  // the lobby's rule set: core (= as the map and version say), league, dota, smite
@@ -1019,11 +1017,7 @@ std::string apply_version(const std::string& name, int* changes) {
                             dot = std::min(dot, rest.size() - rk.size() - 1);
                 RuleValues* into = &rules;
                 if (dot != std::string::npos) {
-                    const std::string who = rest.substr(0, dot);
-                    if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == who; })) {
-                        error = std::format("{}: no champion named '{}'", at, who);
-                        break;
-                    }
+                    const std::string who = rest.substr(0, dot);  // ([U-769] a name not in the roster yet is fine: pack champions join later)
                     auto it = std::ranges::find_if(champ_rules, [&](const auto& p) { return p.first == who; });
                     if (it == champ_rules.end()) it = champ_rules.insert(champ_rules.end(), {who, RuleValues{}});
                     into = &it->second;

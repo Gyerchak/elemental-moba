@@ -98,10 +98,11 @@ std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& 
 }
 
 std::string check_champion_list(std::string_view value) {
+    // [U-769] a name not in the roster is fine: no champion is built in, the packs' champions join after the version and the rules are
+    // read (the name matches nothing until a champion of that name joins). Only an empty name ("-" alone) is wrong.
     for (std::string w : split_list(value)) {
-        if (w == "all" || w == "builtin" || w == "own") continue;
         if (w.starts_with('-')) w = trim(w.substr(1));
-        if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == w; })) return w;
+        if (w.empty()) return "-";
     }
     return {};
 }
@@ -285,8 +286,8 @@ KeyCache& key_cache() {
             }
         c.list[k] = split_list(c.value[k]);
     }
-    // the champions available: left to right ("all", a name, "-" a name); a list that starts with "-": from all ([U-769] "own" is "all"
-    // now: no champion is built in)
+    // the champions available: left to right ("all", a name, "-" a name); a list that starts with "-": from all ([U-769] the old words
+    // "own" and "builtin" are "all" now: no champion is built in)
     c.champs.reset();
     const auto& cl = c.list[std::size_t(GK::Champions)];
     const int n = std::min<int>(int(champions().size()), int(kMaxChampions));
@@ -296,7 +297,7 @@ KeyCache& key_cache() {
         const bool off = w.starts_with('-');
         const std::string name = off ? trim(std::string_view(w).substr(1)) : w;
         for (int i = 0; i < n; ++i)
-            if (name == "all" || name == "own" || champions()[std::size_t(i)].name == name)
+            if (name == "all" || name == "own" || name == "builtin" || champions()[std::size_t(i)].name == name)  // ([U-769] old words: all)
                 c.champs[std::size_t(i)] = !off;
     }
     // loadout parts

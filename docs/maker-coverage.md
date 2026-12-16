@@ -29,7 +29,7 @@ share a name, such as `colour` and `vis.colour`, are checked by prefix as well).
    live in map code (`MapDef`), and the map file drops `balance.<champion>` lines. A map file carries the lines above; unknown lines are kept as they are (`MapDoc::extra`).
 4. Map, version levels: a mode number written equal to its default drops its line (so it cannot force the default over a LOWER level's non-default value);
    lines inside a `patch` block of a version file are read as top-level lines by the maker's version document.
-5. Loadout: `aspect.<champion>.<aspect id>.<key>`, `champion.*` and `skill.*` version lines are patches of the built-in champions: they belong to no one of the five makers.
+5. Loadout: `aspect.<champion>.<aspect id>.<key>`, `champion.*` and `skill.*` version lines are patches of the champions in the roster ([U-769] none is built in): they belong to no one of the five makers.
 6. Item: the `info` text cannot contain `#`; numbers beyond a key's own limit are clamped by the game as before (the widgets show the limit).
 
 ## How it was checked (numbers)

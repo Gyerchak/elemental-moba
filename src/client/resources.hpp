@@ -36,7 +36,7 @@ struct Sound {
 class Resources {
 public:
     ~Resources();
-    // [U-478] packs in ORDER, comma-separated ("my_pack,hubert-test"): like Minecraft, a file in an earlier pack wins;
+    // [U-478] packs in ORDER, comma-separated ("my_pack,autumn_realm"): like Minecraft, a file in an earlier pack wins;
     // then the game version's own pack, then the map's pack, then "default".
     void init(SDL_Renderer* r, std::string packs);
     void set_lobby_packs(const std::string& packs);  // [U-698] the lobby's packs (step 3): after mine, before the version's

@@ -54,7 +54,7 @@ roars, screams and bellows are shockwaves.
   (`kPassengerReach`, content.hpp).
 - **A fix found on the way: an autoattack mode's shape.** `World::auto_extras` took the shape (splash, line, chain) of the first
   autoattack mode always, so a second mode's shape never applied: Azula's ultimate (its chain-lightning mode) did not chain, nor
-  did the second mode of the own champion `custom_champions/kit_storm_courier.champ`. It takes the mode in use now (`auto_def`).
+  did the second mode of the own champion Storm Courier (taken out since: U-769). It takes the mode in use now (`auto_def`).
   The Mecha Tank's Siege Mode line needs it.
 - A rule found on the way (not changed): a **rooted** champion does not autoattack either (movement.cpp: no move, no attack step).
   So Siege Mode plants the Mecha Tank with a leash (held where it stands) instead of a root.

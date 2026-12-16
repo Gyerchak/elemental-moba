@@ -298,7 +298,7 @@ void App::custom_champions() {
         else text(ren_, 330, y + 8, f.ok ? std::format("{} — {}", f.name, tr("valid")) : f.error, f.ok ? Rgba{140, 230, 140} : Rgba{255, 120, 120});
         y += 30;
     }
-    if (y == 80) text(ren_, 20, y, tr("No files yet. Copy custom_champions/example.champ and change it."), {200, 200, 210});
+    if (y == 80) text(ren_, 20, y, tr("No files yet. Make one with the champion maker, or write a .champ file (docs/champion-file.md)."), {200, 200, 210});  // [U-769]
     if (!can_change) text(ren_, 20, H - 90, tr("Stop the running server to change own champions."), {255, 180, 120});
     if (button(ren_, ui_, 230, H - 52, 240, 36, tr("Champion maker"))) open_maker_ = 1;  // [U-510][U-529]
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);

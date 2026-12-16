@@ -7,8 +7,6 @@ Put the file in `custom_champions/<name>.champ`. Check it without starting the g
 
 With ANY problem (unknown key, bad number) the game ignores the file — the checker prints the reason.
 
-[U-709] Twelve finished own champions (core systems only, with their own pictures, 3D models and sounds): `docs/own-champions.md`.
-
 ## 0b. The champion maker's folders [U-734]
 
     custom_makers/
