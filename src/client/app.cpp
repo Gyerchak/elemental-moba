@@ -557,7 +557,7 @@ int App::run() {
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
             screen_ = Screen::Options, options_page_ = std::atoi(pg);
         if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
-            screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, int(champions().size()) - 1), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
+            screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, std::max(0, int(champions().size()) - 1)), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
         if (const char* sc = SDL_getenv("EM_OPTIONS_SCROLL"); sc && screen_ == Screen::Options) options_scroll_ = float(std::atof(sc));  // [fin-ui] (a test: the page scrolled down)
         if (const char* st = SDL_getenv("EM_SETUP_TAB"); st && screen_ == Screen::Menu && menu_frames_ == 0) {  // [U-626] (a picture of a setup editor tab)
             if (set_.setups.empty()) {  // (only in memory: a picture run holds its saves)

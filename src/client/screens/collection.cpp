@@ -154,6 +154,14 @@ void App::champion_info() {
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
+    if (champions().empty()) {  // [U-769] no champion is built in: none here (no pack with "lobby = on" carries one, no own one)
+        text(ren_, 260, 70, tr("No champions: add a champion pack"), {255, 200, 120}, 2);
+        text(ren_, 260, 104, fit_text(tr("The champions come from the packs a new lobby starts with (pack.txt: lobby = on) and own champions."), W - 280),
+             {200, 200, 210});
+        if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+        return;
+    }
+    info_champ_ = std::clamp(info_champ_, 0, int(champions().size()) - 1);  // [U-769] (the roster can shrink: a server left)
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
     const float col2 = W / 2 + 40;
     // [U-743] its 3D model stays at the top of the second column (the text of that column scrolls under it, cut off)

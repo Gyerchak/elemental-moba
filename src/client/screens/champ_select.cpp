@@ -12,6 +12,7 @@
 #include "client/app.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
 #include "game/match/maps.hpp"
+#include "game/packs.hpp"  // [U-769] default_lobby_packs
 #if !defined(_WIN32)
 #include <arpa/inet.h>
 #include <ifaddrs.h>
@@ -71,7 +72,7 @@ bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right
 
 // [U-178] the last full setup / Q / F / G used on this champion; first options if never set
 void App::apply_champion_defaults(int champ) {
-    if (champ < 0) return;
+    if (champ < 0 || champ >= int(champions().size())) return;  // ([U-769] the roster can be empty or smaller: no champion is built in)
     const ChampionDef& c = champions()[std::size_t(champ)];
     ChampPrefs& p = set_.prefs(c.name);
     pick_setup_ = p.setup >= 0 && p.setup < int(set_.setups.size()) ? p.setup : -1;
@@ -503,6 +504,23 @@ void App::champ_select() {
         fill_rect(ren_, gx + gw - 5, y, 4, grid_bot - y, {40, 40, 55, 255});
         fill_rect(ren_, gx + gw - 5, y + (grid_bot - y) * (grid_scroll_ / (grid_rows * row_h)), 4, (grid_bot - y) * vis, {200, 180, 120, 255});
     }
+    if (roster.empty()) {  // [U-769] no champion in this lobby (no champion is built in): why, and the packs that carry champions
+        float ny = y + 10;
+        text(ren_, gx, ny, fit_text(tr("No champions: add a champion pack"), gw, 2), {255, 200, 120}, 2), ny += 34;
+        text(ren_, gx, ny, fit_text(tr("The champions come from the lobby's packs (Game loadout, 3 Resource packs) and own champions."), gw), {200, 200, 210});
+        ny += 26;
+        const std::string def = default_lobby_packs();
+        if (def.empty()) {
+            text(ren_, gx, ny, fit_text(tr("No pack of this game carries champions (resourcepacks/<pack>/champions_data/)."), gw), {255, 150, 120});
+        } else if (i_own && !net_.queue_mode && !net_.spectator) {
+            const std::string label = trf("Use the default packs: {}", def);
+            if (button(ren_, ui_, gx, ny, std::min(gw, text_w(label) + 24), 30, fit_text(label, gw - 16)))
+                net_.send_lobby_setup(std::max(0, map_index(cur_map().id)), int(net_.ruleset), int(net_.mode), int(net_.features), int(net_.preset), -1, "", def,
+                                      "", net_.lobby_parts);
+        } else {
+            text(ren_, gx, ny, fit_text(trf("The lobby owner can add the default packs: {}", def), gw), {200, 200, 210});
+        }
+    }
     if (banning && button(ren_, ui_, gx, H - 48, 220, 34, tr("Ban this champion"), false, ban_pick_ >= 0)) net_.send_ban(ban_pick_);
 
     // ---- [U-548][U-647] the stage: my champion (or the one I hover in the grid) big and animated in the middle, allies at the sides
@@ -864,7 +882,8 @@ void App::champ_select() {
     // autotest: pick and start at once
     if (opt_.autotest_s > 0 && net_.state == NetClient::State::Lobby) {
         if (!autotest_picked_) {
-            pick_champ_ = practice_champ() >= 0 ? practice_champ() : opt_.champ;  // ([U-707] --practice-with: that champion)
+            // ([U-707] --practice-with: that champion; [U-769] --champ i counts in the roster as it is now: none with an empty roster)
+            pick_champ_ = practice_champ() >= 0 ? practice_champ() : roster.empty() ? -1 : std::abs(opt_.champ) % int(roster.size());
             pick_team_ = opt_.champ % 2;
             apply_champion_defaults(pick_champ_);
             if (const char* sk = SDL_getenv("EM_SKIN"); sk && pick_champ_ >= 0)  // [U-667] (a test: this skin, e.g. shadow; autotests never save the settings)
@@ -906,7 +925,7 @@ void App::champ_select() {
         if (const char* a = SDL_getenv("EM_AUTO_ACCEPT"); a && my_accept == 1 && accept_open && now_s_ - autotest_queue_t_ > 1)
             net_.send_accept(std::atoi(a) != 0), autotest_queue_t_ = now_s_;
         if (net_.queue_mode && plays && none && autotest_picked_ && now_s_ - autotest_queue_t_ > 2)
-            ready_ = true, pick_champion(opt_.champ), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it)
+            ready_ = true, pick_champion(pick_champ_), autotest_queue_t_ = now_s_;  // (picked before the queue popped: the server reset it; [U-769] the one picked above)
     }
 }
 
