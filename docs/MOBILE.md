@@ -1,0 +1,123 @@
+# Phones (Android, iOS) and gamepads — [U-771]
+
+One client for every platform: the same `elemental_moba` code runs on the PC, on an Android phone, on an iPhone and with a
+gamepad (TV, Steam Deck, Linux handhelds). The phone is a normal client: it connects to a server by IP and password like the PC,
+watches live matches, plays the server's stored replays and joins matches with touch controls.
+
+## 1. What stays, what changes
+
+| | PC (as before) | Phone (Android / iOS) | Gamepad (any platform) |
+|---|---|---|---|
+| Game, network, replays | the same code | the same code | the same code |
+| Graphics | SDL_gpu, Vulkan | Android: Vulkan · iOS: Metal (the MSL shaders the macOS build makes) | as the platform |
+| Menus | mouse | **phone layout** (Settings `phone_layout`, on by default on phones) + the normal screens scaled | focus moves between buttons |
+| Size of the UI | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale) | **TV / large**: `ui_scale` 150 % |
+| In a match | keyboard + mouse | **touch layer** (joystick or tap to move, skill buttons, drag to aim) | sticks + buttons |
+| Not there | — | voice chat (em_voice is its own program), face / hand / voice control, the makers, hosting a server | — |
+
+Platform code is only behind `#ifdef SDL_PLATFORM_ANDROID / SDL_PLATFORM_IOS` (the start, where the data lives, the GPU driver)
+or behind Settings; with the default settings the PC game is unchanged. A server sees an Android phone as **Linux** and an
+iPhone as **macOS** (its platform list, `allowed_platforms`): no network change for that.
+
+## 2. The phone screens (phone layout)
+
+Big buttons (at least ~9 mm), one column, a back button top-left on every screen.
+
+1. **Home**: Servers · Direct connect · Server replays · Match history · Practice · Options.
+2. **Servers**: the saved list with its status (players, ping, in a match); tap = select; under it **Join**, **Watch**,
+   **Server replays**, Add / Edit (name, IP:port, password).
+3. **Direct connect**: IP:port and password fields (the system keyboard opens), **Join** or **Watch**.
+4. **Server replays** (also on the PC, Multiplayer → *Server replays*): the server's stored matches — date, map, mode, each
+   team's champions, length, winner — tap one → it is downloaded into `replays/` and plays in the normal replay player
+   (speed, pause, ±10 s, the director). It then also stays in Match history.
+5. Champion select, loading, the match, post-game: the normal screens, scaled to the screen.
+
+## 3. Controls
+
+### Touch (phones; also a PC touch screen; Settings `touch_controls` 0 auto, 1 on, 2 off)
+
+```
+ [≡ menu]  [score]                                   [shop] [recall]
+                                                [1][2][3][4][5][6]   items
+                                                     (F) (G)
+    move:                                        (Y)  (T)
+   ( joystick )   or tap the ground               (R)  (E)
+   where the thumb                                  (W)
+   lands                                       (Q)     [ ATTACK ]
+```
+
+- **Move**: a floating joystick under the left thumb (`touch_move` 0), or **tap to move** (`touch_move` 1: a tap on the
+  ground = the right click: move there / attack what is there).
+- **Skills**: tap = cast at once (the nearest enemy champion in range, else the way the champion faces); **drag** from the
+  button = aim (the way and the distance of the drag; the exact shape shows), release = cast; drag back onto the button =
+  cancel. A `+` on a button = a skill point to spend: tap the `+`.
+- **Attack**: the nearest enemy in range, champions first (the server checks it like any attack order).
+- **Items, recall, shop, scoreboard, menu**: their buttons.
+- **Watching / replays**: one finger drags the camera, two fingers pinch to zoom and drag.
+
+### Gamepad (SDL gamepads: Xbox / PlayStation / Switch / Steam Deck; every button can be changed in Options → Controls)
+
+| Button | Does | With LB held |
+|---|---|---|
+| Left stick | move (a point ahead of the champion) | |
+| Right stick | aim (the skill's way; targeted skills: the nearest enemy in the aim cone) | |
+| A / Cross | attack the nearest enemy (champions first) | special F |
+| X / Square, Y / Triangle, B / Circle | skills Q, W, E (hold = aim, release = cast) | level that skill up |
+| RB, RT, LT | skills R, T, Y (ultimate) | level that skill up |
+| D-pad up / left / right / down | item 1, special F, special G, recall | items 2, 3, 4, 5 |
+| L3 / R3 | camera follow on / off · target lock (the nearest enemy champion) | |
+| View / Select · Menu / Start | shop · the game menu | scoreboard |
+
+No aim help beyond "the nearest enemy in the aim cone". In menus: the D-pad or the left stick moves the focus between
+buttons, **A** clicks, **B** goes back, the right stick scrolls.
+
+## 4. Building and installing
+
+### Android (APK)
+
+- `cmake/mobile.cmake`: on Android / iOS SDL3, SDL3_ttf and enet are built from their sources (cloned by the CI at fixed tags
+  into `deps/`) instead of pkg-config; the game is `libmain.so` (SDL's `SDL_main`), the Vulkan GPU driver.
+- `install/android/`: the Gradle project from SDL's `android-project` template (SDLActivity loads `libmain.so`), app id
+  `org.elementalmoba.game`, landscape, min SDK 26 (Vulkan 1.1 phones).
+- **Data**: the packs are ~2 GB on the PC; `install/mobile_data.sh` makes the **mobile subset** (~0.6 GB): the default pack
+  and avatar_legends with each model's far (`_lod`) model as its only model, the other packs left out, plus lang, versions,
+  custom_champions, custom_emotes. It goes into the APK's assets with a `files.txt` list; the first start (and the first start
+  of a new version) copies it into the app's own storage, where the game works as on the PC (settings.cfg, replays/).
+- The **GitHub Actions job `android`** (ubuntu runner: the Android SDK / NDK are preinstalled) builds `elemental-moba-<version>.apk`
+  as an artifact: debug-signed, or signed with the key in the repository secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASS`,
+  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`) when they are set. **Never commit a key.**
+- Install: copy the APK to the phone, open it, allow "install unknown apps" for the file manager once. (The stores do not take a
+  fan game with the series' names: the APK file is the way.)
+
+### iOS (IPA)
+
+- The **job `ios`** (macOS runner, Xcode) builds SDL3 / SDL3_ttf / enet for iOS, makes the MSL shaders
+  (`tools/build_shaders.py --msl`), and the game as an app bundle with the same mobile data inside (a bundle is a real
+  folder: the game reads it there; settings.cfg and replays/ go to the app's Documents). Artifact: an **unsigned**
+  `elemental-moba-<version>-unsigned.ipa`.
+- An iPhone installs only signed apps. Ways:
+  1. **Free Apple ID, Sideloadly** (Windows / macOS): connect the iPhone by cable, drag the IPA into Sideloadly, sign in
+     with the Apple ID, Start. On the iPhone: Settings → General → VPN & Device Management → trust the developer;
+     Settings → Privacy & Security → Developer Mode on (iOS 16+). **Runs 7 days**, then sign it again (3 apps at most).
+  2. **Free Apple ID, AltStore**: AltServer on the computer, AltStore on the iPhone, open the IPA in AltStore; it re-signs
+     every 7 days by itself over Wi-Fi while AltServer runs.
+  3. **Apple developer account** (99 USD a year): sign with your certificate and a provisioning profile (Xcode → Organizer,
+     or `codesign` + an ad-hoc profile with the phone's UDID), **valid one year**; or upload to **TestFlight** and invite
+     testers by e-mail (builds last 90 days).
+
+### Gamepads and TV
+
+Nothing to install: plug a pad into the PC / TV box / Steam Deck. Options → Window → "UI size" 150 % (TV / large) for a TV
+across the room.
+
+## 5. Limits
+
+- No store versions (fan game); Android = an APK file, iOS = sideloaded (above).
+- Real PlayStation / Xbox / Switch builds need the makers' closed SDKs and dev kits: not possible for an open project.
+  "Console" = gamepad play on a PC, a TV PC, a Steam Deck or a Linux handheld.
+- Phones are slower: the far models only, Quality Medium by default on phones; long matches drain the battery.
+- The phone needs the server's UDP port reachable (the same as the PC); a phone on mobile data behind CGNAT can still join a
+  public server, but cannot host.
+- Not on phones: voice chat, face / hand / voice control, the makers, hosting a server (practice against bots runs).
+- A server's replay plays only in the same game build (protocol) with the same own champions; others show "another build"
+  in the list.
