@@ -901,10 +901,10 @@ float App::ui_scale() const {
 #endif
 }
 
-void App::apply_ui_scale() {  // (the menus only: the match and the makers draw through their own render targets at the output's size)
+void App::apply_ui_scale() {  // (not in a maker: its pictures go through its own render targets at the output's size)
     int pw = 0, ph = 0;
     SDL_GetRenderOutputSize(ren_, &pw, &ph);
-    const float s = screen_ == Screen::Game || open_maker_ ? 1.f : ui_scale();
+    const float s = open_maker_ ? 1.f : ui_scale();
     const int lw = s > 1.001f || s < 0.999f ? int(std::lround(float(pw) / s)) : 0, lh = lw ? int(std::lround(float(ph) / s)) : 0;
     if (lw == logical_w_ && lh == logical_h_) return;
     logical_w_ = lw, logical_h_ = lh;

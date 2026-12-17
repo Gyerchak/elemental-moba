@@ -147,7 +147,7 @@ struct Ui {
 // [U-771] the gamepad's focus: the pointer goes to the middle of the button / field (of last frame) nearest it in that way (dx, dy:
 // −1 / 0 / 1); false = nothing that way
 bool pad_focus(Ui& ui, int dx, int dy);
-// [U-771] the size a menu screen is laid out in: with a UI size set (Options → Window) the logical size (SDL's output size calls ignore
+// [U-771] the size a screen (a menu, the match) is laid out in: with a UI size set (Options → Window) the logical size (SDL's output size calls ignore
 // it), else the output's
 void screen_size(SDL_Renderer* r, int* w, int* h);
 inline constexpr int kNumFocus = 100'000;  // [U-577] ui.focus of a typed slider number (>= 0, so text input stays on)

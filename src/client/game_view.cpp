@@ -1038,7 +1038,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     frame_ms_ = (now_s - last_frame_) * 1000;
     last_frame_ = now_s;
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(r_, &w, &h);
+    gfx::screen_size(r_, &w, &h);  // [U-771] (with a UI size: the logical size, all of the match drawn in it)
     view_.sw = float(w);
     view_.sh = float(h);
     if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, after the loading screen)

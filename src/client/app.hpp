@@ -239,7 +239,7 @@ private:
     double pad_nav_at_ = 0;
     int pad_bind_wait_ = -1;        // Options → Controls → Gamepad: waiting for a button for this action
     bool controls_pad_ = false;     // … the Controls page shows the gamepad's buttons
-    // [U-771] the size of the menus (Settings::ui_scale): the renderer's logical size = the pixels / it (not in a match or a maker)
+    // [U-771] the size of the UI and the match (Settings::ui_scale): the renderer's logical size = the pixels / it (not in a maker)
     [[nodiscard]] float ui_scale() const;
     void apply_ui_scale();
     int logical_w_ = 0, logical_h_ = 0;

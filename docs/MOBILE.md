@@ -11,7 +11,7 @@ watches live matches, plays the server's stored replays and joins matches with t
 | Game, network, replays | the same code | the same code | the same code |
 | Graphics | SDL_gpu, Vulkan | Android: Vulkan · iOS: Metal (the MSL shaders the macOS build makes) | as the platform |
 | Menus | mouse | **phone layout** (Settings `phone_layout`, on by default on phones) + the normal screens scaled | focus moves between buttons |
-| Size of the menus | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale, never under 720 points high) | **TV / large**: `ui_scale` 150 % |
+| Size of the UI | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale, never under 720 points high) | **TV / large**: `ui_scale` 150 % |
 | In a match | keyboard + mouse | **touch layer** (joystick or tap to move, skill buttons, drag to aim) | sticks + buttons |
 | Not there | — | voice chat (em_voice is its own program), face / hand / voice control, the makers, hosting a server | — |
 
@@ -117,7 +117,8 @@ Big buttons (at least ~9 mm), one column, a back button top-left on every screen
 ### Gamepads and TV
 
 Nothing to install: plug a pad into the PC / TV box / Steam Deck. Options → Window → "UI size" 150 % (TV / large) for a TV
-across the room: the menus grow (SDL's logical size); a match keeps its own HUD size.
+across the room: the menus and the match's HUD grow (SDL's logical size; the 3D world is then drawn at that size too and
+stretched).
 
 ## 5. Limits
 

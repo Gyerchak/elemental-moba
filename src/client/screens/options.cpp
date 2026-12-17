@@ -189,7 +189,7 @@ void App::options(bool in_game) {
                 }
                 y += 32;
             }
-            {  // [U-771] the size of the menus: by the screen, or bigger for a TV across the room
+            {  // [U-771] the size of everything drawn: by the screen, or bigger for a TV across the room
                 constexpr int kSizes[] = {0, 100, 125, 150, 175, 200};
                 const std::string now = set_.ui_scale ? std::format("{} %", set_.ui_scale) : std::format("{} ({:.0f} %)", tr("by the screen"), ui_scale() * 100);
                 if (button(ren_, ui_, x, y, 320, 26, std::format("{}: {}", tr("UI size"), now), false)) {
@@ -198,7 +198,7 @@ void App::options(bool in_game) {
                     set_.ui_scale = kSizes[(i + 1) % int(std::size(kSizes))];
                     changed = true;
                 }
-                text(ren_, x + 330, y + 6, tr("150 % = TV / large (the menus; a match keeps its size)"), {160, 160, 180});
+                text(ren_, x + 330, y + 6, tr("150 % = TV / large"), {160, 160, 180});
                 y += 32;
             }
             text(ren_, x, y + 6, std::format("{}: {}", tr("Renderer"), renderer_name_), {170, 170, 190});

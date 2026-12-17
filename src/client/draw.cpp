@@ -677,7 +677,7 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
 void screen_size(SDL_Renderer* r, int* w, int* h) {  // [U-771]
     SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
     if (SDL_GetRenderLogicalPresentation(r, w, h, &mode) && mode != SDL_LOGICAL_PRESENTATION_DISABLED) return;
-    SDL_GetCurrentRenderOutputSize(r, w, h);
+    SDL_GetRenderOutputSize(r, w, h);
 }
 
 bool pad_focus(Ui& ui, int dx, int dy) {  // [U-771]
