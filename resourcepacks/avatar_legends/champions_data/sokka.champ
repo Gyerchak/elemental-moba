@@ -51,6 +51,7 @@ w.ad = 70
 w.ap = 0
 w.cd_ms = 7000
 w.cost = 40
+w.vis.colour = ff9a30
 w.desc = Boomerang always comes back: it flies through the enemies and back to his hand, hitting them on both ways.
 e = @line
 e.name = Space Sword

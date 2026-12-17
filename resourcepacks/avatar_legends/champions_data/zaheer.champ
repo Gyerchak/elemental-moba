@@ -80,6 +80,7 @@ t.dmg = 30
 t.dmg_rank = 15
 t.ad = 40
 t.cd_ms = 9000
+t.vis.colour = 30e0a8
 t.desc = Step on the air through units and over walls to the point.
 y = Sky Ascension (rare)
 y.name = Free Flight

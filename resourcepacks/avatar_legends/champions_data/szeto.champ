@@ -73,6 +73,7 @@ e.cc_ms = 2000
 e.cc_val = 1400
 e.cd_ms = 7000
 e.cost = 25
+e.vis.colour = f0c020
 e.desc = Flick a glob of lava from your sleeve: it hits the first enemy and burns it for 2 s.
 r = @field                   # Magma Pool
 r.name = Magma Pool

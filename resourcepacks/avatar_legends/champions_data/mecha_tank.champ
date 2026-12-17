@@ -101,6 +101,7 @@ t.ad = 55
 t.ap = 0
 t.cd_ms = 10000
 t.cost = 0
+t.vis.colour = ff9a30
 t.desc = Six missiles fly out of its pod in a fan toward the point, 700 far.
 y = @locus                   # Siege Mode: it plants itself and fires the lance
 y.name = Siege Mode

@@ -75,6 +75,7 @@ r.cc_ms = 1300
 r.stat1 = elemental_defence -10% 3000 hit
 r.cd_ms = 14000
 r.cost = 45
+r.vis.colour = 8a50f0
 r.desc = Her cold stare and a blue dart: the first enemy hit panics for 1.3 s (it runs away in a zig-zag) and has 10 % less elemental defence for 3 s.
 t = @charged_lance
 t.name = Lightning Charge

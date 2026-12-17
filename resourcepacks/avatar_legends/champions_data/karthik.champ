@@ -74,6 +74,7 @@ r.cc_ms = 1500
 r.stat1 = move_speed_pct -30 1500 hit
 r.cd_ms = 12000
 r.cost = 0
+r.vis.colour = 30e0a8
 r.desc = He draws the air out of the first enemy his aim reaches: for 1.5 s it cannot breathe to bend (silenced) and is slowed 30 %.
 t = @shield                  # Safe Gust: gusts that move a person out of harm
 t.name = Safe Gust

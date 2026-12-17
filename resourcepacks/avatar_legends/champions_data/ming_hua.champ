@@ -74,6 +74,7 @@ t.cc_ms = 1000
 t.cc_val = 25
 t.cd_ms = 11000
 t.cost = 30
+t.vis.colour = 7a5af0
 t.desc = Dive forward on a rush of water (also during another cast): the enemies on the way are hit, soaked and slowed 25 %.
 y = @pull_in                 # Drowning Net
 y.name = Drowning Net

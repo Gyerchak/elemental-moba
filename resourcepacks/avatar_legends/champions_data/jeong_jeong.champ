@@ -78,6 +78,7 @@ r.cc_ms = 1500
 r.cc_val = 1200
 r.cd_ms = 7000
 r.cost = 25
+r.vis.colour = f0c820
 r.desc = A calm, precise ball of fire: it hits the first enemy and burns it for 1.5 s; the end of its flight hits harder.
 t = Updraft                  # Levitation under the comet
 t.name = Levitation

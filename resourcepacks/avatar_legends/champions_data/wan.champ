@@ -73,6 +73,7 @@ r.ad = 60
 r.range = 800
 r.cd_ms = 12000
 r.cost = 25
+r.vis.colour = 70c030
 r.desc = Copy yourself: cast the last skill you cast again (not an ultimate). With none to copy, throw the element you hold (or fire) as a bolt.
 t = @decoy                   # Trickster's Smoke
 t.name = Trickster's Smoke

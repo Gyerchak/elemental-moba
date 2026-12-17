@@ -91,6 +91,7 @@ y.reveal_ms = 3000
 y.execute_pct = 15
 y.cd_ms = 90000
 y.cost = 80
+y.vis.colour = 7a5af0
 y.desc = Ultimate: mark the prey with a bolt: for 3 s it is revealed, and when the time ends 40 % of all your damage to it hits it again. A hit that leaves it under 15 % health executes it.
 aspect1.name = Spirit Hunter
 aspect1.desc = Hunter's Eye: the hunt speed lasts 1 s longer

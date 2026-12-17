@@ -82,6 +82,7 @@ r.dmg_rank = 20
 r.ad = 45
 r.cd_ms = 8000
 r.cost = 30
+r.vis.colour = ff9a30
 r.desc = A spinning dash through the enemies (over walls too), striking the ones on the way. Usable during another cast.
 t = @invulnerable
 t.name = Circus Dodge

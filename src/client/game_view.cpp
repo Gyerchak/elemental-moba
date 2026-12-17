@@ -132,6 +132,7 @@ void GameView::reset() {
         }
     if (const char* a = std::getenv("EM_SHOT_ON_AUTO")) auto_shot_n_ = std::atoi(a), auto_seen_ = 0, auto_frame_ = -1, auto_ids_.clear();  // [final-look]
     if (std::getenv("EM_DEV_MODE")) set_.dev_mode = true;  // [final-look] (a test: the developer view from the start, as with Ctrl+Shift+D)
+    if (std::getenv("EM_HITBOX_LINE")) set_.show_hitboxes_real = true;  // [U-720] (a test: the real hitbox's edge over the best look, to see how the picture fills it)
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     corpses_.clear(), mob_seen_.clear(), corpse_snap_ = -1;  // [U-713]
@@ -1591,17 +1592,19 @@ void GameView::draw_indicator(NetClient& net) {
     const Flow flow = flow_of(d->sub);
     const Rgba edge{255, 255, 255, 230};
     if (range > 0) ground_ring(r_, view_, float(ux), float(uy), range, {255, 255, 255, 90}, 72);
+    // [U-720] the numbers the cast will give its effect: the sim's own rule (cast_shape), not a minimum of the preview's
+    const CastShape cs = cast_shape(d->kind, std::int64_t(range), std::int64_t(width), std::int64_t(radius));
     Shape s;
     switch (d->kind) {
         case SkillKind::Bolt: case SkillKind::Dash: case SkillKind::Tornado: case SkillKind::Lantern: {
             const float len = d->kind == SkillKind::Lantern || d->kind == SkillKind::Dash ? clamped : range;
             const std::int32_t ex = ux + std::int32_t(float(dir.x) / kOne * len), ey = uy + std::int32_t(float(dir.y) / kOne * len);
-            const float hw = d->kind == SkillKind::Tornado ? radius : std::max(12.f, width / 2);
+            const float hw = float(cs.radius);
             const Dir side{-dir.y, dir.x};
             for (float sg : {-1.f, 1.f})
                 line(r_, view_.sx(float(ux) + sg * hw * float(side.x) / kOne), view_.sy(float(uy) + sg * hw * float(side.y) / kOne),
                      view_.sx(float(ex) + sg * hw * float(side.x) / kOne), view_.sy(float(ey) + sg * hw * float(side.y) / kOne), {255, 255, 255, 140});
-            s = fx_shape_now(d->kind == SkillKind::Tornado ? FxKind::Tornado : FxKind::Bolt, ex, ey, std::int32_t(hw), 0, 0, dir, flow, 1);
+            s = fx_shape_now(cs.kind, ex, ey, cs.radius, 0, 0, dir, flow, 1);
             break;
         }
         case SkillKind::Wave: {
@@ -1623,7 +1626,8 @@ void GameView::draw_indicator(NetClient& net) {
             break;
         }
         case SkillKind::Burst: case SkillKind::Field: case SkillKind::Heal: case SkillKind::Pillar: case SkillKind::MoveWater:
-            s = fx_shape_now(FxKind::Field, range > 0 ? px : ux, range > 0 ? py : uy, std::int32_t(std::max(radius, 48.f)), 0, 0, dir, flow, 1);
+            s = fx_shape_now(cs.kind, range > 0 ? px : ux, range > 0 ? py : uy,
+                             d->kind == SkillKind::Pillar || d->kind == SkillKind::MoveWater ? std::int32_t(std::max(radius, 48.f)) : cs.radius, 0, 0, dir, flow, 1);
             if (d->kind == SkillKind::Pillar) label(float(px), float(py), tr("pillar: enemies thrown up (allies never)"), {230, 210, 160, 255});
             if (d->kind == SkillKind::MoveWater) label(float(px), float(py), tr("the water lands here (a source)"), {140, 210, 255, 255});
             if (d->kind == SkillKind::Field && d->sub == SubElement::Lava) label(float(px), float(py), tr("lava pool"), {255, 150, 80, 255});
@@ -1635,7 +1639,7 @@ void GameView::draw_indicator(NetClient& net) {
                 const float off = 40.f + width / 2;
                 bx = ux + std::int32_t(float(dir.x) / kOne * off), by = uy + std::int32_t(float(dir.y) / kOne * off);
             }
-            s = fx_shape_now(FxKind::Boulder, bx, by, std::int32_t(width / 2), 0, 0, dir, flow, 1);
+            s = fx_shape_now(cs.kind, bx, by, cs.radius, 0, 0, dir, flow, 1);
             if (d->casts > 1) {
                 ground_ring(r_, view_, float(bx), float(by), range, {255, 210, 150, 110}, 64);
                 label(float(bx), float(by), tr("lift — then throw within the ring"), {255, 220, 160, 255});
@@ -1694,14 +1698,13 @@ void GameView::draw_indicator(NetClient& net) {
         default: break;
     }
     // [U-462] a chosen shape rule replaces the kind's usual shape (from the caster or at the aimed point)
-    FxKind fk = d->kind == SkillKind::Cone ? FxKind::Cone : d->kind == SkillKind::Bolt || d->kind == SkillKind::Dash ? FxKind::Bolt
-              : d->kind == SkillKind::Wave ? FxKind::Wave : FxKind::Burst;
+    const FxKind fk = cs.kind;
     const bool caster = from_caster(fk, d->geo);
     const std::int32_t ax = caster || range <= 0 ? ux : px, ay = caster || range <= 0 ? uy : py;
     if (d->geo != Geo::Auto)
-        s = fx_shape_now(fk, ax, ay, std::int32_t(radius), std::int32_t(width), std::int32_t(range), dir, flow, 1, std::uint8_t(d->geo), d->inner);
+        s = fx_shape_now(fk, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, flow, 1, std::uint8_t(d->geo), d->inner);
     if (geo_is_poly(d->geo)) {  // [U-510] the exact polygon
-        const Poly pl = fx_poly(fk, ax, ay, std::int32_t(std::max(radius, width / 2)), std::int32_t(width), std::int32_t(range), dir, d->geo, d->poly.data(), d->npoly);
+        const Poly pl = fx_poly(fk, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, d->geo, d->poly.data(), d->npoly);
         fill_poly(r_, view_, pl, {255, 255, 255, 40});
         outline_poly(r_, view_, pl, edge, 2);
     } else if (!s.empty()) {
@@ -1720,7 +1723,7 @@ void GameView::draw_indicator(NetClient& net) {
                             std::max(1, std::int32_t(range * float(sz) / 100.f)), std::max(16, std::int32_t(width)), Flow::Plain, 0, 0);
             lx = float(ux) + float(dir.x) / kOne * (range - range * float(sz) / 200.f), ly = float(uy) + float(dir.y) / kOne * (range - range * float(sz) / 200.f);
         } else {
-            sw = sweet_shape(fk, d->geo, z, sz, ax, ay, std::int32_t(std::max(radius, 48.f)), std::int32_t(width), std::int32_t(range), dir, d->sweet_from);
+            sw = sweet_shape(fk, d->geo, z, sz, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, d->sweet_from);
             if (!sw.empty()) lx = float(sw.c[sw.n / 2].x), ly = float(sw.c[sw.n / 2].y);
         }
         if (!sw.empty()) {

@@ -71,6 +71,58 @@ FxColor fx_colour(const net::NetFx& f) {
     if (f.vcol) c = f.vcol;  // [U-459] the skill's own colour
     return fx_hex(c);
 }
+// [U-720] where the hue of a skill's look is turned to: its own colour (vis.colour), else its champion's. The angle is in the IQ plane
+// (Effects::tinted), from the hue its palette is made on to the accent's, at most ±50°; a palette with no hue (metal, steam) is coloured
+// towards the accent instead; a physical skill's colour is already exact (none); a pale or dark accent has no hue to give (none)
+FxTint fx_hue(const net::NetFx& f) {
+    const auto iq = [](std::uint32_t rgb, float& chroma) {
+        const float r = float((rgb >> 16) & 255), g = float((rgb >> 8) & 255), b = float(rgb & 255);
+        const float i = 0.596f * r - 0.274f * g - 0.322f * b, q = 0.211f * r - 0.523f * g + 0.312f * b;
+        chroma = std::hypot(i, q);
+        return std::atan2(q, i);
+    };
+    FxTint none;
+    const SubElement sub = SubElement(f.sub);
+    const Element el = base_element(sub);
+    if (el == Element::None) return none;
+    std::uint32_t accent = f.vcol;
+    if (!accent && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) accent = champions()[std::size_t(f.vchamp)].colour;
+    float ca = 0, cb = 0;
+    if (!accent) return none;
+    const float a = iq(accent, ca);
+    if (ca < 40.f) return none;
+    const float strength = f.vcol ? 1.f : 0.6f;
+    if (sub == SubElement::Metal || sub == SubElement::MetalArmor || sub == SubElement::Steam) {
+        FxTint t;
+        t.on = true, t.grey = true, t.accent = fx_hex(accent);
+        t.accent.a = std::uint8_t(255.f * strength);
+        return t;
+    }
+    std::uint32_t base = element_colour(el);  // the hue the look's palette is made on
+    switch (sub) {
+        case SubElement::Water: base = 0x36AEFB; break;
+        case SubElement::Ice: base = 0x7DCCFB; break;
+        case SubElement::Wood: base = 0x5AA040; break;
+        case SubElement::Blood: base = 0xC83040; break;
+        case SubElement::Mud: base = 0x966E3A; break;
+        case SubElement::Air: base = 0xB4D0F5; break;
+        case SubElement::Earth: case SubElement::EarthArmor: base = 0xA68460; break;
+        case SubElement::Lava: base = 0xF1631A; break;
+        case SubElement::Fire: case SubElement::Combustion: base = 0xF7740E; break;
+        case SubElement::BlueFire: base = 0x4EC3F6; break;
+        case SubElement::Lightning: base = 0x56D1DF; break;
+        default: break;
+    }
+    const float b = iq(base, cb);
+    float turn = a - b;
+    while (turn > 3.14159265f) turn -= kTau;
+    while (turn < -3.14159265f) turn += kTau;
+    turn = std::clamp(turn, -0.87f, 0.87f) * strength;
+    if (std::abs(turn) < 0.07f) return none;
+    FxTint t;
+    t.on = true, t.cs = std::cos(turn), t.sn = std::sin(turn);
+    return t;
+}
 const HeatLevel* fx_heat(const net::NetFx& f) {
     const SubElement sub = SubElement(f.sub);
     if (const HeatLevel* h = heat_of(f.pad4)) return h;
@@ -155,9 +207,20 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     const FxColor col = fx_colour(f);
     const float x = float(f.x), z = float(f.y);
     comet_q_ = v.comet;
+    struct Tinting {  // [U-720] this skill's own hue for everything its look draws (zones and the edge are drawn with it off)
+        Effects& e;
+        ~Tinting() { e.tint_ = {}; }
+    } tinting{*this};
+    if (v.level >= 4 && !v.dev) tint_ = fx_hue(f);
     group(Vec3{x, ground(x, z) + 30, z});
     // [U-614] the coreA objects have their own looks; [U-562][U-638] map hazards from the sky and the volcanoes
-    if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) return skill_object(f, col, age);
+    if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) {
+        if (k == FxKind::Barrier && v.level >= 4 && !v.dev) {  // [U-720] a wall's footprint (its band stands on it, a line seen from above)
+            const FxScript bs = net::fx_script(f, poly);
+            edge(f, bs, script_shape_at(bs, v.tick), v, col);
+        }
+        return skill_object(f, col, age);
+    }
     if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) return sky_bolt(f, age);
     if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lava) return skill_object(f, col, age);
     // the hitbox, exactly the server's: its shape script (game/fx_script.hpp) at the server's tick of this frame ([U-131] [U-726])
@@ -189,28 +252,34 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
         // [U-726] a look drawn round a point covers exactly a disc hitbox; any other shape (a cone, a line, a ring, an arc …) gets it
         // on each of its circles, and a polygon on one disc round it, every sprite kept on the shape (a projectile is its body;
         // a lightning beam and a wide wave are drawn along their own length / width)
-        const bool own_shape = k == FxKind::Bolt || k == FxKind::Wave || k == FxKind::Boulder || k == FxKind::Tornado ||
+        // [U-720] a wave is a front of heads along its real line (a piece of the shape each), except the two looks made for a wide wave: the wall of
+        // wind (drawn air) and the plants' row of shoots; a projectile / boulder / tornado round hitbox is its own disc
+        const Element wave_el = base_element(SubElement(f.sub));
+        const bool wide_wave = k == FxKind::Wave && ((v.drawn && wave_el == Element::Air && f.width >= 400) || (SubElement(f.sub) == SubElement::Wood && f.width >= 300));
+        const bool own_shape = k == FxKind::Bolt || wide_wave || k == FxKind::Boulder || k == FxKind::Tornado ||
                                (SubElement(f.sub) == SubElement::Lightning && Geo(f.geo) == Geo::Line && v.drawn);
         const auto look = [&](const net::NetFx& p) { v.drawn ? look_drawn(p, tr, col, age, lift) : look_soft(p, tr, col, age, lift); };
-        if (own_shape || script_is_disc(sc)) look(f);
-        else {
+        if (own_shape || script_is_disc(sc)) {
+            disc_cap_ = k == FxKind::Wave ? 0.f : std::max(1.f, float(f.radius));  // [U-720]
+            look(f);
+            disc_cap_ = 0;
+        } else {
             const Shape pieces = script_pieces(sc);
             const Poly outline = script_poly(sc);
             clip_pieces_ = &pieces, clip_poly_ = &outline, clip_margin_ = 12;
+            clip_swap_ = pieces.n == 1 && outline.n >= 3;  // [U-720] a polygon's ground decals (rings, pools, rocks' dust) are the polygon, not a disc round it
             for (int i = 0; i < pieces.n; ++i) {
                 const Circle& c = pieces.c[std::size_t(i)];
                 net::NetFx p = f;
                 p.x = c.x, p.y = c.y, p.radius = std::int16_t(c.r), p.width = 0, p.length = 0, p.inner = 0, p.geo = std::uint8_t(Geo::Auto);
                 p.seed = f.seed + std::uint32_t(i) * 7'919u;
+                disc_cap_ = float(c.r);  // [U-720]
                 look(p);
             }
-            clip_pieces_ = nullptr, clip_poly_ = nullptr;
+            disc_cap_ = 0;
+            clip_pieces_ = nullptr, clip_poly_ = nullptr, clip_swap_ = false;
         }
-        if (v.hitbox_line) {
-            FxDecal d = fx_decal(s);
-            d.edge = fx_fade(col, 60.f / 255.f), d.edge_px = 1;
-            decal(d);
-        }
+        edge(f, sc, s, v, col);
         return;
     }
     look_levels(f, sc, s, v, own, tr, col, age);
@@ -255,22 +324,10 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             decal(in);
         }
         if (v.level >= 2) {
-            const Circle b = script_bounds(sc);  // [U-726] round its whole shape (a cone's glow is on the cone, not at the caster)
-            FxDecal g = fx_disc_decal(float(b.x), float(b.y), float(std::max(8, b.r)));
-            g.look = FxDecalLook::Glow, g.blend = FxBlend::Add, g.fill = fx_fade(core, heat ? 110.f / 255.f : 60.f / 255.f);
-            decal(g);
+            glow_on(sc, fx_fade(core, heat ? 110.f / 255.f : 60.f / 255.f), FxBlend::Add);  // [U-720] on the hitbox (was a disc round its bounds)
         }
     }
-    if (f.inner > 0) {  // [U-462] the hole
-        FxDecal h = fx_ring_decal(x, z, float(f.inner) + 1.5f, float(f.inner) - 1.5f);
-        h.fill = {0, 0, 0, 120};
-        decal(h);
-    }
-    if (const Shape sw = script_sweet(sc, std::uint32_t(v.tick)); !sw.empty()) {  // [U-461] the sweet spot, on the real hitbox ([U-726] Tip: the end of the flight)
-            FxDecal d = fx_decal(sw);
-            d.fill = pictured ? FxColor{0, 0, 0, 0} : FxColor{255, 80, 220, 70}, d.edge = {255, 120, 230, 220}, d.edge_px = 1.5f;
-            decal(d);
-        }
+    zones(f, sc, v, pictured);
     if (f.feeds) label({x, ground(x, z) + 20, z}, std::format("x{}", f.feeds + 1), kWhite);
     if (k == FxKind::Lantern) sprite({.at = {x, ground(x, z) + 140, z}, .size = 12, .col = {255, 220, 120, 255}, .shape = FxShape::Disc});
     if (pictured) return;
@@ -305,6 +362,54 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     }
 }
 
+// [U-720] the real edge and the zones, always: a thin line along the exact hitbox (a polygon: its outline) with a faint tint inside, the
+// hole and the sweet spot; the look alone left margins, gaps and no zone at all (the test line EM_HITBOX_LINE is a bright one)
+void Effects::edge(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, FxColor col) {
+    FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
+    const FxColor ecol = tinted(col);  // (its own hue; the line itself is drawn as it is)
+    tint_ = {};
+    d.fill = fx_fade(ecol, 26.f / 255.f);
+    d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
+    decal(d);
+    zones(f, sc, v, false);
+}
+
+// [U-720] the zones of a skill drawn on its real hitbox, on every level (the best look had none): the hole of a ring [U-462] and the sweet
+// spot [U-461] ([U-726] a Tip one: the whole shape while the flight is in its last part), magenta like the sweet hit's number
+void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured) {
+    const FxTint hue = tint_;  // (the sweet spot's magenta is the same on every skill)
+    tint_ = {};
+    if (f.inner > 0) {  // the hole
+        FxDecal h = fx_ring_decal(float(f.x), float(f.y), float(f.inner) + 1.5f, float(f.inner) - 1.5f);
+        h.fill = {0, 0, 0, 120};
+        decal(h);
+    }
+    if (const Shape sw = script_sweet(sc, std::uint32_t(v.tick)); !sw.empty()) {
+        const float pulse = 0.5f + 0.5f * std::sin(float(now_) * 6.f);
+        FxDecal d = fx_decal(sw);
+        d.fill = pictured ? FxColor{0, 0, 0, 0} : FxColor{255, 80, 220, std::uint8_t(60 + 30 * pulse)}, d.edge = {255, 120, 230, std::uint8_t(200 + 40 * pulse)}, d.edge_px = 1.5f;
+        decal(d);
+    }
+    tint_ = hue;
+}
+
+// [U-720] a soft light ON the hitbox, never past its edge: a glow on each circle the shape is tiled by (a polygon: a plain tint of it)
+void Effects::glow_on(const FxScript& sc, FxColor fill, FxBlend blend) {
+    if (geo_is_poly(sc.geo) && !(sc.geo == Geo::Triangle && sc.kind == FxKind::Cone)) {
+        FxDecal g = fx_decal(script_poly(sc));
+        g.blend = blend, g.fill = fx_fade(fill, 0.5f);
+        decal(g);
+        return;
+    }
+    const Shape pieces = script_pieces(sc);
+    for (int i = 0; i < pieces.n; ++i) {
+        const Circle& c = pieces.c[std::size_t(i)];
+        FxDecal g = fx_disc_decal(float(c.x), float(c.y), float(std::max<std::int32_t>(c.r, 4)));
+        g.look = FxDecalLook::Glow, g.blend = blend, g.fill = fill;
+        decal(g);
+    }
+}
+
 // [U-459] the programmable skill look on every level: its particles, the glow under it, a trail behind it, flashes where it starts and
 // ends, a mark it leaves; the effect's last place is kept for those
 void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col) {
@@ -331,11 +436,9 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
         }
     }
     if (v.glow && !(k == FxKind::Auto && v.level >= 1 && !v.dev)) {  // [U-501] every skill lights its surroundings ([U-684] an autoattack's look has its own glow)
+        // [U-720] the light lies on the hitbox, never past its edge (it was 3× a projectile's radius, 1.2–1.7× the rest: it read as the hitbox)
         const bool small = k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot;
-        FxDecal g = fx_disc_decal(bx, bz, rad * (small ? 3.f : k == FxKind::Field ? 1.2f : 1.7f));
-        g.look = FxDecalLook::Glow, g.blend = FxBlend::Add;
-        g.fill = fx_fade(col, float(std::min(255, (small ? 190 : k == FxKind::Field ? 45 : 110) + f.vglow / 3)) / 255.f * 0.6f);
-        decal(g);
+        glow_on(sc, fx_fade(col, float(std::min(255, (small ? 190 : k == FxKind::Field ? 45 : 110) + f.vglow / 3)) / 255.f * 0.6f), FxBlend::Add);
     }
     const std::uint8_t trail_n = f.vtrail ? f.vtrail : k == FxKind::Bolt || k == FxKind::Boulder ? 5 : 0;
     tr.flash = f.vflash ? f.vflash : k == FxKind::Burst || k == FxKind::Bolt ? 1 : 0;

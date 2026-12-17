@@ -121,6 +121,7 @@ y.dur_ms = 6000
 y.cast_ms = 500
 y.cd_ms = 110000
 y.cost = 0
+y.vis.colour = 70c030
 y.desc = Ultimate: a wall of rock 1 500 long and two levels high rises across your aim for 6 s (each piece holds 600): it holds back armies.
 aspect1.name = Master Baker
 aspect1.desc = Hospitality's kachoris heal 4 %
