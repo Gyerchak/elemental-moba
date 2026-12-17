@@ -10,6 +10,8 @@
 // it joins the level Version after the version's own lines — the first pack's lines come last, so the first pack wins.
 // MODEL VARIANTS: files named <id>_01, <id>_02 … next to <id> (models, textures, sounds). The game key "variant.<id> = 02, 01, base"
 // (any level: version, map, mode, rules, a patch — e.g. a patch with when.systems = dota) is the order to try; no key = <id> itself.
+#include "game/content.hpp"  // [U-769] ChampionDef (pack_base_champion)
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -59,6 +61,9 @@ void set_pack_data(const std::string& text);
 // in): one whose name is in the roster already (an own file, an earlier pack's) stays out. Returns how many joined; *refused: how many
 // files did not (each logged with why: champion_refused)
 int join_pack_champions(const std::vector<std::string>& packs, int* refused = nullptr);
+// [U-769] a champion of the packs a new lobby starts with (default_lobby_packs), read from its file: the base of a .champ file whose
+// base is not in the roster yet (own files are read before the packs' champions join). nullopt = no such champion / its file is bad
+[[nodiscard]] std::optional<ChampionDef> pack_base_champion(std::string_view name);
 // the game loadouts the manifests of resourcepacks/* add (the Game loadout tab: after Elemental-Moba and the 3v3 preset)
 [[nodiscard]] std::vector<GameLoadout> pack_game_loadouts();
 // the order of variants the levels ask for this asset: "models3d/aang" or its file name "aang" ("01", "02", "base"); empty = none

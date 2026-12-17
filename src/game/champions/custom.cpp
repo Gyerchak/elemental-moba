@@ -17,6 +17,7 @@
 #include <sstream>
 
 #include "game/champions/champ_names.hpp"  // [U-769]
+#include "game/packs.hpp"  // [U-769] pack_base_champion
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
@@ -1123,10 +1124,14 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         if (k == "base") {
             if (!first) return std::format("line {}: 'base = …' must come first", n);
             const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == v; });
-            if (it == champions().end()) return std::format("line {}: unknown base champion '{}'", n, v);
-            out = *it;
+            // [U-769] not in the roster (yet): a champion of the packs a new lobby starts with, from its file (own files are read
+            // before the packs' champions join; no champion is built in)
+            std::optional<ChampionDef> from_pack;
+            if (it == champions().end()) from_pack = pack_base_champion(v);
+            if (it == champions().end() && !from_pack) return std::format("line {}: unknown base champion '{}'", n, v);
+            out = from_pack ? *from_pack : *it;
             out.unique_group = 0, out.avatar = false, out.dark = false;  // an own champion is never "the same one" as its base
-            out.based_on = it->name;  // [U-707]
+            out.based_on = from_pack ? from_pack->name : it->name;  // [U-707] ([U-769] its name is kept: g_strings)
         } else if (k == "name") {
             name = v;
         } else if (k == "replaces") {  // [U-519] an older key: [U-769] no champion is built in, there is nothing to replace

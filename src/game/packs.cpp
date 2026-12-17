@@ -228,6 +228,28 @@ int join_pack_champions(const std::vector<std::string>& packs, int* refused) {  
     return n;
 }
 
+std::optional<ChampionDef> pack_base_champion(std::string_view name) {  // [U-769]
+    static int depth = 0;  // (a pack file whose own base is another pack file: a few steps at most, never a loop)
+    if (depth >= 4) return std::nullopt;
+    for (const auto& [file, text] : pack_champion_files(split_pack_list(default_lobby_packs()))) {
+        bool named = false;  // (its "name = …" line first: only that file is read in full)
+        for (std::size_t at = 0; at < text.size() && !named;) {
+            const std::size_t end = std::min(text.find('\n', at), text.size());
+            std::string_view line = std::string_view(text).substr(at, end - at);
+            if (const std::size_t hash = line.find('#'); hash != std::string_view::npos) line = line.substr(0, hash);
+            if (const std::size_t eq = line.find('='); eq != std::string_view::npos && trim(line.substr(0, eq)) == "name") named = trim(line.substr(eq + 1)) == name;
+            at = end + 1;
+        }
+        if (!named) continue;
+        ChampionDef d;
+        ++depth;
+        const std::string why = parse_champion_text(text, d);
+        --depth;
+        if (why.empty()) return d;
+    }
+    return std::nullopt;
+}
+
 std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs) {  // [U-719]
     std::vector<std::pair<std::string, std::string>> out;
     for (const std::string& p : packs) {
