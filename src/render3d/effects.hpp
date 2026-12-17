@@ -318,6 +318,7 @@ private:
     void sky_bolt(const net::NetFx& f, float age);
     void skill_object(const net::NetFx& f, FxColor col, float age);
     void fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col);  // (s: its hitbox now)
+    void edge(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, FxColor col);  // [U-720] the exact edge, tinted inside, + the zones
     void zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured);  // [U-720] the hole and the sweet spot on the hitbox
     void glow_on(const FxScript& sc, FxColor fill, FxBlend blend);                         // [U-720] a light on the hitbox, not past its edge
     void end_tracks();

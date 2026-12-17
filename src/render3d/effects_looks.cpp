@@ -214,7 +214,13 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     if (v.level >= 4 && !v.dev) tint_ = fx_hue(f);
     group(Vec3{x, ground(x, z) + 30, z});
     // [U-614] the coreA objects have their own looks; [U-562][U-638] map hazards from the sky and the volcanoes
-    if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) return skill_object(f, col, age);
+    if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) {
+        if (k == FxKind::Barrier && v.level >= 4 && !v.dev) {  // [U-720] a wall's footprint (its band stands on it, a line seen from above)
+            const FxScript bs = net::fx_script(f, poly);
+            edge(f, bs, script_shape_at(bs, v.tick), v, col);
+        }
+        return skill_object(f, col, age);
+    }
     if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) return sky_bolt(f, age);
     if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lava) return skill_object(f, col, age);
     // the hitbox, exactly the server's: its shape script (game/fx_script.hpp) at the server's tick of this frame ([U-131] [U-726])
@@ -273,15 +279,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
             disc_cap_ = 0;
             clip_pieces_ = nullptr, clip_poly_ = nullptr, clip_swap_ = false;
         }
-        // [U-720] the real edge and the zones, always: a thin line along the exact hitbox (a polygon: its outline) with a faint tint inside, the
-        // hole and the sweet spot; the look alone left margins, gaps and no zone at all (the test line EM_HITBOX_LINE is a bright one)
-        FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
-        const FxColor ecol = tinted(col);  // (its own hue; the line itself is drawn as it is)
-        tint_ = {};
-        d.fill = fx_fade(ecol, 26.f / 255.f);
-        d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
-        decal(d);
-        zones(f, sc, v, false);
+        edge(f, sc, s, v, col);
         return;
     }
     look_levels(f, sc, s, v, own, tr, col, age);
@@ -362,6 +360,18 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
         }
         sprite({.at = at, .size = std::max(4.f, float(f.radius) * 0.7f), .col = fx_fade(fx_mix(col, kWhite, 0.25f), 230.f / 255.f), .shape = FxShape::Disc});
     }
+}
+
+// [U-720] the real edge and the zones, always: a thin line along the exact hitbox (a polygon: its outline) with a faint tint inside, the
+// hole and the sweet spot; the look alone left margins, gaps and no zone at all (the test line EM_HITBOX_LINE is a bright one)
+void Effects::edge(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, FxColor col) {
+    FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
+    const FxColor ecol = tinted(col);  // (its own hue; the line itself is drawn as it is)
+    tint_ = {};
+    d.fill = fx_fade(ecol, 26.f / 255.f);
+    d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
+    decal(d);
+    zones(f, sc, v, false);
 }
 
 // [U-720] the zones of a skill drawn on its real hitbox, on every level (the best look had none): the hole of a ring [U-462] and the sweet
