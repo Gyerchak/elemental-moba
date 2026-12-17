@@ -229,6 +229,20 @@ private:
     int dev_seen_ = 0;                                        // the last finished job taken in (NetClient::DevStatus::seq)
     // ---- shared
     void ingame_menu();  // Esc in a match: live options, leave [U-207]
+    void back_key(bool typing);  // Esc (and the gamepad's B / Start): a text field lets go, the in-game menu closes, a screen goes back
+    // ---- [U-771] gamepads in the menus (app.cpp): the focus moves between buttons, A clicks, B goes back; a chord bound in Options
+    void pad_menu(const SDL_Event& e);
+    void pad_menu_frame();          // the left stick moves the focus (repeating), the right one scrolls
+    void pad_focus_to(int dx, int dy);
+    void pad_test();                // (a test: EM_PAD — a virtual gamepad pressed and pushed at set times)
+    SDL_JoystickID pad_menu_id_ = 0;
+    double pad_nav_at_ = 0;
+    int pad_bind_wait_ = -1;        // Options → Controls → Gamepad: waiting for a button for this action
+    bool controls_pad_ = false;     // … the Controls page shows the gamepad's buttons
+    // [U-771] the size of the menus (Settings::ui_scale): the renderer's logical size = the pixels / it (not in a match or a maker)
+    [[nodiscard]] float ui_scale() const;
+    void apply_ui_scale();
+    int logical_w_ = 0, logical_h_ = 0;
 
     AppOptions opt_;
     SDL_Window* win_ = nullptr;

@@ -88,6 +88,8 @@ enum class Action : std::uint8_t {
     WaypointQueue,     // [U-333] held + right click: one more point of the planned way (Left Shift)
     TalentTree,        // [U-732] F: the talent tree opens (pick a talent), again = closes
     AttackMoveChampsHold,  // [U-765] ` (hold): the League-like attack-move (A + click) picks champions only (and the range circle shows)
+    AttackNearest,     // [U-771] the phone's and the gamepad's attack button: the nearest enemy in range, champions first (no key by default)
+    TargetLock,        // [U-771] lock on the nearest enemy champion: skills and the attack button take it while it is seen (no key by default)
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -99,6 +101,14 @@ inline constexpr std::uint8_t kDoAttackThere = 200, kDoMoveThere = 201, kDoPingW
 [[nodiscard]] const char* do_id(std::uint8_t d);    // in settings.cfg: an action's id, "attack_there" …, "none"
 [[nodiscard]] std::uint8_t do_from_id(const std::string& id, std::uint8_t fallback);
 [[nodiscard]] std::uint8_t do_next(std::uint8_t d, int step);  // the next choice in Options (a click), step −1 = the one before
+
+// ---------------------------------------------------------------- [U-771] gamepad buttons per action (Options → Controls → Gamepad)
+// A chord: an SDL gamepad button (0 … SDL_GAMEPAD_BUTTON_COUNT − 1) or a trigger (kPadLT, kPadRT), + kPadWithLB = with LB held.
+// LB is the layer: alone it does nothing; LB + the button of a skill (when no action has that chord) = level the skill up.
+inline constexpr std::uint8_t kPadLT = 60, kPadRT = 61, kPadWithLB = 0x40, kPadNone = 0xFF;
+[[nodiscard]] std::string pad_chord_label(std::uint8_t chord);  // "LB + D-pad up" (Xbox names; not translated: button names)
+[[nodiscard]] std::string pad_chord_id(std::uint8_t chord);     // in settings.cfg: "leftshoulder+dpup", "righttrigger", "none"
+[[nodiscard]] std::uint8_t pad_chord_from_id(const std::string& id, std::uint8_t fallback);
 
 // ---------------------------------------------------------------- saved things
 struct BuildStep {      // [U-323] one step of the build creator: an item + a short text ("why / when")
@@ -190,12 +200,19 @@ struct Settings {
     bool system_cursor = false;            // [U-727] the system's mouse cursor instead of ours (the Equalist glove, client/cursor.hpp)
     bool both_buttons_center = true;       // [U-164] left + right click together = camera on me
     std::array<SDL_Scancode, kActions> keys{};
+    // ---- [U-771] gamepads (SDL gamepads, any platform): on = a connected pad plays (the left stick moves, the right stick aims) and
+    // moves through the menus; each action's chord (kPadNone = none)
+    bool pad_on = true;
+    std::array<std::uint8_t, kActions> pad{};
     // ---- window [U-207]
     WindowMode window = WindowMode::Fullscreen;  // true fullscreen by default
     bool confine_mouse = true;             // the mouse can't leave the game window (off = two screens / windowed)
     bool vsync = true;
     bool show_perf = true;   // [U-488] ping + FPS on screen
     int fps_limit = 0;       // [U-488] 0 = no limit
+    // [U-771] the size of everything drawn (menus, the HUD, the world's labels), %: 0 = by the screen (phones: its pixel density;
+    // PC: 100), 150 = TV / large. The 3D world is drawn at the same logical size (bigger pixels: cheaper on phones and TVs)
+    int ui_scale = 0;
     // ---- graphics [U-198][U-204][U-208]
     bool dev_mode = false;                 // developer view: top-down, full hitboxes, no textures
     int hitbox_opacity = 10;               // [U-176] game view: hitbox = grey shadow, this % opacity
@@ -329,6 +346,7 @@ struct Settings {
 
     Settings();
     void default_keys();
+    void default_pad();  // [U-771]
     bool load(const std::string& path = "settings.cfg");
     void save(const std::string& path = "settings.cfg") const;
     bool hold_saves = false;  // [U-508] a test run (--autotest / --quality / --effects) never writes the player's settings

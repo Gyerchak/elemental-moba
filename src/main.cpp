@@ -130,7 +130,7 @@ int main(int argc, char** argv) {
         s.run(g_stop.get_token());
         return 0;
     }
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {  // [U-771] (gamepads: play and the menus)
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }

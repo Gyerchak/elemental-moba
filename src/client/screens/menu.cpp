@@ -15,7 +15,7 @@ using namespace gfx;
 
 void App::menu() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     if (!version_offer_.empty()) {  // [U-374] agree or stay out
         const float dw = 640, dx = (float(w) - dw) / 2, dy = float(h) / 2 - 90;
         fill_rect(ren_, dx, dy, dw, 180, {30, 32, 44, 255});

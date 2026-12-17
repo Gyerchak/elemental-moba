@@ -20,7 +20,7 @@ using namespace gfx;
 // ---------------------------------------------------------------- items and own builds [U-220]
 void App::items_screen() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     text(ren_, 20, 14, tr("Items and builds"), {255, 200, 120}, 3);
     Build* b = build_selected_ >= 0 && build_selected_ < int(set_.builds.size()) ? &set_.builds[std::size_t(build_selected_)] : nullptr;
@@ -79,7 +79,7 @@ void App::items_screen() {
 // ---------------------------------------------------------------- loadout setups [U-178]
 void App::setups_screen() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
     text(ren_, 20, 14, tr("Setups — runes, masteries, keystone, build, levelling"), {255, 200, 120}, 2.5f);
     float y = 60;
@@ -136,7 +136,7 @@ void App::setups_screen() {
 // ---------------------------------------------------------------- champion wiki [U-187]
 void App::champion_info() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     text(ren_, 20, 14, tr("Champions — every number"), {255, 200, 120}, 2.5f);
     {  // [U-424] the champion list scrolls (mouse wheel) inside its column and never covers the Back button
@@ -273,7 +273,7 @@ void App::champion_info() {
 // ---------------------------------------------------------------- own champions [U-210]
 void App::custom_champions() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
     text(ren_, 20, 14, tr("Own champions"), {255, 200, 120}, 3);
     text(ren_, 20, 52, tr("Files in custom_champions/*.champ. Picked ones join the practice roster; with ANY error a file is ignored."), {170, 170, 190});
@@ -311,7 +311,7 @@ namespace em {
 // after a match) and from other game versions. Each one: its replay, and the details like the post-game screen.
 void App::replays_screen() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     if (!history_loaded_) {  // read once when the screen opens (the records are small, but not every frame)
         history_loaded_ = true;
@@ -405,7 +405,7 @@ void App::show_history_details(const HistoryEntry& e) {
 // [U-640] its first tab: the combined abilities (core/combos.hpp) as tables, translated
 void App::interactions() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     static const std::vector<std::string> lines = [] {  // [fin-lang] (the combined abilities and the clash are the first tab: translated there as tables)
         std::vector<std::string> all = interaction_lines();

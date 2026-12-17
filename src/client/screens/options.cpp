@@ -16,10 +16,10 @@ void reset_options_page(Settings& s, int page) {
             s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
             s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
             s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
-        case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; break;
+        case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; s.ui_scale = d.ui_scale; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.mix_labels = d.mix_labels; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
-        case 4: s.default_keys(), s.smite_click_attack = d.smite_click_attack, s.smite_aim_assist = d.smite_aim_assist, s.smite_hold_attack = d.smite_hold_attack, s.smite_flat_aim = d.smite_flat_aim; break;  // ([U-690] the Smite-like control)
+        case 4: s.default_keys(), s.default_pad(), s.pad_on = d.pad_on, s.smite_click_attack = d.smite_click_attack, s.smite_aim_assist = d.smite_aim_assist, s.smite_hold_attack = d.smite_hold_attack, s.smite_flat_aim = d.smite_flat_aim; break;  // ([U-690] the Smite-like control)
         case 5: s.quick_cast = d.quick_cast; s.quick_cast_all = d.quick_cast_all; s.cast_queue = d.cast_queue; s.cast_walk_in = d.cast_walk_in; s.cast_range = d.cast_range; s.cast_range_items = d.cast_range_items; break;
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; break;
@@ -31,7 +31,7 @@ void reset_options_page(Settings& s, int page) {
 
 void App::options(bool in_game) {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 320;
     float y = in_game ? 90 : 30;
     if (!in_game) {
@@ -45,7 +45,7 @@ void App::options(bool in_game) {
     const float room = std::min(in_game ? 940.f : float(w) - 16, 10.f * 112 + 40), kk = std::min(1.f, (room - 4 * 10) / tsum);
     float tab_x = std::max(8.f, (float(w) - (tsum * kk + 4 * 10)) / 2);
     for (int p = 0; p < 10; ++p) {
-        if (button(ren_, ui_, tab_x, y, tw[p] * kk, 28, tr(pages[p]), options_page_ == p)) options_page_ = p, bind_wait_ = -1, options_scroll_ = 0;
+        if (button(ren_, ui_, tab_x, y, tw[p] * kk, 28, tr(pages[p]), options_page_ == p)) options_page_ = p, bind_wait_ = pad_bind_wait_ = -1, options_scroll_ = 0;
         tab_x += tw[p] * kk + 4;
     }
     y += 40;
@@ -189,6 +189,18 @@ void App::options(bool in_game) {
                 }
                 y += 32;
             }
+            {  // [U-771] the size of the menus: by the screen, or bigger for a TV across the room
+                constexpr int kSizes[] = {0, 100, 125, 150, 175, 200};
+                const std::string now = set_.ui_scale ? std::format("{} %", set_.ui_scale) : std::format("{} ({:.0f} %)", tr("by the screen"), ui_scale() * 100);
+                if (button(ren_, ui_, x, y, 320, 26, std::format("{}: {}", tr("UI size"), now), false)) {
+                    int i = 0;
+                    while (i < int(std::size(kSizes)) && kSizes[i] != set_.ui_scale) ++i;
+                    set_.ui_scale = kSizes[(i + 1) % int(std::size(kSizes))];
+                    changed = true;
+                }
+                text(ren_, x + 330, y + 6, tr("150 % = TV / large (the menus; a match keeps its size)"), {160, 160, 180});
+                y += 32;
+            }
             text(ren_, x, y + 6, std::format("{}: {}", tr("Renderer"), renderer_name_), {170, 170, 190});
             y += 26;
             break;
@@ -291,6 +303,34 @@ void App::options(bool in_game) {
             break;
         }
         case 4: {  // controls [U-165]
+            // [U-771] the keys or the gamepad's buttons (one chord per action; LB = the layer: LB + a skill's button levels it up)
+            if (button(ren_, ui_, x, y, 200, 26, tr("Keyboard"), !controls_pad_)) controls_pad_ = false, pad_bind_wait_ = -1;
+            if (button(ren_, ui_, x + 206, y, 200, 26, tr("Gamepad"), controls_pad_)) controls_pad_ = true, bind_wait_ = -1;
+            if (controls_pad_ && button(ren_, ui_, x + 420, y, 220, 26, std::format("{}: {}", tr("Gamepad"), set_.pad_on ? tr("ON") : tr("OFF")), set_.pad_on))
+                set_.pad_on = !set_.pad_on, changed = true;
+            y += 34;
+            if (controls_pad_) {
+                text(ren_, x, y, pad_bind_wait_ >= 0 ? tr("Press the new button (hold LB for the LB layer; Start = keep the old one)") : tr("Click an action, then press a button on the gamepad."),
+                     {255, 220, 140}, 1.5f);
+                y += 22;
+                for (int i = 0; i < kActions; ++i) {
+                    const float cx2 = x + float(i % 2) * 324, cy2 = y + float(i / 2) * 22;
+                    const std::string label = std::format("{:<26} {}", tr(action_name(Action(i))), pad_bind_wait_ == i ? "..." : pad_chord_label(set_.pad[std::size_t(i)]));
+                    if (button(ren_, ui_, cx2, cy2, 318, 21, label, pad_bind_wait_ == i)) pad_bind_wait_ = i;
+                    if (ui_.rclicked && hover(ui_, cx2, cy2, 318, 21)) set_.pad[std::size_t(i)] = kPadNone, pad_bind_wait_ = -1, changed = true;
+                }
+                y += float((kActions + 1) / 2) * 22 + 6;
+                if (button(ren_, ui_, x, y, 260, 26, tr("Reset all buttons to default"))) set_.default_pad(), changed = true;
+                y += 32;
+                for (const char* line : {"Left stick: walk. Right stick: aim (held skill: its shape shows; released = cast; LB meanwhile = cancel).",
+                                         "LB + a skill's button = level it up. Start = the game menu. Right click on an action = no button.",
+                                         "Menus: D-pad / left stick = move between buttons, A = click, B = back, right stick = scroll.",
+                                         "Watching: left stick = camera, right stick = zoom, A follow, X vision, Y panels, B camera back, LT / RT speed, RB pause."}) {
+                    text(ren_, x, y, tr(line), {160, 160, 180});
+                    y += 14;
+                }
+                break;
+            }
             text(ren_, x, y, bind_wait_ >= 0 ? tr("Press the new key (Esc = keep the old one)") : tr("Click an action, then press a key."),
                  {255, 220, 140}, 1.5f);
             y += 22;

@@ -139,7 +139,17 @@ struct Ui {
     float wheel = 0;     // mouse wheel this frame (+ = up)
     int num_id = -1;     // [U-577] slider whose number box is being typed into (focus = kNumFocus + id)
     std::string num_buf;
+    // [U-771] what a gamepad's focus can move to: every button and text field drawn in view this frame (targets), and last frame's (the app
+    // swaps them at the start of a frame); pad_ring: the pad moved the focus (a ring shows it, until the mouse moves)
+    std::vector<SDL_FRect> targets, last_targets;
+    bool pad_ring = false;
 };
+// [U-771] the gamepad's focus: the pointer goes to the middle of the button / field (of last frame) nearest it in that way (dx, dy:
+// −1 / 0 / 1); false = nothing that way
+bool pad_focus(Ui& ui, int dx, int dy);
+// [U-771] the size a menu screen is laid out in: with a UI size set (Options → Window) the logical size (SDL's output size calls ignore
+// it), else the output's
+void screen_size(SDL_Renderer* r, int* w, int* h);
 inline constexpr int kNumFocus = 100'000;  // [U-577] ui.focus of a typed slider number (>= 0, so text input stays on)
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active = false,
             bool enabled = true);

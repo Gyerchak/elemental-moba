@@ -35,7 +35,7 @@ std::string platforms_text(std::uint8_t p) {
 
 void App::multiplayer() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 420;
     text(ren_, x, 24, tr("Multiplayer"), {255, 200, 120}, 3);
     // refresh: ping every server in the background (never blocks the screen)
@@ -157,7 +157,7 @@ void App::open_server_replays(const std::string& address, const std::string& pas
 
 void App::server_replays() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
     text(ren_, x, 14, tr("Server replays"), {255, 200, 120}, 3);
     text(ren_, x, 52, fit_text(trf("The matches {} keeps: pick one, it is downloaded and plays here. Mouse wheel = scroll.", sreplays_addr_), rw), {170, 170, 190});
@@ -224,7 +224,7 @@ void App::server_replays() {
 
 void App::server_edit() {  // add / edit / direct connect
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 260;
     const bool direct = edit_index_ == -2;
     text(ren_, x, 60, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), {255, 200, 120}, 3);
@@ -277,7 +277,7 @@ void App::server_edit() {  // add / edit / direct connect
 // [U-102][U-103][U-212] hosting: one screen, sensible defaults, "Start" and it runs
 void App::host(bool dedicated) {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 330;
     float y = 30;
     text(ren_, x, y, dedicated ? tr("Host a server") : tr("Host a match"), {255, 200, 120}, 3);
@@ -403,7 +403,7 @@ void App::host(bool dedicated) {
 
 void App::server_running() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 260;
     text(ren_, x, 60, tr("Server running"), {255, 200, 120}, 3);
     if (server_) {

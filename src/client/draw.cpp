@@ -647,10 +647,20 @@ void outline_shape(SDL_Renderer* r, const View& v, const Shape& s, Rgba edge, fl
     }
 }
 
+// [U-771] a place the pad's focus can go to (not one scrolled out of its list's clip)
+static void add_target(SDL_Renderer* r, Ui& ui, SDL_FRect t) {
+    SDL_Rect c;
+    const float cx = t.x + t.w / 2, cy = t.y + t.h / 2;
+    if (SDL_RenderClipEnabled(r) && SDL_GetRenderClipRect(r, &c) && (cx < float(c.x) || cx > float(c.x + c.w) || cy < float(c.y) || cy > float(c.y + c.h))) return;
+    ui.targets.push_back(t);
+}
+
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active, bool enabled) {
     const bool hv = enabled && hover(ui, x, y, w, h);
+    if (enabled) add_target(r, ui, {x, y, w, h});  // [U-771]
     fill_rect(r, x, y, w, h, active ? Rgba{120, 70, 30, 235} : hv ? Rgba{70, 70, 90, 235} : Rgba{38, 38, 50, 225});
     rect(r, x, y, w, h, active ? Rgba{255, 170, 80} : Rgba{110, 110, 140});
+    if (hv && ui.pad_ring) rect(r, x - 2, y - 2, w + 4, h + 4, {255, 225, 120}), rect(r, x - 3, y - 3, w + 6, h + 6, {255, 225, 120});  // [U-771]
     // [U-250] the label always fits: big text if there is room, else normal size, else cut with "…"
     float sc = h >= 34 ? 2.f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
@@ -662,6 +672,32 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
         return true;
     }
     return false;
+}
+
+void screen_size(SDL_Renderer* r, int* w, int* h) {  // [U-771]
+    SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+    if (SDL_GetRenderLogicalPresentation(r, w, h, &mode) && mode != SDL_LOGICAL_PRESENTATION_DISABLED) return;
+    SDL_GetCurrentRenderOutputSize(r, w, h);
+}
+
+bool pad_focus(Ui& ui, int dx, int dy) {  // [U-771]
+    float px = ui.mx, py = ui.my;
+    bool on_one = false;
+    for (const SDL_FRect& t : ui.last_targets)  // from the middle of the one under the pointer
+        if (hover(ui, t.x, t.y, t.w, t.h)) px = t.x + t.w / 2, py = t.y + t.h / 2, on_one = true;
+    const SDL_FRect* best = nullptr;
+    float best_score = 0;
+    for (const SDL_FRect& t : ui.last_targets) {
+        const float ox = t.x + t.w / 2 - px, oy = t.y + t.h / 2 - py;
+        const float along = ox * float(dx) + oy * float(dy), across = std::abs(ox * float(dy) - oy * float(dx));
+        if (on_one && along < 4) continue;  // (the pointer on none: the first press goes to the nearest one, whichever way)
+        const float score = on_one ? along + across * 2.5f  // (straight on first: a row's next button, a column's next one)
+                                   : std::hypot(std::max({t.x - px, px - t.x - t.w, 0.f}), std::max({t.y - py, py - t.y - t.h, 0.f}));
+        if (!best || score < best_score) best = &t, best_score = score;
+    }
+    if (!best) return false;
+    ui.mx = best->x + best->w / 2, ui.my = best->y + best->h / 2, ui.pad_ring = true;
+    return true;
 }
 
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label, int type_lo, int type_hi) {
@@ -728,6 +764,7 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
     const float h = 28;
     text(r, x, y - 12, label, {200, 200, 210});
     const bool hv = hover(ui, x, y, w, h);
+    add_target(r, ui, {x, y, w, h});  // [U-771]
     if (ui.clicked && hv) {
         ui.focus = id;
         ui.clicked = false;

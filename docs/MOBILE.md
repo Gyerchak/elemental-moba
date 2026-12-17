@@ -11,7 +11,7 @@ watches live matches, plays the server's stored replays and joins matches with t
 | Game, network, replays | the same code | the same code | the same code |
 | Graphics | SDL_gpu, Vulkan | Android: Vulkan · iOS: Metal (the MSL shaders the macOS build makes) | as the platform |
 | Menus | mouse | **phone layout** (Settings `phone_layout`, on by default on phones) + the normal screens scaled | focus moves between buttons |
-| Size of the UI | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale) | **TV / large**: `ui_scale` 150 % |
+| Size of the menus | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale, never under 720 points high) | **TV / large**: `ui_scale` 150 % |
 | In a match | keyboard + mouse | **touch layer** (joystick or tap to move, skill buttons, drag to aim) | sticks + buttons |
 | Not there | — | voice chat (em_voice is its own program), face / hand / voice control, the makers, hosting a server | — |
 
@@ -59,17 +59,26 @@ Big buttons (at least ~9 mm), one column, a back button top-left on every screen
 
 | Button | Does | With LB held |
 |---|---|---|
-| Left stick | move (a point ahead of the champion) | |
+| Left stick | move (a point ahead of the champion; let go = stop) | |
 | Right stick | aim (the skill's way; targeted skills: the nearest enemy in the aim cone) | |
-| A / Cross | attack the nearest enemy (champions first) | special F |
+| A / Cross | attack the nearest enemy in reach (the locked target first, then champions in the aim cone, then any) | |
 | X / Square, Y / Triangle, B / Circle | skills Q, W, E (hold = aim, release = cast) | level that skill up |
 | RB, RT, LT | skills R, T, Y (ultimate) | level that skill up |
 | D-pad up / left / right / down | item 1, special F, special G, recall | items 2, 3, 4, 5 |
-| L3 / R3 | camera follow on / off · target lock (the nearest enemy champion) | |
+| L3 / R3 | camera follow on / off · target lock (the nearest enemy champion; again = off) | |
 | View / Select · Menu / Start | shop · the game menu | scoreboard |
 
-No aim help beyond "the nearest enemy in the aim cone". In menus: the D-pad or the left stick moves the focus between
-buttons, **A** clicks, **B** goes back, the right stick scrolls.
+- **LB while a skill is aimed** = cancel it.
+- The first touch of the pad in a match turns camera follow on (the classic camera). The right stick aims in the classic camera;
+  in the turning / behind / first-person cameras it turns the camera (the skill goes the way the champion looks).
+- No aim help beyond "the nearest enemy in the aim cone" (a skillshot without aim: the nearest enemy champion; without one,
+  the way the champion faces).
+- **Watching / replays**: the left stick moves the camera, the right stick zooms; A = follow the next champion, X = the
+  other team's vision, Y = panels on / off, B = camera back to normal, View = scoreboard, Menu = the game menu; in a replay
+  also RB = pause, LT / RT = slower / faster, D-pad left / right = 10 s back / forward.
+- **Menus**: the D-pad or the left stick moves the focus (a yellow ring) between buttons, **A** clicks, **B** goes back, the
+  right stick scrolls; at the end of a list the D-pad scrolls on. Options → Controls → *Gamepad*: click an action, then
+  press a button (LB held = on the LB layer; Start = keep the old one); right click = none; *Gamepad: ON / OFF*.
 
 ## 4. Building and installing
 
@@ -108,7 +117,7 @@ buttons, **A** clicks, **B** goes back, the right stick scrolls.
 ### Gamepads and TV
 
 Nothing to install: plug a pad into the PC / TV box / Steam Deck. Options → Window → "UI size" 150 % (TV / large) for a TV
-across the room.
+across the room: the menus grow (SDL's logical size); a match keeps its own HUD size.
 
 ## 5. Limits
 

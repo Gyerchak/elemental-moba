@@ -276,7 +276,7 @@ void App::screen_tour() {
 void App::go(Screen s) {
     screen_ = s;
     ui_.focus = -1;
-    bind_wait_ = -1;
+    bind_wait_ = pad_bind_wait_ = -1;
     apply_window();
     // music: menu / match [U-197]
     if (s == Screen::Game) audio_.play_music(res_.music("match"));
@@ -334,9 +334,12 @@ int App::run() {
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
     bool menu_was = false;
     while (!quit_) {
+        apply_ui_scale();  // [U-771]
         if (open_maker_) run_maker();  // [U-529]
         ui_.clicked = ui_.rclicked = ui_.backspace = ui_.enter = false;
         ui_.wheel = 0;
+        ui_.last_targets.swap(ui_.targets), ui_.targets.clear();  // [U-771] (where the gamepad's focus can go: last frame's buttons)
+        if (SDL_getenv("EM_PAD")) pad_test();
         ui_.typed.clear();
         ui_.copy = false;
         if (ingame_menu_ != menu_was) ui_.focus = -1, menu_was = ingame_menu_;  // [U-745] (a field of the in-game menu keeps no keys in the match)
@@ -401,11 +404,17 @@ int App::run() {
             // [U-745] a text field of the match has the keys (the shop's search; it was dead: every key went to the game, letters cast
             // skills): they type into it, nothing else
             const bool ui_typing = game_input && ui_.focus >= 0 && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_TEXT_INPUT);
+            if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);  // [U-771] (SDL tells of the ones there at the start too)
+            if ((e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) && (!game_input || pad_bind_wait_ >= 0)) {
+                pad_menu(e);
+                continue;
+            }
             if (view_ && !ui_typing && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) view_->note_key(e.key.scancode, e.key.down);  // [U-333]
             if (view_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) view_->note_key(SDL_SCANCODE_UNKNOWN, false);
             if (e.type == SDL_EVENT_MOUSE_WHEEL) ui_.wheel += e.wheel.y;  // scroll lists [U-250]
             if (e.type == SDL_EVENT_QUIT) quit_ = true;
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
+                if (std::abs(e.motion.x - ui_.mx) + std::abs(e.motion.y - ui_.my) > 3) ui_.pad_ring = false;  // [U-771] (not the pad's own warp)
                 ui_.mx = e.motion.x;
                 ui_.my = e.motion.y;
             }
@@ -444,13 +453,10 @@ int App::run() {
             if (e.type == SDL_EVENT_KEY_DOWN) {
                 if (e.key.key == SDLK_BACKSPACE) ui_.backspace = true;
                 if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) ui_.enter = true;
-                if (e.key.key == SDLK_ESCAPE) {
-                    if (ui_typing) ui_.focus = -1;  // [U-745] (the field lets go; the next Esc closes the shop)
-                    else if (ingame_menu_) ingame_menu_ = false;  // back into the match
-                    else if (screen_ != Screen::Menu && screen_ != Screen::ChampSelect && screen_ != Screen::Game) go(back_);
-                }
+                if (e.key.key == SDLK_ESCAPE) back_key(ui_typing);
             }
         }
+        if (screen_ != Screen::Game || ingame_menu_) pad_menu_frame();  // [U-771]
         // [U-665] (a test: EM_FRAME_DT=<s> = simulated frame times: from the first of the --shots on, the clock moves exactly this much
         // per frame (1/240 = a 240 Hz screen) and the network is not read: the client plays on the snapshots it has, as between packets)
         static const double sim_dt = SDL_getenv("EM_FRAME_DT") ? std::atof(SDL_getenv("EM_FRAME_DT")) : 0.0;
@@ -555,7 +561,7 @@ int App::run() {
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
-            screen_ = Screen::Options, options_page_ = std::atoi(pg);
+            screen_ = Screen::Options, options_page_ = std::atoi(pg), controls_pad_ = std::strchr(pg, 'p') != nullptr;  // [U-771] ("4p": Controls → Gamepad)
         if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
             screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, int(champions().size()) - 1), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
         if (const char* sc = SDL_getenv("EM_OPTIONS_SCROLL"); sc && screen_ == Screen::Options) options_scroll_ = float(std::atof(sc));  // [fin-ui] (a test: the page scrolled down)
@@ -707,7 +713,7 @@ void App::frame(double now_s) {
         load_custom_champions(set_.custom_champions);
     }
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     if (screen_ != Screen::Game) {
         fill_rect(ren_, 0, 0, float(w), float(h), {14, 16, 26, 255});
         // [U-257] the menu picture behind every menu screen (dimmed so the buttons stay readable)
@@ -850,6 +856,7 @@ void App::frame(double now_s) {
         case Screen::Game: {
             gfx::Ui dead = ui_;  // the match keeps running under the menu, but clicks belong to the menu
             dead.clicked = dead.rclicked = false;
+            view_->menu_open = ingame_menu_;  // [U-771]
             view_->frame(net_, now_s, ingame_menu_ ? dead : ui_);
             if (view_->wants_menu) {
                 view_->wants_menu = false;
@@ -875,10 +882,124 @@ void App::frame(double now_s) {
     }
 }
 
+void App::back_key(bool typing) {
+    if (typing) ui_.focus = -1;  // [U-745] (the field lets go; the next Esc closes the shop)
+    else if (ingame_menu_) ingame_menu_ = false;  // back into the match
+    else if (screen_ != Screen::Menu && screen_ != Screen::ChampSelect && screen_ != Screen::Game) go(back_);
+}
+
+// [U-771] the UI's size: Options (Window → UI size), else by the screen — a phone: its pixel density, but never less than 720 points
+// high (the screens are laid out for 1280 × 720 and more); the PC: 100 % (as before)
+float App::ui_scale() const {
+    if (set_.ui_scale > 0) return float(set_.ui_scale) / 100.f;
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    int pw = 0, ph = 0;
+    SDL_GetRenderOutputSize(ren_, &pw, &ph);
+    return std::clamp(std::min(SDL_GetWindowDisplayScale(win_), float(std::min(pw, ph)) / 720.f), 1.f, 4.f);
+#else
+    return 1.f;
+#endif
+}
+
+void App::apply_ui_scale() {  // (the menus only: the match and the makers draw through their own render targets at the output's size)
+    int pw = 0, ph = 0;
+    SDL_GetRenderOutputSize(ren_, &pw, &ph);
+    const float s = screen_ == Screen::Game || open_maker_ ? 1.f : ui_scale();
+    const int lw = s > 1.001f || s < 0.999f ? int(std::lround(float(pw) / s)) : 0, lh = lw ? int(std::lround(float(ph) / s)) : 0;
+    if (lw == logical_w_ && lh == logical_h_) return;
+    logical_w_ = lw, logical_h_ = lh;
+    SDL_SetRenderLogicalPresentation(ren_, lw, lh, lw ? SDL_LOGICAL_PRESENTATION_STRETCH : SDL_LOGICAL_PRESENTATION_DISABLED);
+}
+
+// [U-771] (a test without a person: EM_PAD="<s>:<what>;…" — an SDL virtual gamepad (real gamepad events through the whole game) does
+//  <what> that many seconds after the start, or with "g<s>" after the match started: "down:<button>" / "up:<button>" (SDL's names: a, b,
+//  x, y, dpup, leftshoulder, start …), "<axis>=<-1…1>" (leftx, lefty, rightx, righty, lefttrigger, righttrigger))
+void App::pad_test() {
+    static SDL_Joystick* joy = nullptr;
+    static std::size_t done = 0;
+    if (!joy) {
+        SDL_VirtualJoystickDesc d;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD, d.naxes = SDL_GAMEPAD_AXIS_COUNT, d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT, d.name = "EM_PAD test gamepad";
+        d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1, d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
+        if (const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d)) joy = SDL_OpenJoystick(id);
+        if (!joy) return void(SDL_Log("EM_PAD: no virtual gamepad: %s", SDL_GetError()));
+    }
+    std::size_t i = 0;
+    for (const auto part : std::views::split(std::string_view(SDL_getenv("EM_PAD")), ';')) {
+        if (i++ < done) continue;
+        std::string p(part.begin(), part.end());
+        const bool in_match = !p.empty() && p[0] == 'g';
+        if (in_match) p.erase(0, 1);
+        const double at = std::atof(p.c_str());
+        if (in_match ? match_start_s_ < 0 || screen_ != Screen::Game || now_s_ - match_start_s_ < at : now_s_ < at) return;
+        ++done;
+        const std::string what = p.substr(std::min(p.size(), p.find(':') + 1));
+        SDL_Log("EM_PAD %.2f s: %s", now_s_, what.c_str());
+        if (const auto eq = what.find('='); eq != std::string::npos) {
+            const SDL_GamepadAxis ax = SDL_GetGamepadAxisFromString(what.substr(0, eq).c_str());
+            SDL_SetJoystickVirtualAxis(joy, ax, std::int16_t(std::clamp(std::atof(what.c_str() + eq + 1), -1.0, 1.0) * 32767));
+        } else if (what.starts_with("down:") || what.starts_with("up:")) {
+            SDL_SetJoystickVirtualButton(joy, SDL_GetGamepadButtonFromString(what.substr(what.find(':') + 1).c_str()), what.starts_with("down:"));
+        }
+    }
+}
+
+void App::pad_focus_to(int dx, int dy) {
+    if (!gfx::pad_focus(ui_, dx, dy)) return void(ui_.wheel -= float(dy) * 2);  // (nothing more that way: a list under it scrolls on)
+    float wx = ui_.mx, wy = ui_.my;  // the system's pointer there too (window points)
+    SDL_RenderCoordinatesToWindow(ren_, ui_.mx, ui_.my, &wx, &wy);
+    SDL_WarpMouseInWindow(win_, wx, wy);
+}
+
+void App::pad_menu(const SDL_Event& e) {
+    if (!set_.pad_on) return;
+    int b = -1;
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) b = e.gbutton.button, pad_menu_id_ = e.gbutton.which;
+    else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && pad_bind_wait_ >= 0 && e.gaxis.value > 16'000 &&
+             (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER))
+        b = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? kPadLT : kPadRT;  // (a trigger can be bound too)
+    if (b < 0) return;
+    if (pad_bind_wait_ >= 0) {  // Options → Controls → Gamepad: this button (LB held: on the LB layer); Start keeps the old one
+        if (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) return;
+        if (b != SDL_GAMEPAD_BUTTON_START) {
+            SDL_Gamepad* g = SDL_GetGamepadFromID(e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? e.gbutton.which : e.gaxis.which);
+            const bool lb = g && SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+            set_.pad[std::size_t(pad_bind_wait_)] = std::uint8_t(b | (lb ? kPadWithLB : 0));
+            set_.save();
+        }
+        pad_bind_wait_ = -1;
+        return;
+    }
+    switch (b) {
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: pad_focus_to(0, -1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: pad_focus_to(0, 1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: pad_focus_to(-1, 0); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: pad_focus_to(1, 0); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: ui_.clicked = true, cursors_.click(ui_.mx, ui_.my, now_s_); break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+        case SDL_GAMEPAD_BUTTON_START: back_key(ui_.focus >= 0); break;
+        default: break;
+    }
+}
+
+void App::pad_menu_frame() {
+    SDL_Gamepad* g = set_.pad_on && pad_menu_id_ ? SDL_GetGamepadFromID(pad_menu_id_) : nullptr;
+    if (!g) return;
+    const float lx = float(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX)) / 32767.f, ly = float(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY)) / 32767.f;
+    const float ry = float(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY)) / 32767.f;
+    if (std::abs(ry) > 0.25f) ui_.wheel -= ry * 0.3f;  // (a whole push: about 15 wheel notches a second)
+    if (std::max(std::abs(lx), std::abs(ly)) < 0.6f) return void(pad_nav_at_ = 0);
+    if (now_s_ < pad_nav_at_) return;
+    pad_nav_at_ = now_s_ + (pad_nav_at_ == 0 ? 0.35 : 0.15);  // (held: it repeats)
+    if (std::abs(lx) > std::abs(ly)) pad_focus_to(lx > 0 ? 1 : -1, 0);
+    else pad_focus_to(0, ly > 0 ? 1 : -1);
+}
+
 // [U-207] Esc in a match: the game keeps running; live options; leave only on purpose
 void App::ingame_menu() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     fill_rect(ren_, 0, 0, float(w), float(h), {0, 0, 0, 140});
     // [U-610] wide enough for the Options tabs (940 px); every button inside the panel, none on another
     const float px = std::max(4.f, float(w) / 2 - 480), pw = std::min(960.f, float(w) - 8), y = 40;

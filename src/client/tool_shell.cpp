@@ -246,7 +246,7 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
         else SDL_StopTextInput(win_);
     }
     int pw = 0, ph = 0;
-    SDL_GetRenderOutputSize(ren_, &pw, &ph);
+    gfx::screen_size(ren_, &pw, &ph);
     w = float(pw), h = float(ph);
     now_s = double(SDL_GetTicks() - t0_) / 1000.0;
     gfx::set_color(ren_, {20, 22, 30, 255});
