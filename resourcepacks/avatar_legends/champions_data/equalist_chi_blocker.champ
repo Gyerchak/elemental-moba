@@ -2,7 +2,14 @@
 # Republic City. A non-bending assassin: a mask no bender's sense can follow, a jab that shuts a bender's chi, a shock glove whose
 # charge jumps on, an Equalist motorcycle charge, smoke bombs, and the anti-bending net. Design: research/avatar-legends-design.md
 # entry 59. Check: ./build/dump_content --check-champ <this file>
-base = Hush Fang
+hp_per_level = 92
+attack_per_level = 4.3
+attack_speed_per_level = 3
+resource_max = 200
+resource_regen = 10
+stance = 1
+body = Slim
+q3 = Bolas Throw
 name = Equalist Chi Blocker
 element = None
 sub = Physical

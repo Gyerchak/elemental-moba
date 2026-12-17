@@ -2,7 +2,14 @@
 # A non-bender marksman: a long chain whip, a scent that never loses a trail, a sleeping dart, a bola, Nyla's paralysing tongue, and
 # the hunt across the map. Design: research/avatar-legends-design.md entry 51.
 # Check: ./build/dump_content --check-champ <this file>
-base = Thornwick Trapper
+attack_per_level = 4.2
+attack_speed_per_level = 2.9
+resource_max = 200
+resource_regen = 10
+body = Slim
+autos.line_width = 50
+q2 = Bolas Throw
+q3 = Chi Strike
 name = June
 element = None
 sub = Physical

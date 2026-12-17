@@ -135,8 +135,6 @@ python3 tools/art/make_sounds.py                                    # effects (n
 
 ### Own content (tests made for Hubert, 2026-10-25)
 
-- **Own champion:** `custom_champions/sky_monk_tenzo.champ` → Menu → *Own champions* → enable *Sky Monk Tenzo*.
-- **Resource pack:** `resourcepacks/hubert-test/` → Options → Graphics → pack *hubert-test*: Tenzo's pictures, and an Ember Monk skin *comet* (its pictures; pick it under *Skin* in champion select — [U-667] a skin's 3D look is `models3d/ember_monk__comet.glb`, which it has not got yet: the base model shows).
 - **Own version:** `versions/balance-test/version.txt` → Menu → *Version* (click to switch). Practice / hosting then run it.
 
 ### Tools

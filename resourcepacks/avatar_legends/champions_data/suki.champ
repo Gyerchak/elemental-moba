@@ -1,7 +1,15 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 09): Suki, leader of the Kyoshi Warriors. A non-bender
 # skirmisher with two iron fans. Kit method: the fan cuts = the basic attack, her fan flurries / the judo throw / the fan guard / her
 # acrobatics = the skills, the Boiling Rock jailbreak with her warriors = the ultimate.
-base = Oathless Duelist
+resource = Energy
+hp_per_level = 98
+attack_per_level = 4.3
+attack_speed_per_level = 2.8
+resource_max = 200
+resource_regen = 10
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Suki
 element = None
 sub = Physical

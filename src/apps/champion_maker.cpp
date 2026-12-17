@@ -30,6 +30,7 @@
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
+#include "game/packs.hpp"  // [U-769] join_pack_champions
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 #include "game/content.hpp"
@@ -48,7 +49,7 @@ namespace {
 using Pairs = std::vector<std::pair<std::string, std::string>>;
 
 struct Draft {
-    std::string name = "New Champion", base = "Ember Monk";
+    std::string name = "New Champion", base;  // [U-769] base "": it starts from the neutral values
     Pairs champ;                     // hp = 600 …
     std::map<char, std::string> copy;  // w = @bolt
     std::map<char, Pairs> skill;     // kind = Bolt …   ("_ultimate" = the rank rules: w_ultimate = 1)
@@ -90,7 +91,7 @@ constexpr std::string_view kEvolved3 = "WXYZ";  // [U-734] the 3rd: "evolved3.q"
 }
 
 std::string draft_text(const Draft& d) {
-    std::string t = std::format("# made with the champion maker\nbase = {}\nname = {}\n", d.base, d.name);
+    std::string t = std::format("# made with the champion maker\n{}name = {}\n", d.base.empty() ? std::string() : std::format("base = {}\n", d.base), d.name);
     for (const auto& [k, v] : d.champ) t += std::format("{} = {}\n", k, v);
     for (char s : kSlots) {
         if (auto c = d.copy.find(s); c != d.copy.end()) t += std::format("{} = {}\n", s, c->second);
@@ -1110,12 +1111,11 @@ private:
     void reparse();
     void new_champion();
     void open_file(const std::string& file);
-    void open_builtin(const std::string& name);
+    void start_from(const std::string& name);
     [[nodiscard]] std::string unique_name(const std::string& wanted) const;
     void save_as_new(const std::string& name);
     void overwrite();
     void save();
-    std::string opened_builtin_;  // [U-519] opened from the built-in champions
     bool saving_ = false;
     std::string save_name_;
     int overwrite_armed_ = 0;
@@ -1183,7 +1183,6 @@ void Maker::set_champ(const std::string& k, const std::string& v) {
 
 void Maker::new_champion() {
     d_ = {};
-    opened_builtin_.clear();
     file_.clear();
     undo_.clear();
     dirty_ = false;
@@ -1193,12 +1192,11 @@ void Maker::new_champion() {
     load_pack_model();
 }
 
-// [U-519] a built-in champion: everything copied; "Save as new" makes an own one beside it, "Overwrite" replaces it
-void Maker::open_builtin(const std::string& name) {
+// [U-519][U-769] a champion of the game (a pack's, an own one): a new own champion that starts from it, under a name of its own
+void Maker::start_from(const std::string& name) {
     d_ = {};
     d_.base = name;
     d_.name = unique_name(name);
-    opened_builtin_ = name;
     file_.clear();
     undo_.clear();
     dirty_ = false;
@@ -1226,25 +1224,14 @@ void Maker::open_builtin(const std::string& name) {
 
 void Maker::save_as_new(const std::string& name) {
     d_.name = unique_name(name.empty() ? d_.name : name);  // never over another champion
-    set_kv(d_.champ, "replaces", "");
     file_.clear();
-    opened_builtin_.clear();
     reparse();
     save();
 }
 
-void Maker::overwrite() {
-    if (!opened_builtin_.empty()) {  // own file with the built-in name: it replaces the built-in champion everywhere
-        d_.name = opened_builtin_;
-        set_kv(d_.champ, "replaces", "1");
-        reparse();
-    }
-    save();
-    if (error_.empty()) opened_builtin_.clear();
-}
+void Maker::overwrite() { save(); }
 
 void Maker::open_file(const std::string& file) {
-    opened_builtin_.clear();
     // [U-734] an own champion file from custom_champions/ or custom_makers/champions/ (a path with a folder: that file)
     std::ifstream in(file.find('/') != std::string::npos ? file : champion_file_path(file), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), {});
@@ -1991,8 +1978,8 @@ void Maker::skill_editor(float x, float& y, float w) {
             const std::string a(slot_skill(cur_, sl).name), b(slot_skill(cur_, other).name);
             Pairs ka = d_.skill[sl], kb = d_.skill[other];
             const auto ca = d_.copy.find(sl), cb = d_.copy.find(other);
-            const std::string sa = ca != d_.copy.end() ? ca->second : std::string(slot_skill(champions()[std::size_t(std::max<std::ptrdiff_t>(0, std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == d_.base; }) - champions().begin()))], sl).name);
-            const std::string sb = cb != d_.copy.end() ? cb->second : std::string(slot_skill(champions()[std::size_t(std::max<std::ptrdiff_t>(0, std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == d_.base; }) - champions().begin()))], other).name);
+            const std::string sa = ca != d_.copy.end() ? ca->second : std::string(slot_skill(base_champ(), sl).name);  // ([U-769] base_champ: also none)
+            const std::string sb = cb != d_.copy.end() ? cb->second : std::string(slot_skill(base_champ(), other).name);
             d_.copy.erase(sl), d_.copy.erase(other);
             if (!sb.empty()) d_.copy[sl] = sb;
             if (!sa.empty()) d_.copy[other] = sa;
@@ -2345,8 +2332,9 @@ int Maker::evolutions(std::size_t k) const {
 }
 
 const ChampionDef& Maker::base_champ() const {
+    static const ChampionDef kNeutral{};  // [U-769] no base (or one not in the roster): the neutral values
     const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == d_.base; });
-    return it != champions().end() ? *it : champions().front();
+    return it != champions().end() ? *it : kNeutral;
 }
 
 void Maker::evolution_settings(std::size_t k, float x, float& y, float w) {
@@ -2648,12 +2636,10 @@ void Maker::tab_champion(float x, float& y, float w) {
         text_field(r, ui, 10, x, py, 300, d_.name, tr("Champion name"));
         if (d_.name != before.name) changed(before);
     }
-    if (button(r, ui, x + 320, py, w - 320, 28, std::format("{}: {}", tr("Starts from"), d_.base))) {
-        std::vector<Pick> items;
-        for (int i = 0; i < builtin_champion_count(); ++i) {
-            const ChampionDef& c = champions()[std::size_t(i)];
-            items.push_back({std::string(c.name), std::string(c.name), std::format("{} - {}", tr(element_name(c.element)), tr(role_name(c.role)))});
-        }
+    if (button(r, ui, x + 320, py, w - 320, 28, std::format("{}: {}", tr("Starts from"), d_.base.empty() ? tr("the neutral values") : d_.base))) {
+        std::vector<Pick> items = {{tr("the neutral values"), "", tr("no champion: every number its usual value")}};  // [U-769]
+        for (const ChampionDef& c : champions())  // [U-769] every champion in the roster (a pack's, an own one)
+            if (c.name != d_.name) items.push_back({std::string(c.name), std::string(c.name), std::format("{} - {}", tr(element_name(c.element)), tr(role_name(c.role)))});
         open_picker(tr("Start from a champion: everything is copied, then you change what you want"), std::move(items), [this](const std::string& v) {
             const Draft before = d_;
             d_.base = v;
@@ -3611,25 +3597,23 @@ void Maker::toolbar() {
     if (button(r, ui, x, 8, 90 * k, 28, tr("Open"))) {
         std::vector<Pick> items;
         for (const CustomChampionFile& f : scan_custom_champions()) items.push_back({f.file, "f:" + f.file, f.ok ? f.name : f.error});
-        for (int i = 0; i < builtin_champion_count(); ++i) {
-            const ChampionDef& c = champions()[std::size_t(i)];
-            items.push_back({std::string(c.name), "b:" + std::string(c.name), std::format("{} - {}", tr("built in"), tr(element_name(c.element)))});
-        }
-        open_picker(tr("Open a champion: your own or a built-in one"), std::move(items), [this](const std::string& v) {
+        for (const ChampionDef& c : champions())  // [U-769] a champion of the game: a new own one starts from it
+            items.push_back({std::string(c.name), "b:" + std::string(c.name), std::format("{} - {}", tr("a new one from it"), tr(element_name(c.element)))});
+        open_picker(tr("Open a champion: your own file, or a new one that starts from a champion of the game"), std::move(items), [this](const std::string& v) {
             if (v.starts_with("f:")) open_file(v.substr(2));
-            else open_builtin(v.substr(2));
+            else start_from(v.substr(2));
         });
     }
     x += 90 * k + 4;
     if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("A new champion beside the old one: nothing is overwritten");
     if (button(r, ui, x, 8, 170 * k, 28, dirty_ ? tr("Save as new *") : tr("Save as new"), dirty_)) {
         saving_ = true;
-        save_name_ = file_.empty() && opened_builtin_.empty() ? d_.name : unique_name(d_.name);
+        save_name_ = file_.empty() ? d_.name : unique_name(d_.name);
         ui.focus = 98;
     }
     x += 170 * k + 4;
-    const bool can_over = !file_.empty() || !opened_builtin_.empty();
-    if (can_over && hover(ui, x, 8, 170 * k, 28)) tip_ = !opened_builtin_.empty() ? trf("Replaces the built-in {} with this one; remove the file to get the original back", opened_builtin_) : trf("Writes over {}", file_);
+    const bool can_over = !file_.empty();
+    if (can_over && hover(ui, x, 8, 170 * k, 28)) tip_ = trf("Writes over {}", file_);
     if (button(r, ui, x, 8, 170 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
         if (overwrite_armed_ > 0) overwrite_armed_ = 0, overwrite();
         else overwrite_armed_ = 240;
@@ -3637,8 +3621,8 @@ void Maker::toolbar() {
     if (overwrite_armed_ > 0) --overwrite_armed_;
     x += 170 * k + 4;
     if (button(r, ui, x, 8, 170 * k, 28, tr("Test in practice"))) {
-        if (file_.empty() && opened_builtin_.empty()) save_as_new(d_.name);
-        else if (dirty_ || file_.empty()) overwrite();
+        if (file_.empty()) save_as_new(d_.name);
+        else if (dirty_) overwrite();
         if (error_.empty() && !file_.empty()) {
             if (win.embedded()) {  // [U-529] the same window goes straight into practice
                 win.exit.practice_file = file_;
@@ -3749,6 +3733,7 @@ int champion_main(int argc, char** argv) {
         else open_file = a;
     }
     loc::load(tool::language_of_game());
+    join_pack_champions(split_pack_list(default_lobby_packs()));  // [U-769] the champions a new one may start from (the game's own lists)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;

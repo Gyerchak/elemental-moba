@@ -2,7 +2,13 @@
 # pass through, stillness that hides her, a glider lift, a gust spiral, the spirit projection (her body stays behind while her
 # spirit walks free), a spirit lantern, and the guide that brings her team across the map. Fan rendition: own pictures, model, sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/jinora.champ
-base = Wisp Hermit
+range = Ranged
+hp_per_level = 85
+ep_per_level = 2.7
+body = Slim
+q1 = Mist Bolt
+q2 = Air Blade
+q3 = Air Gust
 name = Jinora
 element = Air
 sub = Air

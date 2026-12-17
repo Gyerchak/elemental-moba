@@ -2,7 +2,13 @@
 # the Northern army. A stubborn waterbending guardian: harder to put down when hurt, a slam of the tide, ice armour, a wall of ice, the
 # chief's leap back into the fight, and the Southern Water Tribe's defiant stand against Unalaq's army. Design:
 # research/avatar-legends-design.md entry 53. Check: ./build/dump_content --check-champ <this file>
-base = Glacier Warden
+resource = Water
+hp_per_level = 105
+ep_per_level = 2
+resource_max = 300
+resource_regen = 3
+body = Broad
+q3 = Water Whip
 name = Tonraq
 element = Water
 sub = Ice

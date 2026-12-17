@@ -2,7 +2,9 @@
 # cutting airbender: closing the gap, a compressed bolt like a bullet, a current too fast to be felt, air that makes fire explode, a
 # sphere that turns attacks aside, and the calm that quenches storms. Design: research/avatar-legends-design.md entry 46.
 # Check: ./build/dump_content --check-champ <this file>
-base = Wind Nomad
+hp_per_level = 90
+body = Slim
+q3 = Mist Bolt
 name = Tagah
 element = Air
 sub = Air

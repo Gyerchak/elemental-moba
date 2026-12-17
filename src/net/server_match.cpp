@@ -34,6 +34,10 @@ std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 64 kinds (NetU
 }  // namespace
 
 void Server::start_match() {
+    if (champions().empty()) {  // [U-769] nobody could play (no pack of the lobby carries a champion, no own one): the lobby stays
+        send_chat(Chat::System, "server", "No champions: add a champion pack (Game loadout, 3 Resource packs)", nullptr, nullptr);
+        return;
+    }
     for (Player& p : players_) p.new_match();  // [U-572] (and what was sent of the last match)
     left_picks_.clear();                        // [U-636] (who left the lobby before the match does not come back to it)
     MatchConfig mc;

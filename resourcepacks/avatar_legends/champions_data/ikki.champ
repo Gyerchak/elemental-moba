@@ -2,7 +2,16 @@
 # talking. A fast air marksman: three tiny gusts per attack, faster after every skill that hits, quick puffs cast like attacks, an air
 # scooter spin, a small whirl that follows her words, her spirit eyes, and a never-ending story of gusts all round her. Design:
 # research/avatar-legends-design.md entry 57. Check: ./build/dump_content --check-champ <this file>
-base = Cirrus Archer
+range = Ranged
+hp_per_level = 86
+attack_per_level = 3.8
+attack_speed_per_level = 2.8
+body = Slim
+autos.shape = Line
+autos.move_while_attacking = 1
+autos.line_length = 300
+autos.line_width = 50
+q3 = Air Gust
 name = Ikki
 element = Air
 sub = Air
@@ -61,7 +70,8 @@ e.cc_ms = 500
 e.cd_ms = 9000
 e.cost = 0
 e.desc = She scoots 350 to the point on a spinning ball of air: the enemies she passes are hurt and thrown into the air for 0.5 s.
-r = Tornado                  # Whirl of Words: a small whirl that keeps going like her talking
+r.kind = Tornado
+r.group = 1
 r.name = Whirl of Words
 r.sub = Air
 r.range = 850

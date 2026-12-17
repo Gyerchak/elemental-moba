@@ -4,7 +4,7 @@
 //   versions/<name>/version.txt
 //       description = A small balance test
 //       (any number: 570, +40, -20%, +30%, *1.5 — relative to the official value [U-482])
-//       champion.Ember Monk.hp = 570              # champion stat (same keys as own champions: hp, attack, ep_per_level,
+//       champion.Aang.hp = 570                    # champion stat (same keys as own champions: hp, attack, ep_per_level,
 //                                                 #   defence, elemental_defence, move_speed, attack_range, attack_speed)
 //       skill.Fire Bolt.damage = 90               # skill number: damage, damage_per_rank, ep, ad, range, width, speed,
 //                                                 #   radius, cast_ms, cooldown_ms, cost, duration_ms, cc_ms, cc_value,
@@ -26,10 +26,10 @@
 //                                                 #   hud.stats, tooltip.stats, stats.system); map.<map id>.<key> = … for one map,
 //                                                 #   map.*.<key> = … any map setting for every map
 //       [patch Swamp nerf]                        # [U-698] PATCHES (the highest level): until the next [patch …] / the end; also
-//       desc = Ember Monk is too strong there     #   versions/<name>/patches/*.txt (one patch a file). Conditions (empty = any):
+//       desc = Aang is too strong there           #   versions/<name>/patches/*.txt (one patch a file). Conditions (empty = any):
 //       when.map = foggy_swamp                    #   when.map (map ids), when.mode (mode preset ids), when.systems (core league
 //       when.mode = twin_altars                   #   dota smite: the lobby's rule set), when.champion (names: then only rule.<key>
-//       champion.Ember Monk.hp = -5%              #   lines, game keys and that champion's champion. / skill. / aspect. lines)
+//       champion.Aang.hp = -5%                    #   lines, game keys and that champion's champion. / skill. / aspect. lines)
 //       rule.crit_damage = 150                    #   Any other version line; map settings are written alone (no "map.<id>.")
 //   versions/<name>/pack/                         # [U-478] the version's OWN assets (a resource pack: icons/items/…)
 //
@@ -49,6 +49,7 @@ inline constexpr const char* kOfficialVersion = "official-0.1";
 
 // [U-535] the lines of a version file, one by one (what the item maker and the loadout maker preview)
 struct ItemDef;
+struct ChampionDef;  // [U-769]
 std::string apply_item_line(const std::string& name, const std::string& key, const std::string& value);
 std::string apply_unit_line(const std::string& name, const std::string& key, const std::string& value);  // [U-546]
 std::string apply_setup_text(const std::string& kind, const std::string& name, const std::string& key, const std::string& value);
@@ -60,6 +61,9 @@ struct ItemKey;  // [U-718] game/item_keys.hpp
 std::string apply_version(const std::string& name, int* changes = nullptr);
 // [U-698] the map / mode preset / lobby systems changed (maps.cpp, modes.cpp, game_rules.cpp): the patches whose case holds now
 void version_context_changed();
+// [U-769] a champion joined the roster (a pack's, an own one: after the version was read): the version's and the holding patches'
+// lines for it and its skills. A champion / skill / aspect line whose champion is not in the roster waits for it (no error).
+void version_champion_joined(ChampionDef& c);
 [[nodiscard]] std::vector<std::string> active_patch_names();  // the patches that hold now ("name (champion)" for one champion's)
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> version_unit_lines();  // its unit.<name>.<key> lines (every map; the trace)
 [[nodiscard]] const std::string& current_version();

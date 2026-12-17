@@ -29,8 +29,8 @@ anywhere: heavy flame, lightning and a collapsing roar.
 
 ## How he was made
 
-- Kit: `resourcepacks/avatar_legends/champions_data/ozai.champ` (a `base = Ember Monk` line like the others; every stat and skill field it relies
-  on is written in the file, so the flatten of the packs is trivial).
+- Kit: `resourcepacks/avatar_legends/champions_data/ozai.champ` (written with a `base = <built-in>` line like the others; [U-769] flattened
+  since: every field is in the file and no champion is built in any more).
 - Sounds: `python3 tools/art/make_sounds.py --avatar ozai` (the batch-7 row of `AVATAR_SND`, voice-less, low and heavy).
 - Pictures (ComfyUI, our own rendition from words only: `tools/art/avatar_b7.py`): `python3 tools/art/hq_art.py avatar ozai,ozai__phoenix_king`
   (the front picture with the arms a little away from the body, the portrait, the splash, six skill icons; the skin's front is an edit of his own, `FROM_B7`),

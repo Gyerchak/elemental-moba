@@ -2,7 +2,12 @@
 # by bloodbending, with no full moon and no motion. A controlling mage: power that grows with the moon, a grip on one enemy's blood, a
 # dark wave, a held line of pain, a bend nobody sees, and the courtroom frozen by his hands. Design: research/avatar-legends-design.md
 # entry 52. Check: ./build/dump_content --check-champ <this file>
-base = Boil Caller
+range = Ranged
+resource = Water
+ep_per_level = 2.8
+resource_max = 300
+resource_regen = 3.2
+q3 = Water Wave
 name = Yakone
 element = Water
 sub = Blood
@@ -32,7 +37,10 @@ p.proc = 0
 p.scale = moon 3 30
 p.if1 = sky night : damage 20
 p.desc = Passive: the moon lends him its power: his skills hit 3 % harder for every tenth of the moon's light (at most 30 %), and 20 % harder at night.
-w = Bloodbending             # Moonlit Grasp: one enemy's blood in his hand, no full moon needed
+w.kind = Bloodbend
+w.sub = Blood
+w.targeted = 1
+w.cc = Bloodbound
 w.name = Moonlit Grasp
 w.full_moon_only = 0
 w.range = 600

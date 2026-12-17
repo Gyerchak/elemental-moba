@@ -1,6 +1,32 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Roku, the Fire Avatar, with his dragon Fang.
 # Design: work/.../research/avatar-legends-design.md entry 25. Check: ./build/dump_content --check-champ <this file>
-base = Ember Monk
+range = Ranged
+resource = Fuel
+hp_per_level = 90
+attack = 52
+ep_per_level = 3
+resource_max = 100
+resource_regen = 5
+combo1.meet = key W + skill Gust Push
+combo1.who = ally
+combo1.level = strong
+combo1.label = Fire Whirl
+combo1.name = Fire Whirl
+combo1.desc = Combined ability: a gust through the Blaze Ring becomes a whirl of fire that goes on the gust's way
+combo1.kind = Tornado
+combo1.sub = Fire
+combo1.dmg = 45
+combo1.dmg_rank = 22
+combo1.ep = 35
+combo1.range = 800
+combo1.speed = 380
+combo1.radius = 160
+combo1.cast_ms = 0
+combo1.cd_ms = 0
+combo1.dur_ms = 2500
+combo1.cc = Burn
+combo1.cc_ms = 1500
+combo1.cc_val = 1500
 name = Roku
 element = Fire
 sub = Fire

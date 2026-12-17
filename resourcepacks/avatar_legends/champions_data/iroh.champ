@@ -2,7 +2,15 @@
 # a support with a mage's fire. Kit method: the calm palm blasts = the basic attack, his tea / fire breath / drawing the heat out /
 # the lightning he taught Zuko = the skills, the 600-day siege of Ba Sing Se = the ultimate.
 # His passive needs the "seeking" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-base = Hearth Keeper
+range = Ranged
+resource = Fuel
+hp_per_level = 92
+attack = 46
+ep_per_level = 3
+elemental_defence = 32
+resource_max = 120
+resource_regen = 7
+q3 = Spark Volley
 name = Iroh
 element = Fire
 sub = Fire

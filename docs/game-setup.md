@@ -46,19 +46,19 @@ allow.league = 1                        # an allow line, every map
 map.*.vision_pct = 110                  # a map setting for every map ([U-698] the id "*")
 map.foggy_swamp.day_night = 0           # … for one map
 hud.stats = attack, defence, haste      # a game key (below), every map; map.<id>.hud.stats = … for one map
-champion.Ember Monk.hp = 560            # numbers (as before)
+champion.Jeong Jeong.hp = 560           # numbers (as before)
 unit.Platypus Bear.gold = 150           # a monster / minion line: over the map's own unit lines
 unit.Platypus Bear.same_source = Never  # [U-739] how effects stack on it (champion-file.md §3d)
 stack.Stun = Refresh Strongest          # [U-739] the stacking table of one effect, every map (not in a patch)
 
 [patch Swamp altars]                    # a PATCH: until the next [patch …] or the end of the file
-desc = Twin Altars on the Foggy Swamp: old runes and masteries only, Ember Monk weaker there
+desc = Twin Altars on the Foggy Swamp: old runes and masteries only, Jeong Jeong weaker there
 when.map = foggy_swamp                  # map ids          (empty = any)
 when.mode = twin_altars                 # mode preset ids
 when.systems = league                   # core / league / dota / smite: the lobby's systems
-when.champion = Ember Monk              # names: then only rule.<key> lines, game keys and that champion's own number lines
+when.champion = Jeong Jeong             # names: then only rule.<key> lines, game keys and that champion's own number lines
 loadout.parts = runes, quints, masteries
-champion.Ember Monk.hp = -5%
+champion.Jeong Jeong.hp = -5%
 rule.crit_damage = 160
 unit.Swamp Monster.leash = 130          # inside a patch: a setting of the level Patch
 ```
@@ -72,7 +72,7 @@ mistake refuses the whole version with the line and the reason (the official num
 | Key | Value | Default (by the sections on) |
 |---|---|---|
 | `loadout.parts` | `keystone, tree, shards, runes, quints, masteries, aspects` (or `all`, `none`). The mode key `pick.loadout <0…31>` (bits: 1 keystone, 2 tree, 4 shards, 8 classic runes + quints, 16 masteries; the aspects stay) is only another way to write this key: it sets `loadout.parts`, so a mode preset and this key are one setting and the levels decide which wins | all |
-| `champions` | left to right: `all`, `builtin`, `own`, a name, `-`a name | `all` |
+| `champions` | left to right: `all`, a name, `-`a name (the old words `builtin` and `own` mean `all`: no champion is built in) | `all` |
 | `hud.stats` | stats in order (the first six always, the rest with C) | ours: attack, elemental power, defences …; League-like: ability power instead of elemental power; Dota-like: strength / agility / intelligence; + every section's own |
 | `tooltip.stats` | `elemental_power, attack, bonus_attack, ability_power, health` | the first three and health; ability power where League / Smite are on |
 | `stats.system` | `auto`, `core`, `league`, `dota`, `smite` | `auto` = the lobby's systems |
@@ -147,7 +147,7 @@ hud.stats attack,defence        # any game key
 ### The server's rules (server.cfg)
 
 ```
-rules = rule.crit_damage 200; allow.denies 0; champions all, -Avatar Kyren
+rules = rule.crit_damage 200; allow.denies 0; champions all, -Aang
 packs = autumn_realm            # the lobby's resource packs (players who have them use them after their own); none set = the packs
                                 # whose pack.txt says "lobby = on" (Avatar Legends); "none" = no packs [U-768]
 lobby_versions = 1              # the lobby owner may switch the game version (players without it download it)

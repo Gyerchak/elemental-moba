@@ -10,6 +10,8 @@
 // it joins the level Version after the version's own lines — the first pack's lines come last, so the first pack wins.
 // MODEL VARIANTS: files named <id>_01, <id>_02 … next to <id> (models, textures, sounds). The game key "variant.<id> = 02, 01, base"
 // (any level: version, map, mode, rules, a patch — e.g. a patch with when.systems = dota) is the order to try; no key = <id> itself.
+#include "game/content.hpp"  // [U-769] ChampionDef (pack_base_champion)
+#include <optional>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -22,7 +24,7 @@
 namespace em {
 
 struct PackAsset {
-    std::string id, kind, path;          // id = the path without the extension (and without a variant's _NN): "models3d/ember_monk"
+    std::string id, kind, path;          // id = the path without the extension (and without a variant's _NN): "models3d/aang"
     std::uint64_t size = 0;
     std::string hash;                    // BLAKE2b-64 of the bytes, 16 hex digits (tools/pack_index.py --check compares them)
     std::vector<std::string> variants;   // its numbered variants found: "01", "02" …
@@ -55,9 +57,16 @@ void set_pack_data(const std::string& text);
 // name) as (the file name "<pack>-<file>", its text). They play only while their pack is one of the lobby's packs: the server
 // registers them after the own champions and sends them to every player like those (Msg::CustomChampions)
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs);
+// [U-769] the champions these packs carry join the roster now (the offline lists, the makers, sim_run, the tools: no champion is built
+// in): one whose name is in the roster already (an own file, an earlier pack's) stays out. Returns how many joined; *refused: how many
+// files did not (each logged with why: champion_refused)
+int join_pack_champions(const std::vector<std::string>& packs, int* refused = nullptr);
+// [U-769] a champion of the packs a new lobby starts with (default_lobby_packs), read from its file: the base of a .champ file whose
+// base is not in the roster yet (own files are read before the packs' champions join). nullopt = no such champion / its file is bad
+[[nodiscard]] std::optional<ChampionDef> pack_base_champion(std::string_view name);
 // the game loadouts the manifests of resourcepacks/* add (the Game loadout tab: after Elemental-Moba and the 3v3 preset)
 [[nodiscard]] std::vector<GameLoadout> pack_game_loadouts();
-// the order of variants the levels ask for this asset: "models3d/ember_monk" or its file name "ember_monk" ("01", "02", "base"); empty = none
+// the order of variants the levels ask for this asset: "models3d/aang" or its file name "aang" ("01", "02", "base"); empty = none
 [[nodiscard]] std::vector<std::string> variant_order(std::string_view id);
 
 }  // namespace em

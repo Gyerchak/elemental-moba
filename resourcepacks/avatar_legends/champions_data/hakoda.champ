@@ -2,7 +2,15 @@
 # non-bender war chief: the whale-tooth club, a harpoon on a line, the tribe's shield line, a war chant, and the invasion fleet's landing
 # on the Day of Black Sun. Design: research/avatar-legends-design.md entry 49.
 # Check: ./build/dump_content --check-champ <this file>
-base = Siege Breaker
+hp_per_level = 105
+attack_per_level = 4.5
+resource_max = 200
+resource_regen = 9
+body = Broad
+auto_projectile = 0
+autos.hits_walls = 1
+autos.wall_pct = 200
+q3 = Bolas Throw
 name = Hakoda
 element = None
 sub = Physical

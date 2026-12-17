@@ -100,44 +100,7 @@ NATION = {"Fire": "deep red and gold clothes of the fire nation, flames around t
           "Non-bender": "grey steel armour with purple cloth, no magic, weapons and tools"}
 
 # [U-521] each champion is one person: age, face, hair, what makes them unlike the others (the colours of the nation stay, as on the model)
-PERSON = {
-    "ember_monk": "calm old monk with a shaved head, grey eyebrows and a crown of small flames", "storm_daughter": "fierce young woman, wild black hair with white streaks, sparks in her eyes",
-    "stone_warden": "huge broad man with a square jaw, a stone shield and a short grey beard", "iron_sentinel": "stern woman in her forties, cropped hair, iron plates on the shoulders, a scar over the lip",
-    "magma_herald": "dark skinned man with glowing cracks on his arms, a molten stone collar, long braids", "tide_healer": "gentle middle aged woman with white hair in a bun, a shell necklace, kind eyes",
-    "frost_hunter": "lean young man with pale blue hair, a fur hood and a bone spear", "wind_nomad": "cheerful teenage girl with a messy ponytail and a glider staff, blue arrow on the forehead",
-    "mist_dancer": "graceful androgynous dancer with long silver hair, half hidden in mist, a thin silk veil", "chi_blocker": "small quick woman with a short bob, a grey mask under the chin, gloved fingers ready",
-    "avatar_kyren": "young serious person with glowing white eyes, short dark hair and small symbols of all four elements around", "glacier_warden": "giant old man with a white beard like ice, a heavy fur cloak, a block of ice on one arm",
-    "brine_sage": "wrinkled old woman with seaweed in grey hair, coral earrings, a driftwood staff", "moon_weaver": "pale young woman with very long black hair, a silver crescent on the brow, threads of water",
-    "mire_stalker": "heavy swamp man with a mossy beard, a wide reed hat and a bark armour vest", "boil_caller": "angry red faced man with a thick moustache, steam coming from boiling water around him",
-    "thorn_binder": "thin woman with dark green eyes, vines of frozen thorns around her wrists, messy hair", "rime_archer": "young blonde woman with frost on her eyelashes, an ice bow, a white fur collar",
-    "rain_caller": "soft spoken boy with wet curly hair and a paper umbrella, rain falling behind him", "tidal_duelist": "elegant man with a thin beard and a slim curved water blade, a tied back ponytail",
-    "snowdrift_trickster": "grinning girl with freckles and short white hair, a snowball in hand, a fox fur hat", "marsh_shaman": "tribal woman with painted face, feathers and bones in dark hair",
-    "dew_mystic": "very young monk with a shaved head and closed eyes, small floating drops of water all around", "blade_wanderer": "tired man with a long scar and an unshaven face, a worn straw hat, two swords",
-    "siege_breaker": "enormous bald woman with arms like tree trunks and a big iron hammer", "dusk_hunter": "hooded woman with amber eyes, a crossbow, half of the face in shadow",
-    "cairn_mason": "stocky bearded dwarf-like man with a mason's hammer and stone dust in his hair", "dune_reaver": "desert raider with a cloth wrapped over the head, sun dark skin, two sand-worn blades",
-    "tremor_sage": "old bald man with closed eyes and bare feet, listening to the ground, a long thin beard", "ashen_smith": "muscled woman blacksmith with soot on the face, a leather apron and tied up red hair",
-    "cinder_oracle": "blind old woman with ash white eyes and grey skin, a veil of smoke, a burning stone in hand", "rill_quarrier": "wiry young man with a miner's headband, a sling and stone chips, big grin",
-    "gantry_warden": "square faced engineer man with goggles on the forehead and a stone hook", "shard_dancer": "slim young woman with sharp cheekbones, floating crystal shards, cropped dark hair",
-    "mire_weaver": "stooped middle aged man with muddy hands, long wet hair and a net of mud", "moss_titan": "giant green skinned man overgrown with moss and small ferns, stone tusks",
-    "plate_vanguard": "proud soldier woman with a tall helmet, a big rectangular stone shield and a stern look", "basalt_hermit": "wild old hermit with a huge grey beard and black stones circling his head",
-    "oathless_duelist": "handsome man with a broken noble crest, long dark hair and a thin rapier, a mocking smile", "thornwick_trapper": "young woman with a tangle of brown hair, a coil of wire and small traps on the belt",
-    "hush_alchemist": "thin pale man with round glasses, a scarf over the mouth and glass flasks on a bandolier", "ashen_duelist": "white haired young man with burnt sleeves and a narrow sword wreathed in fire",
-    "voltaic_seer": "woman with short electric blue streaked hair, one blind white eye, lightning between her fingers", "thunder_warden": "broad old general with a thick black beard and a heavy war coat, lightning on his armour",
-    "azure_pyre": "cold looking young noblewoman with a high topknot and blue flames in both hands", "cobalt_wraith": "gaunt masked person with hollow eyes and a thin blue flame, a tattered hood",
-    "powder_saboteur": "grinning soot-faced man with a singed moustache and fuses and bombs on the chest", "ember_glider": "young woman pilot with leather goggles, a fire red scarf and a wide wing frame behind her",
-    "hearth_keeper": "warm plump grandmother with rosy cheeks, a shawl and a small house fire in a lantern", "bolt_dancer": "barefoot young man with a long ponytail, twin sparking blades, a wild laugh",
-    "pyre_colossus": "gigantic bald man with burning cracks on his bare chest and a chained iron brazier", "dusk_marshal": "tall woman officer with a long coat, a broad hat and a fire lance rifle",
-    "sunspear_zealot": "shouting priest with a sun mask pushed up, a shaved head and a burning spear", "thornwood_ranger": "bearded forest man with a green hood over steel, a long bow, leaves in his hair",
-    "ashgrove_spearman": "dark skinned young soldier with short hair, a long spear with a burnt tip and a calm stare", "silent_needle": "tiny pale woman with a tight black bun, needles held between the fingers, no expression",
-    "gale_warden": "broad monk with big arms, a shaved head with blue arrow tattoos and a heavy iron staff", "cirrus_archer": "tall elf-like woman with white hair in a long braid and a thin bow of wind",
-    "hollow_breeze": "sad thin monk with sunken cheeks, an empty look and a bell around the neck", "typhoon_caller": "wild haired woman with her arms up, a spinning storm behind her and glowing eyes",
-    "cloud_courier": "laughing boy with a satchel of letters, a big orange scarf and wind sandals", "vapor_sage": "old woman with long thin white hair and a pipe, pale green wisps around her",
-    "skylark_dancer": "young woman with ribbons in brown hair, a feathered fan in each hand, spinning", "wisp_hermit": "tiny old man with an enormous white beard, sitting on a small cloud, smiling",
-    "thermal_rider": "tanned young man with wild windblown hair, aviator goggles and a wide glider", "eddy_binder": "thin young woman with curled hair and small spirals of air tied with thread",
-    "monsoon_herald": "tall dark skinned man with long wet locks and a big horn, rain and wind behind him", "glider_scout": "short young woman with a leather cap, a spyglass and folded mechanical wings",
-    "gadget_smith": "bald tinkerer with a magnifying lens on one eye, a mechanical arm and many tools", "spirit_wanderer": "pale young traveller with a spirit mask on the side of the head and faint glowing wisps",
-    "hush_fang": "lean woman with sharp teeth, a wolf skin hood and a curved knife",
-    "iron_warden": "a walking war machine of riveted grey steel plates with a small round-faced engineer in goggles seated in the open cockpit, piston arms with electric claws, steam venting from pipes on the back", "dark_avatar_vael": "pale young person with black glowing eyes, dark purple grey robes and black smoke around the hands",
+PERSON = {  # [U-769] (the rows of the built-in champions left with them: the archive of U-769)
 }
 
 
@@ -153,68 +116,9 @@ CARDS = {
 }
 
 
-# [U-709] the own champions of docs/own-champions.md (custom_champions/<id>.champ): (look, the action of the splash, its place).
-# Each look comes from one of our nations or spirits (the design notes there).
+# [U-709] own champions (custom_champions/<id>.champ): (look, the action of the splash, its place). Each look comes from one of our
+# nations or spirits. [U-769] the twelve of docs/own-champions.md left the game (their rows: the archive of U-769); add rows for new ones
 OWN = {
-    "cinder_ronin": ("a lean grey-templed Fire Nation deserter swordsman in his forties with short cropped grey-black hair and a scorched "
-                     "red scarf, patched black and crimson lamellar armour, one heavy single-edged dao sword with a notched blade, thin "
-                     "glowing ember cracks along the scars on his forearms and neck",
-                     "swinging the notched sword in a wide arc that throws a fan of flame, embers rising from his scars",
-                     "a burning bamboo watchtower on a mountain pass at dusk"),
-    "bedrock_abbot": ("a huge gentle bald Earth Kingdom monk with a long braided grey beard, moss-green and tan monastery robes, slabs of "
-                      "bent grey rock armour held by bronze rings on his shoulders, forearms and shins, no weapon, a loose ring of "
-                      "fist-sized stones floating round his waist",
-                      "planting his feet and raising both arms as boulders burst up out of the ground around him",
-                      "a mountain monastery of carved stone terraces above the clouds"),
-    "stormtusk_brawler": ("a hulking bare-armed Fire Nation pit-fighter with a short black beard, a red and black sash and a studded "
-                          "leather kilt, the bleached tusked skull of a boar worn as a half-helm with his face visible beneath, iron "
-                          "knuckle-claws on both fists with blue-white lightning crawling between them",
-                          "leaping forward with a roar, both fists crackling with blue-white lightning",
-                          "a rain-lashed fighting pit on a stormy volcanic island, lightning in the clouds"),
-    "squall_corsair": ("a broad-shouldered Water Tribe deck-raider woman with dark braids under a knitted cap, a dark blue sealskin coat "
-                       "with white fur trim and a rope sash, a gourd of seawater on her hip, carved whalebone bracers on her forearms, "
-                       "empty hands, no gun, no bow",
-                       "blasting a spray of hail and brine from her open palms at close range",
-                       "the deck of a Water Tribe ship on a stormy grey sea with icebergs"),
-    "frost_chanter": ("a tall serene young Water Tribe man with long black hair tied back by whalebone clasps, layered white and pale blue "
-                      "robes with a high white fur collar, slow rings of water circling him and turning into snowflakes",
-                      "singing with his eyes closed and his hands open as healing water and snowflakes swirl around him",
-                      "a frozen northern city of ice towers under green and violet northern lights"),
-    "fen_ferrier": ("a tall weathered swamp ferrywoman in a wide woven reed hat and layered moss-green waxed cloth, mud-stained wraps on "
-                    "her legs, holding a long bamboo pole with a bronze boat-hook at its top, a round paper lantern of warm golden light "
-                    "hanging from her belt",
-                    "throwing the boat-hook on a rope from a flat ferry boat, the golden paper lantern glowing",
-                    "a misty swamp of giant mangrove roots at night with floating lantern lights"),
-    "copper_coilwright": ("a short stocky Fire Nation foundry engineer woman with soot on her cheeks, tinted round goggles pushed up on "
-                          "her forehead, a crimson work apron over brass-buckled leathers, a backpack of wound copper coils, holding a "
-                          "long insulated copper rod",
-                          "pointing the copper rod as a bolt of lightning arcs out of it, the coils on her back sparking",
-                          "a Fire Nation foundry of iron chimneys and red furnace light, copper cables overhead"),
-    "sulphur_runner": ("a long-legged wiry Earth Kingdom courier, a sweat-stained ochre tunic and wrapped brown trousers, a soot-blackened "
-                       "cloth over his nose and mouth, yellow-stained goggles, a bamboo yoke across his shoulders with two smouldering "
-                       "clay pots hanging from it that trail yellow-green smoke",
-                       "sprinting forward with the yoke on his shoulders, a long trail of yellow-green sulphur smoke behind him",
-                       "a yellow sulphur mine of steaming cracked rock and wooden scaffolds"),
-    "elder_bamboo": ("a towering forest spirit woven from living green bamboo stalks and pale birch bark, branching stag-like antlers, a "
-                     "calm smooth wooden mask for a face with glowing amber eyes, leaves sprouting from its shoulders, fireflies in the "
-                     "hollow of its chest, a spirit of the old bamboo groves",
-                     "striding forward as roots and bamboo shoots burst up out of the ground in a wave",
-                     "an ancient bamboo grove with shafts of green light and floating spirit lights"),
-    "dawnmirror_elder": ("a barrel-chested old sun warrior priest with a white beard and sun-darkened skin, white and saffron wraps with "
-                         "gold armbands, a tall headdress of golden feather rays, a round polished bronze mirror-shield on one arm and a "
-                         "short bronze mace in the other hand",
-                         "raising the bronze mirror-shield to catch the sun and throw a blinding beam of golden light",
-                         "the stepped stone ruins of an ancient sun temple in a jungle at noon"),
-    "moonblade_raider": ("a lithe dark-skinned young Water Tribe man with short cropped hair beaded with silver, a midnight blue quilted "
-                         "coat embroidered with silver crescents and a white fur collar, two short crescent-shaped blades of "
-                         "moon-silvered ice glowing faintly white",
-                         "diving down through the air with both crescent ice blades raised, a trail of moonlit water behind him",
-                         "an icy shore at night under a huge full moon"),
-    "tempest_exile": ("a tall raw-boned Air Nomad woman with long wild grey-streaked hair blown by the wind and a faded blue arrow tattoo "
-                      "on her forehead, torn saffron and maroon robes bound with rope, barefoot and bare-fisted, a long saffron scarf, "
-                      "a whirl of dust and wind around her",
-                      "spinning into a furious kick inside a roaring whirlwind of dust",
-                      "a ruined mountain air temple on a cliff in a storm"),
 }
 # [U-709] the look of the game art (painterly, a readable silhouette, glowing bending): style words only, no other game's pictures
 OWN_STYLE = "painterly stylised rendering, bold readable silhouette, glowing bending effects, dramatic warm and cool light"
@@ -548,9 +452,8 @@ def main():
             make(RAW / "alt" / f"{k}.png", f"seamless tileable flat top-down game texture of {v}, even lighting, no shadows, no objects in the middle", 768, 768, 7500 + i)
     champs = champions()
     if "customs" in what:  # [U-525] full-body pictures for own champions that have no model yet (tools/art/art_models.py makes the model)
-        for i, (cid, look) in enumerate({"ash_monk": "a monk firebender in grey ash robes", "sky_monk_tenzo": "a tall airbender monk in yellow and orange robes, bald, blue arrow tattoos",
-                                         "dark_avatar_vael": "a pale young person in dark purple and grey air nomad robes, black smoke around the hands",
-                                         "iron_warden": "a squat two-legged walking machine of riveted grey steel plates, an engineer in goggles in the open cockpit on top, two big piston arms with claws, pipes on the back"}.items()):
+        customs: dict[str, str] = {}  # [U-769] id: look (its four rows were generic champions that left the game)
+        for i, (cid, look) in enumerate(customs.items()):
             dst = ROOT / "art" / "raw" / "champion_front" / f"{cid}.png"
             if not dst.exists():
                 make(RAW / "front" / f"{cid}.png", f"one single figure, full body, front view, standing straight, arms slightly out, {look}, plain flat white background, even lighting, no ground, no shadow, no text, hand painted fantasy game art", 768, 1024, 6000 + i)

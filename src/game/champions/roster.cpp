@@ -1,4 +1,5 @@
-// [X-13][X-59] The champion roster and the special-skill list. One file per champion in this folder.
+// [X-13][X-59] The champion roster and the special-skill list. [U-769] No champion is built in: every one comes from a file (a pack's
+// champions_data/, an own champion) and registers here.
 #include "game/loadout/loadout.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/mobs/unit_tweaks.hpp"
@@ -10,22 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "game/champions/ember_monk.hpp"
-#include "game/champions/storm_daughter.hpp"
-#include "game/champions/stone_warden.hpp"
-#include "game/champions/iron_sentinel.hpp"
-#include "game/champions/magma_herald.hpp"
-#include "game/champions/tide_healer.hpp"
-#include "game/champions/frost_hunter.hpp"
-#include "game/champions/wind_nomad.hpp"
-#include "game/champions/mist_dancer.hpp"
-#include "game/champions/chi_blocker.hpp"
-#include "game/champions/avatar_kyren.hpp"
-#include "game/champions/pack_a.hpp"  // [U-390] 60 more champions (water / earth / fire / air packs)
-#include "game/champions/pack_b.hpp"
-#include "game/champions/pack_c.hpp"
-#include "game/champions/pack_d.hpp"
-#include "game/champions/iron_warden.hpp"  // [U-563]
+#include "game/skills/awaken_skills.hpp"  // [U-769]
+#include "game/versions.hpp"                // [U-769] version_champion_joined
 #include "game/skills/q_options.hpp"
 #include "game/skills/specials.hpp"
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
@@ -34,18 +21,10 @@
 
 namespace em {
 
-// [U-684] a champion's autoattack look: what the theme asks for, by name, for the ones the sub-element alone does not say
+// [U-684] a champion's autoattack look: its own key, else its sub-element's ([U-769] the themes by name were built-in champions')
 AutoLook auto_look_of(const ChampionDef& c) {
     using L = AutoLook;
     if (c.auto_look > 0 && c.auto_look < std::uint8_t(L::Count)) return L(c.auto_look);
-    static constexpr std::pair<std::string_view, L> kThemes[] = {
-        {"Cirrus Archer", L::Arrow}, {"Rime Archer", L::Arrow}, {"Dusk Hunter", L::Arrow}, {"Thornwood Ranger", L::Arrow}, {"Thornwick Trapper", L::Dagger},
-        {"Hush Alchemist", L::Powder}, {"Gadget Smith", L::Bullet}, {"Dusk Marshal", L::Bullet}, {"Siege Breaker", L::Bullet}, {"Glider Scout", L::WindBlade},
-        {"Silent Needle", L::Dagger}, {"Hush Fang", L::Dagger}, {"Blade Wanderer", L::Dagger}, {"Oathless Duelist", L::Dagger}, {"Ashgrove Spearman", L::Dagger},
-        {"Chi Blocker", L::ChiDart}, {"Spirit Wanderer", L::ChiDart}, {"Wandering Spirit", L::ChiDart}, {"Skylark Dancer", L::WindBlade}, {"Wind Nomad", L::WindBlade},
-        {"Gale Warden", L::Gust}, {"Cloud Courier", L::Gust}, {"Iron Warden", L::MetalShard}, {"Storm Daughter", L::Spark}, {"Moon Weaver", L::Blood}};
-    for (const auto& [name, look] : kThemes)
-        if (c.name == name) return look;
     return auto_look_for(c.sub, c.range == Range::Ranged);
 }
 
@@ -72,18 +51,6 @@ AutoLook auto_look_for(SubElement sub, bool ranged) {
 }
 
 namespace {
-
-constexpr std::array kBase{data::kEmberMonk, data::kStormDaughter, data::kStoneWarden, data::kIronSentinel, data::kMagmaHerald, data::kTideHealer, data::kFrostHunter, data::kWindNomad, data::kMistDancer, data::kChiBlocker, data::kAvatarKyren};
-// [U-390] the first 11 keep their numbers (saved picks / settings); the packs follow
-template <std::size_t... N>
-constexpr auto join(const std::array<ChampionDef, N>&... parts) {
-    std::array<ChampionDef, (N + ...)> out{};
-    std::size_t i = 0;
-    ((std::ranges::copy(parts, out.begin() + std::ptrdiff_t(i)), i += N), ...);
-    return out;
-}
-constexpr std::array kLast{data::kDarkAvatar, data::kIronWarden};  // [U-07] (at the end: the other numbers stay) [U-563]
-constexpr auto kRoster = join(kBase, data::kPackA, data::kPackB, data::kPackC, data::kPackD, kLast);
 
 constexpr std::size_t kElementSpecials = std::size(data::kSpecialRows);
 constexpr auto kSpecials = [] {  // [fin-sections] [U-575] the elemental specials, then the summoner spells
@@ -112,40 +79,25 @@ constexpr bool q_ok(const ChampionDef& c, std::size_t q) {
     if (!c.q_pool[0].empty() && std::ranges::find(c.q_pool, data::kQOptions[q].def.name) == c.q_pool.end()) return false;  // [U-270]
     return (c.avatar || data::kQOptions[q].element == c.element) && kit_ok_with(c, data::kQOptions[q].def);  // [U-279]
 }
-// every champion has at least one Q it may take; every kit is valid without Q too
-constexpr bool roster_ok() {
-    for (const ChampionDef& c : kRoster) {
-        int n = 0;
-        for (std::size_t q = 0; q < std::size(data::kQOptions); ++q) n += q_ok(c, q);
-        int listed = 0;
-        for (auto nm : c.q_pool) listed += !nm.empty();
-        if (n < 3 || (listed > 0 && n != listed)) return false;  // [U-270][U-437] 3 … 6 Q options; every listed name exists + fits
-    }
-    return true;
-}
-static_assert(roster_ok());
-
 }  // namespace
 
-// The roster in use: the built-in champions, then own champions [U-210]. Reserved so pointers stay valid:
+// The roster in use: the champions of the files, in the order they joined [U-210][U-769]. Reserved so pointers stay valid:
 // it NEVER grows past kMaxChampions ([roster16] content.hpp: champion numbers are ChampId, int16).
-static_assert(std::size(kRoster) < kMaxChampions);
 std::vector<ChampionDef>& roster_vec() {
     static std::vector<ChampionDef> v = [] {
         std::vector<ChampionDef> r;
         r.reserve(kMaxChampions);
-        r.assign(kRoster.begin(), kRoster.end());
-        for (ChampionDef& c : r) fill_builtin_aspects(c);  // [U-680] [fin-aspects]
         return r;
     }();
     return v;
 }
+namespace {
+std::vector<ChampionDef> g_official;  // [U-769] each champion as it joined (restore_official_numbers: a version's lines come off again)
+}
 
 std::span<const ChampionDef> champions() { return roster_vec(); }
-int builtin_champion_count() { return int(kRoster.size()); }
 namespace {
-std::vector<std::pair<std::size_t, ChampionDef>> g_replaced;  // [U-519] what own files replaced: reset puts them back
-std::vector<std::string_view> g_own_q, g_own_special;         // [U-520] who owns each own Q / special
+std::vector<std::string_view> g_own_q, g_own_special;  // [U-520] who owns each own Q / special
 }
 // [U-520] own Q / F / G skills join at the end; reserved, so pointers to skills stay valid ([leftovers] kMaxOwnSkills: content.hpp)
 template <class A>
@@ -164,13 +116,11 @@ std::vector<SkillDef>& q_store() {
     return a;
 }
 void reset_custom_champions() {
-    roster_vec().resize(kRoster.size());
+    roster_vec().clear(), g_official.clear();  // [U-769] (no built-in champion stays)
     q_store().resize(kQ.size()), specials_store().resize(kSpecials.size());  // [U-520]
     g_own_q.clear(), g_own_special.clear();
-    for (auto& [i, def] : g_replaced) roster_vec()[i] = def;
-    g_replaced.clear();
     aspects_changed();  // [U-680] [fin-aspects]
-}  // [U-277] (pointers to built-ins stay valid)
+}  // [U-277]
 std::string champion_refused(std::string_view name, std::string_view reason) {  // [roster16]
     static std::vector<std::string> logged;
     std::string line = std::format("Champion {} did not join: {}", name, reason);
@@ -198,19 +148,11 @@ int register_champion(const ChampionDef& c, std::string* why) {
         for (const SkillDef* s : {&c.f_own, &c.g_own})
             if (s->kind != SkillKind::None && g_own_special.size() < kMaxOwnSkills) specials_store().push_back(*s), g_own_special.push_back(c.name);
     };
-    if (c.replaces)  // [U-519] takes the place of the built-in one (everybody keeps the same numbering)
-        for (std::size_t i = 0; i < kRoster.size(); ++i)
-            if (v[i].name == c.name) {
-                g_replaced.push_back({i, v[i]});
-                v[i] = c;
-                add_own();
-                aspects_changed();  // [U-680] [fin-aspects]
-                return int(i);
-            }
     for (const ChampionDef& o : v)
         if (o.name == c.name) return refused(c, "a champion of that name is already in the roster", why);
     add_own();
-    v.push_back(c);
+    v.push_back(c), g_official.push_back(c);
+    version_champion_joined(v.back());  // [U-769] the game version's lines for it (and its skills), as for the others
     aspects_changed();  // [U-680] [fin-aspects]
     return int(v.size()) - 1;
 }
@@ -220,9 +162,8 @@ std::span<const SkillDef> q_options() { return q_store(); }
 std::span<SkillDef> specials_mut() { return specials_store(); }
 std::span<SkillDef> q_options_mut() { return q_store(); }
 std::span<ChampionDef> champions_mut() { return roster_vec(); }
-void restore_official_numbers() {  // built-in champions, Q options and specials back to the code's numbers
-    auto& v = roster_vec();
-    for (std::size_t i = 0; i < kRoster.size(); ++i) v[i] = kRoster[i], fill_builtin_aspects(v[i]);  // ([U-680] [fin-aspects] + aspects)
+void restore_official_numbers() {  // champions ([U-769] as they joined), Q options and specials back to their own numbers
+    std::ranges::copy(g_official, roster_vec().begin());
     aspects_changed();
     std::ranges::copy(kSpecials, specials_store().begin());
     std::ranges::copy(kQ, q_store().begin());
@@ -320,7 +261,10 @@ const SkillDef* awakened_skill(const ChampionDef& c, Element e, int slot) {
     const std::string_view own = c.awaken_skills[std::size_t(slot - 1)];
     if (!own.empty())
         if (const SkillDef* s = skill_by_name(own)) return s;
-    return skill_by_name(kAwakenSets[std::size_t(e)][std::size_t(slot - 1)]);
+    const std::string_view name = kAwakenSets[std::size_t(e)][std::size_t(slot - 1)];
+    for (const SkillDef& s : data::kAwakenSkills)  // [U-769] (they were found among the champions first: still before any champion's)
+        if (s.name == name) return &s;
+    return skill_by_name(name);
 }
 
 }  // namespace em

@@ -82,8 +82,8 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::Group: when = trf("the target is a {}", tr(kChampGroupNames[std::size_t(std::clamp(v, 0, 15))])); break;
         case CondIf::UnitIs: when = tr("the target is one of the chosen unit kinds"); break;
         case CondIf::Ranged: when = tr("the target is ranged"); break;
-        case CondIf::Ally:  // ([avl-b5] [U-719] a champion not built in: by its name)
-            when = trf("{} is near you", v < 0 ? tr(late_ally_name(v)) : std::size_t(v) < champions().size() ? tr(champions()[std::size_t(v)].name) : "?");
+        case CondIf::Ally:  // ([avl-b5] [U-719] by its name; [U-769] always)
+            when = trf("{} is near you", v < 0 ? tr(late_ally_name(v)) : std::string("?"));
             break;
         case CondIf::AllyElement: when = trf("an ally {} champion is near you", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
         case CondIf::AllyRole: when = trf("an ally {} is near you", tr(role_name(Role(std::clamp(v, 0, 5))))); break;

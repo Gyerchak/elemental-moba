@@ -537,23 +537,21 @@ void Server::lobby_pack_champions() {
         after.push_back(parse_champion_text(text, d).empty() ? std::string(d.name) : std::string());
     }
     if (after == before) return;
-    const int base = builtin_champion_count();
-    auto moved = [&](int champ) -> ChampId {  // ([roster16] was int8)
-        if (champ < base) return ChampId(champ);
-        if (std::size_t(champ - base) >= before.size()) return -1;
-        const auto it = std::ranges::find(after, before[std::size_t(champ - base)]);
-        return it == after.end() ? ChampId(-1) : ChampId(base + (it - after.begin()));
+    auto moved = [&](int champ) -> ChampId {  // ([roster16] was int8; [U-769] every champion is in the list: none is built in)
+        if (champ < 0 || std::size_t(champ) >= before.size()) return -1;
+        const auto it = std::ranges::find(after, before[std::size_t(champ)]);
+        return it == after.end() ? ChampId(-1) : ChampId(it - after.begin());
     };
     for (Player& o : players_) {
-        if (o.slot.champ >= base && (o.slot.champ = moved(o.slot.champ)) < 0) o.slot.ready = false;
-        if (o.slot.ban >= base) o.slot.ban = moved(o.slot.ban);
+        if (o.slot.champ >= 0 && (o.slot.champ = moved(o.slot.champ)) < 0) o.slot.ready = false;
+        if (o.slot.ban >= 0) o.slot.ban = moved(o.slot.ban);
     }
     for (auto& bench : bench_) {
         for (ChampId& c : bench) c = moved(c);
         std::erase(bench, ChampId(-1));
     }
     for (LeftPick& l : left_picks_)
-        if (l.slot.champ >= base) l.slot.champ = moved(l.slot.champ);
+        if (l.slot.champ >= 0) l.slot.champ = moved(l.slot.champ);
     for (Player& o : players_)
         if (o.connected && o.joined) send_custom_champions(o);
 }

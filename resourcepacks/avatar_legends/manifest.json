@@ -1214,505 +1214,505 @@
    "id": "champions_data/aang",
    "kind": "champion",
    "path": "champions_data/aang.champ",
-   "size": 4166,
-   "hash": "060178cc9d39145d"
+   "size": 4287,
+   "hash": "e400f767f2d7b1cd"
   },
   {
    "id": "champions_data/agam",
    "kind": "champion",
    "path": "champions_data/agam.champ",
-   "size": 4360,
-   "hash": "e02fe3dd7fca9d6e"
+   "size": 4529,
+   "hash": "4e4fe4396b232f00"
   },
   {
    "id": "champions_data/appa",
    "kind": "champion",
    "path": "champions_data/appa.champ",
-   "size": 5262,
-   "hash": "016b3fdc325f1313"
+   "size": 5440,
+   "hash": "f3425d68753f5c4c"
   },
   {
    "id": "champions_data/asami_sato",
    "kind": "champion",
    "path": "champions_data/asami_sato.champ",
-   "size": 3777,
-   "hash": "230c64b1c351ac02"
+   "size": 3999,
+   "hash": "e90fa06267d9fe9a"
   },
   {
    "id": "champions_data/azula",
    "kind": "champion",
    "path": "champions_data/azula.champ",
-   "size": 4257,
-   "hash": "9f1805758890fbf2"
+   "size": 4359,
+   "hash": "877879ef57452b92"
   },
   {
    "id": "champions_data/badgermole",
    "kind": "champion",
    "path": "champions_data/badgermole.champ",
-   "size": 4741,
-   "hash": "7e4ca46ffa633147"
+   "size": 4822,
+   "hash": "dc628b2b6d7049fe"
   },
   {
    "id": "champions_data/bolin",
    "kind": "champion",
    "path": "champions_data/bolin.champ",
-   "size": 4003,
-   "hash": "3bc6bdb59b037e98"
+   "size": 4117,
+   "hash": "2b02c550fd40247b"
   },
   {
    "id": "champions_data/bumi",
    "kind": "champion",
    "path": "champions_data/bumi.champ",
-   "size": 3544,
-   "hash": "dc0a9e1da5fb1c65"
+   "size": 3710,
+   "hash": "9910c69ffd5a7dab"
   },
   {
    "id": "champions_data/bumi_ii",
    "kind": "champion",
    "path": "champions_data/bumi_ii.champ",
-   "size": 4489,
-   "hash": "6fc6c807987d90a8"
+   "size": 4591,
+   "hash": "51feda3743198a2d"
   },
   {
    "id": "champions_data/daemin",
    "kind": "champion",
    "path": "champions_data/daemin.champ",
-   "size": 4443,
-   "hash": "c1f185f238ef60e2"
+   "size": 4529,
+   "hash": "8870d4ec0f2439a6"
   },
   {
    "id": "champions_data/desna",
    "kind": "champion",
    "path": "champions_data/desna.champ",
-   "size": 4646,
-   "hash": "8b65f4edd4311788"
+   "size": 4733,
+   "hash": "22c017323a3f3cba"
   },
   {
    "id": "champions_data/dragon",
    "kind": "champion",
    "path": "champions_data/dragon.champ",
-   "size": 4932,
-   "hash": "48ecc2c13bbdf4da"
+   "size": 5109,
+   "hash": "954c40d50cd1fb3b"
   },
   {
    "id": "champions_data/equalist_chi_blocker",
    "kind": "champion",
    "path": "champions_data/equalist_chi_blocker.champ",
-   "size": 4897,
-   "hash": "69fafcdd9623e08e"
+   "size": 5027,
+   "hash": "a04c41b72fce8d1d"
   },
   {
    "id": "champions_data/eska",
    "kind": "champion",
    "path": "champions_data/eska.champ",
-   "size": 4732,
-   "hash": "8008db5d14dff5a1"
+   "size": 4833,
+   "hash": "06c5e511a8d8b9ca"
   },
   {
    "id": "champions_data/geet",
    "kind": "champion",
    "path": "champions_data/geet.champ",
-   "size": 3702,
-   "hash": "47339ec3af20e3ca"
+   "size": 3849,
+   "hash": "b697f4b40e64046a"
   },
   {
    "id": "champions_data/ghazan",
    "kind": "champion",
    "path": "champions_data/ghazan.champ",
-   "size": 4127,
-   "hash": "225caebd19b19b81"
+   "size": 4200,
+   "hash": "a26d1f01c7251ce6"
   },
   {
    "id": "champions_data/gyatso",
    "kind": "champion",
    "path": "champions_data/gyatso.champ",
-   "size": 4881,
-   "hash": "a1711deb6a02765c"
+   "size": 4922,
+   "hash": "72a960a016a3f685"
   },
   {
    "id": "champions_data/hakoda",
    "kind": "champion",
    "path": "champions_data/hakoda.champ",
-   "size": 4754,
-   "hash": "fbae6cb2d55d9c9e"
+   "size": 4905,
+   "hash": "c8e743b456c09b68"
   },
   {
    "id": "champions_data/hei_bai",
    "kind": "champion",
    "path": "champions_data/hei_bai.champ",
-   "size": 4435,
-   "hash": "e307fdc51f54e46c"
+   "size": 4637,
+   "hash": "d8ef6d512d6e0a34"
   },
   {
    "id": "champions_data/huan",
    "kind": "champion",
    "path": "champions_data/huan.champ",
-   "size": 4974,
-   "hash": "a2d2854fb5f01c13"
+   "size": 4973,
+   "hash": "4b492a69a7850326"
   },
   {
    "id": "champions_data/ikki",
    "kind": "champion",
    "path": "champions_data/ikki.champ",
-   "size": 4757,
-   "hash": "528963a79e989d7d"
+   "size": 4877,
+   "hash": "32484def0704d584"
   },
   {
    "id": "champions_data/iroh",
    "kind": "champion",
    "path": "champions_data/iroh.champ",
-   "size": 3924,
-   "hash": "66ee4aa5fc5d6f9f"
+   "size": 4060,
+   "hash": "f614d532a447ec40"
   },
   {
    "id": "champions_data/iroh_ii",
    "kind": "champion",
    "path": "champions_data/iroh_ii.champ",
-   "size": 3901,
-   "hash": "45c6b33bf1031b3d"
+   "size": 4148,
+   "hash": "15cadb9568d3b751"
   },
   {
    "id": "champions_data/jae",
    "kind": "champion",
    "path": "champions_data/jae.champ",
-   "size": 4234,
-   "hash": "57f158abe33bde34"
+   "size": 4291,
+   "hash": "ca0349641a9d22da"
   },
   {
    "id": "champions_data/jeong_jeong",
    "kind": "champion",
    "path": "champions_data/jeong_jeong.champ",
-   "size": 3745,
-   "hash": "4f2b9b534d41b487"
+   "size": 3840,
+   "hash": "203fdd1d0ab7e062"
   },
   {
    "id": "champions_data/jinora",
    "kind": "champion",
    "path": "champions_data/jinora.champ",
-   "size": 3535,
-   "hash": "5ae5eef4d52ee5ec"
+   "size": 3624,
+   "hash": "c2210e3e526663a8"
   },
   {
    "id": "champions_data/june",
    "kind": "champion",
    "path": "champions_data/june.champ",
-   "size": 4238,
-   "hash": "27573bfeade7e25f"
+   "size": 4371,
+   "hash": "a6bb8172c0993ed6"
   },
   {
    "id": "champions_data/karthik",
    "kind": "champion",
    "path": "champions_data/karthik.champ",
-   "size": 4553,
-   "hash": "1b4cb9d4e7f138a7"
+   "size": 4581,
+   "hash": "e14a9be3b6e98205"
   },
   {
    "id": "champions_data/katara",
    "kind": "champion",
    "path": "champions_data/katara.champ",
-   "size": 3856,
-   "hash": "1e353d68ab87149c"
+   "size": 4024,
+   "hash": "1a0cb3158b117281"
   },
   {
    "id": "champions_data/korra",
    "kind": "champion",
    "path": "champions_data/korra.champ",
-   "size": 4280,
-   "hash": "11ff5867bd2a4fb8"
+   "size": 4387,
+   "hash": "2da305b475492a7e"
   },
   {
    "id": "champions_data/kuruk",
    "kind": "champion",
    "path": "champions_data/kuruk.champ",
-   "size": 3861,
-   "hash": "907bdf2f01a7caad"
+   "size": 3955,
+   "hash": "5a96aef58543c775"
   },
   {
    "id": "champions_data/kuvira",
    "kind": "champion",
    "path": "champions_data/kuvira.champ",
-   "size": 3753,
-   "hash": "abfa2cdaa3d53094"
+   "size": 3952,
+   "hash": "9d70d61018c878aa"
   },
   {
    "id": "champions_data/kyoshi",
    "kind": "champion",
    "path": "champions_data/kyoshi.champ",
-   "size": 3926,
-   "hash": "48a09aca9b21cbfa"
+   "size": 4011,
+   "hash": "f0c7e1c2581df0ed"
   },
   {
    "id": "champions_data/la",
    "kind": "champion",
    "path": "champions_data/la.champ",
-   "size": 5114,
-   "hash": "ff40a06956e8d73d"
+   "size": 5171,
+   "hash": "740cdbd15101d88e"
   },
   {
    "id": "champions_data/lin_beifong",
    "kind": "champion",
    "path": "champions_data/lin_beifong.champ",
-   "size": 3587,
-   "hash": "2c4e49a9e6bd177a"
+   "size": 3829,
+   "hash": "a01e8729df600635"
   },
   {
    "id": "champions_data/mai",
    "kind": "champion",
    "path": "champions_data/mai.champ",
-   "size": 3869,
-   "hash": "66b7319a86081c2b"
+   "size": 4106,
+   "hash": "7cf6e2d5d578379f"
   },
   {
    "id": "champions_data/mako",
    "kind": "champion",
    "path": "champions_data/mako.champ",
-   "size": 3645,
-   "hash": "4d7d385d0db219c6"
+   "size": 3944,
+   "hash": "7910bea441a65a13"
   },
   {
    "id": "champions_data/mecha_tank",
    "kind": "champion",
    "path": "champions_data/mecha_tank.champ",
-   "size": 5034,
-   "hash": "1d3310568fd24b77"
+   "size": 5135,
+   "hash": "bddad7e50ce5d5e4"
   },
   {
    "id": "champions_data/ming_hua",
    "kind": "champion",
    "path": "champions_data/ming_hua.champ",
-   "size": 3536,
-   "hash": "98f6883cad6f5f02"
+   "size": 3658,
+   "hash": "2bcbacb05ef09b6c"
   },
   {
    "id": "champions_data/naga",
    "kind": "champion",
    "path": "champions_data/naga.champ",
-   "size": 4692,
-   "hash": "410eee2692043b61"
+   "size": 4843,
+   "hash": "d0b06d98e01fc83f"
   },
   {
    "id": "champions_data/nisha",
    "kind": "champion",
    "path": "champions_data/nisha.champ",
-   "size": 5353,
-   "hash": "c1008d18629bb368"
+   "size": 5455,
+   "hash": "49959933d327cb61"
   },
   {
    "id": "champions_data/noatak",
    "kind": "champion",
    "path": "champions_data/noatak.champ",
-   "size": 3754,
-   "hash": "619edace4344a1b4"
+   "size": 3989,
+   "hash": "08bf169ac05083ff"
   },
   {
    "id": "champions_data/nyla",
    "kind": "champion",
    "path": "champions_data/nyla.champ",
-   "size": 4378,
-   "hash": "01bb07dada77238f"
+   "size": 4513,
+   "hash": "3ab38f070f9f3c3f"
   },
   {
    "id": "champions_data/opal",
    "kind": "champion",
    "path": "champions_data/opal.champ",
-   "size": 3597,
-   "hash": "6996f09ad1a6d442"
+   "size": 3707,
+   "hash": "b3a37cc9ee9906bb"
   },
   {
    "id": "champions_data/ozai",
    "kind": "champion",
    "path": "champions_data/ozai.champ",
-   "size": 6380,
-   "hash": "68dfe5f195bdf541"
+   "size": 6870,
+   "hash": "591c915677ccd853"
   },
   {
    "id": "champions_data/pakku",
    "kind": "champion",
    "path": "champions_data/pakku.champ",
-   "size": 3457,
-   "hash": "f27922fbf3426769"
+   "size": 3568,
+   "hash": "f1224bcc24e4ddf9"
   },
   {
    "id": "champions_data/pavi",
    "kind": "champion",
    "path": "champions_data/pavi.champ",
-   "size": 5294,
-   "hash": "0ee25d148a0da2e2"
+   "size": 5289,
+   "hash": "aa77d4920f30aca5"
   },
   {
    "id": "champions_data/piandao",
    "kind": "champion",
    "path": "champions_data/piandao.champ",
-   "size": 4899,
-   "hash": "2cc53655ce683975"
+   "size": 5099,
+   "hash": "ff2843bc5259f3e6"
   },
   {
    "id": "champions_data/pli",
    "kind": "champion",
    "path": "champions_data/pli.champ",
-   "size": 3719,
-   "hash": "2499291b07c1537d"
+   "size": 3981,
+   "hash": "240c47a85c638e5c"
   },
   {
    "id": "champions_data/roku",
    "kind": "champion",
    "path": "champions_data/roku.champ",
-   "size": 4276,
-   "hash": "84324498bb4a6a32"
+   "size": 4882,
+   "hash": "fa8b713f04707636"
   },
   {
    "id": "champions_data/ruhi",
    "kind": "champion",
    "path": "champions_data/ruhi.champ",
-   "size": 3843,
-   "hash": "0ca891319b19d188"
+   "size": 3951,
+   "hash": "415a87ae2577e521"
   },
   {
    "id": "champions_data/sokka",
    "kind": "champion",
    "path": "champions_data/sokka.champ",
-   "size": 3930,
-   "hash": "bcc0bf9b606d6fe2"
+   "size": 4128,
+   "hash": "3a83d8ed572b22bd"
   },
   {
    "id": "champions_data/sozin",
    "kind": "champion",
    "path": "champions_data/sozin.champ",
-   "size": 4283,
-   "hash": "3f5d2bedfff8ece4"
+   "size": 4880,
+   "hash": "c53ff4f67e7de024"
   },
   {
    "id": "champions_data/suki",
    "kind": "champion",
    "path": "champions_data/suki.champ",
-   "size": 3193,
-   "hash": "357a2a97af30368a"
+   "size": 3346,
+   "hash": "31d29698a1305a8b"
   },
   {
    "id": "champions_data/suyin_beifong",
    "kind": "champion",
    "path": "champions_data/suyin_beifong.champ",
-   "size": 3605,
-   "hash": "756a84ab85f80745"
+   "size": 3750,
+   "hash": "110710f3edd7661b"
   },
   {
    "id": "champions_data/szeto",
    "kind": "champion",
    "path": "champions_data/szeto.champ",
-   "size": 3664,
-   "hash": "04822a8de2a183be"
+   "size": 4270,
+   "hash": "6b79730a4c72b034"
   },
   {
    "id": "champions_data/tagah",
    "kind": "champion",
    "path": "champions_data/tagah.champ",
-   "size": 4373,
-   "hash": "c5c3e6fc96a1d61c"
+   "size": 4400,
+   "hash": "e541ea166f7aff95"
   },
   {
    "id": "champions_data/tarrlok",
    "kind": "champion",
    "path": "champions_data/tarrlok.champ",
-   "size": 3760,
-   "hash": "65f472fcc315927d"
+   "size": 3929,
+   "hash": "f6bfb05b316fbf71"
   },
   {
    "id": "champions_data/tenzin",
    "kind": "champion",
    "path": "champions_data/tenzin.champ",
-   "size": 3682,
-   "hash": "a3c366dfca904aeb"
+   "size": 3775,
+   "hash": "8ff8063dd1851ca3"
   },
   {
    "id": "champions_data/tonraq",
    "kind": "champion",
    "path": "champions_data/tonraq.champ",
-   "size": 5038,
-   "hash": "ce46521a7a945673"
+   "size": 5136,
+   "hash": "ea0eea4c3aba063e"
   },
   {
    "id": "champions_data/toph_beifong",
    "kind": "champion",
    "path": "champions_data/toph_beifong.champ",
-   "size": 4592,
-   "hash": "4ad32b3307c36e53"
+   "size": 4747,
+   "hash": "824be4b01ca0e1fb"
   },
   {
    "id": "champions_data/tui",
    "kind": "champion",
    "path": "champions_data/tui.champ",
-   "size": 4777,
-   "hash": "dedbc95c950dfbbf"
+   "size": 4830,
+   "hash": "40329543a4bd7fa1"
   },
   {
    "id": "champions_data/ty_lee",
    "kind": "champion",
    "path": "champions_data/ty_lee.champ",
-   "size": 3862,
-   "hash": "ebce229efd3eaa68"
+   "size": 4023,
+   "hash": "07723bef1ef5eb60"
   },
   {
    "id": "champions_data/unavaatu",
    "kind": "champion",
    "path": "champions_data/unavaatu.champ",
-   "size": 4215,
-   "hash": "91879e45dbd07013"
+   "size": 4299,
+   "hash": "011989847ed617a3"
   },
   {
    "id": "champions_data/wan",
    "kind": "champion",
    "path": "champions_data/wan.champ",
-   "size": 4249,
-   "hash": "2feecf65d31cca53"
+   "size": 4426,
+   "hash": "69b19973ca6ee15f"
   },
   {
    "id": "champions_data/wei",
    "kind": "champion",
    "path": "champions_data/wei.champ",
-   "size": 4664,
-   "hash": "049c976f1420e5d2"
+   "size": 4752,
+   "hash": "07767a4d2aabbba9"
   },
   {
    "id": "champions_data/wing",
    "kind": "champion",
    "path": "champions_data/wing.champ",
-   "size": 4311,
-   "hash": "5b97e0407d8004fa"
+   "size": 4399,
+   "hash": "b833c2a73135e006"
   },
   {
    "id": "champions_data/yakone",
    "kind": "champion",
    "path": "champions_data/yakone.champ",
-   "size": 4875,
-   "hash": "2a43e57d6ce44feb"
+   "size": 4932,
+   "hash": "fd88f5d5a5d93508"
   },
   {
    "id": "champions_data/yangchen",
    "kind": "champion",
    "path": "champions_data/yangchen.champ",
-   "size": 4172,
-   "hash": "038102c215f4687d"
+   "size": 4211,
+   "hash": "28bbcf909797c0e6"
   },
   {
    "id": "champions_data/zaheer",
    "kind": "champion",
    "path": "champions_data/zaheer.champ",
-   "size": 3383,
-   "hash": "7d69a202e1d2edc6"
+   "size": 3521,
+   "hash": "80d4ef2cfe7e18b7"
   },
   {
    "id": "champions_data/zi",
    "kind": "champion",
    "path": "champions_data/zi.champ",
-   "size": 4487,
-   "hash": "c3116ca801fa600b"
+   "size": 4636,
+   "hash": "ee8310dbb37ee48b"
   },
   {
    "id": "champions_data/zuko",
    "kind": "champion",
    "path": "champions_data/zuko.champ",
-   "size": 3801,
-   "hash": "4260b1500ff34d07"
+   "size": 3978,
+   "hash": "785f9d283be9b021"
   },
   {
    "id": "data/avatar_legends",
@@ -1762,6 +1762,13 @@
    "path": "icons/skills/air_fist_combo.png",
    "size": 12560,
    "hash": "02c8b1c607950150"
+  },
+  {
+   "id": "icons/skills/air_scooter",
+   "kind": "icon",
+   "path": "icons/skills/air_scooter.png",
+   "size": 13575,
+   "hash": "30ed6d4bbbb54472"
   },
   {
    "id": "icons/skills/air_scooter_spin",
@@ -1853,6 +1860,13 @@
    "path": "icons/skills/artists_eye.png",
    "size": 8430,
    "hash": "f598c3a4e6e11228"
+  },
+  {
+   "id": "icons/skills/avatar_state",
+   "kind": "icon",
+   "path": "icons/skills/avatar_state.png",
+   "size": 16178,
+   "hash": "14ee6c0cb320c6c2"
   },
   {
    "id": "icons/skills/backflip",
@@ -2457,6 +2471,13 @@
    "hash": "5310711646ce6c0f"
   },
   {
+   "id": "icons/skills/dragons_breath",
+   "kind": "icon",
+   "path": "icons/skills/dragons_breath.png",
+   "size": 14128,
+   "hash": "632e65d7da92f39d"
+  },
+  {
    "id": "icons/skills/drowning_net",
    "kind": "icon",
    "path": "icons/skills/drowning_net.png",
@@ -2499,6 +2520,13 @@
    "hash": "19935e93ed31ee11"
   },
   {
+   "id": "icons/skills/earth_wall",
+   "kind": "icon",
+   "path": "icons/skills/earth_wall.png",
+   "size": 15438,
+   "hash": "d6334b34c28d58d3"
+  },
+  {
    "id": "icons/skills/earthen_heel",
    "kind": "icon",
    "path": "icons/skills/earthen_heel.png",
@@ -2525,6 +2553,13 @@
    "path": "icons/skills/electro_net.png",
    "size": 12561,
    "hash": "a7c6b4fe0157f192"
+  },
+  {
+   "id": "icons/skills/elemental_cycle",
+   "kind": "icon",
+   "path": "icons/skills/elemental_cycle.png",
+   "size": 14267,
+   "hash": "87d1625b2044640f"
   },
   {
    "id": "icons/skills/emotion_fed",
@@ -2877,6 +2912,13 @@
    "hash": "d963525e8619cf8a"
   },
   {
+   "id": "icons/skills/healing_water",
+   "kind": "icon",
+   "path": "icons/skills/healing_water.png",
+   "size": 14197,
+   "hash": "0252ed64fd6a718f"
+  },
+  {
    "id": "icons/skills/heat_mastery",
    "kind": "icon",
    "path": "icons/skills/heat_mastery.png",
@@ -3010,6 +3052,13 @@
    "hash": "aef2bf1b2f7cf474"
   },
   {
+   "id": "icons/skills/ice_wall",
+   "kind": "icon",
+   "path": "icons/skills/ice_wall.png",
+   "size": 15282,
+   "hash": "68429ca2cb4d76b8"
+  },
+  {
    "id": "icons/skills/imperial_sweep",
    "kind": "icon",
    "path": "icons/skills/imperial_sweep.png",
@@ -3141,6 +3190,13 @@
    "path": "icons/skills/lava_surprise.png",
    "size": 12357,
    "hash": "012a29344ee6c00e"
+  },
+  {
+   "id": "icons/skills/lava_wave",
+   "kind": "icon",
+   "path": "icons/skills/lava_wave.png",
+   "size": 14056,
+   "hash": "05dd16ff5df7398b"
   },
   {
    "id": "icons/skills/leaping_roll",

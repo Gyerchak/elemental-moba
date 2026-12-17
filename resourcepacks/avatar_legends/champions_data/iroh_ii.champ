@@ -2,7 +2,19 @@
 # Korra; the user's list wrote "Iroh Jr"). A commander fighter: a command presence, jet flight, lightning that shoots down planes, a
 # rapid barrage, a pilot's dash, and an air strike anywhere on the map. Design: research/avatar-legends-design.md entry 47.
 # Check: ./build/dump_content --check-champ <this file>
-base = Dusk Marshal
+resource = Fuel
+hp_per_level = 87
+attack_per_level = 3.4
+ep_per_level = 2
+attack_speed_per_level = 2.6
+resource_max = 100
+resource_regen = 5.5
+autos.shape = Line
+autos.line_length = 220
+autos.line_width = 50
+autos.hits_walls = 1
+autos.wall_pct = 80
+q3 = Spark Volley
 name = Iroh II
 element = Fire
 sub = Fire

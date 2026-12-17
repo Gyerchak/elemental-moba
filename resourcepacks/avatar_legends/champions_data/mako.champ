@@ -2,7 +2,22 @@
 # speed up with every hit, a triple fire jab, a blinding flare, a piercing lightning arc, a roll, and a net of lightning.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/mako.champ
-base = Ember Glider
+range = Ranged
+resource = Fuel
+hp_per_level = 84
+attack_per_level = 3.3
+ep_per_level = 1.8
+attack_speed_per_level = 2.8
+resource_max = 100
+resource_regen = 6
+body = Slim
+autos.shape = Line
+autos.move_while_attacking = 1
+autos.line_length = 250
+autos.line_width = 50
+q1 = Fire Bolt
+q2 = Spark Volley
+q3 = Lightning Bolt
 name = Mako
 element = Fire
 sub = Fire

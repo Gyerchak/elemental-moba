@@ -396,6 +396,7 @@ void NetClient::poll(double now_s) {
         got.swap(inbox_);
     }
     for (Packet& p : got) {
+        if (!host_) break;  // [U-769] a packet's handler left the server (disconnect): the rest of what came is not used
         if (p.event == 1) {  // connected → say hello
             Writer w;
             if (fetch_version) {  // [U-374] only the files, no joining
@@ -976,13 +977,24 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             // [roster16] a file or champion that does not join says why (the lobby chat; logged once)
             const auto refused = [&](std::string line) { chat.push_back({Chat::System, "server", std::move(line), now_s}); };
             std::vector<std::string> def_files;
+            std::string no_base;  // [U-769] a file built on a champion I do not have (an older server: its built-in champions are gone here)
             for (auto& [f, text] : files) {
                 ChampionDef d;
                 if (std::string why = parse_champion_text(text, d); why.empty()) defs.push_back(d), def_files.push_back(f);
+                else if (why.contains("unknown base champion")) no_base = f + ": " + why;
                 else refused(champion_refused(f, why));
             }
-            bool same = int(champions().size()) - builtin_champion_count() == int(defs.size());
-            for (std::size_t i = 0; same && i < defs.size(); ++i) same = champions()[std::size_t(builtin_champion_count()) + i].name == defs[i].name;
+            // [U-769] its champion numbers would not match mine (wrong champions, a crash): leave before anything of it is kept (nothing
+            // is written to custom_champions/_server, my roster stays as it is)
+            if (!no_base.empty()) {
+                (void)champion_refused(no_base, "the base champion is not in this game");
+                disconnect();
+                reject_reason = "the server's champions need champions this game no longer has (an older release of the game): update the server";
+                state = State::Rejected;
+                return;
+            }
+            bool same = champions().size() == defs.size();  // ([U-769] every champion comes in the list)
+            for (std::size_t i = 0; same && i < defs.size(); ++i) same = champions()[i].name == defs[i].name;
             if (same) {  // already the same list (e.g. I am the host)
                 custom_from_server = int(defs.size());  // [U-719] (a pack's champions the host's server registered leave with the server)
                 break;

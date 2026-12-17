@@ -10,6 +10,7 @@
 #include <iterator>
 
 #include "game/champions/custom.hpp"
+#include "game/packs.hpp"  // [U-769] join_pack_champions
 #include "game/content.hpp"
 
 namespace em {
@@ -59,7 +60,7 @@ int load_custom_champions(const std::vector<std::string>& enabled) {
         else if (register_champion(d, &why) >= 0) ++n;
         else (void)champion_refused(std::format("{} ({})", d.name, file), why), g_refused.push_back({file, why});  // [roster16] (the list shows it too)
     }
-    return n;
+    return n + join_pack_champions(split_pack_list(default_lobby_packs()));  // [U-769] (a server's lobby brings its own list)
 }
 
 }  // namespace em

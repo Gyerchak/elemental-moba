@@ -1,7 +1,10 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Pavi, the earthbending Avatar of Ellora's eastern outskirts (Seven Havens).
 # A calm builder and absorber: shelter walls, a kalimba lullaby, a burrow, the copy of what she sees, and the dome she took on her body.
 # Design: research/avatar-legends-design.md entry 37 (E8 chakras: her walls at level 11). Check: ./build/dump_content --check-champ <this file>
-base = Tremor Sage
+attack = 50
+ep_per_level = 2.8
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Pavi
 element = Earth
 sub = Earth
@@ -24,7 +27,8 @@ q3 = Air Gust
 model.height = 1.30
 model.body = child
 model.clips = idle:planted attack:throw attack2:throw cast_w:Earth cast_e:palms_up cast_r:slam_ground cast_t:Earth cast_y:arms_v
-p = Seismic Sense            # she feels the ground she wants to stay close to
+p.kind = Passive
+p.passive = SeismicSense
 p.name = Close to the Ground
 p.desc = Passive: she feels the ground she stays close to: enemies walking on the ground near her are sensed (seismic sense).
 w = @cage                    # Shelter Walls: the shelter whose doors only earthbending opens
@@ -72,7 +76,11 @@ e.cast_ms = 350
 e.cd_ms = 14000
 e.cost = 0
 e.desc = She plays the kalimba: the enemies in a fan 500 long grow drowsy (slowed 40 %) and fall asleep after 0.9 s for 1.8 s. A hit wakes them, 25 % harder.
-r = Burrow                   # Burrow Pop: she tunnels under the ground and pops out
+r.kind = Dash
+r.sub = Earth
+r.speed = 900
+r.cast_ms = 150
+r.burrow = 1
 r.name = Burrow Pop
 r.needs =
 r.range = 550

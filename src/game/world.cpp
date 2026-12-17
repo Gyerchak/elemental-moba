@@ -923,7 +923,7 @@ void World::recompute_stats(Unit& u) {
     s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
-    // [U-367] every champion body-blocks; the Mist Dancer's mist form walks through units (Claude idea)
+    // [U-367] every champion body-blocks; a mist form (stance) walks through units (Claude idea)
     for (std::size_t sl = 0; sl < u.items.size(); ++sl)
         if (const std::int16_t it = u.items[sl]; it >= 0 && !in_backpack(int(sl))) {  // ([sec-dota] [U-692] the backpack's items give nothing)
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only

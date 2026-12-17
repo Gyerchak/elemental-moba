@@ -20,6 +20,17 @@ namespace em::net {
 namespace {
 constexpr std::uint32_t kReplayMagic = 0x31524d45;  // "EMR1"
 constexpr std::uint32_t kHistoryMagic = 0x31484d45;  // "EMH1" [U-587]
+// [U-769] after a replay's events / a record's time line: each champion by name. An index alone means another champion
+// when the roster changes (files from before had the generic champions at 0 … 72); readers of older builds skip it.
+constexpr std::uint32_t kChampionNamesMagic = 0x31434d45;  // "EMC1"
+
+std::string champion_name(int champ) { return champ >= 0 && champ < int(champions().size()) ? std::string(champions()[std::size_t(champ)].name) : std::string(); }
+
+int champion_by_name(std::string_view name) {  // [U-769] (-1: not in this roster)
+    for (std::size_t i = 0; !name.empty() && i < champions().size(); ++i)
+        if (champions()[i].name == name) return int(i);
+    return -1;
+}
 }
 
 // [U-587] <date>_<map>, the same for this match's replay and its history record
@@ -76,6 +87,8 @@ void Server::save_replay() {
         w.put(e.tick), w.put(e.type), w.put(e.unit), w.put(e.value);
         if (e.type == 0) w.put(e.cmd);
     }
+    w.put<std::uint32_t>(kChampionNamesMagic);  // [U-769]
+    for (const ReplayChampion& c : replay_.champions) w.str(champion_name(c.champ));
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emr"), std::ios::binary);
@@ -100,6 +113,8 @@ void Server::save_history(const std::vector<FinalRow>& rows) {
         w.str(u ? u->name : std::string("?"));
     }
     put_timeline(w);
+    w.put<std::uint32_t>(kChampionNamesMagic);  // [U-769]
+    for (const FinalRow& r : rows) w.str(champion_name(r.champ));
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emh"), std::ios::binary);
@@ -115,7 +130,7 @@ void Server::put_timeline(Writer& w) const {
 
 void sanitize_rows(std::vector<FinalRow>& rows) {
     for (FinalRow& r : rows) {
-        if (r.champ < 0 || r.champ >= int(champions().size())) r.champ = 0;
+        if (r.champ < 0 || r.champ >= int(champions().size())) r.champ = -1;  // [U-769] (not 0: that is a real champion, and none with no roster)
         for (auto& it : r.items)
             if (it < -1 || it >= int(kItems.size())) it = -1;
         if (r.q < -1 || r.q >= int(q_options().size())) r.q = -1;  // [leftovers] (the picks are int16 now: never trusted either)
@@ -158,7 +173,7 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if ((proto != kProtocol && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if ((proto != kProtocol && proto != 41 && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
@@ -166,6 +181,11 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(old_rows ? read_old_row(r, proto == 37) : r.get<FinalRow>()), h.names.push_back(r.str());
     h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
     for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
+    // [U-769] the champions by name; a record from before has only indices of the roster with the generic champions first: no champion shown
+    std::vector<std::string> champs;
+    if (!r.bad() && !r.done() && r.get<std::uint32_t>() == kChampionNamesMagic)
+        for (std::size_t i = 0; i < h.rows.size() && !r.bad(); ++i) champs.push_back(r.str());
+    for (std::size_t i = 0; i < h.rows.size(); ++i) h.rows[i].champ = ChampId(i < champs.size() ? champion_by_name(champs[i]) : -1);
     sanitize_rows(h.rows);  // (a file another server sent)
     return r.bad() ? fail("the file is damaged") : true;
 }
@@ -219,6 +239,9 @@ bool Server::load_replay(std::string* error) {
         e.tick = r.get<std::uint64_t>(), e.type = r.get<std::uint8_t>(), e.unit = r.get<std::uint32_t>(), e.value = r.get<std::uint64_t>();
         if (e.type == 0) e.cmd = r.get<Cmd>();
     }
+    // [U-769] the champions by name: a replay from before has only indices of the roster with the generic champions first
+    if (r.bad() || r.done() || r.get<std::uint32_t>() != kChampionNamesMagic) return fail("this replay was recorded by an older release of the game (its champions are numbered otherwise)");
+    for (ReplayChampion& c : replay_.champions) c.champion = r.str();
     // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
     bool sane = replay_.config.tick_hz >= 16 && replay_.config.tick_hz <= 256 && replay_.config.ruleset < std::uint8_t(RuleSet::Count) &&
@@ -237,9 +260,10 @@ bool Server::load_replay(std::string* error) {
 void Server::start_replay_match() {
     set_map(cfg_.map);
     world_ = std::make_unique<World>(replay_.config);
-    for (const ReplayChampion& c : replay_.champions) {
-        if (c.champ < 0 || c.champ >= int(champions().size())) {
-            send_chat(Chat::System, "server", "This replay uses own champions that are not here.", nullptr, nullptr);
+    for (ReplayChampion& c : replay_.champions) {
+        c.champ = champion_by_name(c.champion);  // [U-769] (by name: this roster may number them otherwise)
+        if (c.champ < 0) {
+            send_chat(Chat::System, "server", "This replay uses champions that are not here.", nullptr, nullptr);
             world_.reset();
             return;
         }

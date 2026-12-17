@@ -172,8 +172,8 @@ void RulesUi::game_keys() {
                 for (const char* w : kLoadoutWords) options.push_back({tr(w), w, ""});
                 tokens(kGameKeys[i].title, now, std::move(options), put_list);
                 break;
-            case GK::Champions:  // all builtin own <name> -<name> (left to right)
-                for (const char* w : {"all", "builtin", "own"}) options.push_back({tr(w), w, ""});
+            case GK::Champions:  // all <name> -<name> (left to right)
+                options.push_back({tr("all"), "all", ""});
                 for (const ChampionDef& ch : champions()) {
                     options.push_back({std::string(ch.name), std::string(ch.name), ""});
                     options.push_back({"-" + std::string(ch.name), "-" + std::string(ch.name), tr("not this one")});

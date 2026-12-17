@@ -153,6 +153,7 @@ public:
         std::string name;
         Loadout loadout;
         std::uint8_t position = 255;  // [sec-roles] [U-687] its League position (255 none)
+        std::string champion;         // [U-769] the champion's name, read from a replay file (start_replay_match finds its index by it)
     };
     struct ReplayEvent {
         std::uint64_t tick = 0;

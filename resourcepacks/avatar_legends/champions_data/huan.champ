@@ -2,7 +2,11 @@
 # builder and support: an artist's eye for weak points, abstract sculptures that block the way, a shard he steers in a curve, a heavy
 # metal sphere, metal plates on an ally, and his monument of Harmonic Convergence that guards its ground. Design:
 # research/avatar-legends-design.md entry 60. Check: ./build/dump_content --check-champ <this file>
-base = Tremor Sage
+range = Ranged
+ep_per_level = 2.8
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Huan
 element = Earth
 sub = Metal
@@ -32,7 +36,8 @@ p.proc = 2
 p.stat1 = defence -10% 3000 hit
 p.stat2 = elemental_defence -10% 3000 hit
 p.desc = Passive: an artist's eye for weak points: an enemy his skills hit has 10 % less defence and elemental defence for 3 s.
-w = Metal Wall               # Abstract Sculpture: a jagged piece of metal art across the way
+w.kind = Wall
+w.width = 320
 w.name = Abstract Sculpture
 w.sub = Metal
 w.range = 650

@@ -9,7 +9,7 @@ series is ever an input: every picture comes from the words below, the icon and 
     python3 tools/art/avl_batch3.py arms_out id,id     (ComfyUI: a front picture with hidden hands edited to show the arms: the model needs them;
                                                          any champion of the pack. Then make its back / side views again: views_art.py)
 
-Then, like the own champions (docs/own-champions.md): tools/art/views_art.py champions <ids> (back / side), and
+Then: tools/art/views_art.py champions <ids> (back / side), and
 EM_MODELS3D=resourcepacks/avatar_legends/models3d EM_GPU=1 python3 tools/art/art_models.py <ids> (the models).
 """
 import subprocess

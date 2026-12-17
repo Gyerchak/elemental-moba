@@ -273,21 +273,10 @@ def fx(shape, element):
     return finish(room(x * env(n, att, dec)), 0.75)
 
 
-# [U-709] the own champions of docs/own-champions.md: their sounds (sounds/champions/<id>/cast_<p w e r t y>.wav, death.wav; the game
-# plays them instead of the shape + element sound). id: (element of fx(), pitch, own layer, the shape of each skill p w e r t y)
+# [U-709] own champions' sounds (sounds/champions/<id>/cast_<p w e r t y>.wav, death.wav; the game plays them instead of the shape +
+# element sound). id: (element of fx(), pitch, own layer, the shape of each skill p w e r t y). [U-769] the twelve of
+# docs/own-champions.md left the game with the other generic champions (their rows: the archive of U-769); add rows for new ones
 OWN = {
-    "cinder_ronin": ("Fire", 0.9, "blade", "heal cone dash cone auto burst"),
-    "bedrock_abbot": ("Earth", 0.8, "stone", "boulder boulder dash wave field burst"),
-    "stormtusk_brawler": ("Lightning", 0.85, "roar", "auto dash cone heal cone burst"),
-    "squall_corsair": ("Water", 1.15, "hail", "auto cone dash steam bolt bolt"),
-    "frost_chanter": ("Water", 1.2, "chant", "bolt heal bolt field heal heal"),
-    "fen_ferrier": ("Water", 0.95, "lantern", "heal bolt lantern cone steam burst"),
-    "copper_coilwright": ("Lightning", 1.1, "coil", "bolt lantern bolt field bolt wave"),
-    "sulphur_runner": ("Non-bender", 1.0, "hiss", "heal field burst field dash burst"),
-    "elder_bamboo": ("Earth", 0.7, "creak", "heal bolt burst field cone wave"),
-    "dawnmirror_elder": ("Fire", 0.95, "gong", "auto cone cone dash heal burst"),
-    "moonblade_raider": ("Water", 1.1, "moon", "auto bolt burst heal wave dash"),
-    "tempest_exile": ("Air", 1.0, "howl", "auto cone dash tornado tornado tornado"),
 }
 
 

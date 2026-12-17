@@ -1,8 +1,8 @@
 #pragma once
 // [U-210] Own champions from text files `custom_champions/<file>.champ`. Example file:
 //
-//     name = Ash Monk           # must be new
-//     base = Ember Monk         # copy everything from this champion first
+//     name = Ash Sage           # must be new
+//     base = Zuko               # (optional) copy everything from this champion first; [U-769] no base = the neutral values
 //     hp = 560                  # health (points)          attack, ep_per_level, defence, elemental_defence
 //     move_speed = 340          # units / s                attack_range (edge to edge), attack_speed (× 100)
 //     colour = ff9933           # hex
@@ -47,7 +47,8 @@ struct CustomChampionFile {
 };
 
 [[nodiscard]] std::vector<CustomChampionFile> scan_custom_champions();
-// Registers the enabled, valid files into the roster. Call once before any match. Returns how many joined.
+// Registers the enabled, valid files into the roster, then ([U-769] no champion is built in) the champions of the packs a new lobby
+// starts with (default_lobby_packs). Call once before any match. Returns how many joined.
 int load_custom_champions(const std::vector<std::string>& enabled_files);
 
 }  // namespace em

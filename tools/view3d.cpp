@@ -2,7 +2,7 @@
 // its turrets / inhibitors / nexuses, rocks and trees as instanced models, and N animated champions from .glb files.
 //
 //   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync] [--at X,Y] [--zoom Z]
-//             [--frames N] [--shot file.png] [--pack resourcepacks/default] [--lineup]
+//             [--frames N] [--shot file.png] [--pack resourcepacks/default] [--champ <file.glb>] [--lineup]
 //   em_view3d --check [--pack …]   every <pack>/models3d/*.glb read by the renderer's reader (no window): triangles, joints,
 //             animations and what breaks the asset rules (docs/RENDER3D.md "Asset format"); exit code 1 when a file has a problem
 //
@@ -330,7 +330,9 @@ int main(int argc, char** argv) {
     r3.set_terrain(world.grid);
     const Terrain& ter = r3.terrain();
     const std::string dir = pack + "/models3d/";
-    const int m_champ = r3.load_model(dir + "ashen_duelist.glb"), m_turret = r3.load_model(dir + "turret_fire.glb");
+    // [U-769] the champion: a pack champion's model (the built-in champions and their models left the default pack)
+    const std::string champ_glb = arg(argc, argv, "--champ", "resourcepacks/avatar_legends/models3d/aang.glb");
+    const int m_champ = r3.load_model(champ_glb), m_turret = r3.load_model(dir + "turret_fire.glb");
     const int m_tree = r3.load_model(dir + "tree.glb"), m_rock = r3.load_model(dir + "rock_0.glb");
     if (m_champ < 0 || m_turret < 0 || m_tree < 0 || m_rock < 0) return std::println("models: {}", SDL_GetError()), 1;
     const ModelData& champ = *r3.model(m_champ);

@@ -2,7 +2,12 @@
 # for most of his life and became an airbender at Harmonic Convergence. A sabre fighter: hits hard out of every charge, a wide slash,
 # a combat roll, a roar that sends enemies running, a glider dive that he can only use once the air is his, and the late awakening
 # itself. Design: research/avatar-legends-design.md entry 58. Check: ./build/dump_content --check-champ <this file>
-base = Oathless Duelist
+hp_per_level = 98
+attack_per_level = 4.3
+attack_speed_per_level = 2.8
+resource_max = 200
+resource_regen = 10
+q3 = Bolas Throw
 name = Bumi II
 element = None
 sub = Physical

@@ -2,7 +2,14 @@
 # that throw crescents of air, speed after every hit, a wingsuit glide, cyclone kicks, a volley of air blades, a run over the
 # walls, and the wingsuit dive into an army. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/opal.champ
-base = Skylark Dancer
+hp_per_level = 92
+attack_per_level = 3.8
+attack_speed = 70
+move_speed = 345
+body = Slim
+q1 = Air Blade
+q2 = Air Gust
+q3 = Mist Bolt
 name = Opal
 element = Air
 sub = Air

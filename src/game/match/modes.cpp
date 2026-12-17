@@ -456,9 +456,7 @@ constexpr ModePreset kModePresets[] = {
      "pad.heal_missing_pct 8\npad.heal_beam_ms 2500\npad.heal_beam_radius 850\npad.heal_beam_pct 16\npad.heal_respawn_ms 90000\n"
      "pad.heal_first_ms 105000\npad.heal_first2_ms 150000\n"
      "aura.summoner_haste 70\naura.mana_regen 10\naura.heal_others_pct 50\naura.far_damage_pct 80\naura.far_range 1000\naura.structure_pct 25\n"
-     "aura.minion_aoe_pct 75\naura.melee_defence 15\naura.balance 1\n"
-     "balance.Iron Sentinel 95,105,100,100,0,0\nbalance.Tide Healer 100,95,120,100,0,0\nbalance.Storm Daughter 105,100,100,100,0,-10\n"
-     "balance.Frost Hunter 95,100,100,100,0,0\nbalance.Stone Warden 100,95,100,100,20,0\n"
+     "aura.minion_aoe_pct 75\naura.melee_defence 15\naura.balance 1\n"  // [U-769] its balance.<champion> rows named built-ins: gone
      "snowball.force 1\npups.treats 1\npups.treats_max 2\n"
      "object heal 200 330 m 1\nobject heal 132 398 m 2\nobject mist_gate 80 432 m\nobject pup 238 262 m\nobject pup 266 234 m"},
     // ---- Arena (a5): teams of two, bouts, the Spirit Pool, Circle of Flame, lotuses, pillars, charms, forges
@@ -491,7 +489,7 @@ constexpr ModePreset kModePresets[] = {
      "",
      "allow.mode_aura 1\nallow.mode_economy 1\naura.cost_pct 0\naura.health_cost_pct 50\naura.haste 300\naura.summoner_haste 300\naura.tenacity 25\n"
      "aura.move_speed 60\naura.attack_speed 50\naura.heal_embargo 1\naura.shield_pct 70\naura.balance 1\neconomy.passive_xp 90\n"
-     "economy.passive_xp_ms 30000\neconomy.kill_bounty 200\neconomy.minion_gold_pct 150\nbalance.Iron Sentinel 100,100,100,100,0,-50"},
+     "economy.passive_xp_ms 30000\neconomy.kill_bounty 200\neconomy.minion_gold_pct 150"},  // [U-769] (its balance row named a built-in)
     {"rapid_spirit_random", "Rapid Spirit: all random", "Rapid Spirit with random champions", "", "@rapid_spirit\nallow.mode_picks 1\npick.mode 1"},
     {"rapid_spirit_2014", "Rapid Spirit (first)", "The first Rapid Spirit (2014): cooldowns −80 %, no mana costs (unverified numbers)", "",
      "allow.mode_aura 1\naura.cost_pct 0\naura.cd_pct 20\naura.attack_speed 50"},

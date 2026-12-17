@@ -397,7 +397,11 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
             if (!here && aspect_champ_ < 0)
                 for (int i = 0; i < int(champions().size()) && aspect_champ_ < 0; ++i)
                     if (std::ranges::find(s.champs, std::string(champions()[std::size_t(i)].name)) != s.champs.end()) aspect_champ_ = i;
-            int champ = std::max(0, aspect_champ_);
+            if (champions().empty()) {  // [U-769] no champion: nothing to pick aspects for
+                text(ren_, x, y, tr("No champions: add a champion pack"), {255, 200, 120});
+                break;
+            }
+            int champ = std::clamp(aspect_champ_, 0, int(champions().size()) - 1);
             std::int16_t saved = -1;  // (only read: looking at a champion adds nothing to the settings)
             for (const ChampPrefs& p : set_.champs)
                 if (p.champ == champions()[std::size_t(champ)].name) saved = p.aspects;

@@ -22,9 +22,15 @@
 - Water + Water → Group bending (strong): a zone that can be fed grows +25 % and lasts +1 s
 - Earth + Earth → Group bending (strong): a zone that can be fed grows +25 % and lasts +1 s
 - Air + Air → Group bending (strong): a zone that can be fed grows +25 % and lasts +1 s
-- Ember Monk: key W + Gust Push → Fire Whirl (strong, its skill appears)
-- Avatar Kyren: key W + key T → Tidal Typhoon (own, strong, its skill replaces them)
-- Dark Avatar Vael: key W + key T → Black Maelstrom (own, medium, its skill appears)
+- Eska: Tide Arms + Betrothal → Frozen Vow (strong)
+- La: Tidal Wave + Moonbeam → Yin and Yang (strong)
+- Ozai: key W + Gust Push → Fire Whirl (strong, its skill appears)
+- Roku: key W + Gust Push → Fire Whirl (strong, its skill appears)
+- Sozin: key W + Gust Push → Fire Whirl (strong, its skill appears)
+- Szeto: key W + Gust Push → Fire Whirl (strong, its skill appears)
+- Tui: Moonbeam + Tidal Wave → Yin and Yang (strong)
+- Wei: Disc Volley + Boulder Lift → Shattered Disc (strong)
+- Wing: Boulder Lift + Disc Volley → Shattered Disc (strong)
 
 ## Enemy skills that meet: strength = damage x edge; the stronger goes on with (1 - weaker / stronger), the weaker is gone
 
@@ -184,6 +190,58 @@
 - Swamp Monster        8000 HP   200 gold   500 XP  respawn 360 s  → Wisdom buff  → 300 gold for every team champion
 - Lion Turtle          9000 HP   200 gold   500 XP  respawn 360 s  → team +4 % power per stack
 - Sun Dragons          7500 HP   150 gold   450 XP  respawn 420 s  → 250 gold for every team champion
+- Ember Drake          5106 HP    75 gold   160 XP  respawn 300 s
+- Tide Drake           5106 HP    75 gold   160 XP  respawn 300 s
+- Stone Drake          5870 HP    75 gold   160 XP  respawn 300 s
+- Gale Drake           5106 HP    75 gold   160 XP  respawn 300 s
+- Storm Drake          5106 HP    75 gold   160 XP  respawn 300 s
+- Mire Drake           5106 HP    75 gold   160 XP  respawn 300 s
+- Elder Sun Dragon    17796 HP   100 gold   650 XP  respawn 360 s
+- Great Gloom         17792 HP   100 gold   650 XP  respawn 360 s
+- Gloom Grub           2269 HP    30 gold    65 XP  respawn 240 s
+- Shade Mite            325 HP     1 gold     0 XP  respawn 3600 s
+- Spirit Herald       11718 HP   100 gold   240 XP  respawn 360 s
+- Spirit Charger       4059 HP    25 gold     0 XP  respawn 120 s
+- Hungering Spirit     8000 HP    50 gold   300 XP  respawn 3600 s
+- Ravaging Spirit      8000 HP    50 gold   300 XP  respawn 3600 s
+- Thorned Spirit       8000 HP    50 gold   300 XP  respawn 3600 s
+- River Crab           1550 HP    55 gold   100 XP  respawn 150 s
+- Web Mother           5931 HP   190 gold   290 XP  respawn 360 s
+- Wight                1400 HP    65 gold   150 XP  respawn  50 s
+- Ancient Colossus     5500 HP   225 gold   400 XP  respawn 480 s  → 125 gold for every team champion
+- Spirit Idol          2501 HP     0 gold     0 XP  respawn 600 s
+- Ember Sovereign      2750 HP     0 gold     0 XP  respawn 300 s
+- Ember Sovereign      2750 HP     0 gold     0 XP  respawn 300 s
+- Ember Sovereign      2750 HP     0 gold     0 XP  respawn 240 s
+- Ashen Oni            3750 HP     0 gold     0 XP  respawn 300 s
+- Primal Cinder Beast   3750 HP     0 gold     0 XP  respawn 300 s
+- Magma Colossus       7000 HP     0 gold     0 XP  respawn 300 s
+- Magma Colossus       7000 HP     0 gold     0 XP  respawn 300 s
+- Magma Colossus       2350 HP     0 gold     0 XP  respawn 300 s
+- Magma Colossus       6750 HP     0 gold     0 XP  respawn 300 s
+- Awakened Colossus    8275 HP     0 gold     0 XP  respawn 300 s
+- Awakened Colossus   10750 HP     0 gold     0 XP  respawn 300 s
+- Ash Effigy            600 HP    20 gold    40 XP  respawn   0 s
+- Flame Seer           2500 HP   100 gold   150 XP  respawn 240 s
+- Ox-Spirit King       3000 HP     0 gold     0 XP  respawn 120 s
+- Totem of the Four Winds    300 HP     0 gold     0 XP  respawn  60 s
+- Fire-Ferret Manticore   1800 HP    90 gold   220 XP  respawn 120 s
+- Pond Satyr-Spirit    1600 HP    90 gold   220 XP  respawn 120 s  spirit (passes through units)
+- Chimera of Three Nations   1800 HP    90 gold   220 XP  respawn 120 s
+- Chimera of Three Nations   1800 HP    90 gold   220 XP  respawn 120 s
+- Chimera of Three Nations   1800 HP    90 gold   220 XP  respawn 120 s
+- Saber-Moose Centaur   1700 HP    90 gold   220 XP  respawn 120 s
+- Tree Dryad           1500 HP    80 gold   200 XP  respawn 120 s  spirit (passes through units)
+- Sand Scorpion        1200 HP    60 gold   150 XP  respawn 120 s
+- Dune Scorpion        1200 HP    60 gold   150 XP  respawn 120 s
+- Void Lurker          1500 HP    65 gold   185 XP  respawn 120 s  spirit (passes through units)
+- Wind Harpy            450 HP    20 gold    50 XP  respawn  60 s  spirit (passes through units)
+- Elder Wind Harpy      700 HP    35 gold    80 XP  respawn  60 s  spirit (passes through units)
+- Bandit Brute         1200 HP    25 gold   120 XP  respawn 180 s
+- Moon-Spirit Queen    2250 HP     0 gold     0 XP  respawn   0 s  spirit (passes through units)
+- Elder Cinder         4500 HP     0 gold     0 XP  respawn   0 s
+- Cinder Imp            250 HP    10 gold    30 XP  respawn   0 s  spirit (passes through units)
+- Siege Golem          5000 HP   100 gold   200 XP  respawn 240 s
 - Every respawn: +hp_growth % HP, +attack_growth % attack, more gold and XP (per monster in monsters.hpp)
 
 ## Travel companions (recall)

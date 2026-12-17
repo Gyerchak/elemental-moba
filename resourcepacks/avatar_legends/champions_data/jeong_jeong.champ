@@ -1,6 +1,12 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Jeong Jeong, the deserter and master of fire control.
 # Design: research/avatar-legends-design.md entry 36. Check: ./build/dump_content --check-champ <this file>
-base = Powder Saboteur
+range = Ranged
+resource = Fuel
+hp_per_level = 83
+attack = 46
+ep_per_level = 3.3
+resource_max = 100
+resource_regen = 5
 name = Jeong Jeong
 element = Fire
 sub = Fire

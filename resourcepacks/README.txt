@@ -12,7 +12,6 @@ The lobby's step 3 button "Where each file comes from" lists every file and its 
 THE PACKS HERE:
   default/                the game's own art, models, sounds and music (everything)
   autumn_realm/           the map in autumn colours (textures)
-  hubert-test/            a test: pictures + a model for an own champion and a skin
   map_elemental_world/    the Elemental World's own pack (used while that map is played)
   map_foggy_swamp/        the Foggy Swamp's own pack (murky ground)
   sample_variants/        a sample: numbered variants, data lines and patches, its own game loadout, a manifest

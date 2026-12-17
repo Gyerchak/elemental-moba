@@ -1,6 +1,13 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Pakku, the waterbending master of the North.
 # Design: research/avatar-legends-design.md entry 35. Check: ./build/dump_content --check-champ <this file>
-base = Glacier Warden
+resource = Water
+hp_per_level = 105
+attack = 56
+ep_per_level = 2
+move_speed = 330
+resource_max = 300
+resource_regen = 3
+body = Broad
 name = Pakku
 element = Water
 sub = Water

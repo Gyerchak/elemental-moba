@@ -3,7 +3,18 @@
 # without a moon (the victim is his puppet), a water whip, an electro-glove arrest, and the taking of bending.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/noatak.champ
-base = Snowdrift Trickster
+resource = Water
+attack_per_level = 3.6
+ep_per_level = 2.2
+attack_speed = 72
+move_speed = 350
+resource_max = 300
+resource_regen = 3.2
+body = Slim
+auto_projectile = 0
+q1 = Ice Shards
+q2 = Ice Spear
+q3 = Water Whip
 name = Noatak
 element = Water
 sub = Blood
@@ -34,7 +45,10 @@ w.dur_ms = 6000
 w.cc_val = 20
 w.cd_ms = 20000
 w.desc = Rise on a spout of water for 6 s, 20 % faster: melee and ground skills cannot reach you.
-e = Bloodbending
+e.kind = Bloodbend
+e.sub = Blood
+e.targeted = 1
+e.cc = Bloodbound
 e.name = Psychic Bloodbend
 e.full_moon_only = 0
 e.range = 600

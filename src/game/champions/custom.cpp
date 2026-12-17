@@ -16,12 +16,16 @@
 #include <fstream>
 #include <sstream>
 
+#include "game/champions/champ_names.hpp"  // [U-769]
+#include "game/packs.hpp"  // [U-769] pack_base_champion
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 #include "game/world.hpp"  // [avl-b3] [U-719] (kMobNameList: the summon looks)
 
 namespace em {
+
+using namespace champ_names;
 
 namespace {
 std::deque<std::string> g_strings;  // keeps names alive (ChampionDef stores string_view)
@@ -35,27 +39,6 @@ std::string trim(std::string s) {
     return s.substr(i);
 }
 
-// [U-415] full own champions: any skill field by name. Enum values by their names (the order of the enums).
-constexpr const auto& kKinds = kSkillKindNames;  // ([U-640] shared with the combined abilities' text)
-constexpr std::string_view kGeos[] = {"Auto", "Circle", "Ring", "Line", "Rect", "Cone", "Arc", "Square", "Triangle", "Ellipse", "Diamond", "Hexagon", "Star", "Custom"};  // [U-462][U-510]
-constexpr std::string_view kZones[] = {"Auto", "Centre", "Edge", "Tip", "Band"};               // [U-461][U-510]
-constexpr std::string_view kSubs[] = {"Water", "Ice", "Wood", "Blood", "Mud", "Steam", "Air", "Earth", "Lava", "Metal", "EarthArmor",
-                                      "MetalArmor", "Fire", "BlueFire", "Lightning", "Combustion", "Physical"};
-constexpr std::string_view kStatuses[] = {"Stun", "Root", "Slow", "Silence", "Mute", "Airborne", "Frozen", "Blind", "Burn", "Shield",
-                                          "Haste", "Flying", "Bloodbound", "Channel", "Swimming", "WaterRide", "Redirect", "Wet", "Grievous", "Fear", "Disarm", "Subdue", "Hex", "Break", "DebuffImmune", "Polymorph", "Invisible", "Sleep", "Drowsy", "Charm", "Taunt", "Terrify",
-                                          "RegenCut", "ShieldBreak", "Mark", "SpellShield", "DamageReduction", "Invulnerable", "Undying", "Frenzy", "Unsensed", "Revealed", "Guard", "Reflect", "Nearsight", "Stasis",
-                                          "Cooling", "Freezing", "FreezingDamage", "PlantRoot", "IceRoot", "EarthRoot", "MetalRoot", "Bleed", "Ethereal", "Leash", "None"};  // ([fin-bending] [U-59][U-614]; [sec-dota] Ethereal, Leash)
-static_assert(std::size(kStatuses) == std::size_t(StatusKind::Count) + 1);  // every status by name, then "None"
-// [U-474] "ChiBlock" = the chi block status (its wire / enum name is Mute)
-int status_index(std::string_view v);
-constexpr std::string_view kPassives[] = {"None", "InnerFlame", "Static", "Rooted", "MetalSkin", "Molten", "Tide", "Frostbite", "LightFeet", "MistForm",
-                                          "ChiFlow", "SeismicSense", "HeatSense", "FireInHand", "Lantern", "WindSense", "ElementalCycle", "KeenHearing"};
-constexpr std::string_view kElements[] = {"Water", "Earth", "Fire", "Air", "None"};
-constexpr std::string_view kResources[] = {"Water", "Fuel", "None", "Ammo", "Energy", "Rage", "Mana"};
-constexpr std::string_view kRoles[] = {"Mage", "Marksman", "Fighter", "Tank", "Assassin", "Support"};
-constexpr std::string_view kShapes[] = {"Single", "Splash", "Line", "Chain"};
-constexpr std::string_view kUnitCats[] = {"Champion", "Minion", "SiegeMinion", "SuperMinion", "Monster", "EpicMonster", "Turret", "Inhibitor", "Shrine"};  // UnitCategory
-constexpr std::string_view kKeyLetters = "PQWERTYFG";  // Slot numbers (P 0, Q 1 … G 8)
 template <std::size_t N>
 int enum_of(const std::string_view (&names)[N], std::string_view v) {
     for (std::size_t i = 0; i < N; ++i)
@@ -142,13 +125,8 @@ std::string parse_cond(std::string_view text, SkillDef::Cond& c) {
             break;
         }
         case CondIf::Ally: {
-            const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& cd) { return cd.name == val; });
-            if (it != champions().end() && it - champions().begin() < builtin_champion_count()) {
-                c.value = std::int32_t(it - champions().begin());
-                break;
-            }
-            // [avl-b5] [U-719] an own or a pack's champion (a twin in another file of the pack, read later or not at all): kept by its
-            // name, found among the match's champions (its index would change with the roster)
+            // [avl-b5] [U-719] a champion (a twin in another file of the pack, read later or not at all): kept by its name, found among
+            // the match's champions (its index would change with the roster)
             if (!good_name(val)) return std::format("ally: '{}' is not a champion name", val);
             auto at = std::ranges::find(g_late_allies, val);
             if (at == g_late_allies.end()) g_late_allies.push_back(val), at = std::prev(g_late_allies.end());
@@ -1109,7 +1087,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
     if (text.size() > 64'000) return "the file is too big (max 64 000 bytes)";
     std::istringstream in(text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text);  // a UTF-8 BOM from an editor
     std::string line, name = patch ? std::string(out.name) : std::string();
-    bool has_base = patch, custom_body_active = false;
+    if (!patch) out = {};  // [U-769] without a 'base = …' line: the neutral champion (ChampionDef's own values, docs/champion-file.md §1)
+    bool started = patch, custom_body_active = false;  // (started: a line was read, 'base = …' may come no more)
     std::array<bool, kAspectOptions> aspect_own{};  // [U-680] [fin-aspects] aspect places this file sets (the others came with the base)
     std::array<bool, 2 * kTalentTiers> talent_own{};  // [U-732] talents this file sets (likewise)
     std::string replaced;                           // … and the keys whose skill it replaces (w = …)
@@ -1141,24 +1120,42 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         };
         auto decimal = [&](std::int32_t& dst) -> bool { return number(dst, 100); };  // [U-476] 2.8 → 280 (hundredths)
         bool ok = true;
+        const bool first = !std::exchange(started, true);
         if (k == "base") {
+            if (!first) return std::format("line {}: 'base = …' must come first", n);
             const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == v; });
-            if (it == champions().end()) return std::format("line {}: unknown base champion '{}'", n, v);
-            out = *it;
+            // [U-769] not in the roster (yet): a champion of the packs a new lobby starts with, from its file (own files are read
+            // before the packs' champions join; no champion is built in)
+            std::optional<ChampionDef> from_pack;
+            if (it == champions().end()) from_pack = pack_base_champion(v);
+            if (it == champions().end() && !from_pack) return std::format("line {}: unknown base champion '{}'", n, v);
+            out = from_pack ? *from_pack : *it;
             out.unique_group = 0, out.avatar = false, out.dark = false;  // an own champion is never "the same one" as its base
-            out.based_on = it->name;  // [U-707]
-            has_base = true;
-        } else if (!has_base) {
-            return std::format("line {}: 'base = …' must come first", n);
+            out.based_on = from_pack ? from_pack->name : it->name;  // [U-707] ([U-769] its name is kept: g_strings)
         } else if (k == "name") {
             name = v;
-        } else if (k == "replaces") {  // [U-519] replaces = 1: this file replaces the built-in champion of the same name
-            out.replaces = v == "1" || v == "yes";
+        } else if (k == "replaces") {  // [U-519] an older key: [U-769] no champion is built in, there is nothing to replace
         } else if (k == "hp") ok = number(out.hp, 100);
         else if (k == "attack") ok = number(out.attack, 100);
         else if (k == "ep_per_level") ok = number(out.ep_lvl, 100);
         else if (k == "defence") ok = number(out.def, 100);
         else if (k == "elemental_defence") ok = number(out.edef, 100);
+        else if (k == "defence_per_level") ok = number(out.def_lvl, 100);  // [U-769] (every field of a champion has its key)
+        else if (k == "elemental_defence_per_level") ok = number(out.edef_lvl, 100);
+        else if (k == "attack_speed_per_level") ok = number(out.as_lvl, 100);  // % a level
+        else if (k == "stance") out.stance = v == "1" || v == "yes";           // [U-72] Space: fists and knives
+        else if (k == "auto_projectile") out.auto_projectile = v == "1" || v == "yes";  // [U-186]
+        else if (k == "unique_group") {  // [U-08] champions with the same number (a normal and a dark version): one of them per game
+            std::int32_t x = 0;
+            ok = number(x, 1);
+            out.unique_group = std::uint8_t(std::clamp(x, 0, 255));
+        } else if (k == "awaken_element") {  // [U-296] a non-bender's element at the planetary alignment (None = by the damage it took)
+            const int e = enum_of(kElements, v);
+            if (e < 0) return std::format("line {}: awaken_element must be Water / Earth / Fire / Air / None", n);
+            out.awaken_element = Element(e);
+        } else if (k.size() == 8 && k.starts_with("awaken.") && std::string_view("qwer").find(k[7]) != std::string_view::npos) {  // … and its own skill there, by name
+            out.awaken_skills[std::string_view("qwer").find(k[7])] = v.empty() ? std::string_view{} : keep(v);
+        }
         else if (k == "move_speed") ok = number(out.ms, 100);
         else if (k == "attack_range") ok = number(out.attack_range, 1);
         else if (k == "attack_speed") ok = number(out.as, 1);
@@ -1231,7 +1228,6 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 return std::format("line {}: {}", n, e);
             }
         } else if (k == "attr") {  // [U-476] Dota 2 primary attribute
-            constexpr std::string_view kAttrs[] = {"None", "Strength", "Agility", "Intelligence", "Universal"};
             const int e = enum_of(kAttrs, v);
             if (e < 0) return std::format("line {}: attr = None / Strength / Agility / Intelligence / Universal", n);
             out.attr = std::uint8_t(e);
@@ -1271,10 +1267,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             ok = number(x, 1);
             out.model_size = std::clamp(x, -50, 300) * 100;
         } else if (k == "body") {  // [U-510] the base hitbox
-            constexpr std::string_view kNames[] = {"Humanoid", "Slim", "Broad", "Beast"};
-            const int e = enum_of(kNames, v);
+            const int e = enum_of(kBodies, v);
             if (e < 0) return std::format("line {}: body = Humanoid / Slim / Broad / Beast", n);
-            out.body = e == 0 ? &kHumanoidBody : e == 1 ? &kSlimBody : e == 2 ? &kBroadBody : &kBeastBody;
+            out.body = kBodyDefs[e];
         } else if (k.starts_with("body.part") && k.size() == 10 && k[9] >= '1' && k[9] <= '6') {  // body.part1 = fwd side radius swing
             std::istringstream ws{std::string(v)};
             int fw = 0, sd = 0, rd = 0, sw = 0;
@@ -1383,6 +1378,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "splash_radius") ad.splash_radius = std::int16_t(std::clamp(x, 0, 1000));
             else if (f == "splash_pct") ad.splash_pct = std::int16_t(std::clamp(x, 0, 100));
             else if (f == "line_length") ad.line_length = std::int16_t(std::clamp(x, 0, 2000));
+            else if (f == "line_width") ad.line_width = std::int16_t(std::clamp(x, 1, 1000));  // [U-769]
             else if (f == "chain_count") ad.chain_count = std::int8_t(std::clamp(x, 0, 10));
             else if (f == "chain_range") ad.chain_range = std::int16_t(std::clamp(x, 0, 2000));
             else if (f == "chain_pct") ad.chain_pct = std::int16_t(std::clamp(x, 0, 100));
@@ -1690,14 +1686,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "hits" || f == "dash_units" || f == "dash_terrain") {
                 // [U-311][U-472] which units it can hit: hits = Minion SiegeMinion SuperMinion (empty = all)
                 // [U-618] which units a dash goes through: dash_units = Minion Champion (empty = none); what it goes over: dash_terrain = Walls Trees Cliffs
-                constexpr std::string_view kLayers[] = {"Cliffs", "Trees", "Walls"};  // kCollTerrain, kCollTree, kCollWall
                 const bool terrain = f == "dash_terrain";
-                int bits = 0;
+                int bits = f != "hits" && v == "Usual" ? -1 : 0;  // [U-769] Usual: as without the line
                 std::string word;
                 std::istringstream ws(std::string{v});
-                while (ws >> word) {
+                while (bits >= 0 && ws >> word) {
                     if (!word.empty() && word.back() == ',') word.pop_back();
-                    const int e = terrain ? enum_of(kLayers, word) : enum_of(kUnitCats, word);
+                    const int e = terrain ? enum_of(kCollLayers, word) : enum_of(kUnitCats, word);
                     if (e < 0)
                         return terrain ? std::format("line {}: unknown terrain '{}' (Cliffs Trees Walls)", n, word)
                                        : std::format("line {}: unknown unit kind '{}' (Champion Minion SiegeMinion SuperMinion Monster EpicMonster Turret Inhibitor Shrine)", n, word);
@@ -1710,10 +1705,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "inner") ok = num(sk.inner, 0, 2'000);
             else if (f == "ap") ok = num(sk.ap, 0, 1'000);        // [U-475] % of ability power
             else if (f == "dmg_type") {  // [U-492] Normal / True / Absolute
-                if (v == "Normal") sk.dmg_type = 0;
-                else if (v == "True") sk.dmg_type = 1;
-                else if (v == "Absolute") sk.dmg_type = 2;
-                else return std::format("line {}: dmg_type = Normal / True / Absolute", n);
+                const int e = enum_of(kDmgTypes, v);
+                if (e < 0) return std::format("line {}: dmg_type = Normal / True / Absolute", n);
+                sk.dmg_type = std::uint8_t(e);
             }
             else if (f == "true_pct") ok = num(sk.true_pct, 0, 100);
             else if (f == "scepter_dmg_pct") ok = num(sk.scepter_dmg_pct, 0, 500);  // [U-478]
@@ -2252,6 +2246,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "empower_crit") ok = num(sk.empower_crit, 0, 100);
             else if (f == "monster_pct") ok = num(sk.monster_pct, 0, 1'000);
             else if (f == "source_first") ok = num(sk.source_first, -1, 1);
+            // [U-769] the rank rule as skill fields too (the same as t_ultimate …): the skills of a form, an evolution, a combination, Q / F / G
+            else if (f == "ultimate") ok = num(sk.ultimate, 0, 1);
+            else if (f == "unlock_level") ok = num(sk.unlock_level, 0, 255);
+            else if (f == "rank_step") ok = num(sk.rank_step, 0, 255);
+            else if (f == "rank_cap") ok = num(sk.rank_cap, 0, 255);
             // [avl-b2] [U-719] Avatar Legends: E1 spirit projection, E2 bending loss, E3 puppets, E7 giant forms (legends.cpp)
             else if (f == "project_ms") ok = num(sk.project_ms, 0, 30'000);
             else if (f == "project_sight") ok = num(sk.project_sight, 0, 9'000);
@@ -2308,7 +2307,6 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         }
         if (!ok) return std::format("line {}: '{}' is not a valid number", n, v);
     }
-    if (!has_base) return "no 'base = …'";
     for (const OldRow& r : old_rows) {  // [U-602]
         SkillDef& sk = *r.sk;
         if (!r.dash && sk.cd_reset_if != 5) continue;  // (the status only counted with cd_reset_if = 5)
@@ -2409,14 +2407,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 if (talent_own[std::size_t(t * 2 + sd)]) return std::format("talent{}.{}: {}", t + 1, sd == 0 ? "left" : "right", talent_problem(out, tl));
                 tl = {};
             }
-    // only BUILT-IN names count here: an own champion that is already loaded must still read as valid
-    // (two own files with the same name: register_champion() refuses the second) [U-353]
-    for (int i = 0; i < builtin_champion_count(); ++i)
-        if (champions()[std::size_t(i)].name == name) {
-            if (!out.replaces) return std::format("the name '{}' is already used", name);
-            out.avatar = champions()[std::size_t(i)].avatar, out.dark = champions()[std::size_t(i)].dark;  // [U-519] still that champion
-            out.unique_group = champions()[std::size_t(i)].unique_group;
-        }
+    // (two files with the same name: register_champion() refuses the second) [U-353]
     auto kept = std::ranges::find(g_strings, name);  // one stored copy per name (files are re-read often)
     if (kept == g_strings.end()) g_strings.push_back(name), kept = std::prev(g_strings.end());
     out.name = *kept;
@@ -2540,8 +2531,7 @@ std::string cond_row_text(const SkillDef::Cond& c) {  // [U-602] the inverse of 
             for (std::size_t i = 0; i < std::size(kUnitCats); ++i)
                 if ((c.value >> i) & 1) val += (val.empty() ? "" : " ") + std::string(kUnitCats[i]);
             break;
-        case CondIf::Ally: val = c.value < 0 ? std::string(late_ally_name(c.value))  // ([avl-b5] by its name)
-                                 : std::size_t(c.value) < champions().size() ? std::string(champions()[std::size_t(c.value)].name) : ""; break;
+        case CondIf::Ally: val = std::string(late_ally_name(c.value)); break;  // ([avl-b5] by its name)
         case CondIf::Facing: case CondIf::Ranged: case CondIf::InField: case CondIf::Alone: break;
         case CondIf::NotBeen: case CondIf::MeNotBeen:  // [U-740] <event> [ms]
             val = std::string(kQuietNames[std::size_t(quiet_event(c.value))]) + (c.value >> 6 ? " " + std::to_string(c.value >> 6) : "");

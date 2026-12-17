@@ -1,7 +1,9 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Karthik, the Human Hurricane of the Order of the White Lotus (Seven Havens).
 # A defensive airbending tank: a veteran's reflex, a deflection, a guard sweep, the vacuum that takes the breath, a gust that carries
 # allies out of harm, and the walking hurricane. Design: research/avatar-legends-design.md entry 39. Check: ./build/dump_content --check-champ <this file>
-base = Gale Warden
+hp_per_level = 100
+body = Broad
+q3 = Air Blade
 name = Karthik
 element = Air
 sub = Air

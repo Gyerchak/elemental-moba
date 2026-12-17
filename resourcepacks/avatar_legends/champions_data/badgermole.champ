@@ -2,7 +2,12 @@
 # A digging tank: blind, it feels the ground; it digs under walls, makes tunnels, drops the ground into pits, hardens its hide
 # and raises the mountain it lives in. No voice: claws, dust, rumbling. Design: research/avatar-legends-design.md entry 65.
 # Check: ./build/dump_content --check-champ <this file>
-base = Basalt Hermit
+range = Ranged
+hp_per_level = 92
+ep_per_level = 2.9
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
 name = Badgermole
 element = Earth
 sub = Earth                  # (its claws push the ground: earthbending in every swipe)

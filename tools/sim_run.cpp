@@ -1,5 +1,6 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
 // (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [U-719] EM_PACKS + EM_PACK_FIRST, [final-sim] EM_SWAP = the teams change sides)
+// [U-769] no champion is built in: the packs are EM_PACKS (none set: the default lobby packs, as a server; "none" = no packs)
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
@@ -43,7 +44,10 @@ int main(int argc, char** argv) {
     if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);
     cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
     if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
-    if (const char* pk = std::getenv("EM_PACKS")) set_pack_data(pack_data_text(split_pack_list(pk)));  // [U-719] the packs' data (rules)
+    // [U-769] the packs: EM_PACKS, else the default lobby packs (as a server without a list); "none" = no packs
+    const char* pk_env = std::getenv("EM_PACKS");
+    const std::string packs = !pk_env ? default_lobby_packs() : std::string_view(pk_env) == "none" ? std::string() : std::string(pk_env);
+    set_pack_data(pack_data_text(split_pack_list(packs)));  // [U-719] the packs' data (rules)
     World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
@@ -86,13 +90,13 @@ int main(int argc, char** argv) {
         }
         std::println("own champions in this match: {}", own.size());
     }
-    // [U-719] EM_PACKS=<pack, pack>: the champions those packs carry play too (after the own ones, as the server puts them); EM_PACK_FIRST=k
+    // [U-719] the champions the packs carry play too (after the own ones, as the server puts them); EM_PACK_FIRST=k
     // starts at the k-th of them (so other ones get the slots)
-    if (const char* pk = std::getenv("EM_PACKS")) {
+    if (!packs.empty()) {
         static std::vector<ChampionDef> keep;
         keep.reserve(64);
         std::vector<int> carried;
-        for (const auto& [file, text] : pack_champion_files(split_pack_list(pk))) {
+        for (const auto& [file, text] : pack_champion_files(split_pack_list(packs))) {
             keep.emplace_back();
             if (parse_champion_text(text, keep.back()).empty())
                 if (const int c = register_champion(keep.back()); c >= 0) carried.push_back(c);
@@ -102,6 +106,7 @@ int main(int argc, char** argv) {
         own.insert(own.end(), carried.begin(), carried.end());
         std::println("pack champions in this match: {}", carried.size());
     }
+    if (champions().empty()) return std::println("no champions: no pack carries one (EM_PACKS) and no own one (EM_CUSTOM)"), 1;  // [U-769]
     for (int i = 0; i < nt * ts; ++i) {
         const int champ = i < int(own.size()) ? own[std::size_t(i)] : i % int(champions().size());  // [final-sim] every own champion plays (both teams: up to 2 × team size)
         // [final-sim] EM_SWAP=1: the two teams' champions change sides (does a side win, or a team of champions?)

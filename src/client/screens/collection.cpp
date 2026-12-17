@@ -154,6 +154,14 @@ void App::champion_info() {
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
+    if (champions().empty()) {  // [U-769] no champion is built in: none here (no pack with "lobby = on" carries one, no own one)
+        text(ren_, 260, 70, tr("No champions: add a champion pack"), {255, 200, 120}, 2);
+        text(ren_, 260, 104, fit_text(tr("The champions come from the packs a new lobby starts with (pack.txt: lobby = on) and own champions."), W - 280),
+             {200, 200, 210});
+        if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+        return;
+    }
+    info_champ_ = std::clamp(info_champ_, 0, int(champions().size()) - 1);  // [U-769] (the roster can shrink: a server left)
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
     const float col2 = W / 2 + 40;
     // [U-743] its 3D model stays at the top of the second column (the text of that column scrolls under it, cut off)
@@ -298,7 +306,7 @@ void App::custom_champions() {
         else text(ren_, 330, y + 8, f.ok ? std::format("{} — {}", f.name, tr("valid")) : f.error, f.ok ? Rgba{140, 230, 140} : Rgba{255, 120, 120});
         y += 30;
     }
-    if (y == 80) text(ren_, 20, y, tr("No files yet. Copy custom_champions/example.champ and change it."), {200, 200, 210});
+    if (y == 80) text(ren_, 20, y, tr("No files yet. Make one with the champion maker, or write a .champ file (docs/champion-file.md)."), {200, 200, 210});  // [U-769]
     if (!can_change) text(ren_, 20, H - 90, tr("Stop the running server to change own champions."), {255, 180, 120});
     if (button(ren_, ui_, 230, H - 52, 240, 36, tr("Champion maker"))) open_maker_ = 1;  // [U-510][U-529]
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);

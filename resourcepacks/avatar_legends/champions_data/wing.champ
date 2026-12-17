@@ -4,7 +4,12 @@
 # his RIGHT arm, the hair parted left to right. Twin play: near Wei his skills hit harder; his Boulder Lift and Wei's Disc Volley
 # make the Shattered Disc combo. Design: research/avatar-legends-design.md entry 71.
 # Check: ./build/dump_content --check-champ <this file>
-base = Iron Sentinel
+hp_per_level = 105
+attack_per_level = 4.2
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
 name = Wing
 element = Earth
 sub = Metal

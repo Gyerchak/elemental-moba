@@ -4,7 +4,10 @@
 # strength back. Lore rule: the Moon is never shown killed: spirit_return = 1 (its fall is a return to the Spirit World, its body
 # sinks away). No voice: a singing bowl, soft water, a high gong. Design: research/avatar-legends-design.md entry 67.
 # Check: ./build/dump_content --check-champ <this file>
-base = Moon Weaver
+ep_per_level = 2.7
+resource_max = 300
+resource_regen = 3
+q3 = Ice Spear
 name = Tui
 element = Water
 sub = Water

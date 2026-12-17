@@ -2,7 +2,10 @@
 # and a master airbender. A playful support: a gift of air for the nearest friend, a gale that pushes, a fruit pie dropped from the
 # sky, an air cushion on an ally, a soft step through anything, and his last stand at the temple: he holds the enemy so the young ones
 # live. Design: research/avatar-legends-design.md entry 56. Check: ./build/dump_content --check-champ <this file>
-base = Mist Dancer
+range = Ranged
+ep_per_level = 2.5
+body = Slim
+q3 = Air Gust
 name = Gyatso
 element = Air
 sub = Air

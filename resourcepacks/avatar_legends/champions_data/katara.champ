@@ -2,7 +2,12 @@
 # blood), a support. Kit method: the water whip = the basic attack, her healing / the siege wave / the ice shackles / bloodbending in
 # "The Puppetmaster" = the skills, healing Aang with the Spirit Oasis water = the ultimate.
 # The bailout of the ultimate needs the "bailout" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-base = Tide Healer
+range = Ranged
+resource = Water
+attack = 48
+ep_per_level = 2.5
+resource_max = 300
+resource_regen = 3
 name = Katara
 element = Water
 sub = Water
@@ -75,7 +80,12 @@ r.sweet_pct = 0
 r.cd_ms = 10000
 r.cost = 50
 r.desc = A ribbon of water that freezes around the first enemy's feet: rooted in ice for 1.4 s.
-t = Bloodbending
+t.kind = Bloodbend
+t.sub = Blood
+t.cast_ms = 300
+t.targeted = 1
+t.full_moon_only = 1
+t.cc = Bloodbound
 t.name = Bloodbending
 t.range = 650
 t.cc_ms = 2500

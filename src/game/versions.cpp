@@ -712,13 +712,17 @@ bool is_table_kind(std::string_view k) {
 }
 // one number line of a version ("champion.<name>.<key>", "skill.…", "setup.…", "aspect.…", "unit.…", "item.…") → "" or why not.
 // only: a patch for these champions alone (champion / skill / aspect lines of theirs; the shared tables cannot be for one champion)
-std::string apply_table_line(const std::string& k, const std::string& v, const std::vector<std::string>& only) {
+// [U-769] one: only this champion, which joins the roster now (its lines; nothing else changes)
+std::string apply_table_line(const std::string& k, const std::string& v, const std::vector<std::string>& only, ChampionDef* one = nullptr) {
     const auto d1 = k.find('.'), d2 = k.rfind('.');
     if (d1 == std::string::npos || d1 == d2) return "write champion.<name>.<key>, skill.<name>.<key> or item.<name>.<key>";
     const std::string kind = k.substr(0, d1), what = k.substr(d1 + 1, d2 - d1 - 1), key = k.substr(d2 + 1);
     auto mine = [&](std::string_view champ) { return only.empty() || std::ranges::find(only, champ) != only.end(); };
     if (!only.empty() && (kind == "setup" || kind == "unit" || kind == "item"))
         return std::format("a {} line cannot be for one champion (when.champion): it changes the whole table", kind);
+    if (one && kind != "champion" && kind != "skill" && kind != "aspect") return {};  // [U-769]
+    // [U-769] a champion line for a champion that is not in the roster (yet): it waits for it (version_champion_joined)
+    const auto here = [&](std::string_view champ) { return one ? one->name == champ : std::ranges::any_of(champions(), [&](const ChampionDef& c) { return c.name == champ; }); };
     if (kind == "setup") {  // [U-483] setup.<kind>.<name>.<key>
         const auto d3 = what.find('.');
         if (d3 == std::string::npos) return "write setup.<kind>.<name>.<key>";
@@ -728,6 +732,7 @@ std::string apply_table_line(const std::string& k, const std::string& v, const s
         const auto d3 = what.find('.');
         if (d3 == std::string::npos) return "write aspect.<champion>.<aspect id>.<key>";
         if (!mine(what.substr(0, d3))) return std::format("'{}' is not a champion of this patch (when.champion)", what.substr(0, d3));
+        if (!here(what.substr(0, d3))) return {};  // [U-769]
         return apply_aspect_line(what.substr(0, d3), what.substr(d3 + 1), key, v);
     }
     if (kind == "unit") return apply_unit_line(what, key, v);  // [U-546] unit.<name>.<key>
@@ -735,16 +740,22 @@ std::string apply_table_line(const std::string& k, const std::string& v, const s
     const std::optional<NumExpr> value = parse_num_expr(v);   // [U-482]
     if (!value) return std::format("'{}' is not a number (570, +40, -20%, *1.5 …)", v);
     bool found = false, key_ok = true;
+    const std::span<ChampionDef> roster = one ? std::span<ChampionDef>(one, 1) : champions_mut();  // [U-769]
     if (kind == "champion") {
         if (!mine(what)) return std::format("'{}' is not a champion of this patch (when.champion)", what);
-        for (ChampionDef& c : champions_mut())
+        for (ChampionDef& c : roster)
             if (c.name == what) found = true, key_ok = set_champion(c, key, *value);
+        if (!found && !one) {  // [U-769] not in the roster (yet): only its key is checked
+            ChampionDef probe;
+            found = true, key_ok = set_champion(probe, key, *value);
+        }
     } else if (kind == "skill") {
-        for (ChampionDef& c : champions_mut()) {
+        for (ChampionDef& c : roster) {
             if (!mine(c.name)) continue;
             for (SkillDef* s : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y, &c.q_own, &c.f_own, &c.g_own})
                 if (s->name == what && !s->name.empty()) found = true, key_ok = key_ok && set_skill(*s, key, *value);
         }
+        if (one) return key_ok ? std::string() : std::format("unknown key '{}'", key);  // ([U-769] the shared tables had theirs)
         if (only.empty()) {  // (the Q options and specials are shared: never for one champion)
             for (SkillDef& s : q_options_mut())
                 if (s.name == what) found = true, key_ok = key_ok && set_skill(s, key, *value);
@@ -753,6 +764,10 @@ std::string apply_table_line(const std::string& k, const std::string& v, const s
         }
     } else {
         return std::format("unknown '{}' (champion / skill / item / setup / unit / map / aspect / rule / allow / a game key)", kind);
+    }
+    if (!found && kind == "skill") {  // [U-769] a skill of a champion that is not in the roster (yet): only its key is checked
+        SkillDef probe;
+        found = true, key_ok = set_skill(probe, key, *value);
     }
     if (!found) return std::format("no {} named '{}'{}", kind, what, only.empty() ? "" : " of this patch's champions");
     if (!key_ok) return std::format("unknown key '{}'", key);
@@ -883,9 +898,7 @@ std::string apply_version(const std::string& name, int* changes) {
                     continue;
                 }
                 if (k == "when.champion") {
-                    patch->champions = list_words(v);
-                    for (const std::string& c : patch->champions)
-                        if (std::ranges::none_of(champions(), [&](const ChampionDef& d) { return d.name == c; })) error = std::format("{}: no champion named '{}'", at, c);
+                    patch->champions = list_words(v);  // ([U-769] a name not in the roster yet is fine: pack champions join later)
                     continue;
                 }
                 if (k == "when.systems") {  // the lobby's rule set: core (= as the map and version say), league, dota, smite
@@ -1004,11 +1017,7 @@ std::string apply_version(const std::string& name, int* changes) {
                             dot = std::min(dot, rest.size() - rk.size() - 1);
                 RuleValues* into = &rules;
                 if (dot != std::string::npos) {
-                    const std::string who = rest.substr(0, dot);
-                    if (std::ranges::none_of(champions(), [&](const ChampionDef& c) { return c.name == who; })) {
-                        error = std::format("{}: no champion named '{}'", at, who);
-                        break;
-                    }
+                    const std::string who = rest.substr(0, dot);  // ([U-769] a name not in the roster yet is fine: pack champions join later)
                     auto it = std::ranges::find_if(champ_rules, [&](const auto& p) { return p.first == who; });
                     if (it == champ_rules.end()) it = champ_rules.insert(champ_rules.end(), {who, RuleValues{}});
                     into = &it->second;
@@ -1119,6 +1128,13 @@ void version_context_changed() {
     if (now == g_applied) return;
     g_applied = std::move(now);
     (void)apply_tables(g_applied);  // (every line was checked when the version was read)
+}
+void version_champion_joined(ChampionDef& c) {  // [U-769]
+    std::scoped_lock lock(g_apply_mu);
+    for (const TableLine& t : g_tables) (void)apply_table_line(t.k, t.v, {}, &c);
+    for (const std::size_t p : g_applied)
+        if (p < g_patch_tables.size())
+            for (const TableLine& t : g_patch_tables[p]) (void)apply_table_line(t.k, t.v, version_patches()[p].champions, &c);
 }
 std::vector<std::pair<std::string, std::string>> version_unit_lines() {
     std::vector<std::pair<std::string, std::string>> out;

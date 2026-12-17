@@ -1,6 +1,13 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Ming-Hua, the armless waterbender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 33. Check: ./build/dump_content --check-champ <this file>
-base = Snowdrift Trickster
+resource = Water
+attack_per_level = 3.6
+ep_per_level = 2.2
+attack_speed = 72
+resource_max = 300
+resource_regen = 3.2
+body = Slim
+auto_projectile = 0
 name = Ming-Hua
 element = Water
 sub = Water

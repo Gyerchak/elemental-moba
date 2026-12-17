@@ -21,7 +21,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 41;  // 41: [U-765] Welcome last_hit_marker, NetMe autoattack timer + my last-hit units, Move / attack-move bits (finish the swing, cursor first)
+inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
+//inline constexpr std::uint16_t kProtocol = 41;  // 41: [U-765] Welcome last_hit_marker, NetMe autoattack timer + my last-hit units, Move / attack-move bits (finish the swing, cursor first)
 //inline constexpr std::uint16_t kProtocol = 40;  // 40: [U-726] NetFx key phase (keyq), NetUnit cast_range / cast_width / cast_radius / cast_ms (112 bytes)
 //inline constexpr std::uint16_t kProtocol = 39;  // 39: [leftovers] Q / F / G picks int16 (LobbySlot, FinalRow 196 bytes), the cell own-bending bits for 2-8 teams (CellChange.more), the Spectate byte = a team index
 //inline constexpr std::uint16_t kProtocol = 38;  // 38: [roster16] champion numbers are int16 (ChampId: lobby picks / bans, the bench, the roster, units, ghosts, mix labels, final rows, kill / recap sources), the own-champion list counts in u16; the loading screen, the pause, the collision box, the batch-3 … 5 unit flags; [U-745] shop Buy parts + sell / undo values in NetMe; [U-735] shared development data; [U-748] Ping / Pong and the slow snapshot parts sent as changes; [U-742] setup parts in the lobby; [U-755] the timeline carries damage to minions / monsters

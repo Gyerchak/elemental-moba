@@ -2,7 +2,13 @@
 # Desna's twin. A controlling ice mage: nothing moves her, her "you will marry me" drags a champion to her, ice that locks a target,
 # a fan of shards, a jealous ring of ice nobody leaves, and the twins' dark-water strike, harder with her brother beside her. Design:
 # research/avatar-legends-design.md entry 54. Check: ./build/dump_content --check-champ <this file>
-base = Dew Mystic
+range = Ranged
+resource = Water
+ep_per_level = 2.7
+resource_max = 300
+resource_regen = 3.3
+body = Slim
+q3 = Water Wave
 name = Eska
 element = Water
 sub = Ice

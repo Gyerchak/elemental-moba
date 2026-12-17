@@ -1,7 +1,17 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 08): Sokka, the Water Tribe strategist. A non-bender
 # marksman (every hit scales with attack). Kit method: the boomerang throws = the basic attack, the boomerang / the meteorite sword /
 # the club / Piandao's lessons = the skills, his plan for the Day of Black Sun = the ultimate.
-base = Dusk Hunter
+range = Ranged
+resource = Energy
+attack_per_level = 4.2
+attack_speed_per_level = 2.8
+resource_max = 200
+resource_regen = 10
+body = Slim
+autos.move_while_attacking = 1
+q1 = Knife Throw
+q2 = Bolas Throw
+q3 = Chi Strike
 name = Sokka
 element = None
 sub = Physical

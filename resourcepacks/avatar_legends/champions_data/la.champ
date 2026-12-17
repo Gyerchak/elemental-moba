@@ -3,7 +3,10 @@
 # wave, the whirl of the deep, and Koizilla, the giant it became with Aang to wipe out Zhao's fleet. Lore rule: the Ocean is never
 # shown killed: spirit_return = 1 (its fall is a return to the Spirit World, its body sinks away). No voice: water, a deep rumble,
 # a singing bowl. Design: research/avatar-legends-design.md entry 66. Check: ./build/dump_content --check-champ <this file>
-base = Brine Sage
+ep_per_level = 2.6
+resource_max = 300
+resource_regen = 3.4
+q3 = Ice Shards
 name = La
 element = Water
 sub = Water

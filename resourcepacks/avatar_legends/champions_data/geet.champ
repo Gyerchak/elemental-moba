@@ -1,7 +1,15 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Geet, Pavi's cat monkey (Seven Havens). An animal skirmisher and carrier:
 # a four-legged sprint, rooftop leaps, a claw combo, tunnel dashes, a grip strong enough to carry a grown-up, and the run that outran
 # the Anomaly. No voice: claws, paws, fur. Design: research/avatar-legends-design.md entry 44. Check: ./build/dump_content --check-champ <this file>
-base = Hush Fang
+hp_per_level = 92
+attack_per_level = 4.3
+attack_speed_per_level = 3
+resource_max = 200
+resource_regen = 10
+stance = 1
+body = Slim
+q2 = Knife Throw
+q3 = Bolas Throw
 name = Geet
 element = None
 sub = Physical

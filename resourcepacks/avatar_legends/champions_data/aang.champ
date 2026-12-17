@@ -2,7 +2,11 @@
 # a mobility mage that cycles the four elements. Kit method: his air flicks = the basic attack, his scooter / octopus / earth wave =
 # the skills, taking Ozai's bending = the ultimate-level T, the Avatar State = the ultimate.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/aang.champ
-base = Typhoon Caller
+range = Ranged
+hp_per_level = 85
+attack = 48
+ep_per_level = 3
+body = Slim
 name = Aang
 element = Air
 sub = Air
@@ -23,7 +27,8 @@ auto_look = Gust
 q1 = Air Blade
 q2 = Fire Bolt
 q3 = Rock Throw
-p = Elemental Cycle
+p.kind = Passive
+p.passive = ElementalCycle
 p.name = Elemental Cycle
 p.desc = Passive: he learned all four elements in one year. Use water, earth, fire and air skills in any order: the next skill deals 40 % more.
 w = @dash
@@ -89,7 +94,10 @@ t.cost = 0
 t_ultimate = 1
 t_unlock_level = 6
 t.desc = Ultimate-level: a hand on the forehead, a hand on the chest. He touches the enemy you click and blocks all of its bending for 8 s (+4 s per rank).
-y = Avatar State
+y.kind = AvatarState
+y.sub = Air
+y_ultimate = 1
+y.cc_val = 25
 y.name = Avatar State
 y.cast_ms = 600
 y.cd_ms = 120000

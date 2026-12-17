@@ -1,0 +1,8 @@
+# [U-698] a patch for one champion: only rule values, game keys and that champion's own numbers
+# [U-769] it was Frost Hunter (a built-in, gone): now the pack's marksman P'Li (the same attack, 64)
+name = P'Li crits
+desc = P'Li's crits hit harder everywhere; the HUD shows its crit stats first
+when.champion = P'Li
+rule.crit_damage = 210
+hud.stats = attack, crit_chance, crit_damage, attack_speed, move_speed, defence
+champion.P'Li.attack = +2

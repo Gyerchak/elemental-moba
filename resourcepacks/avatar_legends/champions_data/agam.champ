@@ -1,7 +1,16 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Agam, the sandbending baker of the Faceless in Ellora (Seven Havens; the
 # user's list wrote "Agham"). A feeding fighter: kachoris for everyone, a sand slide, quicksand, a dust veil, and the dune walls that
 # held back the Anomaly. Design: research/avatar-legends-design.md entry 41. Check: ./build/dump_content --check-champ <this file>
-base = Ashen Smith
+hp_per_level = 102
+attack_per_level = 4
+body = Broad
+autos.shape = Splash
+autos.splash_radius = 80
+autos.splash_pct = 40
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Iron Cleave
 name = Agam
 element = Earth
 sub = Earth
