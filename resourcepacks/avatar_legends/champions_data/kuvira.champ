@@ -40,6 +40,7 @@ w.cc_val = 60
 w.cc2 = MetalRoot
 w.cc2_ms = 1000
 w.cd_ms = 11000
+w.vis.colour = e8b030
 w.desc = A fan of metal strips: every enemy in it is blindfolded for 1.2 s and bound in metal for 1 s. The tip hits harder.
 e = @three_strikes
 e.name = Blade Spiral

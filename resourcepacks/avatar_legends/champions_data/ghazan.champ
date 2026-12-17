@@ -41,6 +41,7 @@ w.ap = 0
 w.if1 = status Burn : damage 20
 w.cd_ms = 8000
 w.cost = 0
+w.vis.colour = e02870
 w.desc = Throw a glowing disc of molten rock: it flies through the enemies and comes back to you, hitting them again. Burning enemies take 20 % more.
 e = @bolt                    # Lava Wave
 e.kind = Wave

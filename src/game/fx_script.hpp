@@ -96,6 +96,14 @@ struct FxScript {
 // sim's cast, the wind-up the clients see and my aim preview
 void stage_sized(const SkillDef& d, const SkillDef::CastStage& st, std::int64_t& range, std::int64_t& width, std::int64_t& radius);
 
+// [U-720] the numbers the effect of a cast gets from its resolved range / width / radius, by the skill's kind: ONE rule for the sim's cast
+// (casting.cpp) and the aim preview (game_view.cpp), so the preview shows exactly the shape the cast will make
+struct CastShape {
+    FxKind kind = FxKind::Burst;
+    std::int32_t radius = 0, width = 0, length = 0;
+};
+[[nodiscard]] CastShape cast_shape(SkillKind kind, std::int64_t range, std::int64_t width, std::int64_t radius);
+
 // [U-726] named scripts: ready-made keys for the hitbox (.champ `script = <name>`) or the look (`look.script = <name>`); the champion
 // maker's quick buttons write the same
 struct NamedScript {

@@ -120,12 +120,19 @@ struct FxHandBone {
 // where that hand is now: the posed joints (evaluate) and the model's placement
 [[nodiscard]] Vec3 hand_point(const FxHandBone& h, std::span<const JointRows> joints, const Mat4& world);
 
+// [U-720] a skill's own hue (the champion maker's vis.colour, else its champion's): how the look's colours are turned
+struct FxTint {
+    bool on = false, grey = false;  // grey: a palette with no hue of its own (metal, steam): its tones are coloured towards the accent
+    float cs = 1, sn = 0;           // the turn in the IQ plane (cosine, sine)
+    FxColor accent{};
+};
+
 // ---- the description table's inputs (Options and the view of this frame)
 struct FxView {
     int level = 4;               // "Look of skills": 0 flat, 1 core, 2 + glow, 3 full, 4 the best (drawn or soft)
     bool drawn = true;           // the best level: the drawn (cel) look, else the soft one (Options / fx/style.txt)
     bool dev = false;            // the developer view: flat shapes at their real size and every hitbox's outline
-    bool hitbox_line = false;    // a thin line of the real hitbox under the best look
+    bool hitbox_line = false;    // a bright line of the real hitbox over the best look (a test: EM_HITBOX_LINE; the best look always has its thin edge)
     bool glow = true;            // every skill lights the ground round it
     bool particles = true;
     float comet = 0;             // the comet: 1 = its power is on (bigger, whiter fire)
@@ -311,6 +318,9 @@ private:
     void sky_bolt(const net::NetFx& f, float age);
     void skill_object(const net::NetFx& f, FxColor col, float age);
     void fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col);  // (s: its hitbox now)
+    void edge(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, FxColor col);  // [U-720] the exact edge, tinted inside, + the zones
+    void zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured);  // [U-720] the hole and the sweet spot on the hitbox
+    void glow_on(const FxScript& sc, FxColor fill, FxBlend blend);                         // [U-720] a light on the hitbox, not past its edge
     void end_tracks();
     [[nodiscard]] SDL_GPUGraphicsPipeline* pipeline(int kind, FxBlend b, int samples);
 
@@ -320,6 +330,12 @@ private:
     const Shape* clip_pieces_ = nullptr;
     const Poly* clip_poly_ = nullptr;
     std::int32_t clip_margin_ = 0;
+    // [U-720] a skill's own hue: the look's colours turned (in the IQ plane, so the shading and the white stay) towards the skill's colour
+    // (vis.colour) or its champion's, within ±50° of the element's: two skills of one element and kind no longer look the same
+    FxTint tint_;
+    [[nodiscard]] FxColor tinted(FxColor c) const;
+    bool clip_swap_ = false;  // [U-720] ... and a ground decal of that look is the polygon (clip_poly_)
+    float disc_cap_ = 0;      // [U-720] ... and no ground disc of that look is wider than the hitbox disc it is laid on (0: no cap)
     // this frame
     Camera cam_;
     double now_ = 0, last_ = 0;

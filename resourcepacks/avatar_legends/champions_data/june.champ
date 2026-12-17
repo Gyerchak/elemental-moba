@@ -69,6 +69,7 @@ r.cc = Root
 r.cc_ms = 1200
 r.cd_ms = 9000
 r.cost = 0
+r.vis.colour = ff9a30
 r.desc = She whirls a bola and lets it fly: the first enemy it hits is tied up (rooted) for 1.2 s.
 t = @spirit_wolves           # Nyla Attack: the shirshu's paralysing tongue
 t.name = Nyla Attack

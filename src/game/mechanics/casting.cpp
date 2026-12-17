@@ -673,9 +673,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     switch (kind) {
         case SkillKind::Bolt:
         case SkillKind::Wave: {
-            e.kind = kind == SkillKind::Bolt ? FxKind::Bolt : FxKind::Wave;
-            e.radius = std::int32_t(std::max<std::int64_t>(12, r.width / 2));
-            e.width = std::int32_t(r.width);
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind, e.radius = cs.radius, e.width = cs.width;
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(r.range * kSub);
@@ -697,9 +696,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Dash: {  // the effect drags its owner [U-51] fire jets / charges
-            e.kind = FxKind::Bolt;
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
             e.dash = true;
-            e.radius = std::int32_t(std::max<std::int64_t>(20, r.width / 2));
+            e.radius = cs.radius;
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(std::min<std::int64_t>(r.range, dist == 0 ? r.range : std::max<std::int64_t>(dist, 120)) * kSub);
@@ -716,10 +716,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Burst: {
-            e.kind = FxKind::Burst;
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
             e.x = px * kSub;
             e.y = py * kSub;
-            e.radius = std::int32_t(r.radius);
+            e.radius = cs.radius;
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
             if (d.leap_ms > 0) kit_leap(u, d, px, py);  // [sec-roles] [U-614] I fly there; the burst is the slam (kit.cpp)
@@ -745,10 +746,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Field:
         case SkillKind::Heal: {
-            e.kind = kind == SkillKind::Heal ? FxKind::Heal : FxKind::Field;
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
             e.x = px * kSub;
             e.y = py * kSub;
-            e.radius = std::int32_t(r.radius);
+            e.radius = cs.radius;
             std::int32_t dur = kind == SkillKind::Heal ? 450 : dur_ms;
             if (has_passive(u, PassiveId::Molten) && d.sub == SubElement::Lava) dur += 1'000;
             e.end_ms = now_ms + dur;
@@ -775,9 +777,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Cone: {
-            e.kind = FxKind::Cone;
-            e.length = std::int32_t(r.range);
-            e.width = std::int32_t(r.width);
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
+            e.length = cs.length;
+            e.width = cs.width;
             e.end_ms = now_ms + (d.nkeys && dur_ms > 0 ? dur_ms : 250);  // [U-510] a cone with keys lasts as long as it is set to
             Effect& f = spawn_fx(e);
             effect_hits(f);
@@ -858,8 +861,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Tornado: {
-            e.kind = FxKind::Tornado;
-            e.radius = std::int32_t(r.radius);
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
+            e.radius = cs.radius;
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(r.range * kSub);
@@ -933,8 +937,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Lantern: {  // [U-118][X-62]
-            e.kind = FxKind::Lantern;
-            e.radius = std::int32_t(r.radius);
+            const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+            e.kind = cs.kind;
+            e.radius = cs.radius;
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(std::min<std::int64_t>(dist, r.range) * kSub);
@@ -986,10 +991,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                     px = u.ux() + std::int32_t(std::int64_t(dir.x) * (body_reach(*u.body, size_pct(u)) + r.width / 2 + 8) / kOne);
                     py = u.uy() + std::int32_t(std::int64_t(dir.y) * (body_reach(*u.body, size_pct(u)) + r.width / 2 + 8) / kOne);
                 }
-                e.kind = FxKind::Boulder;
+                const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
+                e.kind = cs.kind;
                 e.x = px * kSub;
                 e.y = py * kSub;
-                e.radius = std::int32_t(r.width / 2);
+                e.radius = cs.radius;
                 e.end_ms = now_ms + d.recast_ms;
                 e.travel_left = std::int32_t(r.range * kSub);
                 a.boulder = spawn_fx(e).id;

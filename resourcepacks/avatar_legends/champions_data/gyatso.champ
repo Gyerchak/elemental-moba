@@ -95,6 +95,7 @@ t.sub = Air
 t.range = 450
 t.cd_ms = 10000
 t.cost = 0
+t.vis.colour = 7050f0
 t.desc = He drifts 450 to the point like a leaf, through units and over walls; it can be used during another cast.
 y = @circle_blast            # Gyatso's Sacrifice: he held the temple so the young ones could escape
 y.name = Gyatso's Sacrifice
