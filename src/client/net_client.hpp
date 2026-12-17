@@ -346,4 +346,28 @@ struct ServerInfo {
 };
 [[nodiscard]] ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms = 800, std::vector<std::string> friends = {});
 
+// [U-771] a server's stored matches (own short connection, no join, the server's password): the list, and one of them downloaded
+struct ServerReplay {
+    std::string stem, map_id;  // stem = <date>-<time>_<map>
+    std::uint16_t proto = 0;   // its build (only kProtocol plays here)
+    std::uint8_t mode = 0, ruleset = 0, winner = 255;  // winner: a team index, 255 = unknown (no record of the statistics)
+    std::uint32_t ms = 0, bytes = 0;
+    struct Champ {
+        std::uint8_t team = 0;
+        std::string champ, player;
+    };
+    std::vector<Champ> champs;
+};
+struct ServerReplays {
+    bool ok = false, done = false;
+    std::string error;
+    std::vector<ServerReplay> list;
+};
+[[nodiscard]] ServerReplays list_server_replays(const std::string& host, std::uint16_t port, const std::string& password, int timeout_ms = 3'000);
+// → the replay's path in replays/ ("" = not downloaded: why in *error)
+[[nodiscard]] std::string fetch_server_replay(const std::string& host, std::uint16_t port, const std::string& password, const std::string& stem,
+                                              std::string* error, int timeout_ms = 20'000);
+// [U-587][U-771] the files of a MatchFiles message → replays/ (a file already there stays); the names of the files saved
+std::vector<std::string> save_match_files(net::Reader& r);
+
 }  // namespace em

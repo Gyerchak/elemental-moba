@@ -126,7 +126,14 @@ enum class Msg : std::uint8_t {
     // so after any lag spike it stayed up to 7 ms too high for the rest of the match. The client measures it itself.
     Ping,          // client → server (unreliable, every 0.5 s): u64 the client's clock (µs); the server answers at once
     Pong,          // server → client (unreliable): that u64 back
+    // [U-771] the server's stored matches, browsable from any client (no Hello needed, like StatusQuery; the server's password if it has one)
+    ReplayList,    // client → server: str password
+    ReplayIndex,   // server → client: u8 ReplayShare, u16 n + n × (str stem, u16 protocol, str map id, u8 mode, u8 rule set, u8 winner team
+                   //   (255 = unknown), u32 length ms, u32 bytes, u8 m + m × (u8 team, str champion, str player)), the newest first
+    ReplayGet,     // client → server: str password, str stem; answered by MatchFiles (its .emr and .emh) or by a ReplayIndex with the reason
 };
+// [U-771] the answer to ReplayList / ReplayGet
+enum class ReplayShare : std::uint8_t { Ok, Off, WrongPassword, Missing, TooOften };
 enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
 // [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told
 enum class PausePhase : std::uint8_t { Running, Pausing, Paused, Resuming };

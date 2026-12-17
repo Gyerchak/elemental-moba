@@ -55,6 +55,8 @@ void each_field(ServerConfig& c, F&& f) {
     f("allow_own_emotes", c.allow_own_emotes);
     f("allow_spectators", c.allow_spectators);
     f("record_replays", c.record_replays);
+    f("share_replays", c.share_replays);  // [U-771] the stored matches may be listed and downloaded by any client
+    f("share_replays_kb", c.share_replays_kb);
     f("load_min_s", c.load_min_s);  // [U-721]
     f("load_max_s", c.load_max_s);
     f("pauses", c.pauses);  // [U-722]
@@ -99,7 +101,8 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);
     c.accept_seconds = std::clamp(c.accept_seconds, 5, 60);  // [U-623]
-    c.dev_share_file_kb = std::clamp(c.dev_share_file_kb, 1, 16'000);  // [U-735] (a file goes as one long text: 16 MB at most)
+    c.dev_share_file_kb = std::clamp(c.dev_share_file_kb, 1, 16'000);
+    c.share_replays_kb = std::clamp(c.share_replays_kb, 1, 16'000);  // [U-771] (each file goes as one long text: 16 MB at most)  // [U-735] (a file goes as one long text: 16 MB at most)
     c.dev_share_upload_mb = std::clamp(c.dev_share_upload_mb, 1, 4'000);
     c.dev_share_total_mb = std::clamp(c.dev_share_total_mb, 1, 1'000'000);
     c.allowed_platforms = c.allowed_platforms ? c.allowed_platforms : std::uint8_t(kAllPlatforms);

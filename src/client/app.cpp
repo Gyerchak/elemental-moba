@@ -570,6 +570,8 @@ int App::run() {
         if (SDL_getenv("EM_HISTORY") && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-592] (a picture of the match history)
             back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
         if (SDL_getenv("EM_MULTIPLAYER") && screen_ == Screen::Menu && menu_frames_ == 0) go(Screen::Multiplayer), selected_server_ = 0;  // [U-103][U-182] (a picture of it)
+        if (const char* sr = SDL_getenv("EM_SERVER_REPLAYS"); sr && screen_ == Screen::Menu && menu_frames_ == 0)  // [U-771] (a test: "host:port" — its stored matches;
+            back_ = Screen::Menu, open_server_replays(sr, SDL_getenv("EM_SERVER_PASS") ? SDL_getenv("EM_SERVER_PASS") : "");  //  EM_SERVER_WATCH=<n>: then the n-th one plays)
         if (SDL_getenv("EM_FRIENDS_OPEN") && screen_ == Screen::ChampSelect) friends_open_ = true;  // [U-182] (a picture of the friends panel)
         if (const char* d = SDL_getenv("EM_DEV_SHARE_OPEN"); d && screen_ == Screen::ChampSelect && net_.dev_share && !dev_open_)  // [U-735] (a picture of the
             dev_open_ = true, dev_confirm_ = d[0] == '2', net_.dev_list();                                                     //  Shared data panel; 2: its warning)
@@ -595,7 +597,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
@@ -844,6 +846,7 @@ void App::frame(double now_s) {
         case Screen::CustomChampions: custom_champions(); break;
         case Screen::Interactions: interactions(); break;
         case Screen::Replays: replays_screen(); break;
+        case Screen::ServerReplays: server_replays(); break;  // [U-771]
         case Screen::Game: {
             gfx::Ui dead = ui_;  // the match keeps running under the menu, but clicks belong to the menu
             dead.clicked = dead.rclicked = false;

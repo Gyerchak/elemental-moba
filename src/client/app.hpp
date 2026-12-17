@@ -62,6 +62,7 @@ private:
         Menu, Options, Multiplayer, ServerEdit, HostMatch, HostServer, ServerRunning,
         ChampSelect, Loading, Game, PostGame,
         Items, Setups, ChampionInfo, CustomChampions, Interactions, Replays,
+        ServerReplays,  // [U-771]
     };
     // ---- app.cpp
     void frame(double now_s);
@@ -98,6 +99,14 @@ private:
     void server_edit();
     void host(bool dedicated);
     void server_running();
+    // [U-771] a server's stored matches: the list (date, map, mode, the teams' champions, length, winner), one downloaded and played
+    void server_replays();
+    void open_server_replays(const std::string& address, const std::string& password);  // (back_ = the screen to go back to)
+    std::string sreplays_addr_, sreplays_pass_, sreplay_stem_;
+    std::future<ServerReplays> sreplays_job_;
+    ServerReplays sreplays_;
+    std::future<std::pair<std::string, std::string>> sreplay_fetch_;  // the replay's path, else why not
+    float sreplays_scroll_ = 0;
     // ---- screens/champ_select.cpp
     void champ_select();
     // [U-698][U-700] the lobby's Game loadout tab (screens/game_setup.cpp): ready combinations, the five steps, the priority, the values
