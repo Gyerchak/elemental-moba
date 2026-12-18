@@ -128,6 +128,7 @@ void App::apply_window() {
 
 bool App::start_server(net::ServerConfig cfg, std::string* err) {
     stop_server();
+    if (cfg.practice) cfg.bot_level = BotLevel(std::clamp(set_.bot_level, 0, int(BotLevel::Count) - 1));  // [U-752] the bots' level chosen last
     server_ = std::make_unique<net::Server>(cfg);
     if (!server_->start(err)) {
         server_.reset();

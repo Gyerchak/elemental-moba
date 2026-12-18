@@ -146,21 +146,25 @@ void Server::start_match() {
                                       p.slot.name, lo);
         const std::uint8_t my_pos = pos[std::size_t(&p - players_.data())];
         if (Unit* u = world_->find(p.unit); u && my_pos != 255) world_->lol_set_position(*u, my_pos);  // [sec-roles] [U-687]
-        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos});  // [X-19]
+        if (Unit* u = world_->find(p.unit)) u->botm.level = cfg_.bot_level;  // [U-752] (the bot that plays for it when it leaves)
+        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos, cfg_.bot_level});  // [X-19]
         ++count[team];
     }
     const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
     const int per_team = std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
     for (int team = 0; team < nteams; ++team)
-        for (; count[team] < per_team; ++count[team]) {
+        for (int seat = 0; count[team] < per_team; ++count[team], ++seat) {
             const int champ = forced[std::size_t(team)] >= 0 ? forced[std::size_t(team)] : next_random();  // [U-449] random bots (were always the same, from the end of the list)
             taken[std::size_t(champ)] = true;
-            const std::string bot_name = std::format("Bot {}", champions()[std::size_t(champ)].name);
+            // [U-752] the lobby's level of this team's seat; the name shows it
+            const BotLevel level = bot_levels_[std::size_t(team)][std::size_t(std::min(seat, kMaxBotSeats - 1))];
+            const std::string bot_name = std::format("Bot {} ({})", champions()[std::size_t(champ)].name, kBotLevelNames[std::size_t(level)]);
             const Loadout bot_lo = bot_loadout(champ);
             const std::uint32_t id = world_->add_champion(team_of_index(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
             const std::uint8_t bot_pos = positions ? free_pos(team) : 255;  // [sec-roles] [U-687]
             if (Unit* u = world_->find(id); u && bot_pos != 255) world_->lol_set_position(*u, bot_pos);
-            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos});  // [X-19]
+            if (Unit* u = world_->find(id)) u->botm.level = level;
+            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos, level});  // [X-19]
         }
     replay_.rng = world_->rng;  // [X-19] the replay continues from here
     // [cmp-lol] a test hook (screenshots of the later game without a person): EM_SKIP_MIN=<minutes> plays the match that long at once, every

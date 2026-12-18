@@ -127,7 +127,11 @@ enum class Msg : std::uint8_t {
     // so after any lag spike it stayed up to 7 ms too high for the rest of the match. The client measures it itself.
     Ping,          // client → server (unreliable, every 0.5 s): u64 the client's clock (µs); the server answers at once
     Pong,          // server → client (unreliable): that u64 back
+    // [U-752] the lobby owner sets bots' levels (BotLevel): u8 team (255 = every team), u8 seat (the k-th bot of that team; 255 = all of
+    // them), u8 level. The levels go out at the end of Msg::Lobby: u8 teams, then each team: u8 seats + one BotLevel per seat
+    BotLevels,
 };
+inline constexpr int kMaxBotSeats = 16;  // [U-752] bots' level seats kept per team
 enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
 // [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told
 enum class PausePhase : std::uint8_t { Running, Pausing, Paused, Resuming };

@@ -23,6 +23,7 @@ constexpr std::uint32_t kHistoryMagic = 0x31484d45;  // "EMH1" [U-587]
 // [U-769] after a replay's events / a record's time line: each champion by name. An index alone means another champion
 // when the roster changes (files from before had the generic champions at 0 … 72); readers of older builds skip it.
 constexpr std::uint32_t kChampionNamesMagic = 0x31434d45;  // "EMC1"
+constexpr std::uint32_t kBotLevelsMagic = 0x314c4245;  // "EBL1" [U-752] the replay's bot levels
 
 std::string champion_name(int champ) { return champ >= 0 && champ < int(champions().size()) ? std::string(champions()[std::size_t(champ)].name) : std::string(); }
 
@@ -89,6 +90,8 @@ void Server::save_replay() {
     }
     w.put<std::uint32_t>(kChampionNamesMagic);  // [U-769]
     for (const ReplayChampion& c : replay_.champions) w.str(champion_name(c.champ));
+    w.put<std::uint32_t>(kBotLevelsMagic);  // [U-752] each champion's bot level (after the names: an older build stops before)
+    for (const ReplayChampion& c : replay_.champions) w.put(c.level);
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emr"), std::ios::binary);
@@ -242,6 +245,9 @@ bool Server::load_replay(std::string* error) {
     // [U-769] the champions by name: a replay from before has only indices of the roster with the generic champions first
     if (r.bad() || r.done() || r.get<std::uint32_t>() != kChampionNamesMagic) return fail("this replay was recorded by an older release of the game (its champions are numbered otherwise)");
     for (ReplayChampion& c : replay_.champions) c.champion = r.str();
+    // [U-752] the bots' levels (a replay from before has none: its bots played as Intermediate)
+    if (!r.bad() && !r.done() && r.get<std::uint32_t>() == kBotLevelsMagic)
+        for (ReplayChampion& c : replay_.champions) c.level = bot_level_clamped(r.get<std::uint8_t>());
     // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
     bool sane = replay_.config.tick_hz >= 16 && replay_.config.tick_hz <= 256 && replay_.config.ruleset < std::uint8_t(RuleSet::Count) &&
@@ -269,6 +275,7 @@ void Server::start_replay_match() {
         }
         const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, c.q, c.f, c.g, c.bot != 0, c.slot_id, c.name, c.loadout);
         if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
+        if (Unit* u = world_->find(id)) u->botm.level = c.level;  // [U-752]
     }
     world_->rng = replay_.rng;
     for (Player& p : players_) p.new_match();

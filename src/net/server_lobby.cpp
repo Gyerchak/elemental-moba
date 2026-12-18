@@ -49,6 +49,7 @@ void Server::receive(int pid, Reader& r) {
     if (!p.joined) return;  // everything else needs a Hello first
     switch (m) {
         case Msg::Pick: on_pick(p, r); break;
+        case Msg::BotLevels: on_bot_levels(p, r); break;  // [U-752]
         case Msg::PositionSwap: {  // [sec-roles] [U-687] League: a swap of positions with an ally asks first; the ally's own ask back swaps them
             const std::uint8_t to = r.get<std::uint8_t>();
             if (r.bad() || world_ || p.spectator) break;
@@ -649,6 +650,17 @@ void Server::on_pick(Player& p, Reader& r) {
     lobby_dirty_ = true;  // [U-636]
 }
 
+// [U-752] the lobby owner picks the level of one bot seat, of a whole team's, or of every bot (before the match)
+void Server::on_bot_levels(Player& p, Reader& r) {
+    const std::uint8_t team = r.get<std::uint8_t>(), seat = r.get<std::uint8_t>(), level = r.get<std::uint8_t>();
+    if (r.bad() || world_ || &p - players_.data() != owner_ || level >= std::uint8_t(BotLevel::Count)) return;
+    for (int t = 0; t < kMaxTeams; ++t)
+        for (int k = 0; k < kMaxBotSeats; ++k)
+            if ((team == 255 || team == t) && (seat == 255 || seat == k)) bot_levels_[std::size_t(t)][std::size_t(k)] = BotLevel(level);
+    if (team == 255 && seat == 255) cfg_.bot_level = BotLevel(level);  // (every bot: also the level of the bots that take over leavers)
+    lobby_dirty_ = true;
+}
+
 void Server::on_ban(Player& p, Reader& r) {
     const ChampId champ = r.get<ChampId>();  // [roster16] was int8
     if (r.bad() || world_ || phase_ != DraftPhase::Banning) return;
@@ -993,6 +1005,13 @@ void Server::send_lobby() {
         w.put<std::uint8_t>(cfg_.lobby_versions);
         w.long_str(pack_data());  // [U-698] the lobby's packs' data as the server read it (every player uses this text, not its own files)
         w.str(cfg_.parts);        // [U-742] (at the end) the setup parts
+        // [U-752] (at the end) each team's bots' levels, a seat per place of the team (the k-th bot that fills it)
+        const int seats = std::clamp(mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size, 1, kMaxBotSeats);
+        w.put<std::uint8_t>(std::uint8_t(mode_team_count()));
+        for (int t = 0; t < mode_team_count(); ++t) {
+            w.put<std::uint8_t>(std::uint8_t(seats));
+            for (int k = 0; k < seats; ++k) w.put(bot_levels_[std::size_t(t)][std::size_t(k)]);
+        }
         return w;
     };
     for (Player& p : players_)  // [sec-roles] a swap ask waits 15 s

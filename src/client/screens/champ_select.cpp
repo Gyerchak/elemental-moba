@@ -361,9 +361,45 @@ void App::champ_select() {
             }
             y += 58;
         }
+        // [U-752] the bots that fill this team's empty places, each with its level (like League's custom lobby): the owner picks it
+        // (left click: the next level, right click: the one before); everyone sees it
+        if (!net_.queue_mode && std::size_t(team) < net_.bot_levels.size()) {
+            static constexpr Rgba kLevelColour[] = {{150, 220, 150}, {170, 220, 120}, {230, 220, 140}, {255, 170, 90}, {255, 110, 110}};
+            const auto& lv = net_.bot_levels[std::size_t(team)];
+            int humans = 0;
+            for (const auto& s : net_.lobby) humans += s.team == team && s.plays;
+            const float h = small ? 20 : 24;
+            for (int k = 0; k + humans < int(lv.size()); ++k) {
+                const int l = int(lv[std::size_t(k)]);
+                fill_rect(ren_, x, y, 250, h, {20, 22, 30, 255});
+                text(ren_, x + 6, y + (h - 12) / 2, fit_text(trf("Bot {}", k + 1), 104), {170, 170, 190});
+                const std::string name = tr(kBotLevelNames[l]);
+                if (i_own) {
+                    if (button(ren_, ui_, x + 112, y + 2, 134, h - 4, fit_text(name, 128)))
+                        net_.send_bot_level(std::uint8_t(team), std::uint8_t(k), BotLevel((l + 1) % int(BotLevel::Count)));
+                    if (hover(ui_, x + 112, y + 2, 134, h - 4) && ui_.rclicked)
+                        ui_.rclicked = false, net_.send_bot_level(std::uint8_t(team), std::uint8_t(k), BotLevel((l + int(BotLevel::Count) - 1) % int(BotLevel::Count)));
+                } else {
+                    text(ren_, x + 116, y + (h - 12) / 2, fit_text(name, 128), kLevelColour[l]);
+                }
+                y += h + 2;
+            }
+        }
         return y;
     };
-    draw_team(pick_team_, 16);
+    const float my_team_end = draw_team(pick_team_, 16);
+    // [U-752] every bot's level at once (the owner; a practice game remembers it for the next one)
+    if (i_own && !net_.queue_mode && !net_.bot_levels.empty() && !net_.spectator) {
+        const BotLevel all = BotLevel(std::clamp(set_.bot_level, 0, int(BotLevel::Count) - 1));
+        const std::string label = std::format("{}: {}", tr("All bots"), tr(kBotLevelNames[int(all)]));
+        const bool l = button(ren_, ui_, 16, my_team_end + 4, 250, 24, fit_text(label, 240)), r = hover(ui_, 16, my_team_end + 4, 250, 24) && ui_.rclicked;
+        if (l || r) {
+            if (r) ui_.rclicked = false;
+            set_.bot_level = (int(all) + (r ? int(BotLevel::Count) - 1 : 1)) % int(BotLevel::Count);
+            set_.save();
+            net_.send_bot_level(255, 255, BotLevel(set_.bot_level));
+        }
+    }
     if (nteams == 2) draw_team(1 - pick_team_, W - 266);
     else {
         float y = 60;

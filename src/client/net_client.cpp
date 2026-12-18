@@ -370,6 +370,12 @@ void NetClient::send_transfer_owner(std::uint8_t slot_id) {
     w.put(slot_id);
     send_raw(w, true);
 }
+void NetClient::send_bot_level(std::uint8_t team, std::uint8_t seat, BotLevel level) {  // [U-752]
+    Writer w;
+    w.put(Msg::BotLevels);
+    w.put(team), w.put(seat), w.put(level);
+    send_raw(w, true);
+}
 void NetClient::send_accept(bool yes) {  // [U-623]
     Writer w;
     w.put(Msg::AcceptMatch);
@@ -609,6 +615,15 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (r.bad()) pa.clear();
                 lobby_parts = std::move(pa);
                 if (state != State::Match) set_lobby_parts(lobby_parts);
+            }
+            {  // [U-752] the bots' levels per team and seat (an older server: none)
+                std::vector<std::vector<BotLevel>> lv(std::min<std::size_t>(r.get<std::uint8_t>(), kMaxTeams));
+                for (auto& team : lv) {
+                    team.resize(std::min<std::size_t>(r.get<std::uint8_t>(), kMaxBotSeats));
+                    for (BotLevel& l : team) l = bot_level_clamped(r.get<std::uint8_t>());
+                }
+                if (r.bad()) lv.clear();
+                bot_levels = std::move(lv);
             }
             if (state == State::Match && !lobby_in_match && winner >= 0) back_in_lobby = true;
             break;
