@@ -312,6 +312,9 @@ bool Settings::load(const std::string& path) {
         else if (k == "fps_limit") fps_limit = std::clamp(to_int(v, 0), 0, 1'000);
         else if (k == "ui_scale") ui_scale = to_int(v, 0) == 0 ? 0 : std::clamp(to_int(v, 0), 75, 300);  // [U-771]
         else if (k == "pad_on") pad_on = b;
+        else if (k == "touch_controls") touch_controls = std::clamp(to_int(v, 0), 0, 2);  // [U-771]
+        else if (k == "touch_move") touch_move = std::clamp(to_int(v, 0), 0, 1);
+        else if (k == "phone_layout") phone_layout = b;
         else if (k == "dev_mode") dev_mode = b;
         else if (k == "hitbox_opacity") hitbox_opacity = std::clamp(to_int(v, 10), 0, 100);
         else if (k == "smooth_fog") smooth_fog = b;
@@ -593,7 +596,7 @@ void Settings::save(const std::string& path) const {
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';
     for (int i = 0; i < kActions; ++i) out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName(keys[std::size_t(i)]) << '\n';
-    out << "pad_on=" << pad_on << '\n';  // [U-771]
+    out << "pad_on=" << pad_on << "\ntouch_controls=" << touch_controls << "\ntouch_move=" << touch_move << "\nphone_layout=" << phone_layout << '\n';  // [U-771]
     for (int i = 0; i < kActions; ++i) out << "pad_" << kInfo[i].id << '=' << pad_chord_id(pad[std::size_t(i)]) << '\n';
     for (int i = 0; i < kGestures; ++i) out << "gesture_" << kGestureIds[i] << '=' << do_id(gesture_do[std::size_t(i)]) << '\n';  // [U-704]
     out << "voice_keys_on=" << voice_keys_on << "\nvoice_keys_device=" << voice_keys_device << "\nvoice_keys_gate=" << voice_keys_gate << "\nvoice_keys_cal=" << voice_keys_cal << '\n';  // [U-705]

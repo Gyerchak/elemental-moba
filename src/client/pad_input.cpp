@@ -68,13 +68,13 @@ std::pair<float, float> GameView::aim_point(const NetClient& net, int slot, floa
     return {me->x + dx * range * std::max(push, 0.15f), me->y + dy * range * std::max(push, 0.15f)};
 }
 
-void GameView::aim_cursor(float wx, float wy) {
+void GameView::aim_cursor(float wx, float wy, bool system) {
     if (!ui_) return;
     const float sx = std::clamp(view_.sx(wx), 0.f, view_.sw - 1), sy = std::clamp(view_.sy(wy), 0.f, view_.sh - 1);
     ui_->mx = sx, ui_->my = sy;
     if (std::abs(sx - pad_cx_) < 1 && std::abs(sy - pad_cy_) < 1) return;
     pad_cx_ = sx, pad_cy_ = sy;
-    if (SDL_Window* w = SDL_GetRenderWindow(r_); w && !cam_captured_) {  // the system's pointer too (window points: the UI may be scaled)
+    if (SDL_Window* w = SDL_GetRenderWindow(r_); w && system && !cam_captured_) {  // the system's pointer too (window points: the UI may be scaled)
         float px = sx, py = sy;
         SDL_RenderCoordinatesToWindow(r_, sx, sy, &px, &py);
         SDL_WarpMouseInWindow(w, px, py);

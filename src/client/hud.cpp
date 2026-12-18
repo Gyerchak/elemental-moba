@@ -749,6 +749,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     const float x0 = std::max(4.f, (W - panel_w) / 2), y0 = H - ph;
     fill_rect(r_, x0, y0, panel_w, ph, {10, 10, 18, 225});
     rect(r_, x0, y0, panel_w, ph, {70, 60, 45});
+    panel_x_ = x0, panel_w_ = panel_w, panel_top_ = y0;  // [U-771] (the touch layer keeps off it)
     mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8)) ||
                     (show_shop_ && hover(ui, shop_x_, shop_y_ - 24, std::min(W - 80, 1100.f), std::min(H - 260, 620.f) + 24));  // [U-389] the real shop rect
 
@@ -1101,6 +1102,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {40, 20, 0, 140});
                 text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", (me.bag_ready_ms[i] + 999) / 1000), {255, 180, 90});
             }
+            if (touch_on() && !show_shop_ && d.active != ItemActive::None && i < 9 && hover(ui, sx, sy, isz, isz) && ui.clicked)  // [U-771] touch: a tap uses it
+                touch_item(net, i), ui.clicked = false;
             if (hover(ui, sx, sy, isz, isz) && ui.clicked && (SDL_GetModState() & SDL_KMOD_CTRL) && me.backpack_from < kBootsSlot) {
                 // [sec-dota] Ctrl + click: into the backpack / out of it (the first free place there, else its first slot)
                 const bool in_bag = i >= me.backpack_from && i < kBootsSlot;

@@ -204,6 +204,14 @@ struct Settings {
     // moves through the menus; each action's chord (kPadNone = none)
     bool pad_on = true;
     std::array<std::uint8_t, kActions> pad{};
+    // ---- [U-771] touch: the layer in a match (0 auto = on phones, on a PC once a finger touches the screen; 1 on; 2 off), how it
+    // moves (0 a joystick under the left thumb, 1 tap to move) and the menus' phone layout (big buttons; on by default on phones)
+    int touch_controls = 0, touch_move = 0;
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    bool phone_layout = true;
+#else
+    bool phone_layout = false;
+#endif
     // ---- window [U-207]
     WindowMode window = WindowMode::Fullscreen;  // true fullscreen by default
     bool confine_mouse = true;             // the mouse can't leave the game window (off = two screens / windowed)

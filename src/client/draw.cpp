@@ -760,9 +760,9 @@ void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba co
     SDL_RenderGeometry(r, nullptr, v, 3, nullptr, 0);
 }
 
-bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked, std::size_t max_len) {
-    const float h = 28;
-    text(r, x, y - 12, label, {200, 200, 210});
+bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked, std::size_t max_len, float scale) {
+    const float h = 28 * scale;
+    text(r, x, y - 12 * scale, label, {200, 200, 210}, scale);
     const bool hv = hover(ui, x, y, w, h);
     add_target(r, ui, {x, y, w, h});  // [U-771]
     if (ui.clicked && hv) {
@@ -782,10 +782,10 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
     }
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
     std::string shown = (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : "");  // ([U-103] a password: stars)
-    while (shown.size() > 1 && text_w(shown, 2) > w - 12)  // [U-718] a long text shows its end (whole letters)
+    while (shown.size() > 1 && text_w(shown, 2 * scale) > w - 12 * scale)  // [U-718] a long text shows its end (whole letters)
         do shown.erase(0, 1);
         while (shown.size() > 1 && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80);
-    text(r, x + 6, y + 6, shown, {240, 240, 240}, 2);
+    text(r, x + 6 * scale, y + 6 * scale, shown, {240, 240, 240}, 2 * scale);
     return enter;
 }
 

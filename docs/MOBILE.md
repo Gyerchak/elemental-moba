@@ -21,39 +21,48 @@ iPhone as **macOS** (its platform list, `allowed_platforms`): no network change 
 
 ## 2. The phone screens (phone layout)
 
-Big buttons (at least ~9 mm), one column, a back button top-left on every screen.
+Settings `phone_layout` (Options → Window → *Phone layout of the menus*; on by default on phones): big buttons and letters,
+a **Back** button top-left. A finger clicks when it is lifted where it went down; a finger dragged scrolls the list under it.
 
-1. **Home**: Servers · Direct connect · Server replays · Match history · Practice · Options.
-2. **Servers**: the saved list with its status (players, ping, in a match); tap = select; under it **Join**, **Watch**,
-   **Server replays**, Add / Edit (name, IP:port, password).
-3. **Direct connect**: IP:port and password fields (the system keyboard opens), **Join** or **Watch**.
+1. **Home**: Servers · Direct connect · Practice · Watch bots · Match history · Options · All screens (the PC menu) · Quit
+   (not on iOS).
+2. **Servers**: the saved list with its live status (players, ping, version, lobby / in a match); each row has **Join**,
+   **Watch**, **Replays** (the server's stored matches) and **Edit** (name, IP:port, password; Delete); top: Add server,
+   Refresh.
+3. **Direct connect**: IP:port, password and account password fields (the system keyboard opens), **Join**, **Watch**,
+   **Server replays**.
 4. **Server replays** (also on the PC, Multiplayer → *Server replays*): the server's stored matches — date, map, mode, each
    team's champions, length, winner — tap one → it is downloaded into `replays/` and plays in the normal replay player
-   (speed, pause, ±10 s, the director). It then also stays in Match history.
-5. Champion select, loading, the match, post-game: the normal screens, scaled to the screen.
+   (speed, pause, ±10 s, the director). It then also stays in Match history. Bigger rows with the phone layout.
+5. Everything else (Options, Match history, champion select, loading, the match, post-game): the normal screens, scaled to
+   the screen (`ui_scale`).
 
 ## 3. Controls
 
-### Touch (phones; also a PC touch screen; Settings `touch_controls` 0 auto, 1 on, 2 off)
+### Touch (phones; also a PC touch screen; Options → Controls → Touch: `touch_controls` 0 auto, 1 on, 2 off)
 
 ```
- [≡ menu]  [score]                                   [shop] [recall]
-                                                [1][2][3][4][5][6]   items
-                                                     (F) (G)
-    move:                                        (Y)  (T)
-   ( joystick )   or tap the ground               (R)  (E)
-   where the thumb                                  (W)
-   lands                                       (Q)     [ ATTACK ]
+ [Menu]                                                     (minimap)
+                                               (G)
+                                          (F)       (Y = ultimate)
+    move:                            (T)     (E)
+   ( joystick )   or tap the ground      (W)
+   where the thumb               (R)
+   lands                              (Q)    ( ATTACK )
+ [ the panel: skills (+ = level up), items (tap = use), SHOP, HOME = recall, SCORE ]
 ```
 
+- Auto = on on phones; on a PC once a finger touches the match (a touch screen, not a touchpad).
 - **Move**: a floating joystick under the left thumb (`touch_move` 0), or **tap to move** (`touch_move` 1: a tap on the
   ground = the right click: move there / attack what is there).
 - **Skills**: tap = cast at once (the nearest enemy champion in range, else the way the champion faces); **drag** from the
-  button = aim (the way and the distance of the drag; the exact shape shows), release = cast; drag back onto the button =
-  cancel. A `+` on a button = a skill point to spend: tap the `+`.
-- **Attack**: the nearest enemy in range, champions first (the server checks it like any attack order).
-- **Items, recall, shop, scoreboard, menu**: their buttons.
-- **Watching / replays**: one finger drags the camera, two fingers pinch to zoom and drag.
+  button = aim (the way and the distance of the drag; the exact shape shows), lift = cast; back onto the button (it turns
+  red) = cancel. Level up: the panel's `+` over the skill. The cooldown shows on the button. Aiming is for the classic camera.
+- **Attack**: the nearest enemy in reach, champions first (the server checks it like any attack order).
+- **Items**: tap one in the panel (on the nearest enemy when one is near, else ahead). **Recall, shop, scoreboard**: the
+  panel's HOME, SHOP, SCORE. **Menu**: top left (a phone has no Esc).
+- A tap anywhere else is a click; a finger dragged over a list (the shop) scrolls it.
+- **Watching / replays**: one finger drags the camera, two fingers pinch to zoom (and drag).
 
 ### Gamepad (SDL gamepads: Xbox / PlayStation / Switch / Steam Deck; every button can be changed in Options → Controls)
 

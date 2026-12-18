@@ -340,6 +340,11 @@ int App::run() {
         ui_.wheel = 0;
         ui_.last_targets.swap(ui_.targets), ui_.targets.clear();  // [U-771] (where the gamepad's focus can go: last frame's buttons)
         if (SDL_getenv("EM_PAD")) pad_test();
+        if (SDL_getenv("EM_TOUCH")) touch_test();
+        {  // [U-771] the touch layer reads the fingers in a match: SDL's own mouse from the first finger is off there
+            const bool layer = screen_ == Screen::Game && !ingame_menu_ && view_ && view_->touch_on();
+            if (layer != touch_layer_) touch_layer_ = layer, SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, layer ? "0" : "1");
+        }
         ui_.typed.clear();
         ui_.copy = false;
         if (ingame_menu_ != menu_was) ui_.focus = -1, menu_was = ingame_menu_;  // [U-745] (a field of the in-game menu keeps no keys in the match)
@@ -413,19 +418,28 @@ int App::run() {
             if (view_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) view_->note_key(SDL_SCANCODE_UNKNOWN, false);
             if (e.type == SDL_EVENT_MOUSE_WHEEL) ui_.wheel += e.wheel.y;  // scroll lists [U-250]
             if (e.type == SDL_EVENT_QUIT) quit_ = true;
+            // [U-771] a finger (SDL's mouse from it, which = SDL_TOUCH_MOUSEID): dragged it scrolls the list under it, it clicks only when
+            // lifted where it went down (a drag that began on a button does not press it)
+            const bool finger = (e.type == SDL_EVENT_MOUSE_MOTION && e.motion.which == SDL_TOUCH_MOUSEID) ||
+                                ((e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) && e.button.which == SDL_TOUCH_MOUSEID);
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
                 if (std::abs(e.motion.x - ui_.mx) + std::abs(e.motion.y - ui_.my) > 3) ui_.pad_ring = false;  // [U-771] (not the pad's own warp)
                 ui_.mx = e.motion.x;
                 ui_.my = e.motion.y;
+                if (finger && ui_.down && (finger_drag_ || std::hypot(e.motion.x - finger_x_, e.motion.y - finger_y_) > 12)) finger_drag_ = true, ui_.wheel += e.motion.yrel / 40.f;
             }
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 ui_.mx = e.button.x;
                 ui_.my = e.button.y;
-                if (e.button.button == SDL_BUTTON_LEFT) ui_.clicked = true, ui_.down = true;
+                if (e.button.button == SDL_BUTTON_LEFT) ui_.clicked = !finger, ui_.down = true;
+                if (finger) finger_x_ = e.button.x, finger_y_ = e.button.y, finger_drag_ = false;
                 if (e.button.button == SDL_BUTTON_RIGHT) ui_.rclicked = true;
                 if (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT) cursors_.click(e.button.x, e.button.y, now_s_);  // [U-727]
             }
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) ui_.down = false;
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
+                ui_.down = false;
+                if (finger && !finger_drag_) ui_.mx = e.button.x, ui_.my = e.button.y, ui_.clicked = true;
+            }
             if (e.type == SDL_EVENT_KEY_DOWN) {  // diagnostics: does the keyboard reach the game at all?
                 ++key_count_;
                 last_key_ = std::format("{} (scancode {})", SDL_GetKeyName(e.key.key), int(e.key.scancode));
@@ -561,7 +575,7 @@ int App::run() {
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
-            screen_ = Screen::Options, options_page_ = std::atoi(pg), controls_pad_ = std::strchr(pg, 'p') != nullptr;  // [U-771] ("4p": Controls → Gamepad)
+            screen_ = Screen::Options, options_page_ = std::atoi(pg), controls_tab_ = std::strchr(pg, 'p') ? 1 : std::strchr(pg, 't') ? 2 : 0;  // [U-771] ("4p": Controls → Gamepad, "4t": Touch)
         if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
             screen_ = Screen::ChampionInfo, info_champ_ = std::clamp(std::atoi(ic), 0, int(champions().size()) - 1), info_tab_ = SDL_getenv("EM_INFO_TAB") ? std::atoi(SDL_getenv("EM_INFO_TAB")) : 0;
         if (const char* sc = SDL_getenv("EM_OPTIONS_SCROLL"); sc && screen_ == Screen::Options) options_scroll_ = float(std::atof(sc));  // [fin-ui] (a test: the page scrolled down)
@@ -603,7 +617,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
                 SDL_SaveBMP(s, shot);
@@ -836,10 +850,10 @@ void App::frame(double now_s) {
     if (screen_ != Screen::Options || options_page_ != 8) face_preview_.stop();  // [U-635] it held the camera after Options closed (the match's own could not open it)
     if (screen_ != Screen::Options || options_page_ != 9) voice_preview_.stop(), voice_cal_step_ = -1;  // [U-705] (the microphone too)
     switch (screen_) {
-        case Screen::Menu: menu(); break;
+        case Screen::Menu: set_.phone_layout ? phone_menu() : menu(); break;  // ([U-771] the phone layout)
         case Screen::Options: options(false); break;
-        case Screen::Multiplayer: multiplayer(); break;
-        case Screen::ServerEdit: server_edit(); break;
+        case Screen::Multiplayer: set_.phone_layout ? phone_servers() : multiplayer(); break;
+        case Screen::ServerEdit: set_.phone_layout ? phone_edit() : server_edit(); break;
         case Screen::HostMatch: host(false); break;
         case Screen::HostServer: host(true); break;
         case Screen::ServerRunning: server_running(); break;
@@ -925,16 +939,7 @@ void App::pad_test() {
         if (const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d)) joy = SDL_OpenJoystick(id);
         if (!joy) return void(SDL_Log("EM_PAD: no virtual gamepad: %s", SDL_GetError()));
     }
-    std::size_t i = 0;
-    for (const auto part : std::views::split(std::string_view(SDL_getenv("EM_PAD")), ';')) {
-        if (i++ < done) continue;
-        std::string p(part.begin(), part.end());
-        const bool in_match = !p.empty() && p[0] == 'g';
-        if (in_match) p.erase(0, 1);
-        const double at = std::atof(p.c_str());
-        if (in_match ? match_start_s_ < 0 || screen_ != Screen::Game || now_s_ - match_start_s_ < at : now_s_ < at) return;
-        ++done;
-        const std::string what = p.substr(std::min(p.size(), p.find(':') + 1));
+    for (const std::string& what : due_test_steps(SDL_getenv("EM_PAD"), done)) {
         SDL_Log("EM_PAD %.2f s: %s", now_s_, what.c_str());
         if (const auto eq = what.find('='); eq != std::string::npos) {
             const SDL_GamepadAxis ax = SDL_GetGamepadAxisFromString(what.substr(0, eq).c_str());
@@ -942,6 +947,55 @@ void App::pad_test() {
         } else if (what.starts_with("down:") || what.starts_with("up:")) {
             SDL_SetJoystickVirtualButton(joy, SDL_GetGamepadButtonFromString(what.substr(what.find(':') + 1).c_str()), what.starts_with("down:"));
         }
+    }
+}
+
+// [U-771] the steps of a test script "<s>:<what>;…" ("g<s>": that long after the match started) due now, each once
+std::vector<std::string> App::due_test_steps(std::string_view script, std::size_t& done) const {
+    std::vector<std::string> out;
+    std::size_t i = 0;
+    for (const auto part : std::views::split(script, ';')) {
+        if (i++ < done) continue;
+        std::string p(part.begin(), part.end());
+        const bool in_match = !p.empty() && p[0] == 'g';
+        if (in_match) p.erase(0, 1);
+        const double at = std::atof(p.c_str());
+        if (in_match ? match_start_s_ < 0 || screen_ != Screen::Game || now_s_ - match_start_s_ < at : now_s_ < at) break;
+        ++done;
+        out.push_back(p.substr(std::min(p.size(), p.find(':') + 1)));
+    }
+    return out;
+}
+
+// [U-771] (a test without a person: EM_TOUCH="<s>:<what>;…" like EM_PAD — finger events through the whole game: "down:<finger>:<x>,<y>",
+//  "move:…", "up:…" with x, y = 0 … 1 of the window)
+void App::touch_test() {
+    static std::size_t done = 0;
+    static float last_x = 0, last_y = 0;  // (the test's mouse from the first finger)
+    for (const std::string& what : due_test_steps(SDL_getenv("EM_TOUCH"), done)) {
+        SDL_Log("EM_TOUCH %.2f s: %s", now_s_, what.c_str());
+        char kind[8] = {};
+        int id = 0;
+        float x = 0, y = 0;
+        if (std::sscanf(what.c_str(), "%7[a-z]:%d:%f,%f", kind, &id, &x, &y) != 4) continue;
+        const std::string_view k = kind;
+        SDL_Event e{};
+        e.type = k == "down" ? SDL_EVENT_FINGER_DOWN : k == "up" ? SDL_EVENT_FINGER_UP : SDL_EVENT_FINGER_MOTION;
+        e.tfinger.touchID = 1, e.tfinger.fingerID = SDL_FingerID(id + 1), e.tfinger.x = x, e.tfinger.y = y, e.tfinger.windowID = SDL_GetWindowID(win_);
+        SDL_PushEvent(&e);
+        if (touch_layer_ || id != 0) continue;  // (the menus: the first finger as SDL makes a mouse of it — window points)
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(win_, &ww, &wh);
+        SDL_Event m{};
+        m.type = SDL_EVENT_MOUSE_MOTION, m.motion.windowID = SDL_GetWindowID(win_), m.motion.which = SDL_TOUCH_MOUSEID;
+        m.motion.x = x * float(ww), m.motion.y = y * float(wh), m.motion.xrel = m.motion.x - last_x, m.motion.yrel = m.motion.y - last_y;
+        last_x = m.motion.x, last_y = m.motion.y;
+        SDL_PushEvent(&m);
+        if (k == "move") continue;
+        m = {};
+        m.type = k == "down" ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP, m.button.windowID = SDL_GetWindowID(win_), m.button.which = SDL_TOUCH_MOUSEID;
+        m.button.button = SDL_BUTTON_LEFT, m.button.down = k == "down", m.button.clicks = 1, m.button.x = last_x, m.button.y = last_y;
+        SDL_PushEvent(&m);
     }
 }
 

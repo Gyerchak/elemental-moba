@@ -33,13 +33,9 @@ std::string platforms_text(std::uint8_t p) {
 }
 }  // namespace
 
-void App::multiplayer() {
-    int w = 0, h = 0;
-    gfx::screen_size(ren_, &w, &h);
-    const float x = float(w) / 2 - 420;
-    text(ren_, x, 24, tr("Multiplayer"), {255, 200, 120}, 3);
-    // refresh: ping every server in the background (never blocks the screen)
-    auto refresh = [&] {
+// the saved servers' status: each pinged in the background (never blocks the screen); again = a new round ([U-771] the phone's list too)
+void App::poll_servers(bool again) {
+    if (again || infos_.size() != set_.servers.size()) {
         pings_.clear();
         infos_.assign(set_.servers.size(), {});
         for (const ServerEntry& s : set_.servers) {
@@ -47,23 +43,36 @@ void App::multiplayer() {
             std::vector<std::string> fr = set_.friends_on(std::format("{}:{}", host, port));  // [U-182] which of them are there?
             pings_.push_back(std::async(std::launch::async, [host, port, fr] { return ping_server(host, port, 800, fr); }));
         }
-    };
-    if (infos_.size() != set_.servers.size()) refresh();
+    }
     for (std::size_t i = 0; i < pings_.size() && i < infos_.size(); ++i)
         if (pings_[i].valid() && pings_[i].wait_for(std::chrono::seconds(0)) == std::future_status::ready) infos_[i] = pings_[i].get();
-
-    float y = 70;
-    {  // [U-506] the public server (SERVER.txt in the game folder) is always in the list
-        static bool added = false;
-        if (std::ifstream pub("SERVER.txt"); pub && !added) {
-            added = true;
-            std::string addr;
-            pub >> addr;
-            if (!addr.empty() && std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
-                set_.servers.push_back({"Public test server", addr});
-        }
-        if (infos_.size() < set_.servers.size()) infos_.resize(set_.servers.size());
+    // [U-506] the public server (SERVER.txt in the game folder) is always in the list
+    static bool added = false;
+    if (std::ifstream pub("SERVER.txt"); pub && !added) {
+        added = true;
+        std::string addr;
+        pub >> addr;
+        if (!addr.empty() && std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
+            set_.servers.push_back({"Public test server", addr});
     }
+    if (infos_.size() < set_.servers.size()) infos_.resize(set_.servers.size());
+}
+
+// [U-771] a server's status line: players, ping, version, lobby / in a match (or why not)
+std::string App::server_status(const ServerInfo& in) const {
+    return !in.done ? tr("pinging…")
+         : in.ok    ? std::format("{}/{}  {:.0f} ms  {}  {}", in.players, in.max_players, in.ping_ms, in.version, in.in_match ? tr("in a match") : tr("lobby"))
+                    : std::format("{}: {}", tr("offline"), in.error);
+}
+
+void App::multiplayer() {
+    int w = 0, h = 0;
+    gfx::screen_size(ren_, &w, &h);
+    const float x = float(w) / 2 - 420;
+    text(ren_, x, 24, tr("Multiplayer"), {255, 200, 120}, 3);
+    auto refresh = [&] { poll_servers(true); };
+    poll_servers(false);
+    float y = 70;
     for (std::size_t i = 0; i < set_.servers.size(); ++i, y += 58) {
         const ServerEntry& s = set_.servers[i];
         const ServerInfo& in = infos_[i];
@@ -72,11 +81,7 @@ void App::multiplayer() {
         rect(ren_, x, y, 840, 54, sel ? Rgba{255, 210, 120} : Rgba{80, 80, 100});
         text(ren_, x + 10, y + 6, tr(s.name), {255, 255, 255}, 2);  // [fin-lang] ("My computer", "Public test server")
         text(ren_, x + 10, y + 26, in.ok ? in.motd : s.address, {170, 170, 190});
-        const std::string st = !in.done ? tr("pinging…")
-                             : in.ok ? std::format("{}/{}  {:.0f} ms  {}  {}", in.players, in.max_players, in.ping_ms, in.version,
-                                                   in.in_match ? tr("in a match") : tr("lobby"))
-                                     : std::format("{}: {}", tr("offline"), in.error);
-        text(ren_, x + 520, y + 8, st, in.ok ? Rgba{140, 230, 140} : Rgba{230, 120, 120});
+        text(ren_, x + 520, y + 8, server_status(in), in.ok ? Rgba{140, 230, 140} : Rgba{230, 120, 120});
         if (in.ok) text(ren_, x + 520, y + 26, platforms_text(in.platforms), {150, 150, 170});
         if (button(ren_, ui_, x + 776, y + 28, 58, 22, tr("Copy"))) {  // [U-506] the address, to send to somebody
             SDL_SetClipboardText(s.address.c_str());
@@ -119,17 +124,11 @@ void App::multiplayer() {
     account_fields(x, y - 42);  // [U-103] servers with registration: my account password (stars, never saved)
     const float bw = 205;
     if (button(ren_, ui_, x, y, bw, 34, tr("Join server"), false, selected_server_ >= 0)) net_.password = set_.servers[std::size_t(selected_server_)].password, connect_to(set_.servers[std::size_t(selected_server_)].address);
-    if (button(ren_, ui_, x + 211, y, bw, 34, tr("Direct connect"))) edit_index_ = -2, edit_name_.clear(), edit_pass_.clear(), edit_addr_ = direct_addr_, go(Screen::ServerEdit);
-    if (button(ren_, ui_, x + 422, y, bw, 34, tr("Add server"))) edit_index_ = -1, edit_name_ = tr("My server"), edit_addr_ = "127.0.0.1:7777", go(Screen::ServerEdit);
+    if (button(ren_, ui_, x + 211, y, bw, 34, tr("Direct connect"))) open_server_edit(-2);
+    if (button(ren_, ui_, x + 422, y, bw, 34, tr("Add server"))) open_server_edit(-1);
     if (button(ren_, ui_, x + 633, y, bw, 34, tr("Refresh"))) refresh();
     y += 42;
-    if (button(ren_, ui_, x, y, bw, 34, tr("Edit"), false, selected_server_ >= 0)) {
-        edit_index_ = selected_server_;
-        edit_name_ = set_.servers[std::size_t(selected_server_)].name;
-        edit_addr_ = set_.servers[std::size_t(selected_server_)].address;
-        edit_pass_ = set_.servers[std::size_t(selected_server_)].password;
-        go(Screen::ServerEdit);
-    }
+    if (button(ren_, ui_, x, y, bw, 34, tr("Edit"), false, selected_server_ >= 0)) open_server_edit(selected_server_);
     if (button(ren_, ui_, x + 211, y, bw, 34, tr("Delete"), false, selected_server_ >= 0)) {
         set_.servers.erase(set_.servers.begin() + selected_server_);
         selected_server_ = -1;
@@ -159,6 +158,7 @@ void App::server_replays() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
+    const float k = set_.phone_layout ? 1.6f : 1.f;  // [U-771] the phone layout: all of it bigger (rows, letters, buttons)
     text(ren_, x, 14, tr("Server replays"), {255, 200, 120}, 3);
     text(ren_, x, 52, fit_text(trf("The matches {} keeps: pick one, it is downloaded and plays here. Mouse wheel = scroll.", sreplays_addr_), rw), {170, 170, 190});
     if (sreplays_job_.valid() && sreplays_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) sreplays_ = sreplays_job_.get();
@@ -168,7 +168,7 @@ void App::server_replays() {
         if (path.empty()) status_ = std::format("{}: {}", tr("Not downloaded"), tr_server(why));
         else return history_loaded_ = false, start_replay(path);  // (it is in the match history now too)
     }
-    const float top = 80, bottom = H - 70, row = 64;
+    const float top = 80, bottom = H - 70 * k, row = 64 * k;
     std::string note = !sreplays_.done ? tr("asking the server…") : !sreplays_.error.empty() ? std::format("{}: {}", tr("No list"), tr_server(sreplays_.error))
                      : sreplays_.list.empty() ? tr("This server keeps no replays yet.") : std::string();
     if (!note.empty()) text(ren_, x, top + 4, note, sreplays_.error.empty() ? Rgba{200, 200, 210} : Rgba{255, 160, 120}, 1.2f);
@@ -188,17 +188,17 @@ void App::server_replays() {
             std::string what = std::format("{} · {}", mi >= 0 ? std::string(maps()[std::size_t(mi)].name) : e.map_id, tr(kGameModeNames[std::min<int>(e.mode, 2)]));
             if (e.ms > 0) what += std::format(" · {}:{:02}", e.ms / 60'000, e.ms / 1000 % 60);
             if (!won.empty()) what += " · " + won;
-            text(ren_, x + 10, y + 6, when, {255, 225, 160}, 1.2f);
-            text(ren_, x + 170, y + 7, fit_text(what, rw - 330), {210, 210, 225});
+            text(ren_, x + 10, y + 6, when, {255, 225, 160}, 1.2f * k);
+            text(ren_, x + 170 * k, y + 7, fit_text(what, rw - 330 * k, k), {210, 210, 225}, k);
             for (int t = 0; t < 2; ++t) {  // each team's champions (and who played them)
                 std::string line;
                 for (const ServerReplay::Champ& c : e.champs)
                     if (c.team == t) line += std::format("{}{} ({})", line.empty() ? "" : ", ", tr(c.champ), c.player);
-                text(ren_, x + 10, y + 26 + 16 * float(t), fit_text(line, rw - 170), t == 0 ? Rgba{255, 170, 140} : Rgba{170, 220, 150});
+                text(ren_, x + 10, y + (26 + 16 * float(t)) * k, fit_text(line, rw - 170 * k, k), t == 0 ? Rgba{255, 170, 140} : Rgba{170, 220, 150}, k);
             }
             const bool plays = e.proto == net::kProtocol || e.proto == 37;  // (as the replay player reads them: Server::read_replay)
             const bool fetching = !sreplay_stem_.empty();
-            if (button(ren_, ui_, x + rw - 150, y + 8, 140, 30, plays ? (sreplay_stem_ == e.stem ? tr("Downloading…") : tr("Watch")) : tr("another build"), false,
+            if (button(ren_, ui_, x + rw - 150 * k, y + 8, 140 * k, 30 * k, plays ? (sreplay_stem_ == e.stem ? tr("Downloading…") : tr("Watch")) : tr("another build"), false,
                        plays && !fetching) && plays && !fetching && hover(ui_, 0, top, W, bottom - top))
                 watch = &e;
         }
@@ -217,9 +217,27 @@ void App::server_replays() {
             return std::pair{path, why};
         });
     }
-    if (!status_.empty()) text(ren_, x, H - 84, status_, {255, 160, 120});
-    if (button(ren_, ui_, x, H - 52, 200, 36, tr("Back"))) go(back_);
-    if (button(ren_, ui_, x + 210, H - 52, 200, 36, tr("Refresh"), false, !sreplays_job_.valid())) open_server_replays(sreplays_addr_, sreplays_pass_);
+    if (!status_.empty()) text(ren_, x, H - 84 * k, status_, {255, 160, 120}, k);
+    if (button(ren_, ui_, x, H - 52 * k, 200 * k, 36 * k, tr("Back"))) go(back_);
+    if (button(ren_, ui_, x + 210 * k, H - 52 * k, 200 * k, 36 * k, tr("Refresh"), false, !sreplays_job_.valid())) open_server_replays(sreplays_addr_, sreplays_pass_);
+}
+
+// add (-1) / edit (its index) a saved server, or direct connect (-2) ([U-771] the phone layout's screens too)
+void App::open_server_edit(int index) {
+    edit_index_ = index;
+    if (index >= 0) edit_name_ = set_.servers[std::size_t(index)].name, edit_addr_ = set_.servers[std::size_t(index)].address, edit_pass_ = set_.servers[std::size_t(index)].password;
+    else edit_name_ = index == -1 ? tr("My server") : std::string(), edit_addr_ = index == -1 ? std::string("127.0.0.1:7777") : direct_addr_, edit_pass_.clear();
+    go(Screen::ServerEdit);
+}
+
+// [U-771] the added / edited server into the list (edit_index_ -1 = a new one; remove: out of it), then back to the list
+void App::save_edited_server(bool remove) {
+    if (remove) set_.servers.erase(set_.servers.begin() + edit_index_);
+    else if (edit_index_ < 0) set_.servers.push_back({edit_name_, edit_addr_, edit_pass_});
+    else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_, set_.servers[std::size_t(edit_index_)].skin_mode};  // [fin-ui] (keeps its skin mode)
+    set_.save();
+    infos_.clear();
+    go(Screen::Multiplayer);
 }
 
 void App::server_edit() {  // add / edit / direct connect
@@ -265,11 +283,7 @@ void App::server_edit() {  // add / edit / direct connect
             connect_to(edit_addr_);
             return;
         }
-        if (edit_index_ < 0) set_.servers.push_back({edit_name_, edit_addr_, edit_pass_});
-        else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_, set_.servers[std::size_t(edit_index_)].skin_mode};  // [fin-ui] (keeps its skin mode)
-        set_.save();
-        infos_.clear();
-        go(Screen::Multiplayer);
+        save_edited_server();
     }
     if (button(ren_, ui_, x + 270, y, 250, 36, tr("Cancel"))) go(Screen::Multiplayer);
 }
