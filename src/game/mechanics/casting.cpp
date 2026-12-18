@@ -615,7 +615,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.barrier) {  // [U-614] a walkable wall: held in front of me, or standing where cast
         Effect b = e;
         b.kind = FxKind::Barrier, b.vx = b.vy = 0, b.travel_left = 0, b.damage = 0, b.cc = StatusKind::Count, b.knock = 0;
-        b.width = std::int32_t(std::max<std::int64_t>(100, r.width)), b.radius = 20, b.end_ms = now_ms + std::max(dur_ms, 500);
+        // ([U-720] a chosen Rect keeps the skill's depth: a 40-deep row of 12 circles across 700 had gaps a bolt flew through)
+        b.width = std::int32_t(std::max<std::int64_t>(100, r.width)), b.radius = Geo(b.geo) == Geo::Rect ? std::int32_t(std::max<std::int64_t>(20, r.radius)) : 20;
+        b.end_ms = now_ms + std::max(dur_ms, 500);
         if (d.barrier == 2) b.x = px * kSub, b.y = py * kSub;
         else step_barrier(b);
         spawn_fx(b);

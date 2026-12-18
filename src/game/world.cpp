@@ -244,6 +244,16 @@ std::int64_t World::target_gap(const Unit& a, const Unit& b) const {
     return edge_gap(a, b);
 }
 
+// [U-720] a rectangle of 2 × half_along along the aim and w across it, as a row of circles along its LONGER side: a wall wider than
+// it is deep (Jeong Jeong's and Roku's walls of fire) was one fat circle of the width (it blocked and burned a disc)
+static Shape rect_shape(std::int32_t x, std::int32_t y, Dir dir, std::int32_t half_along, std::int32_t w, Flow flow, std::uint32_t seed, std::uint32_t t) {
+    if (w <= 2 * half_along)
+        return fluid_line(x - dir.x * half_along / kOne, y - dir.y * half_along / kOne, dir, std::max(1, 2 * half_along), std::max(8, w), flow, seed, t);
+    const Dir side{-dir.y, dir.x};
+    const std::int32_t deep = std::max<std::int32_t>(8, 2 * half_along), reach = (w - deep) / 2;  // circles of the depth, centres along the width
+    return fluid_line(x - side.x * reach / kOne, y - side.y * reach / kOne, side, std::max(1, 2 * reach), deep, flow, seed, t);
+}
+
 Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width,
                std::int32_t length, Dir dir, Flow flow, std::uint32_t seed, std::uint32_t t, std::uint8_t geo, std::int32_t inner) {
     if (geo_is_poly(Geo(geo))) {  // [U-510] the rough size of a polygon (other skills meeting it, vision); hits use fx_poly
@@ -254,10 +264,7 @@ Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radiu
         case Geo::Circle: return fluid_blob(ux, uy, radius, flow, seed, t);
         case Geo::Ring: return ring_shape(ux, uy, radius, inner);
         case Geo::Line: return fluid_line(ux, uy, dir, std::max(1, length), std::max(8, width), flow, seed, t);
-        case Geo::Rect: {
-            const std::int32_t w = width > 0 ? width : radius;
-            return fluid_line(ux - dir.x * radius / kOne, uy - dir.y * radius / kOne, dir, std::max(1, 2 * radius), std::max(8, w), flow, seed, t);
-        }
+        case Geo::Rect: return rect_shape(ux, uy, dir, radius, width > 0 ? width : radius, flow, seed, t);
         case Geo::Cone: case Geo::Arc: return fluid_cone(ux, uy, dir, length, width, flow, seed, t);
         default: break;
     }
@@ -405,8 +412,7 @@ Shape sweet_shape(FxKind kind, Geo geo, SweetZone z, int size, std::int32_t x, s
     }
     if (geo == Geo::Rect) {
         const std::int32_t w = width > 0 ? width : radius;
-        if (z == SweetZone::Centre)
-            return fluid_line(x - dir.x * radius * s / 100 / kOne, y - dir.y * radius * s / 100 / kOne, dir, std::max(1, 2 * radius * s / 100), w, Flow::Plain, 0, 0);
+        if (z == SweetZone::Centre) return rect_shape(x, y, dir, radius * s / 100, w, Flow::Plain, 0, 0);
         for (int end : {-1, 1}) {  // both far ends
             const std::int32_t c = end * radius * (200 - s) / 200;
             out.add({x + dir.x * c / kOne, y + dir.y * c / kOne, std::max(8, std::max(w / 2, radius * s / 200))});
