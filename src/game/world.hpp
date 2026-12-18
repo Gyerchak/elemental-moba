@@ -18,6 +18,7 @@
 #include "core/channel_rules.hpp"
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
+#include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
@@ -233,6 +234,11 @@ struct BotMem {
     std::int32_t goal_x = 0, goal_y = 0;
     bool recall_to_shop = false;  // going home to spend gold
     bool autos_off = false;       // the bot picks every autoattack itself (auto-acquire off: no pushing by accident)
+    // [U-752] its difficulty level (bot_level.hpp: the numbers it plays by); the enemy champion it looks at and since when (it reacts
+    // to a new one after the level's reaction time)
+    BotLevel level = kDefaultBotLevel;
+    std::uint32_t foe = 0;
+    std::int64_t foe_since_ms = 0;
 };
 
 // [U-254][U-262] WHAT dealt a hit: autoattack, a skill (slot), an item, a burn (damage over time) …

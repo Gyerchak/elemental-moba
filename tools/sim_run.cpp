@@ -1,4 +1,6 @@
 // Headless bot-vs-bot match: proves the sim runs to a winner [X-21]. Usage: sim_run [minutes] [seed] [--profile] [--hash N]
+// ([U-752] [--bots <level>[:<level>…]] the bots' levels per team (one: all teams), e.g. --bots expert:beginner; [--skills] every
+// champion's casts per skill and the skills it never cast)
 // (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [U-719] EM_PACKS + EM_PACK_FIRST, [final-sim] EM_SWAP = the teams change sides)
 // [U-769] no champion is built in: the packs are EM_PACKS (none set: the default lobby packs, as a server; "none" = no packs)
 #include "game/versions.hpp"
@@ -51,9 +53,20 @@ int main(int argc, char** argv) {
     World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
+    std::vector<BotLevel> team_level;  // [U-752] --bots: per team (the last one for the teams after it)
+    bool skills_report = false;        // [U-752] --skills
     for (int a = 3; a < argc; ++a) {
         if (std::string_view(argv[a]) == "--profile") profile = true;
         if (std::string_view(argv[a]) == "--hash" && a + 1 < argc) hash_every = std::max(1, std::atoi(argv[++a]));
+        if (std::string_view(argv[a]) == "--skills") skills_report = true;
+        if (std::string_view(argv[a]) == "--bots" && a + 1 < argc)
+            for (std::string_view list = argv[++a]; !list.empty();) {
+                const std::size_t cut = std::min(list.find(':'), list.size());
+                const int l = bot_level_index(list.substr(0, cut));
+                if (l < 0) return std::println("unknown bot level {} (intro, beginner, intermediate, expert, master)", list.substr(0, cut)), 1;
+                team_level.push_back(BotLevel(l));
+                list.remove_prefix(std::min(list.size(), cut + 1));
+            }
     }
     w.profile = profile;
     w.stuck_watch = true;  // [U-758]
@@ -111,8 +124,23 @@ int main(int argc, char** argv) {
         const int champ = i < int(own.size()) ? own[std::size_t(i)] : i % int(champions().size());  // [final-sim] every own champion plays (both teams: up to 2 × team size)
         // [final-sim] EM_SWAP=1: the two teams' champions change sides (does a side win, or a team of champions?)
         const int ti = nt == 2 && std::getenv("EM_SWAP") ? 1 - i / ts : i / ts;
-        w.add_champion(team_of_index(ti), champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
+        const std::uint32_t id = w.add_champion(team_of_index(ti), champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
+        if (Unit* u = w.find(id); u && !team_level.empty()) u->botm.level = team_level[std::size_t(std::min(ti, int(team_level.size()) - 1))];  // [U-752]
     }
+    // [U-752] every champion's casts per key (a cast = the key's last cast time or its cooldown moved on)
+    struct Casts { std::array<int, kSkillSlots> n{}; std::array<std::int64_t, kSkillSlots> last{}, cd{}; };
+    std::map<std::uint32_t, Casts> casts;
+    auto count_casts = [&] {
+        for (const Unit& u : w.units) {
+            if (u.kind != UnitKind::Champion || u.master) continue;
+            Casts& c = casts[u.id];
+            for (std::size_t s = 0; s < std::size_t(kSkillSlots); ++s) {
+                const std::int64_t last = u.ab[s].last_cast_ms, cd = u.ab[s].cd_end_ms;
+                if (u.skill[s] && ((last != c.last[s] && last >= 0) || (cd > c.cd[s] && cd > w.now_ms && c.last[s] == last))) ++c.n[s];
+                c.last[s] = last, c.cd[s] = cd;
+            }
+        }
+    };
     // [final-sim] how often the bots use the newer mechanics (a cast = a key's cooldown started)
     struct Uses {
         int summon_casts = 0, summons = 0, scepter_casts = 0, new_special_casts = 0, special_casts = 0, summoner_casts = 0, evolved_casts = 0,
@@ -310,6 +338,7 @@ int main(int argc, char** argv) {
         w.step();
         const double cpu_ms = double(std::clock() - c0) * 1'000.0 / CLOCKS_PER_SEC;
         count_uses();
+        count_casts();  // [U-752]
         if (cfg.preset) watch();  // [tune-3v3]
         if (const char* tr = std::getenv("EM_TRACE"); tr && w.tick % 256 == 0)  // [tune-3v3] EM_TRACE=<champion>: where it is and what it does, every 2 s
             for (const Unit& u : w.units)
@@ -467,6 +496,34 @@ int main(int argc, char** argv) {
         std::println("fountains: {}  spirit wakes {}  champions killed by a fountain {}-{}  first fountain hit at tick {}", kKinds[int(w.fountain_kind())],
                      spirit_wakes, fountain_deaths[0], fountain_deaths[1], first_fountain_tick);
     }
+    {  // [U-752] per team: its bots' level, kills, deaths, CS and casts a minute per champion
+        const double mins = std::max(0.01, double(w.now_ms) / 60'000.0);
+        for (int t = 0; t < nt; ++t) {
+            int n = 0, kills = 0, deaths_t = 0, cs = 0, cast_n = 0;
+            BotLevel lv = kDefaultBotLevel;
+            for (const Unit& u : w.units)
+                if (u.kind == UnitKind::Champion && !u.master && team_index(u.team) == t) {
+                    ++n, kills += u.kills, deaths_t += u.deaths, cs += u.cs, lv = u.botm.level;
+                    for (const int k : casts[u.id].n) cast_n += k;
+                }
+            std::println("team {} {:<12} kills {:>3}  deaths {:>3}  cs/min {:.2f}  casts/min {:.2f}  (per champion)", t + 1, kBotLevelNames[int(lv)], kills, deaths_t,
+                         cs / mins / std::max(1, n), cast_n / mins / std::max(1, n));
+        }
+    }
+    if (skills_report)  // [U-752] every champion's casts per key, and what it never cast
+        for (const Unit& u : w.units) {
+            if (u.kind != UnitKind::Champion || u.master) continue;
+            const Casts& c = casts[u.id];
+            std::string row, never;
+            for (std::size_t s = 1; s < std::size_t(kSkillSlots); ++s) {
+                const SkillDef* d = u.skill[s];
+                if (!d || d->kind == SkillKind::None) continue;
+                static constexpr const char* kKeys = "PQWERTYFG";
+                row += std::format(" {}:{}", kKeys[s], c.n[s]);
+                if (c.n[s] == 0 && d->kind != SkillKind::Passive) never += std::format(" {}={}({})", kKeys[s], d->name, kSkillKindNames[std::size_t(d->kind)]);
+            }
+            std::println("skills {:<16}{}{}", u.name, row, never.empty() ? "" : "  never:" + never);
+        }
     std::println("result: {}", !w.over ? "no winner yet" : w.winner == Team::FireNation ? "FIRE NATION WINS" : w.winner == Team::EarthNation ? "EARTH NATION WINS"
                                                                                                          : std::format("TEAM {} WINS", team_index(w.winner) + 1));
     if (cfg.preset) {  // [U-695] the mode blocks' state at the end (per team: score, Spirit Pool, place, kills; the objects)
