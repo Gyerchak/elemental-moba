@@ -102,6 +102,24 @@ bool unpack_game_files() {
     std::ofstream("files.done", std::ios::binary) << want;
     return true;
 }
+#elif defined(SDL_PLATFORM_IOS)
+// [U-771] iOS: the game files are inside the app (read only; install/ios/make_ipa.sh). The game folder is the app's Documents
+// (the Files app shows it: settings.cfg, replays/) with links to the app's folders of game files, made again at each start (the
+// app's path changes with every update); the folders the game also writes into are copied (newer files of an update too).
+void link_game_files() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const char* docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    const char* base = SDL_GetBasePath();
+    if (!docs || !base) return;
+    fs::current_path(docs, ec);
+    for (const char* d : {"resourcepacks", "lang", "custom_emotes"}) {
+        if (fs::is_symlink(d, ec)) fs::remove(d, ec);
+        fs::create_directory_symlink(fs::path(base) / d, d, ec);
+    }
+    for (const char* d : {"custom_champions", "versions"})
+        fs::copy(fs::path(base) / d, d, fs::copy_options::recursive | fs::copy_options::update_existing, ec);
+}
 #endif
 }  // namespace
 
@@ -112,6 +130,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // [U-771] the Back button = Esc (App::run), not closing the game
+#elif defined(SDL_PLATFORM_IOS)
+    link_game_files();
 #endif
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");  // [U-771] the game is wide

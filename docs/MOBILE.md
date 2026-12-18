@@ -9,7 +9,7 @@ watches live matches, plays the server's stored replays and joins matches with t
 | | PC (as before) | Phone (Android / iOS) | Gamepad (any platform) |
 |---|---|---|---|
 | Game, network, replays | the same code | the same code | the same code |
-| Graphics | SDL_gpu, Vulkan | Android: Vulkan · iOS: Metal (the MSL shaders the macOS build makes) | as the platform |
+| Graphics | SDL_gpu, Vulkan | Android: Vulkan · iOS: Metal (the MSL shaders, made by the CI) | as the platform |
 | Menus | mouse | **phone layout** (Settings `phone_layout`, on by default on phones) + the normal screens scaled | focus moves between buttons |
 | Size of the UI | 100 % | by the screen's density (`ui_scale` 0 = auto: SDL_GetWindowDisplayScale, never under 720 points high) | **TV / large**: `ui_scale` 150 % |
 | In a match | keyboard + mouse | **touch layer** (joystick or tap to move, skill buttons, drag to aim) | sticks + buttons |
@@ -99,7 +99,7 @@ a **Back** button top-left. A finger clicks when it is lifted where it went down
   `libmain.so` (SDL's `SDL_main`) next to `libSDL3.so`, 64-bit ARM (`arm64-v8a`), the Vulkan GPU driver, NDK r28 or newer.
 - `install/android/make_apk.sh <deps folder> <out folder>`: builds the two libraries with the NDK, puts `install/android/app`
   (`build.gradle`, the manifest, the name) over SDL's `android-project` template (its Gradle files and SDL's Java part,
-  `org.libsdl.app.SDLActivity`), adds the icons and the data, runs Gradle. App id `org.elementalmoba.game`, landscape,
+  `org.libsdl.app.SDLActivity`), adds the icons and the data, runs Gradle. App id `io.github.gyerchak.elementalmoba`, landscape,
   min SDK 26 (Android 8), Vulkan.
 - **Data**: the packs are ~2 GB on the PC; `install/mobile_data.py` makes the **mobile subset** (~0.75 GB, 3 800 files;
   `--sizes` only counts): every file of `install/game-files.txt` that git has, but each 3D model that has a far model
@@ -119,10 +119,14 @@ a **Back** button top-left. A finger clicks when it is lifted where it went down
 
 ### iOS (IPA)
 
-- The **job `ios`** (macOS runner, Xcode) builds SDL3 / SDL3_ttf / enet for iOS, makes the MSL shaders
-  (`tools/build_shaders.py --msl`), and the game as an app bundle with the same mobile data inside (a bundle is a real
-  folder: the game reads it there; settings.cfg and replays/ go to the app's Documents). Artifact: an **unsigned**
-  `elemental-moba-<version>-unsigned.ipa`.
+- The **job `ios`** (macOS runner, Xcode) makes the MSL shaders (`tools/build_shaders.py --msl --ios`) and runs
+  `install/ios/make_ipa.sh <deps folder> <out folder>`: `cmake/mobile.cmake` with `CMAKE_SYSTEM_NAME=iOS` (SDL3 / SDL3_ttf /
+  enet built into the game, arm64, iOS 17 or newer, Metal), the app bundle with `install/ios/Info.plist` (id
+  `io.github.gyerchak.elemental-moba`, landscape, full screen, the local-network question for LAN servers), the icons and
+  the same mobile data inside (`install/mobile_data.py`). Artifact: an **unsigned** `elemental-moba-<version>-unsigned.ipa`.
+- On the iPhone the game folder is the app's **Documents** (the Files app shows it: settings.cfg, replays/): links to the
+  app's resourcepacks / lang / custom_emotes, made again at each start (an update moves the app); custom_champions and
+  versions are copied there (the game writes into them; an update's newer files are copied over).
 - An iPhone installs only signed apps. Ways:
   1. **Free Apple ID, Sideloadly** (Windows / macOS): connect the iPhone by cable, drag the IPA into Sideloadly, sign in
      with the Apple ID, Start. On the iPhone: Settings → General → VPN & Device Management → trust the developer;
@@ -142,6 +146,8 @@ stretched).
 ## 5. Limits
 
 - No store versions (fan game); Android = an APK file, iOS = sideloaded (above).
+- The Android and iOS jobs run on GitHub only (no SDK on the PC): until their first green run they may need fixes; they do
+  not fail the run (`continue-on-error`) and are not on a GitHub release yet.
 - Real PlayStation / Xbox / Switch builds need the makers' closed SDKs and dev kits: not possible for an open project.
   "Console" = gamepad play on a PC, a TV PC, a Steam Deck or a Linux handheld.
 - Phones are slower: the far models only, Quality Medium by default on phones; long matches drain the battery.

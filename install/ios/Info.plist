@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- [U-771] The iPhone / iPad app (docs/MOBILE.md); @VERSION@, @VERSION_LINE@ and @MIN_IOS@ are filled in by install/ios/make_ipa.sh.
+     Landscape, full screen; Documents (settings.cfg, replays/) shows in the Files app; the local network for LAN servers. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Elemental MOBA</string>
+  <key>CFBundleDisplayName</key><string>Elemental MOBA</string>
+  <key>CFBundleIdentifier</key><string>io.github.gyerchak.elemental-moba</string>
+  <key>CFBundleExecutable</key><string>elemental_moba</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>NSHumanReadableCopyright</key><string>@VERSION_LINE@</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+  <key>MinimumOSVersion</key><string>@MIN_IOS@</string>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
+  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>UIRequiresFullScreen</key><true/>
+  <key>UIStatusBarHidden</key><true/>
+  <key>UILaunchScreen</key><dict/>
+  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array></dict></dict>
+  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon76x76</string></array></dict></dict>
+  <key>UIFileSharingEnabled</key><true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>To join and watch matches on game servers in your home network.</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.strategy-games</string>
+</dict>
+</plist>

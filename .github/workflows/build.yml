@@ -2,7 +2,8 @@
 # [U-593] Also the installers, all from one commit (= one network protocol: they play together):
 #   Windows: elemental-moba-setup-<version>.exe (Inno Setup)   macOS: elemental-moba-<version>-macos.dmg (the .app)
 #   Linux: elemental-moba-<version>-x86_64.AppImage and elemental-moba-<version>-linux-x86_64.tar.gz (bash install.sh)
-#   [U-771] Android: elemental-moba-<version>-android.apk (job android; not on a release yet: docs/MOBILE.md)
+#   [U-771] Android: elemental-moba-<version>-android.apk (job android), iOS: elemental-moba-<version>-unsigned.ipa (job ios);
+#   not on a release yet (docs/MOBILE.md)
 # A tag v* (git tag v1.0.0 && git push origin v1.0.0) also puts them on a GitHub release.
 name: build
 on:
@@ -168,6 +169,7 @@ jobs:
           retention-days: 30
   android:  # [U-771] the APK for phones (docs/MOBILE.md); the runner has the Android SDK and NDK
     runs-on: ubuntu-24.04
+    continue-on-error: true  # (new: a failure here does not fail the run)
     env:
       SDL_TAG: release-3.4.0
       SDL_TTF_TAG: release-3.2.2
@@ -203,6 +205,33 @@ jobs:
         with:
           name: elemental-moba-android
           path: out/*.apk
+          compression-level: 0
+          retention-days: 30
+  ios:  # [U-771] the iPhone / iPad app, unsigned (docs/MOBILE.md: signing and installing it)
+    runs-on: macos-latest
+    continue-on-error: true  # (new: a failure here does not fail the run)
+    env:
+      SDL_TAG: release-3.4.0
+      SDL_TTF_TAG: release-3.2.2
+      ENET_TAG: v1.3.18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools and the libraries' sources (SDL3, SDL3_ttf, enet; the game's CMake builds them for iOS)
+        run: |
+          brew install ninja shaderc spirv-cross
+          git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/deps/SDL"
+          git clone --depth 1 --branch "$SDL_TTF_TAG" --recurse-submodules --shallow-submodules https://github.com/libsdl-org/SDL_ttf.git "$RUNNER_TEMP/deps/SDL_ttf"
+          git clone --depth 1 --branch "$ENET_TAG" https://github.com/lsalzman/enet.git "$RUNNER_TEMP/deps/enet"
+      - name: Metal shaders for the 3D renderer (SPIR-V → MSL for iOS)
+        run: python3 tools/build_shaders.py --msl --ios
+      - name: App
+        run: bash install/ios/make_ipa.sh "$RUNNER_TEMP/deps" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-ios-unsigned
+          path: out/*.ipa
           compression-level: 0
           retention-days: 30
   release:

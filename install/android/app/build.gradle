@@ -4,10 +4,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace 'org.elementalmoba.game'
+    namespace 'io.github.gyerchak.elementalmoba'
     compileSdk 35
     defaultConfig {
-        applicationId 'org.elementalmoba.game'
+        applicationId 'io.github.gyerchak.elementalmoba'
         minSdk 26
         targetSdk 35
         versionCode Integer.parseInt(project.findProperty('emVersionCode') ?: '1')
