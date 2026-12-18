@@ -237,7 +237,11 @@ struct Settings {
     bool chat_system = false;              // [U-737] the lobby chat shows the server's system messages (its switch; a server's own view shows them)
     bool tree_models = true;               // [U-202]
     // [U-502] QUALITY = resolution only: Highest = the originals, the others are scaled-down versions (world image + model textures)
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    int render_quality = 1;                // [U-771] phones: Medium (a small screen, a slower GPU, the battery)
+#else
     int render_quality = 3;                // 0 Low 33 %, 1 Medium 50 %, 2 High 75 %, 3 Highest 100 %
+#endif
     // [U-502] EFFECTS are separate: a preset, or each one by hand
     int fx_preset = 3;                     // 0 None, 1 Low, 2 Medium, 3 High, 4 Custom
     bool fx_shadows = true, fx_glow = true, fx_bloom = true, fx_grade = true, fx_vignette = true, fx_sharpen = true;

@@ -1,5 +1,13 @@
 cmake_minimum_required(VERSION 3.28)
 project(elemental_moba LANGUAGES CXX)
+# [U-771] a phone (Android, iOS): the libraries from their sources first (they keep their own build settings);
+# EM_PHONE=ON on a PC builds the same way (a check of the phone build on the PC)
+if(ANDROID OR IOS)
+  set(EM_PHONE ON)
+endif()
+if(EM_PHONE)
+  include(cmake/mobile.cmake)
+endif()
 
 # [U-01] C++23 only
 set(CMAKE_CXX_STANDARD 23)
@@ -28,10 +36,12 @@ add_executable(fuzz_templates tools/fuzz_templates.cpp)
 target_link_libraries(fuzz_templates PRIVATE em_game)
 
 # [X-01][X-17] network + SDL3 client (system packages: sdl3, enet)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-pkg_check_modules(ENET REQUIRED IMPORTED_TARGET libenet)
-pkg_check_modules(SDL3TTF REQUIRED IMPORTED_TARGET sdl3-ttf)  # [U-250] real font text
+if(NOT EM_PHONE)  # ([U-771] a phone: cmake/mobile.cmake made them)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+  pkg_check_modules(ENET REQUIRED IMPORTED_TARGET libenet)
+  pkg_check_modules(SDL3TTF REQUIRED IMPORTED_TARGET sdl3-ttf)  # [U-250] real font text
+endif()
 file(GLOB EM_NET_SRC CONFIGURE_DEPENDS src/net/*.cpp)
 add_library(em_net STATIC ${EM_NET_SRC} src/client/net_client.cpp)
 target_link_libraries(em_net PUBLIC em_game PkgConfig::ENET PkgConfig::SDL3)
@@ -49,11 +59,23 @@ target_link_libraries(em_ui PUBLIC em_game PkgConfig::SDL3 PkgConfig::SDL3TTF)
 if(WIN32)
   target_link_libraries(em_ui PUBLIC ws2_32)
 endif()
+# [U-667] the one 3D renderer (docs/RENDER3D.md): SDL_gpu on the SDL renderer's device, glTF models, skinning, the terrain mesh
+file(GLOB EM_R3D_SRC CONFIGURE_DEPENDS src/render3d/*.cpp)
+add_library(em_render3d STATIC ${EM_R3D_SRC})
+target_link_libraries(em_render3d PUBLIC em_game PkgConfig::SDL3)  # [U-667] (the effects read the server's NetFx and the game's hitbox shapes)
 # [U-529] the makers: programs of their own, and they also open inside the window of the game
 add_library(em_makers STATIC src/apps/champion_maker.cpp src/apps/map_maker.cpp src/apps/item_maker.cpp src/apps/loadout_maker.cpp src/apps/unit_maker.cpp src/apps/rules_ui.cpp)
 target_link_libraries(em_makers PUBLIC em_ui em_render3d)  # [U-667] (the champion maker shows the 3D model)
-add_executable(elemental_moba src/main.cpp ${EM_CLIENT_SRC})
+if(ANDROID)  # [U-771] SDL's Java part starts the game from libmain.so
+  add_library(elemental_moba SHARED src/main.cpp ${EM_CLIENT_SRC})
+  set_target_properties(elemental_moba PROPERTIES OUTPUT_NAME main)
+else()
+  add_executable(elemental_moba src/main.cpp ${EM_CLIENT_SRC})
+endif()
 target_link_libraries(elemental_moba PRIVATE em_makers em_ui em_net em_render3d)  # [U-667] the 3D world
+if(EM_PHONE)  # [U-771] a phone: none of the programs below (the makers, the server, voice, face tracking, the tools)
+  return()
+endif()
 foreach(M IN ITEMS "em_champion_maker;1" "em_map_maker;2" "em_item_maker;3" "em_loadout_maker;4" "em_unit_maker;5")
   list(GET M 0 NAME)
   list(GET M 1 NUM)
@@ -91,10 +113,6 @@ endif()
 add_executable(em_server src/apps/server_app.cpp)
 target_link_libraries(em_server PRIVATE em_ui em_net)
 
-# [U-667] the one 3D renderer (docs/RENDER3D.md): SDL_gpu on the SDL renderer's device, glTF models, skinning, the terrain mesh
-file(GLOB EM_R3D_SRC CONFIGURE_DEPENDS src/render3d/*.cpp)
-add_library(em_render3d STATIC ${EM_R3D_SRC})
-target_link_libraries(em_render3d PUBLIC em_game PkgConfig::SDL3)  # [U-667] (the effects read the server's NetFx and the game's hitbox shapes)
 # [U-667] its standalone viewer: the default map's terrain, buildings, trees and animated units from .glb files, frame times, --shot
 add_executable(em_view3d tools/view3d.cpp)
 target_link_libraries(em_view3d PRIVATE em_render3d em_net)  # [U-667] (em_net: net_fx, the effects as the server sends them)

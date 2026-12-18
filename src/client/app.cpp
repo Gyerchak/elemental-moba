@@ -405,6 +405,13 @@ int App::run() {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (ren_) SDL_ConvertEventToRenderCoordinates(ren_, &e);  // [U-389] mouse in render pixels (HiDPI / scaled screens)
+#if defined(SDL_PLATFORM_ANDROID)
+            if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && e.key.scancode == SDL_SCANCODE_AC_BACK)  // [U-771]
+                e.key.scancode = SDL_SCANCODE_ESCAPE, e.key.key = SDLK_ESCAPE;  // the phone's Back button = Esc
+#endif
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+            if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) set_.save();  // [U-771] a phone may end a game in the background unasked
+#endif
             const bool game_input = screen_ == Screen::Game && !ingame_menu_;
             // [U-745] a text field of the match has the keys (the shop's search; it was dead: every key went to the game, letters cast
             // skills): they type into it, nothing else

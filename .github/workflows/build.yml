@@ -2,6 +2,7 @@
 # [U-593] Also the installers, all from one commit (= one network protocol: they play together):
 #   Windows: elemental-moba-setup-<version>.exe (Inno Setup)   macOS: elemental-moba-<version>-macos.dmg (the .app)
 #   Linux: elemental-moba-<version>-x86_64.AppImage and elemental-moba-<version>-linux-x86_64.tar.gz (bash install.sh)
+#   [U-771] Android: elemental-moba-<version>-android.apk (job android; not on a release yet: docs/MOBILE.md)
 # A tag v* (git tag v1.0.0 && git push origin v1.0.0) also puts them on a GitHub release.
 name: build
 on:
@@ -163,6 +164,45 @@ jobs:
           path: |
             out/*.AppImage
             out/*.tar.gz
+          compression-level: 0
+          retention-days: 30
+  android:  # [U-771] the APK for phones (docs/MOBILE.md); the runner has the Android SDK and NDK
+    runs-on: ubuntu-24.04
+    env:
+      SDL_TAG: release-3.4.0
+      SDL_TTF_TAG: release-3.2.2
+      ENET_TAG: v1.3.18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Tools and the libraries' sources (SDL3, SDL3_ttf, enet; the game's CMake builds them for Android)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/deps/SDL"
+          git clone --depth 1 --branch "$SDL_TTF_TAG" --recurse-submodules --shallow-submodules https://github.com/libsdl-org/SDL_ttf.git "$RUNNER_TEMP/deps/SDL_ttf"
+          git clone --depth 1 --branch "$ENET_TAG" https://github.com/lsalzman/enet.git "$RUNNER_TEMP/deps/enet"
+      - name: APK
+        env:  # the release key, when the repository has these secrets (else the debug key signs)
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          EM_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          EM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EM_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export EM_KEYSTORE="$RUNNER_TEMP/release.jks"
+          fi
+          bash install/android/make_apk.sh "$RUNNER_TEMP/deps" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-android
+          path: out/*.apk
           compression-level: 0
           retention-days: 30
   release:

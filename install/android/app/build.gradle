@@ -1,0 +1,44 @@
+// [U-771] The Android app (docs/MOBILE.md). install/android/make_apk.sh puts this folder over SDL's android-project template
+// (its Gradle files and SDL's Java part, org.libsdl.app.SDLActivity), with libs/arm64-v8a = libSDL3.so + libmain.so (the
+// game, built by the top CMakeLists.txt) and the game files as the APK's assets (-PemData, install/mobile_data.py).
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'org.elementalmoba.game'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.elementalmoba.game'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(project.findProperty('emVersionCode') ?: '1')
+        versionName project.findProperty('emVersionName') ?: '0'
+    }
+    signingConfigs {
+        own {  // the key from the repository's secrets (never in git: EM_KEYSTORE is a file the CI makes from them)
+            storeFile file(System.getenv('EM_KEYSTORE') ?: 'none.jks')
+            storePassword System.getenv('EM_KEYSTORE_PASS')
+            keyAlias System.getenv('EM_KEY_ALIAS')
+            keyPassword System.getenv('EM_KEY_PASS')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('EM_KEYSTORE') ? signingConfigs.own : signingConfigs.debug  // (no key: Android's debug key)
+        }
+    }
+    sourceSets.main {
+        jniLibs.srcDirs = ['libs']
+        assets.srcDirs = [project.findProperty('emData') ?: 'data']
+    }
+    androidResources {
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'  // (the default also drops .* files and _* folders)
+    }
+    packaging {
+        jniLibs.keepDebugSymbols.add('**/*.so')  // (make_apk.sh strips them: Gradle needs no NDK)
+    }
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}

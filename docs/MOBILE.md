@@ -93,17 +93,27 @@ a **Back** button top-left. A finger clicks when it is lifted where it went down
 
 ### Android (APK)
 
-- `cmake/mobile.cmake`: on Android / iOS SDL3, SDL3_ttf and enet are built from their sources (cloned by the CI at fixed tags
-  into `deps/`) instead of pkg-config; the game is `libmain.so` (SDL's `SDL_main`), the Vulkan GPU driver.
-- `install/android/`: the Gradle project from SDL's `android-project` template (SDLActivity loads `libmain.so`), app id
-  `org.elementalmoba.game`, landscape, min SDK 26 (Vulkan 1.1 phones).
-- **Data**: the packs are ~2 GB on the PC; `install/mobile_data.sh` makes the **mobile subset** (~0.6 GB): the default pack
-  and avatar_legends with each model's far (`_lod`) model as its only model, the other packs left out, plus lang, versions,
-  custom_champions, custom_emotes. It goes into the APK's assets with a `files.txt` list; the first start (and the first start
-  of a new version) copies it into the app's own storage, where the game works as on the PC (settings.cfg, replays/).
-- The **GitHub Actions job `android`** (ubuntu runner: the Android SDK / NDK are preinstalled) builds `elemental-moba-<version>.apk`
-  as an artifact: debug-signed, or signed with the key in the repository secrets (`ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASS`,
-  `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`) when they are set. **Never commit a key.**
+- `cmake/mobile.cmake` (a phone build: `ANDROID` / `IOS`, or `-DEM_PHONE=ON` on a PC as a check of it): SDL3, SDL3_ttf and
+  enet are built from their sources (`-DEM_DEPS_DIR=<folder with SDL, SDL_ttf, enet>`; the CI clones them at fixed tags)
+  instead of pkg-config; only the game is built (no makers / server / voice / face programs). On Android the game is
+  `libmain.so` (SDL's `SDL_main`) next to `libSDL3.so`, 64-bit ARM (`arm64-v8a`), the Vulkan GPU driver, NDK r28 or newer.
+- `install/android/make_apk.sh <deps folder> <out folder>`: builds the two libraries with the NDK, puts `install/android/app`
+  (`build.gradle`, the manifest, the name) over SDL's `android-project` template (its Gradle files and SDL's Java part,
+  `org.libsdl.app.SDLActivity`), adds the icons and the data, runs Gradle. App id `org.elementalmoba.game`, landscape,
+  min SDK 26 (Android 8), Vulkan.
+- **Data**: the packs are ~2 GB on the PC; `install/mobile_data.py` makes the **mobile subset** (~0.75 GB, 3 800 files;
+  `--sizes` only counts): every file of `install/game-files.txt` that git has, but each 3D model that has a far model
+  (`<id>_lod.glb`) comes only as that one under its own name, a skin's model without a far model stays out (the
+  champion's model shows), no face / hand tracking models. It is the APK's assets with a `files.txt` list (the version
+  line first). The first start (and the first start of a new version) copies it into the app's own storage (some seconds
+  of black screen; `files.done` remembers the copy), where the game works as on the PC (settings.cfg, replays/).
+- On the phone: the **Back** button = Esc; the settings are saved when the app goes to the background; Quality Medium.
+- The **GitHub Actions job `android`** (ubuntu runner: the Android SDK / NDK are preinstalled) makes
+  `elemental-moba-<version>-android.apk` as an artifact: debug-signed, or signed with the key in the repository secrets
+  (`ANDROID_KEYSTORE_B64` = the keystore file in base64, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`)
+  when they are set. **Never commit a key.** A key of your own: `keytool -genkeypair -v -keystore release.jks -keyalg RSA
+  -keysize 4096 -validity 10000 -alias elemental`, then `base64 -w0 release.jks` into the secret. (Keep the same key: an
+  APK signed with another key does not install over the old one.) Not on a GitHub release yet: after its first green run.
 - Install: copy the APK to the phone, open it, allow "install unknown apps" for the file manager once. (The stores do not take a
   fan game with the series' names: the APK file is the way.)
 

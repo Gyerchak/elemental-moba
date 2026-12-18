@@ -6,6 +6,9 @@
 //   elemental_moba --autotest S --shot f.bmp [--champ i] [--start-min m] [--first-wave s] [--manual]
 #include "game/match/maps.hpp"
 #include <SDL3/SDL.h>
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+#include <SDL3/SDL_main.h>  // [U-771] SDL starts the game there (Android: libmain.so's SDL_main; iOS: inside the app's own start)
+#endif
 #include <enet/enet.h>
 #undef near  // (Windows headers define these words)
 #undef far
@@ -21,6 +24,13 @@
 #include "client/app.hpp"
 #include "net/server.hpp"
 #include "net/server_config.hpp"
+#if defined(SDL_PLATFORM_ANDROID)
+#include "client/locale.hpp"
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#endif
 
 namespace {
 std::stop_source g_stop;
@@ -45,9 +55,67 @@ void go_to_game_folder() {
         return;
     }
 }
+
+#if defined(SDL_PLATFORM_ANDROID)
+// [U-771] Android: the game files come in the APK's assets (install/mobile_data.py). The game reads and writes plain files in
+// its folder, so they are copied into the app's own storage (the first start, and again for a new version), which then is
+// the game folder. assets/files.txt = the version line, then one file per line; files.done = the list of the copy made.
+// (SDL opens a relative path from that storage first, then from the assets: an old copy is removed before the new one.)
+bool unpack_game_files() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const char* home = SDL_GetAndroidInternalStoragePath();
+    if (!home) return false;
+    fs::current_path(home, ec);
+    std::size_t n = 0;
+    void* raw = SDL_LoadFile("files.txt", &n);
+    if (!raw) return false;
+    const std::string want(static_cast<const char*>(raw), n);
+    SDL_free(raw);
+    std::ifstream done_in("files.done", std::ios::binary);
+    const std::string done{std::istreambuf_iterator<char>(done_in), {}};
+    if (done == want) return true;
+    const auto files = [](const std::string& list) {
+        std::vector<std::string> v;
+        std::istringstream in(list);
+        std::string line;
+        std::getline(in, line);  // (the version)
+        while (std::getline(in, line))
+            if (!line.empty()) v.push_back(line);
+        return v;
+    };
+    const std::vector<std::string> now = files(want);
+    for (const std::string& f : files(done))  // what the new version no longer has
+        if (std::ranges::find(now, f) == now.end()) fs::remove(f, ec);
+    SDL_Log("copying %zu game files", now.size());
+    std::vector<char> buf(1 << 20);
+    for (const std::string& f : now) {
+        fs::remove(f, ec);
+        fs::create_directories(fs::path(f).parent_path(), ec);
+        SDL_IOStream* from = SDL_IOFromFile(f.c_str(), "rb");
+        if (!from) return SDL_Log("%s: %s", f.c_str(), SDL_GetError()), false;
+        std::ofstream to(f, std::ios::binary);
+        for (std::size_t got; to && (got = SDL_ReadIO(from, buf.data(), buf.size())) > 0;) to.write(buf.data(), std::streamsize(got));
+        SDL_CloseIO(from);
+        if (!to) return SDL_Log("%s: not written", f.c_str()), false;
+    }
+    std::ofstream("files.done", std::ios::binary) << want;
+    return true;
+}
+#endif
 }  // namespace
 
 int main(int argc, char** argv) {
+#if defined(SDL_PLATFORM_ANDROID)
+    if (!unpack_game_files()) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Elemental MOBA", em::loc::tr("The game files could not be copied (is the phone's storage full?)").c_str(), nullptr);
+        return 1;
+    }
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // [U-771] the Back button = Esc (App::run), not closing the game
+#endif
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");  // [U-771] the game is wide
+#endif
     go_to_game_folder();
     if (enet_initialize() != 0) {
         std::println(stderr, "enet init failed");
