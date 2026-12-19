@@ -14,6 +14,7 @@
 #include "game/content.hpp"
 #include "game/skills/specials.hpp"
 #include "game/champions/custom.hpp"
+#include "game/champions/champ_names.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 #include "game/versions.hpp"
@@ -180,17 +181,49 @@ int main(int argc, char** argv) {
         for (const std::string& l : interaction_lines()) std::println("{}", l.starts_with("## ") ? "\n" + l + "\n" : "- " + l);
         return 0;
     }
-    if (argc > 1 && std::string_view(argv[1]) == "--audit") {  // [U-508] every skill's numbers + text, for tools/skill_audit.py
-        packs_join(nullptr);  // [U-769]
-        auto row = [](std::string_view owner, std::string_view slot, const SkillDef& d) {
-            if (d.name.empty()) return;
-            std::println("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", owner, slot, d.name, int(d.kind), int(d.cc), d.cc_ms, d.cc_val, d.knock, int(d.pierce), int(d.ally),
-                         d.dur_ms, d.casts, d.recast_ms, d.range, d.width, d.radius, d.speed, d.dmg, d.sweet_pct, d.desc);
+    if (argc > 1 && (std::string_view(argv[1]) == "--audit" || std::string_view(argv[1]) == "--language-strings")) {
+        // [U-744][U-756] Inspect what the loader actually registered, including secondary keys and forms.
+        if (packs_join(nullptr) || champions().empty()) return 1;
+        const bool strings = std::string_view(argv[1]) == "--language-strings";
+        const auto emit = [](std::string_view text) {
+            if (!text.empty()) std::println("{}", text);
         };
-        for (const ChampionDef& c : champions())
-            for (auto [sl, d] : {std::pair{"p", &c.p}, {"w", &c.w}, {"e", &c.e}, {"r", &c.r}, {"t", &c.t}, {"y", &c.y}}) row(c.name, sl, *d);
+        auto row = [&](std::string_view owner, std::string_view slot, const SkillDef& d) {
+            if (d.kind == SkillKind::None && d.name.empty()) return;
+            if (strings) {
+                emit(d.name), emit(d.desc), emit(d.passive_desc);
+                return;
+            }
+            // Keep the original first 20 columns for older inspection tools.
+            std::string zero_base;
+            for (const auto& change : d.stat_changes)
+                if (change.pct && change.value && (change.key == StatKey::MoveSpeedPct || change.key == StatKey::CastSpeed ||
+                                                     change.key == StatKey::DamageDealt))
+                    zero_base += std::string(kStatKeyNames[std::size_t(change.key)]) + " ";
+            std::println("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                         owner, slot, d.name, int(d.kind), int(d.cc), d.cc_ms, d.cc_val, d.knock, int(d.pierce), int(d.ally),
+                         d.dur_ms, d.casts, d.recast_ms, d.range, d.width, d.radius, d.speed, d.dmg, d.sweet_pct, d.desc,
+                         kSkillKindNames[std::size_t(d.kind)], champ_names::kStatuses[std::size_t(d.cc)], zero_base,
+                         d.wall_cc_ms, int(d.summoner), int(d.forge || d.disguise_ms > 0));
+        };
+        for (const ChampionDef& c : champions()) {
+            for (auto [sl, d] : {std::pair{"p", &c.p}, {"q", &c.q_own}, {"w", &c.w}, {"e", &c.e}, {"r", &c.r}, {"t", &c.t},
+                                 {"y", &c.y}, {"f", &c.f_own}, {"g", &c.g_own}}) row(c.name, sl, *d);
+            for (const auto& d : c.form) row(c.name, "form", d);
+            for (const auto& d : c.parts) row(c.name, "part", d);
+            for (const auto& d : c.evolved) row(c.name, "evolved", d);
+            for (const auto& d : c.evolved_more) row(c.name, "evolved", d);
+            for (const auto& combo : c.combos) row(c.name, "combo", combo.skill);
+            if (strings) {
+                for (const auto& a : c.aspects) emit(a.name), emit(a.desc);
+                for (const auto& tier : c.talents) for (const auto& t : tier) emit(t.name);
+                emit(c.coin_name);
+            }
+        }
         for (const SkillDef& d : q_options()) row("(Q)", "q", d);
         for (const SkillDef& d : specials()) row("(special)", "f", d);
+        if (strings)
+            for (const ItemDef& item : kItems) emit(item.info);
         return 0;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--check-version") {  // [U-478] apply a version, print its mods / items

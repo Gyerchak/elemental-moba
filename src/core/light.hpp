@@ -5,6 +5,7 @@
 // (day) sight range. Light "opens a hole" in the night vision fog [?-19].
 // Terrain line of sight is still checked by the vision system [X-10].
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <cstdlib>
 #include <vector>
@@ -23,13 +24,16 @@ struct LightSource {
 
 [[nodiscard]] constexpr std::int64_t isqrt(std::int64_t v) {
     if (v <= 0) return 0;
-    std::int64_t x = v, y = (v + 1) / 2;  // Newton, stops when it stops shrinking
-    while (y < x) {
+    // [U-744] Start Newton at a power of two just above the root. This also
+    // avoids overflowing v + 1 at the upper end of the signed range.
+    std::int64_t x = 1LL << ((std::bit_width(std::uint64_t(v)) + 1) / 2);
+    for (;;) {
+        const std::int64_t y = (x + v / x) / 2;
+        if (y >= x) return x;
         x = y;
-        y = (x + v / x) / 2;
     }
-    return x;
 }
+static_assert(isqrt(99) == 9 && isqrt(100) == 10 && isqrt(INT64_MAX) == 3'037'000'499LL);
 
 // [X-60] Full strength in the inner half, then linear down to 0 at the edge.
 [[nodiscard]] constexpr int light_falloff_pct(std::int64_t dist, std::int64_t radius, int strength) {
@@ -57,17 +61,23 @@ public:
     // [X-60] Brightest source wins (no sum) → result does not depend on order.
     // Cells with full vision fog stop light; partial fog / brush let 50 % through.
     void add(const LightSource& s, const Grid& g) {
+        if (s.radius <= 0 || !s.strength_pct) return;
         const int cx = Grid::to_cell(s.x), cy = Grid::to_cell(s.y);
+        const std::int64_t radius2 = std::int64_t(s.radius) * s.radius;
+        const std::int64_t falloff = s.radius / 2 + 1LL;  // floor(sqrt(d2)) <= radius/2
         const int r = s.radius / kCellUnits + 1;
         for (int y = cy - r; y <= cy + r; ++y) {
             for (int x = cx - r; x <= cx + r; ++x) {
                 if (!Grid::in_bounds(x, y)) continue;
                 const std::int64_t dx = std::int64_t(x) * kCellUnits + kCellUnits / 2 - s.x;
                 const std::int64_t dy = std::int64_t(y) * kCellUnits + kCellUnits / 2 - s.y;
-                int v = light_falloff_pct(isqrt(dx * dx + dy * dy), s.radius, s.strength_pct);
-                if (v == 0) continue;
-                v = v * pass_pct(g, cx, cy, x, y) / 100;
+                const std::int64_t d2 = dx * dx + dy * dy;
+                if (d2 >= radius2) continue;
                 std::uint8_t& p = pct_[index(x, y)];
+                if (p >= s.strength_pct) continue;
+                int v = d2 < falloff * falloff ? s.strength_pct : light_falloff_pct(isqrt(d2), s.radius, s.strength_pct);
+                if (v <= p) continue;  // blockers can only reduce a light
+                v = v * pass_pct(g, cx, cy, x, y) / 100;
                 p = std::uint8_t(std::max<int>(p, v));
             }
         }

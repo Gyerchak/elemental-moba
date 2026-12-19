@@ -45,6 +45,12 @@ void VisionMap::compute(const Grid& g, std::span<const Viewer> viewers, const Li
         const Viewer& v = c->v;
         if (!Grid::in_bounds(v.x / kCellUnits, v.y / kCellUnits)) continue;
         vis_[std::size_t(v.y / kCellUnits) * kGridSize + std::size_t(v.x / kCellUnits)] = 1;
+        // [U-744] A freshly valid cache already excludes cells outside sight.
+        // A stale viewer might have lost range since the previous rebuild.
+        if (ambient_pct >= 100 && c->valid) {
+            for (const std::uint32_t i : c->cells) vis_[i] = 1;
+            continue;
+        }
         const std::int64_t sight2 = std::int64_t(v.sight) * v.sight, near2 = std::int64_t(v.near) * v.near;
         for (const std::uint32_t i : c->cells) {
             const int x = int(i % kGridSize), y = int(i / kGridSize);
@@ -119,16 +125,19 @@ void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, i
                     hidden = ++k > 1 && (h + kSeenHeight) * top_k < top_h * k;
                     if (k == 1 || h * top_k > top_h * k) top_h = h, top_k = k;
                 }
-            // [U-117] dist ≤ sight × max(ambient, light) — squared to stay in integers
-            const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
-            const bool lit = d2 * 10'000 <= sight2 * pct * pct || d2 <= std::int64_t(v.near) * v.near;
             const SenseBlock f = c.vision_fog();
             const bool brush = f == SenseBlock::Brush;
             if (!brush && !v.open) inside = false;
             if (record) {
                 if ((!brush || inside) && !hidden) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
-            } else if (lit && (!brush || inside) && !hidden) {
-                vis_[std::size_t(y) * kGridSize + std::size_t(x)] = 1;
+            } else if ((!brush || inside) && !hidden) {
+                // [U-117][U-744] At full ambient light the ray limit was sufficient.
+                auto& seen = vis_[std::size_t(y) * kGridSize + std::size_t(x)];
+                if (ambient_pct >= 100 || d2 <= std::int64_t(v.near) * v.near) seen = 1;
+                else if (!seen) {
+                    const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
+                    if (d2 * 10'000 <= sight2 * pct * pct) seen = 1;
+                }
             }
             bool blocks = f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal;
             if constexpr (E == ElevSystem::Elemental) blocks = blocks || ce > my_elev;  // higher ground: seen, and it stops the ray
@@ -142,8 +151,10 @@ void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, i
     for (int i = -R; i <= R; ++i) {
         ray(cx + i, cy - R);
         ray(cx + i, cy + R);
-        ray(cx - R, cy + i);
-        ray(cx + R, cy + i);
+        if (i != -R && i != R) {  // the horizontal edges already covered the four corners
+            ray(cx - R, cy + i);
+            ray(cx + R, cy + i);
+        }
     }
 }
 

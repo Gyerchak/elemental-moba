@@ -28,7 +28,7 @@ def strings_from_sources():
     out = set()
     pats = [r'\btrf?\("((?:[^"\\]|\\.)*)"', r'\bhint\("((?:[^"\\]|\\.)*)"', r'\brefuse\(u, "((?:[^"\\]|\\.)*)"', r'\brefuse\(u, std::format\("((?:[^"\\]|\\.)*)"',
             r'\bno\("((?:[^"\\]|\\.)*)"', r'return "((?:[^"\\]|\\.)*)";  ?//']
-    files = [*ROOT.glob("src/client/**/*.cpp"), *ROOT.glob("src/client/**/*.hpp"), *ROOT.glob("src/game/**/*.cpp"), *ROOT.glob("src/apps/*.cpp")]
+    files = [*ROOT.glob("src/client/**/*.cpp"), *ROOT.glob("src/client/**/*.hpp"), *ROOT.glob("src/game/**/*.cpp"), *ROOT.glob("src/apps/*.cpp"), ROOT / "src/main.cpp", *ROOT.glob("src/net/*.cpp")]
     for f in files:
         t = f.read_text(errors="replace")
         for p in pats:
@@ -66,6 +66,9 @@ def strings_from_content():
                 out.add(f[4])
         elif f[0] in ("item", "rune", "mastery") and len(f) > 3:
             out.add(f[3])
+    extra = subprocess.run([str(ROOT / "build/dump_content"), "--language-strings"],
+                           capture_output=True, text=True, check=True)
+    out.update(extra.stdout.splitlines())
     return out - champs
 
 
@@ -107,7 +110,8 @@ def main():
     ap.add_argument("--model", default="qwen3:14b")
     a = ap.parse_args()
     keep = lambda s: len(s) > 1 and re.search(r"[A-Za-z]", s) and not NOT_TEXT.match(s) and "\\" not in s.replace("\\n", "")
-    todo = sorted(s for s in (strings_from_sources() | strings_from_content()) if keep(s) and s not in existing())
+    translated = existing()
+    todo = sorted(s for s in (strings_from_sources() | strings_from_content()) if keep(s) and s not in translated)
     print(len(todo), "to translate", flush=True)
     if a.list:
         print("\n".join(todo))
