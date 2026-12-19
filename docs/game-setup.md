@@ -82,6 +82,10 @@ mistake refuses the whole version with the line and the reason (the official num
 | `variant.<id>` | numbered variants of an asset in order: `02, 01, base` ([making-a-pack.md](making-a-pack.md)) | none: the file itself |
 | `talents` | [U-732] the rule sets with the talent tree on: `core`, `league`, `dota`, `smite` (a list), or `all`, `none` | `dota` |
 
+In the map maker, open **More rules, key by key** → **Game keys** → **Systems with the talent tree on**.
+Toggle each system separately. Turning all four off saves `none`. **Unset** removes the override so the
+other rules can supply the setting.
+
 [U-732] **Talents** (the Dota-like talent tree, champion-file.md §7a). The game key `talents` says in which picked rule sets
 the tree is on at the start; the lobby owner can still switch it per match (Lobby → Features → Talents, it names the
 systems), and `allow.talents = 0` at any level forbids it in every system. Its rules (`rule.<key>`, any level, also per

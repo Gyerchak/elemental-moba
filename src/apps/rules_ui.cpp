@@ -9,6 +9,7 @@
 #include "client/locale.hpp"
 #include "core/items.hpp"
 #include "core/stat_rules.hpp"
+#include "game/champions/stat_systems.hpp"
 #include "game/content.hpp"
 #include "game/match/modes.hpp"
 #include "game/match/pipeline.hpp"
@@ -192,6 +193,24 @@ void RulesUi::game_keys() {
                 for (const char* w : kSystems) options.push_back({w, w, ""});
                 tokens(kGameKeys[i].title, now, std::move(options), put_list);
                 break;
+            case GK::Talents: {
+                // Expand "all" for editing. An explicit "none" must survive saving and loading.
+                const auto systems = cur ? now : game_key_list(GK::Talents);
+                std::vector<std::string> enabled;
+                for (const char* sys : kStatSystemKeys)
+                    if (std::ranges::contains(systems, "all") || std::ranges::contains(systems, sys)) enabled.emplace_back(sys);
+                for (std::size_t n = 0; n < std::size(kStatSystemKeys); ++n) {
+                    const char* sys = kStatSystemKeys[n];
+                    const bool on = std::ranges::contains(enabled, sys);
+                    if (!toggle(kStatSystemTitles[n], on)) continue;
+                    if (on) std::erase(enabled, sys);
+                    else enabled.emplace_back(sys);
+                    if (enabled.empty()) put("none");
+                    else if (enabled.size() == std::size(kStatSystemKeys)) put("all");
+                    else put_list(enabled);
+                }
+                break;
+            }
             case GK::HitboxSystem: case GK::TurnSystem:
                 for (const char* w : kSystems) options.push_back({w, w, ""});
                 one_of(std::move(options));

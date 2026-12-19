@@ -1,8 +1,10 @@
 # Phones (Android, iOS) and gamepads — [U-771]
 
-One client for every platform: the same `elemental_moba` code runs on the PC, on an Android phone, on an iPhone and with a
-gamepad (TV, Steam Deck, Linux handhelds). The phone is a normal client: it connects to a server by IP and password like the PC,
-watches live matches, plays the server's stored replays and joins matches with touch controls.
+The desktop, Android and iOS targets share the `elemental_moba` client. Use **Direct connect** to enter the server IP,
+port and password. Choose **Join** to play, **Watch** to spectate or **Server replays** to browse recordings.
+Live connections require matching protocols. For this build, use a protocol 44 server.
+
+The Android ARM64 package has passed archive checks. Testing on a phone and compiling the iOS app in Xcode remain open.
 
 ## 1. What stays, what changes
 
@@ -24,7 +26,7 @@ iPhone as **macOS** (its platform list, `allowed_platforms`): no network change 
 Settings `phone_layout` (Options → Window → *Phone layout of the menus*; on by default on phones): big buttons and letters,
 a **Back** button top-left. A finger clicks when it is lifted where it went down; a finger dragged scrolls the list under it.
 
-1. **Home**: Servers · Direct connect · Practice · Watch bots · Match history · Options · All screens (the PC menu) · Quit
+1. **Home**: Servers · Direct connect · [Tutorial](tutorial.md) · Practice · Watch bots · Match history · Options · All screens (the PC menu) · Quit
    (not on iOS).
 2. **Servers**: the saved list with its live status (players, ping, version, lobby / in a match); each row has **Join**,
    **Watch**, **Replays** (the server's stored matches) and **Edit** (name, IP:port, password; Delete); top: Add server,
@@ -121,8 +123,7 @@ Practice remembers the last group choice. The server sets the initial difficulty
   when they are set. **Never commit a key.** A key of your own: `keytool -genkeypair -v -keystore release.jks -keyalg RSA
   -keysize 4096 -validity 10000 -alias elemental`, then `base64 -w0 release.jks` into the secret. (Keep the same key: an
   APK signed with another key does not install over the old one.) Not on a GitHub release yet: after its first green run.
-- Install: copy the APK to the phone, open it, allow "install unknown apps" for the file manager once. (The stores do not take a
-  fan game with the series' names: the APK file is the way.)
+- To install a local build, copy the APK to the phone and open it. Allow installation from the file manager if prompted.
 
 ### iOS (IPA)
 
@@ -152,13 +153,13 @@ stretched).
 
 ## 5. Limits
 
-- No store versions (fan game); Android = an APK file, iOS = sideloaded (above).
+- This project packages Android as an APK and iOS as an unsigned IPA that requires signing before installation.
 - The Android package builds locally with NDK r28, SDK 35 and Java 17. Both packaging scripts check the archive against the
   tracked mobile file list. To repeat that check, run `python3 install/mobile_data.py --verify <apk-or-ipa>` in the same checkout.
 - The iOS shader conversion runs on Linux. Compiling and signing the iOS app still requires a Mac with Xcode.
   Phone CI jobs currently allow failures and publish their packages as workflow artifacts only.
-- Real PlayStation / Xbox / Switch builds need the makers' closed SDKs and dev kits: not possible for an open project.
-  "Console" = gamepad play on a PC, a TV PC, a Steam Deck or a Linux handheld.
+- Gamepad support covers a PC connected to a TV, a Steam Deck or a Linux handheld. The project has no native
+  PlayStation, Xbox or Switch target.
 - Phones are slower: the far models only, Quality Medium by default on phones; long matches drain the battery.
 - The phone needs the server's UDP port reachable (the same as the PC); a phone on mobile data behind CGNAT can still join a
   public server, but cannot host.
