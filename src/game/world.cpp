@@ -931,7 +931,7 @@ void World::recompute_stats(Unit& u) {
     u.collide = kCollDefault;
     // [U-367] every champion body-blocks; a mist form (stance) walks through units (Claude idea)
     for (std::size_t sl = 0; sl < u.items.size(); ++sl)
-        if (const std::int16_t it = u.items[sl]; it >= 0 && !in_backpack(int(sl))) {  // ([sec-dota] [U-692] the backpack's items give nothing)
+        if (const std::int16_t it = u.items[sl]; item_equipped(u, sl)) {  // ([sec-dota] [U-692] the backpack's items give nothing)
             if (const std::uint8_t fr = kItems[std::size_t(it)].for_range; fr && (fr == 2) != (d.range == Range::Ranged)) continue;  // [U-614] melee / ranged only
             if (const ItemDef& q = kItems[std::size_t(it)]; q.quiet_ms > 0 && !quiet_for(u, Quiet(q.quiet_event), q.quiet_ms, now_ms)) continue;  // [U-740]
             add_item(s, kItems[std::size_t(it)]);
@@ -1360,7 +1360,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
                 use_item(u, c.slot, c.x, c.y, c.target);
             }
             break;
-        case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y); break;  // [U-657]
+        case CmdKind::DropItem: dota_drop_item(u, c.slot, c.x, c.y, c.target); break;  // [U-657]
         case CmdKind::PickUp: dota_pick_up(u, c.target); break;
         case CmdKind::Interact: dota_interact(u, c.target); break;  // [sec-dota] [U-692] (dota_world.cpp)
         case CmdKind::AimAttack: smite_aim_attack(u, c); break;  // [U-690] (sec-smite) the aimed autoattack

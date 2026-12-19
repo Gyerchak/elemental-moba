@@ -138,6 +138,7 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     // time: melee, ranged); how far beyond its range a started swing still lands (units; 10 000 = it always completes) in the core and
     // League-like hitbox systems, the Dota-like one, the Smite-like one
     AttackWindupMelee, AttackWindupRanged, AttackSwingHold, DotaSwingHold, SmiteSwingHold,
+    DotaStandardEvery, DotaStandardFirst, DotaItemSharing, DotaMintGpm,  // [U-692][U-693]
     Count
 };
 struct RuleInfo {
@@ -560,6 +561,11 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("attack.swing_hold", "A started autoattack still lands when the target is this far out of range (units; 10000 = always)", 16, 0, 10'000),
     EM_P("dota.swing_hold", "Dota-like: a started autoattack still lands this far out of range (units; 10000 = always)", 250, 0, 10'000),
     EM_P("smite_swing_hold", "Smite-like: a started autoattack still lands this far out of range (units; 10000 = always)", 16, 0, 10'000),
+    // [U-692][U-693] Standard bearers from 7.32 and the old 7.23 economy.
+    EM_P("dota.standard_every", "Replace a melee minion with a standard bearer every N waves (0 = off)", 2, 0, 100),
+    EM_P("dota.standard_first", "First standard bearer wave", 5, 1, 1000),
+    EM_P("dota.item_sharing", "Give consumables directly to nearby allies with Alt and the item key", 1, 0, 1),
+    EM_P("dota.mint_gpm", "Old Mint Seal gold per minute (0 = remove from neutral items)", 0, 0, 1000),
 #undef EM_P
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));

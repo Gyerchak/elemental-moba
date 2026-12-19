@@ -100,6 +100,8 @@ constexpr EraStep kSteps[] = {
     {K::DotaRuneArcanePct, 735, 30}, {K::DotaRuneShieldPct, 733, 0}, {K::DotaBountyRiver, 700, 1}, {K::DotaRuneBountyGold, 738, 36},
     {K::DotaRuneBountyMin, 738, 18}, {K::DotaWaterRunes, 731, 0}, {K::DotaWisdomRunes, 733, 0},
     // ---- neutral items [L3]: from 7.23 [F]; the 7.23 drops until 7.33, tokens until 7.38, then Madstone (Spirit Stones) [F PN 7.33 / 7.38]
+    // [U-692][U-693] One 7.23 neutral with the original tradeoff, and 7.32 lane standards.
+    {K::DotaStandardEvery, 732, 0}, {K::DotaMintGpm, 723, 0}, {K::DotaMintGpm, 728, 75},
     {K::DotaNeutralItems, 723, 0}, {K::DotaNeutralEra, 733, 1}, {K::DotaNeutralEra, 738, 2},
     // ---- the rest [L1][L11][L12][L17]: side shops until 7.23 [F]; one orb effect per hit, lifesteal not adding up and the purge before
     // 7.07 [F]; turrets' armour per enemy hero before 7.20 [F; the amount M]; the Avatar Shard from 7.28 [M]; aspects (facets) and
@@ -115,6 +117,17 @@ std::int32_t era_default(RuleKey k, std::int32_t era) {
     for (const EraStep& s : kSteps)
         if (s.key == k && era < s.until) return s.value * 100;
     return def;
+}
+
+// [U-692] Share one charge of a supply, never a permanent item or a personal upgrade.
+bool dota_shareable(const ItemDef& d) {
+    return d.consumed && d.charges && (d.section & kItemSecDota) && allows(Mech::ItemDropping) && dota_rule(K::DotaItemSharing);
+}
+bool dota_tp_slot(const ItemDef& d) {
+    return d.active == ItemActive::Teleport && d.consumed && allows(Mech::ItemBackpack) && dota_rule(K::DotaTpSlot);
+}
+int dota_bag_end(const ItemDef& d) {
+    return (d.drop == 2 || d.aegis) && allows(Mech::ItemBackpack) ? kBootsSlot - std::clamp(dota_rule(K::DotaBackpackSlots), 0, 3) : kBootsSlot;
 }
 
 std::int32_t dota_item_price(const ItemDef& d, std::int32_t price) {

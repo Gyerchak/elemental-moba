@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <format>
 #include "game/match/layout.hpp"
+#include "game/match/dota_rules.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-724]
 #include "game/mobs/rules.hpp"
 #include "game/world.hpp"
@@ -16,6 +17,10 @@ std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; 
 void World::spawn_wave() {
     const std::uint32_t first_id = next_id;  // [U-690] (sec-smite)
     ++wave_no;
+    // [U-692] The standard replaces one ordinary melee minion per lane without adding bodies.
+    const int every = allows(Mech::DotaEconomy) ? dota_rule(RuleKey::DotaStandardEvery) : 0;
+    const int first = dota_rule(RuleKey::DotaStandardFirst);
+    const bool standards = every > 0 && wave_no >= first && (wave_no - first) % every == 0;
     if (wave_no == 1) announce(AnnounceKind::MinionsSpawned, 0, 0, Team::Neutral);  // [U-263]
     for (int side = 0; side < 2; ++side) {
         const Team t = side == 0 ? Team::FireNation : Team::EarthNation;
@@ -41,6 +46,7 @@ void World::spawn_wave() {
             for (int k = 0; k < ranged; ++k) types.push_back(MinionType::Ranged);
             const auto& path = lane_path(lane);
             const CellPt start = side == 0 ? path.front() : path.back();
+            bool standard = standards;
             int brawler_n = 0;  // [sec-modes]
             for (std::size_t k = 0; k < types.size(); ++k) {
                 Unit m;
@@ -72,6 +78,12 @@ void World::spawn_wave() {
                 m.face = dir_of(side == 0 ? 1 : -1, side == 0 ? -1 : 1);
                 if (k == 0) brawler_n = 0;
                 if (m.mtype == MinionType::Melee) mode_brawler(m, brawler_n);  // [U-691] [sec-modes] hired brawlers take melee places
+                if (standard && m.mtype == MinionType::Melee) {
+                    standard = false;
+                    m.standard_bearer = true;
+                    m.name = "Standard Bearer";
+                    m.stats.elemental_defence.base = 6'667;  // 40% mitigation under the ordinary defence curve
+                }
                 mode_minion_spawned(m);                                          // [sec-modes] the Crest of Wrath
                 place_on_walkable(spawn_unit(std::move(m)));  // [U-653] (not inside a wall, nor inside the last wave still there)
             }

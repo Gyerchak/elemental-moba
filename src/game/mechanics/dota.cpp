@@ -194,7 +194,7 @@ void World::dota_neutral_drop(Unit& killer, const Unit& monster) {
     const std::size_t first = dota ? kNeutralItems.size() : 0, last = dota ? neutral_items().size() : kNeutralItems.size();
     std::vector<int> pick;
     for (std::size_t i = first; i < last; ++i)
-        if (neutral_items()[i].tier == tier && (era == 0 || !((neutral_got[t][i / 64] >> (i % 64)) & 1))) pick.push_back(int(i));
+        if (neutral_items()[i].tier == tier && neutral_available(i) && (era == 0 || !((neutral_got[t][i / 64] >> (i % 64)) & 1))) pick.push_back(int(i));
     if (pick.empty()) return;
     if (dota) ++neutral_drops[t][ti];
     if (era != 2) ++uses.neutral_items;  // [U-695] (an offer counts when it is taken: neutral_pick)
@@ -512,8 +512,8 @@ void World::step_dota() {
                 if (const SkillDef* k = u.skill[sl]; k && k->aura > 0 && (sl == std::size_t(Slot::P) || u.ab[sl].rank > 0))
                     for (const SkillDef::Learned& l : k->learned)
                         give(k->aura, l.key, l.base + l.per_rank * (std::max<std::int32_t>(1, u.ab[sl].rank) - 1), l.pct, status_rule(*k));
-            for (const std::int16_t it : u.items)
-                if (it >= 0 && kItems[std::size_t(it)].aura > 0)
+            for (std::size_t slot = 0; slot < u.items.size(); ++slot)
+                if (const auto it = u.items[slot]; item_equipped(u, slot) && kItems[std::size_t(it)].aura > 0)
                     for (const ItemDef::More& m : kItems[std::size_t(it)].more) give(kItems[std::size_t(it)].aura, m.key, m.value, m.pct, item_rule(kItems[std::size_t(it)]));
         }
     }
@@ -558,22 +558,26 @@ bool World::in_secret_shop(const Unit& u) const {
 int World::bag_slot(const Bag& bag, const ItemDef& d) {
     if (d.group == ItemGroup::Boots) return bag[kBootsSlot] < 0 ? kBootsSlot : -1;
     if (d.group == ItemGroup::Special) return bag[kSpecialSlot] < 0 ? kSpecialSlot : -1;
-    for (int s = 1; s <= 8; ++s)
+    if (dota_tp_slot(d) && bag[kSpecialSlot] < 0) return kSpecialSlot;
+    for (int s = 1; s < dota_bag_end(d); ++s)
         if (bag[std::size_t(s)] < 0) return s;
     return -1;
 }
 
 void World::put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges) {
     const std::size_t s = std::size_t(slot);
+    u.bag_ready[s] = 0;
     u.items[s] = item, u.item_charges[s] = charges, u.item_state[s] = 0, u.item_impact[s] = 0, u.bought_ms[s] = 0;  // ([U-745] buy() sets it)
 }
 
-bool World::stack_charges(Unit& u, int item) {
+bool World::stack_charges(Unit& u, int item, int count) {
     const ItemDef& d = kItems[std::size_t(item)];
-    if (!d.charges) return false;
+    if (!d.charges || count == 0) return false;
+    // [U-692] Only purchases add a bundle. Ground stacks and gifts carry the actual count.
+    if (count < 0) count = d.charges;
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] == item) {
-            u.item_charges[s] = std::uint8_t(std::min(255, u.item_charges[s] + d.charges));
+        if (u.items[s] == item && count <= 255 - u.item_charges[s]) {
+            u.item_charges[s] = std::uint8_t(u.item_charges[s] + count);
             return true;
         }
     return false;
@@ -582,7 +586,8 @@ bool World::stack_charges(Unit& u, int item) {
 bool World::to_stash(Unit& u, int item) {
     const ItemDef& d = kItems[std::size_t(item)];
     for (std::size_t s = 0; s < u.stash.size(); ++s)
-        if (d.charges && u.stash[s] == item) return u.stash_charges[s] = std::uint8_t(std::min(255, u.stash_charges[s] + d.charges)), true;
+        if (d.charges && u.stash[s] == item && d.charges <= 255 - u.stash_charges[s])
+            return u.stash_charges[s] = std::uint8_t(u.stash_charges[s] + d.charges), true;
     for (std::size_t s = 0; s < u.stash.size(); ++s)
         if (u.stash[s] < 0) {
             u.stash[s] = std::int16_t(item), u.stash_charges[s] = d.charges;  // (a courier waiting at home brings it: step_couriers)
@@ -681,7 +686,7 @@ void World::step_couriers() {
             for (std::size_t k = 0; k < c.carry.size(); ++k) {
                 if (c.carry[k] < 0) continue;
                 const int item = c.carry[k];
-                if (stack_charges(*o, item)) {
+                if (stack_charges(*o, item, c.carry_charges[k])) {
                     c.carry[k] = -1;
                     continue;
                 }
@@ -704,7 +709,7 @@ void World::drop_pickup(std::uint8_t kind, std::int16_t what, std::uint8_t charg
     pickups.push_back({next_pickup_id++, kind, what, charges, 0, std::clamp(x, 0, kMapUnits - 1), std::clamp(y, 0, kMapUnits - 1), now_ms});
 }
 
-void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y) {
+void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y, std::uint32_t ally) {
     if (!allows(Mech::ItemDropping)) return refuse(u, "items cannot be dropped in this match");
     if (const std::int64_t d = isqrt(dist2(x, y, u.ux(), u.uy())); d > kPickupReach)  // at most this far from me
         x = u.ux() + std::int32_t((x - u.ux()) * kPickupReach / d), y = u.uy() + std::int32_t((y - u.uy()) * kPickupReach / d);
@@ -717,6 +722,25 @@ void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y) {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (d.drop == 1) return refuse(u, "this item cannot be dropped");
+    // [U-692] Alt + item on a teammate hands over one supply. A refused gift stays with the giver.
+    if (ally) {
+        Unit* a = find(ally);
+        const auto s = std::size_t(slot);
+        if (!dota_shareable(d) || !u.alive || !a || a == &u || a->kind != UnitKind::Champion || !a->alive || a->master || a->team != u.team ||
+            dist2(u.ux(), u.uy(), a->ux(), a->uy()) > sq(400) || !u.item_charges[s] || u.item_cd_ms[s] > now_ms || u.bag_ready[s] > now_ms)
+            return refuse(u, "cannot give that item to this ally");
+        if (const auto why = carry_limit(*a, u.items[s], {}); !why.empty()) return refuse(u, why);
+        if (!stack_charges(*a, u.items[s], 1)) {
+            const int dest = bag_slot(a->items, d);
+            if (dest < 0) return refuse(u, "their bag is full");
+            put_in_bag(*a, dest, u.items[s], 1);
+        }
+        u.shop_log.clear(), a->shop_log.clear();
+        u.bought_ms[s] = 0;
+        if (--u.item_charges[s] == 0) put_in_bag(u, slot, -1, 0);
+        recompute_stats(*a);
+        return recompute_stats(u);
+    }
     drop_pickup(0, u.items[std::size_t(slot)], u.item_charges[std::size_t(slot)], x, y);
     put_in_bag(u, slot, -1, 0);
     recompute_stats(u);
@@ -751,7 +775,7 @@ void World::dota_pick_up(Unit& u, std::uint32_t id) {
         return;
     }
     if (const std::string why = carry_limit(u, p.what, {}); !why.empty()) return refuse(u, why);  // [final-sim] (one mythic, one of a kind)
-    if (!stack_charges(u, p.what)) {
+    if (!stack_charges(u, p.what, p.charges)) {
         const int slot = bag_slot(u.items, kItems[std::size_t(p.what)]);
         if (slot < 0) return refuse(u, "no room in your bag");
         put_in_bag(u, slot, p.what, p.charges);
@@ -895,7 +919,7 @@ void World::dota_champion_died(Unit& dead) {
 int World::item_with_passive(const Unit& u, ItemPassive p) const {
     int best = -1;
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].passive == p &&
+        if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].passive == p && item_equipped(u, s) &&
             (best < 0 || kItems[std::size_t(u.items[s])].pv > kItems[std::size_t(u.items[std::size_t(best)])].pv))
             best = int(s);
     return best;
@@ -998,7 +1022,7 @@ void World::step_dota_items(Unit& u) {
     const auto [fx_, fy_] = fountain(u.team);
     const bool at_fountain = dist2(u.ux(), u.uy(), fx_, fy_) < sq(700);
     for (std::size_t s = 0; s < u.items.size(); ++s) {  // switched items' drain, bottles refill at the fountain
-        if (u.items[s] < 0) continue;
+        if (!item_equipped(u, s)) continue;
         const ItemDef& d = kItems[std::size_t(u.items[s])];
         if (d.active == ItemActive::Toggle && d.pv < 2 && u.item_state[s] && d.pv2 > 0)
             u.hp = std::max(1, u.hp - std::int32_t(per_tick(d.pv2 * 100, tick, cfg.tick_hz)));
@@ -1049,7 +1073,7 @@ void World::step_dota_items(Unit& u) {
 // ---------------------------------------------------------------- item stats: switched items, used-up items, Dota's stacking rules
 void World::dota_item_stats(Unit& u, Stats& s, StatPcts& pcts) {
     for (std::size_t sl = 0; sl < u.items.size(); ++sl) {  // a switched item gives its `more` only while on (several states: one each)
-        if (u.items[sl] < 0) continue;
+        if (!item_equipped(u, sl)) continue;
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         if (d.active != ItemActive::Toggle) continue;
         for (std::size_t m = 0; m < d.more.size(); ++m) {  // (switched: the first pv rows, one per state; on / off: the first row)
@@ -1073,8 +1097,8 @@ void World::dota_item_stats(Unit& u, Stats& s, StatPcts& pcts) {
     // Dota's stacking rules: bash, damage block and mana break come from ONE item (the strongest); evasion, magic resistance and
     // crit chance of several items multiply (1 − (1 − a)(1 − b)); the biggest crit damage counts
     const auto bag = [&](auto f) {
-        for (const std::int16_t it : u.items)
-            if (it >= 0) f(kItems[std::size_t(it)]);
+        for (std::size_t slot = 0; slot < u.items.size(); ++slot)
+            if (item_equipped(u, slot)) f(kItems[std::size_t(u.items[slot])]);
     };
     const auto strongest = [&](StatKey lead, std::initializer_list<StatKey> with) {
         const ItemDef* best = nullptr;
@@ -1205,11 +1229,13 @@ bool World::dota_use_item(Unit& u, int slot, const ItemDef& d, std::int32_t x, s
         }
         case ItemActive::EatTree: {  // a tree: regeneration for pms; an ally clicked: one charge for them
             if (Unit* a = ally_near(400); a != &u && d.charges) {
-                if (!stack_charges(*a, u.items[sl])) {
+                if ((d.section & kItemSecDota) && !dota_rule(RuleKey::DotaItemSharing)) return refuse(u, "item sharing is off"), false;
+                if (!stack_charges(*a, u.items[sl], 1)) {
                     const int as = bag_slot(a->items, d);
                     if (as < 0) return refuse(u, "their bag is full"), false;
                     put_in_bag(*a, as, u.items[sl], 1);
                 }
+                a->shop_log.clear();
                 return true;
             }
             if (!tree_or_ward(165, false)) return refuse(u, "use it on a tree next to you"), false;

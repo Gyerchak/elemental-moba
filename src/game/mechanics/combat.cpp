@@ -1222,6 +1222,15 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 dead.respawn_ms = now_ms + 600;
                 break;
             }
+            // [U-692] A champion last hit on a standard pays its bonus once per nearby teammate,
+            // including the killer even if the finishing projectile travelled farther.
+            if (dead.standard_bearer && k && k->kind == UnitKind::Champion && kt != Team::Neutral) {
+                const auto bonus = mode_unit_gold(kGold[t]);
+                for (Unit& a : units)
+                    if (a.kind == UnitKind::Champion && !a.master && a.team == kt &&
+                        (&a == k || (a.alive && dist2(a.ux(), a.uy(), dead.ux(), dead.uy()) <= 1'200LL * 1'200)))
+                        reward(a, dead, bonus, 0);
+            }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
             std::int32_t k_gold = 0;

@@ -21,6 +21,10 @@ namespace em {
 // [U-695] what an item costs in this match: the Dota-like ward items by the patch (dota.observer_cost / dota.sentry_cost) where the
 // Dota-like section is on, else `price` (the server's buy and the client's shop both ask here)
 struct ItemDef;
+// [U-692] The shop, ground pickups and courier use the same inventory constraints.
+[[nodiscard]] bool dota_shareable(const ItemDef& d);
+[[nodiscard]] bool dota_tp_slot(const ItemDef& d);
+[[nodiscard]] int dota_bag_end(const ItemDef& d);
 [[nodiscard]] std::int32_t dota_item_price(const ItemDef& d, std::int32_t price);
 struct DotaEraInfo {
     std::int16_t era;

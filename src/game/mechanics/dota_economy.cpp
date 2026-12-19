@@ -95,9 +95,12 @@ std::int32_t World::buyback_cost(const Unit& u) const {
 void World::dota_passive_gold() {
     if (tick % cfg.tick_hz != 0) return;
     const std::int64_t s = now_ms / 1'000, gpm = R(K::DotaGpm);
-    const std::int32_t g = std::int32_t(gpm * s / 60 - gpm * (s - 1) / 60);
-    for (Unit& u : units)
-        if (u.kind == UnitKind::Champion && !u.master) earn_gold(u, g);
+    for (Unit& u : units) {
+        if (u.kind != UnitKind::Champion || u.master) continue;
+        const int extra = u.neutral >= 0 && feature(kFeatNeutralItems) && neutral_items()[std::size_t(u.neutral)].mint ? R(K::DotaMintGpm) : 0;
+        const auto rate = gpm + extra;
+        earn_gold(u, std::int32_t(rate * s / 60 - rate * (s - 1) / 60));
+    }
 }
 
 // a hero deny: an ally under the threshold with an enemy's damage over time on it may be killed by its own team (the enemy who put
@@ -164,7 +167,7 @@ void World::move_item(Unit& u, int from, int to) {
         if (it < 0) return true;
         const ItemDef& d = kItems[std::size_t(it)];
         if ((slot == kBootsSlot) != (d.group == ItemGroup::Boots)) return false;
-        if (slot == kSpecialSlot && d.group != ItemGroup::Special && !(d.active == ItemActive::Teleport && d.consumed && R(K::DotaTpSlot))) return false;
+        if (slot == kSpecialSlot && d.group != ItemGroup::Special && !(dota_tp_slot(d))) return false;
         if (slot != kSpecialSlot && d.group == ItemGroup::Special) return false;
         return !(in_backpack(slot) && (d.drop == 2 || d.aegis));  // (a gem, a rapier-like item, the cloak)
     };
@@ -172,6 +175,7 @@ void World::move_item(Unit& u, int from, int to) {
     if (!fits(u.items[a], to) || !fits(u.items[b], from)) return refuse(u, "that item cannot go there");
     std::swap(u.items[a], u.items[b]), std::swap(u.item_charges[a], u.item_charges[b]), std::swap(u.item_state[a], u.item_state[b]);
     std::swap(u.item_cd_ms[a], u.item_cd_ms[b]), std::swap(u.item_stack[a], u.item_stack[b]), std::swap(u.item_impact[a], u.item_impact[b]);
+    std::swap(u.bag_ready[a], u.bag_ready[b]);  // [U-692] the delay follows the item through swaps
     std::swap(u.bought_ms[a], u.bought_ms[b]);  // [U-745]
     const auto out = [&](std::size_t to_s, std::size_t from_s) {  // out of the backpack: it waits (not in a shop)
         if (u.items[to_s] >= 0 && in_backpack(int(from_s)) && !in_backpack(int(to_s)) && !in_shop(u)) u.bag_ready[to_s] = now_ms + R(K::DotaBackpackSwapMs);
@@ -181,11 +185,15 @@ void World::move_item(Unit& u, int from, int to) {
 }
 
 // ---------------------------------------------------------------- neutral items from an offer (tokens, Spirit Stones)
+bool World::neutral_available(std::size_t index) {
+    return !neutral_items()[index].mint || (allows(Mech::DotaEconomy) && R(K::DotaMintGpm) > 0);
+}
+
 void World::neutral_offer(Unit& u, int tier) {
     const std::size_t t = team_slot(u.team);
     std::vector<int> pick;
     for (std::size_t i = kNeutralItems.size(); i < neutral_items().size(); ++i)
-        if (neutral_items()[i].tier == tier && !((neutral_got[t][i / 64] >> (i % 64)) & 1)) pick.push_back(int(i));
+        if (neutral_items()[i].tier == tier && neutral_available(i) && !((neutral_got[t][i / 64] >> (i % 64)) & 1)) pick.push_back(int(i));
     u.offer.fill(-1);
     for (std::size_t k = 0; k < u.offer.size() && !pick.empty(); ++k) {
         const std::size_t r = random() % pick.size();
@@ -197,6 +205,7 @@ void World::neutral_offer(Unit& u, int tier) {
 void World::neutral_pick(Unit& u, int choice) {
     if (choice < 0 || choice >= int(u.offer.size()) || u.offer[std::size_t(choice)] < 0) return;
     const std::int16_t it = u.offer[std::size_t(choice)];
+    if (!neutral_available(std::size_t(it))) return;
     if (R(K::DotaNeutralEra) == 3) {  // (tier 1: 5 stones, the others 10 [F PN 7.38])
         const std::int32_t cost = R(K::DotaMadstoneCost) * (neutral_items()[std::size_t(it)].tier > 1 ? 2 : 1);
         if (u.stones < cost) return refuse(u, std::format("{} Spirit Stones needed", cost));
@@ -223,6 +232,10 @@ void World::dota_attribute_bonus(Unit& u) {
 
 // every tick, per champion: cooldowns run slower in the backpack; enough Spirit Stones: a neutral item of the newest tier to pick
 void World::step_dota_economy(Unit& u) {
+    bool equipped = false;
+    for (auto& ready : u.bag_ready)
+        if (ready && now_ms >= ready) ready = 0, equipped = true;
+    if (equipped) recompute_stats(u);  // [U-692] enable the items' stats again
     if (u.respawn_guard && tick % 16 == 0) dota_respawn_guard(u, false);  // [U-695] the enemies left the base
     if (const int from = backpack_from(); from < kBootsSlot)
         for (int s = from; s < kBootsSlot; ++s)
