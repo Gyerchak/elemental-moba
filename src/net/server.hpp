@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -265,10 +266,11 @@ private:
     bool load_replay(std::string* error);
     // [U-771] a replay file's match: its settings, champions and commands (also its build's protocol, version and map); false = not readable
     static bool read_replay(std::span<const std::uint8_t> data, ReplayData& out, std::uint16_t& proto, std::string& version, std::string& map_id,
-                            std::string* error);
-    // [U-771] the stored matches for any client (ReplayList / ReplayGet): each one's list entry, read once per file size
+                            std::string* error, bool summary_only = false);
+    // [U-771] the stored matches for any client (ReplayList / ReplayGet): cache the entries of the newest matches
     struct StoredMatch {
         std::uintmax_t bytes = 0;
+        std::filesystem::file_time_type replay_time{}, history_time{};
         std::vector<std::uint8_t> entry;
     };
     std::map<std::string, StoredMatch> stored_;

@@ -214,7 +214,7 @@ void Server::send_match_files() {
 
 // [U-771] the file's match (load_replay plays it; the server's list shows it)
 bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, std::uint16_t& proto, std::string& version, std::string& map_id,
-                         std::string* error) {
+                         std::string* error, bool summary_only) {
     Reader r(data);
     auto fail = [&](std::string_view why) {
         if (error) *error = std::string(why);
@@ -234,11 +234,18 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
         c.loadout = r.get<Loadout>();
         c.position = r.get<std::uint8_t>();  // [sec-roles]
     }
-    out.events.resize(std::min<std::size_t>(r.get<std::uint32_t>(), data.size() / 21));  // (each event is 21 bytes or more: a damaged count
-                                                                                         //  used to reserve gigabytes first)
-    for (ReplayEvent& e : out.events) {
+    // [U-744] Browsing only needs the final event for the duration. Validate
+    // all ticks as they arrive, without building a command list for every row.
+    const std::uint32_t count = r.get<std::uint32_t>();
+    if (r.bad() || count > data.size() / 21) return fail("the replay file is damaged");
+    out.events.resize(summary_only ? std::min(count, 1u) : count);
+    std::uint64_t last = 0;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        ReplayEvent& e = out.events[summary_only ? 0 : i];
         e.tick = r.get<std::uint64_t>(), e.type = r.get<std::uint8_t>(), e.unit = r.get<std::uint32_t>(), e.value = r.get<std::uint64_t>();
         if (e.type == 0) e.cmd = r.get<Cmd>();
+        if (r.bad() || e.tick < last || e.tick >= (1ull << 40)) return fail("the replay file is damaged");
+        last = e.tick;
     }
     // [U-769] the champions by name: a replay from before has only indices of the roster with the generic champions first
     if (r.bad() || r.done() || r.get<std::uint32_t>() != kChampionNamesMagic) return fail("this replay was recorded by an older release of the game (its champions are numbered otherwise)");
@@ -255,8 +262,6 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
     bool sane = out.config.tick_hz >= 16 && out.config.tick_hz <= 256 && out.config.ruleset < std::uint8_t(RuleSet::Count) &&
                 out.config.mode < std::uint8_t(GameMode::Count);
-    for (std::size_t i = 0; sane && i < out.events.size(); ++i)
-        sane = out.events[i].tick < (1ull << 40) && (i == 0 || out.events[i].tick >= out.events[i - 1].tick);
     for (const ReplayChampion& c : out.champions) sane = sane && c.team < kMaxTeams;
     if (r.bad() || !sane) return fail("the replay file is damaged");
     return true;
@@ -315,24 +320,43 @@ void Server::on_replay_list(Player& p, Reader& r) {
     std::vector<std::string> stems;
     for (fs::directory_iterator it("replays", ec), end; !ec && it != end; it.increment(ec))
         if (it->path().extension() == ".emr" && stem_ok(it->path().stem().string())) stems.push_back(it->path().stem().string());
-    std::ranges::sort(stems, std::greater<>());  // (the stem starts with its date: the newest first)
+    // [U-744] Sort only the entries that the browser can show. Bound the cache
+    // too, including after files are removed from the replay directory.
+    std::ranges::partial_sort(stems, stems.begin() + std::min(stems.size(), kListedMatches), std::greater<>{});
     if (stems.size() > kListedMatches) stems.resize(kListedMatches);
+    std::erase_if(stored_, [&](const auto& pair) { return !std::ranges::binary_search(stems, pair.first, std::greater<>{}); });
     Writer w;
     w.put(Msg::ReplayIndex), w.put(ReplayShare::Ok), w.put<std::uint16_t>(std::uint16_t(stems.size()));
     for (const std::string& stem : stems) {
         const fs::path emr = fs::path("replays") / (stem + ".emr"), emh = fs::path("replays") / (stem + ".emh");
-        const std::uintmax_t bytes = fs::file_size(emr, ec) + (fs::exists(emh, ec) ? fs::file_size(emh, ec) : 0);
+        const auto replay_time = fs::last_write_time(emr, ec);
+        const auto history_time = fs::last_write_time(emh, ec);
+        const bool has_history = !ec;
+        const auto file_size = [&](const fs::path& path) {
+            const auto n = fs::file_size(path, ec);
+            return ec ? std::uintmax_t{0} : n;
+        };
+        const auto replay_bytes = file_size(emr);
+        const auto bytes = replay_bytes + (has_history ? file_size(emh) : 0);
         StoredMatch& m = stored_[stem];
-        if (m.entry.empty() || m.bytes != bytes) {  // read once (a file still being written is read again when it has grown)
-            m.bytes = bytes;
+        if (m.entry.empty() || m.bytes != bytes || m.replay_time != replay_time || m.history_time != history_time) {
+            m.bytes = bytes, m.replay_time = replay_time, m.history_time = history_time;
+            // Do not load old-format commands or oversized matches just to list their names.
             std::ifstream in(emr, std::ios::binary);
-            const std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), {});
+            std::array<std::uint8_t, 6> header{};
+            in.read(reinterpret_cast<char*>(header.data()), header.size());
+            std::uint16_t proto = std::uint16_t(header[4] | header[5] << 8);
             ReplayData rd;
-            std::uint16_t proto = data.size() >= 6 ? std::uint16_t(data[4] | data[5] << 8) : 0;  // (another build: only its stem and build)
             std::string version, map_id;
-            const bool ok = read_replay({data.data(), data.size()}, rd, proto, version, map_id, nullptr);
+            bool ok = false;
+            if (in && replay_protocol_supported(proto) && bytes <= (std::uintmax_t(cfg_.share_replays_kb) << 10)) {
+                std::vector<std::uint8_t> data(replay_bytes);
+                in.seekg(0);
+                if (in.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size())))
+                    ok = read_replay(data, rd, proto, version, map_id, nullptr, true);
+            }
             MatchHistory h;
-            const bool record = read_match_history(emh.string(), h);  // (the winner and the real length are only in the record)
+            const bool record = has_history && read_match_history(emh.string(), h);  // (the winner and the real length are only in the record)
             Writer e;
             if (!record && map_id.empty() && stem.find('_') != std::string::npos) map_id = stem.substr(stem.find('_') + 1);  // (another build: from its name)
             e.str(stem), e.put<std::uint16_t>(proto), e.str(record ? h.map_id : map_id);
