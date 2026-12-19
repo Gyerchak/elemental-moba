@@ -7,6 +7,7 @@
 #include "core/item_sets.hpp"  // [fin-sections] [U-320]
 #include "game/match/pipeline.hpp"  // [U-698] match_loadout
 #include "game/match/dota_rules.hpp"
+#include "game/skills/q_options.hpp"
 #include "game/skills/summoners.hpp"  // [fin-sections] [U-575]
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
@@ -580,6 +581,12 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
+    // [U-339][U-752] A shared water Q on an Avatar without a primary bar already pays
+    // from carried water or a source in finish_cast. Keep custom keys and mode costs intact.
+    if (s == Slot::Q && u.water_max > 0 && u.stats.resource == ResourceKind::None && u.res_max == 0 &&
+        water_skill(*d) && std::size_t(u.q_pick) < std::size(data::kQOptions) && d == &q_options()[std::size_t(u.q_pick)] &&
+        d->cost == data::kQOptions[std::size_t(u.q_pick)].def.cost)
+        res.cost = 0;
     mode_ability(u, *d, res);  // [U-691] [sec-modes] the mode aura's costs and cooldowns, the Ice Seeker's numbers
     return res;
 }
