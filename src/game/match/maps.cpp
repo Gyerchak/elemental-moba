@@ -488,9 +488,26 @@ bool in_rain(std::int32_t x, std::int32_t y) {  // (integers only: the same answ
     return false;
 }
 
-const MapDef& cur_map() { return maps()[std::size_t(std::clamp(g_map, 0, int(maps().size()) - 1))]; }
+// [U-753] One short lane. The lesson never enters maps(), map_index() or a queue.
+const MapDef& map_at(int index) {
+    if (index != kTutorialMap) return maps()[std::size_t(std::clamp(index, 0, int(maps().size()) - 1))];
+    static const MapDef lesson = [] {
+        MapDef m;
+        m.id = "first_pass", m.name = "First Pass", m.desc = "A guided lesson on a single lane";
+        m.make = make_first_pass, m.team_size = 1;
+        m.base = {255, 370}, m.fountain = {255, 397}, m.nexus = {255, 365};
+        m.lanes = {{{255, 351}, {255, 308}, {255, 256}, {256, 203}, {256, 160}}};
+        m.lane_structs = {{{255, 300}, {255, 327}, kNoCell, {255, 346}}};
+        m.minions = {.melee = 2, .ranged = 1, .siege_every = 3, .first_ms = 8'000, .period_ms = 23'000};
+        m.rules.classic_recall = true, m.rules.sky_events = 0, m.rules.day_night = false;
+        set_map_rule(m.rules, "rule.nexus.guard", "2");  // an inhibitor must fall first
+        return m;
+    }();
+    return lesson;
+}
+const MapDef& cur_map() { return map_at(g_map); }
 void set_map(int index) {
-    g_map = std::clamp(index, 0, int(maps().size()) - 1);
+    g_map = index == kTutorialMap ? index : std::clamp(index, 0, int(maps().size()) - 1);
     rules_changed();  // [U-590]
     version_context_changed();  // [U-698] a version's patches may be for this map
 }

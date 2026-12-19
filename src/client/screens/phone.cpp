@@ -30,7 +30,9 @@ void App::phone_menu() {
     const auto at = [&](int i) { return 92 + float(i) * (bh + gap); };
     if (big_button(x0, at(0), bw, bh, tr("Servers"))) back_ = Screen::Menu, go(Screen::Multiplayer);
     if (big_button(x1, at(0), bw, bh, tr("Direct connect"))) open_server_edit(-2);
-    if (big_button(x0, at(1), bw, bh, tr("Practice"))) start_practice(false);
+    const float half = (bw - gap) / 2;  // [U-753]
+    if (big_button(x0, at(1), half, bh, tr("Tutorial"))) start_practice(false, true);
+    if (big_button(x0 + half + gap, at(1), half, bh, tr("Practice"))) start_practice(false);
     if (big_button(x1, at(1), bw, bh, tr("Watch bots"))) start_practice(true);
     if (big_button(x0, at(2), bw, bh, tr("Match history"))) back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);
     if (big_button(x1, at(2), bw, bh, tr("Options"))) back_ = Screen::Menu, go(Screen::Options);

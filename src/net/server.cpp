@@ -25,6 +25,8 @@
 namespace em::net {
 
 Server::Server(ServerConfig cfg) : cfg_(cfg) {
+    // [U-753] The private map is never selectable by a public server config.
+    if (cfg_.map == kTutorialMap && !(cfg_.practice && cfg_.loopback_only)) cfg_.map = 0;
     players_.resize(kMaxPlayers);
     for (auto& team : bot_levels_) team.fill(cfg_.bot_level);  // [U-752]
     phase_ = cfg_.bans ? DraftPhase::Banning : DraftPhase::Picking;  // [U-636] (the first lobby had no ban phase: only those after a match did)

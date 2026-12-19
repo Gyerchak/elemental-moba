@@ -1188,7 +1188,7 @@ inline constexpr const char* kRuleSetNames[] = {"As the map and version say", "L
 // [U-695] the Dota features a match starts with: the map's, and every one where the rule set is the Dota-like one (the lobby owner still
 // switches each of them); [U-732] Talents: where the game key talents lists the rule set's system (by default the Dota-like one)
 [[nodiscard]] inline std::uint16_t default_features(int map, std::uint8_t ruleset) {
-    const std::uint16_t own = maps()[std::size_t(std::clamp(map, 0, int(maps().size()) - 1))].features;
+    const std::uint16_t own = map_at(map).features;
     const unsigned dota = ruleset == std::uint8_t(RuleSet::DotaLike) ? ((1u << kFeatureCount) - 1) & ~unsigned(kFeatTalents) : 0u;
     return std::uint16_t(own | dota | (talents_in_system(ruleset) ? unsigned(kFeatTalents) : 0u));
 }

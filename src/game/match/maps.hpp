@@ -163,6 +163,9 @@ struct MapDef {
 // [U-638] (x, y in game units) inside a stormy place whose rain is a water source (the map's rule)
 [[nodiscard]] bool in_rain(std::int32_t x, std::int32_t y);
 
+// [U-753] Reserved for local practice. Outside the public registry, including custom maps.
+inline constexpr int kTutorialMap = 254;
+[[nodiscard]] const MapDef& map_at(int index);
 [[nodiscard]] std::span<const MapDef> maps();
 [[nodiscard]] const MapDef& cur_map();
 [[nodiscard]] Grid map_grid(const MapDef& m);   // [U-518] its terrain

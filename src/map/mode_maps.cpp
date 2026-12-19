@@ -247,4 +247,21 @@ Grid make_crescent_hollow() {
     return g;
 }
 
+// [U-753] A vertical road with a stone crossing at the meeting of the waves.
+// Two broad courts leave room to walk around the buildings even on a large champion.
+Grid make_first_pass() {
+    return mirrored(true, [](int x, int y) {
+        const int dx = 255 - x, dy = std::min(std::abs(y - 255), std::abs(y - 256));
+        const int width = dy >= 86 ? 43 : dy < 19 ? 32 : 24;
+        if (dx >= width || dy > 151) return chasm();
+        Cell c;
+        if (dx >= width - 3) tree(c);
+        // The shallows supply both water and rock without blocking the road.
+        else if (dx >= 11 && dx < 15 && dy < 92 && dy >= 4) c.set_surface(Surface::Water);
+        else if (dy >= 92 || dy < 4) c.set_surface(Surface::Stone);
+        else c.set_surface(dx < 11 ? Surface::StoneRoad : Surface::Land);
+        return c;
+    });
+}
+
 }  // namespace em
