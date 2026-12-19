@@ -1,14 +1,8 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 03): Toph Beifong, the Blind Bandit. Earth (metal, sand),
 # a bruiser-controller who sees through the ground. Kit method: the pebble flicks = the basic attack, the stone gloves / Earth Rumble
 # pillars / the metal she invented / sandbending = the skills, shaking a whole city block = the ultimate.
-range = Ranged
-attack_per_level = 4
-autos.move_while_attacking = 1
-autos.hits_walls = 1
-autos2.move_while_attacking = 1
-autos2.hits_walls = 1
-q4 = Stone Wall
-q5 = Earth Pillar
+
+# [Identity]
 name = Toph Beifong
 element = Earth
 sub = Earth
@@ -16,29 +10,51 @@ role = Fighter
 mage = 0
 groups = Bandit Warrior Noble
 colour = 3f8a3a
+
+# [Base stats and growth]
+hp = 600
+attack = 64
+attack_per_level = 4
+defence = 36
+move_speed = 335
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
+range = Ranged
+attack_range = 720
+attack_speed = 66
+auto_look = RockShard
+autos.move_while_attacking = 1
+autos.hits_walls = 1
+autos2.move_while_attacking = 1
+autos2.hits_walls = 1
+autos2.range_add = -400
+autos2.hit_pct = 120
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.36
 model.body = child
 model.clips = idle:planted attack:Earth attack2:Earth cast_w:Earth cast_e:Earth cast_r:throw cast_t:Air cast_y:slam_ground
-hp = 600
-attack = 64
-defence = 36
-attack_range = 720
-attack_speed = 66
-resource = None
-move_speed = 335
-auto_look = RockShard
-autos2.range_add = -400
-autos2.hit_pct = 120
-q1 = Rock Throw
-q2 = Stone Wall
-q3 = Metal Cable
+
+# [P - Passive]
 p.kind = Passive
 p.passive = SeismicSense
 p.name = Seismic Sight
 p.sub = Earth
 p.desc = Passive: she "sees" by the vibrations in the ground: she senses every unit that walks on the ground near her, even in fog or bushes. Flyers stay hidden from her.
+
+# [Q - Choices]
+q1 = Rock Throw
+q2 = Stone Wall
+q3 = Metal Cable
+q4 = Stone Wall
+q5 = Earth Pillar
+
+# [W]
 w = @shield
 w.name = Earth Armour Gauntlets
 w.sub = EarthArmor
@@ -51,6 +67,8 @@ w.auto_mode_ms = 4000
 w.cd_ms = 14000
 w.cost = 0
 w.desc = Stone gloves and boots: a shield for 4 s, and her autoattacks become short punches 20 % harder.
+
+# [E]
 e = @rect_slam
 e.name = Rumble Pillars
 e.sub = Earth
@@ -69,6 +87,8 @@ e.ground = 1
 e.cd_ms = 9000
 e.cost = 0
 e.desc = She stomps and pillars burst up along her aim: the enemies on them are knocked up for 0.5 s; the far end hits 25 % harder.
+
+# [R]
 r = @wall_pin
 r.name = Metalbending Peel
 r.sub = Metal
@@ -84,6 +104,8 @@ r.cd_ms = 12000
 r.cost = 0
 r.if1 = group Machine : damage 60
 r.desc = A metal strip peeled off and flung: it pins the first enemy into a wall close by for 1.5 s (no wall, no pin). Machines take 60 % more.
+
+# [T]
 t = Sandbending
 t.name = Sand Slip
 t.kind = Cone
@@ -100,6 +122,8 @@ t.cast_ms = 250
 t.cd_ms = 14000
 t.cost = 0
 t.desc = A sweep of sand: the enemies in the fan are blinded for 1.5 s (60 % of their autoattacks miss).
+
+# [Y]
 y = @ring_blast
 y.name = Beifong Quake
 y.sub = Earth
@@ -128,28 +152,40 @@ y.reveal_ms = 4000
 y.ground = 1
 y.cd_ms = 100000
 y.cost = 0
-y_ultimate = 1
 y.desc = Ultimate: three palm slams, each within 1.5 s of the last: rings of quake spread out from her feet (300, 500, 700); the outer edge of each hits harder, the third ring stuns for 0.8 s. Everyone hit is revealed for 4 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Bumi's Student
 aspect1.desc = The Earth Armour Gauntlets last 2 s longer and shield 20 % more
 aspect1.group = 0
 aspect1.change = w.dur_ms = +2000; w.auto_mode_ms = +2000; w.dmg = +20%
+
+# [Aspect 2]
 aspect2.name = Boulder Toss
 aspect2.desc = Rumble Pillars also throw two stones out to the sides
 aspect2.group = 1
 aspect2.change = e.split = 1; e.split_range = 400
+
+# [Aspect 3]
 aspect3.name = Pin Master
 aspect3.desc = Metalbending Peel pins 0.5 s longer
 aspect3.group = 0
 aspect3.change = r.wall_cc_ms = +500
+
+# [Aspect 4]
 aspect4.name = Sand Veil
 aspect4.desc = Sand Slip is 30 % wider and blinds 0.5 s longer
 aspect4.group = 0
 aspect4.change = t.width = +30%; t.cc_ms = +500
+
+# [Aspect 5]
 aspect5.name = Earth Rumble Champion
 aspect5.desc = Rumble Pillars can be cast once more within 2 s (a shorter second row)
 aspect5.group = 1
 aspect5.change = e.casts = 2; e.recast_ms = 2000; e.stage2.kind = Burst; e.stage2.radius = 200; e.stage2.dmg_pct = 70
+
+# [Aspect 6]
 aspect6.name = Great Quake
 aspect6.desc = Every ring of the Beifong Quake is 20 % wider
 aspect6.group = 0

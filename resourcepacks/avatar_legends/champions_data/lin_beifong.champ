@@ -2,36 +2,40 @@
 # lash twice and plate her up, a cable that reels the target in, bind and throw, a seismic stomp, iron armour, and the roundup
 # that drags a crowd together in metal. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/lin_beifong.champ
-mage = 0
-hp_per_level = 100
-attack_per_level = 4.1
-defence = 35
-autos.hits_walls = 1
-autos.wall_pct = 200
-q1 = Lift and Throw
-q2 = Raise Stone
-q3 = Stone Push
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Metal Cable
+
+# [Identity]
 name = Lin Beifong
 element = Earth
 sub = Metal
 role = Tank
-body = Humanoid
+mage = 0
 groups = Soldier Noble
 colour = 6f7a83
-model.height = 1.76           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:planted attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:Earth cast_t:block cast_y:Earth
+
+# [Base stats and growth]
+body = Humanoid
 hp = 640
+hp_per_level = 100
 attack = 62
+attack_per_level = 4.1
+defence = 35
+move_speed = 340
+
+# [Basic attacks]
 attack_range = 430           # Cable Lash: a flexible wrist cable, a wide reach
 attack_speed = 62
-move_speed = 340
+autos.hits_walls = 1
+autos.wall_pct = 200
 autos.hits = 2
 autos.hit_pct = 55
 autos.hit_gap_ms = 150
-# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+
+# [Model]
+model.height = 1.76           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:planted attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:Earth cast_t:block cast_y:Earth
+
+# [P - Passive]
+# Skills use cooldowns without a resource cost.
 p = @storm_stacks
 p.name = Armoured Plates
 p.sub = Metal
@@ -40,6 +44,16 @@ p.proc_cd_ms = 1000
 p.proc_shield = 4000
 p.stat1 = defence 5 3000 self x3
 p.desc = Passive: every autoattack hit of your cables gives you a 40 shield for 3 s and +5 defence for 3 s (up to 3 times; once a second).
+
+# [Q - Choices]
+q1 = Lift and Throw
+q2 = Raise Stone
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
+
+# [W]
 w = @metal_cable
 w.name = Wrist Cable
 w.cost = 0
@@ -51,6 +65,8 @@ w.dmg_rank = 30
 w.ad = 60
 w.cd_ms = 10000
 w.desc = Shoot a cable from the wrist: the first enemy it catches is reeled in to you.
+
+# [E]
 e = @bind_and_throw
 e.name = Bind and Throw
 e.cost = 0
@@ -60,6 +76,8 @@ e.dmg_rank = 30
 e.ad = 70
 e.cd_ms = 14000
 e.desc = Cable 1 binds the first enemy hit (rooted 1 s). Cast again within 3 s to throw it up to 600 toward the point: the enemies it flies through are hit and knocked up.
+
+# [R]
 r = @ring_blast
 r.name = Seismic Stomp
 r.cost = 0
@@ -75,6 +93,8 @@ r.cc = Airborne
 r.cc_ms = 400
 r.cd_ms = 10000
 r.desc = Stomp hard: a ring of rock bursts out around you after 0.3 s and knocks the enemies in it up. The outer edge hits harder.
+
+# [T]
 t.kind = Shield
 t.sub = MetalArmor
 t.cast_ms = 0
@@ -87,6 +107,8 @@ t.bonus_ad = 100
 t.dur_ms = 4000
 t.cd_ms = 16000
 t.desc = Close the metal plates of your armour: a 220 shield for 4 s (lightning on you deals more while it holds).
+
+# [Y]
 y = @pull_in
 y.name = Roundup
 y.cost = 0
@@ -100,28 +122,40 @@ y.ad = 80
 y.cc = MetalRoot
 y.cc_ms = 2000
 y.cd_ms = 100000
-y_ultimate = 1
 y.desc = Ultimate: cables shoot out over the point: after 0.4 s every enemy inside is dragged to the middle and shackled in metal for 2 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Chief's Reach
 aspect1.desc = Wrist Cable reaches 150 farther
 aspect1.group = 0
 aspect1.change = w.range = +150
+
+# [Aspect 2]
 aspect2.name = Pile Driver
 aspect2.desc = Bind and Throw throws up to 800
 aspect2.group = 0
 aspect2.change = e.if1 = mark 61 : throw 800
+
+# [Aspect 3]
 aspect3.name = Heavy Heel
 aspect3.desc = Seismic Stomp's ring is 25 % wider
 aspect3.group = 0
 aspect3.change = r.radius = +25%
+
+# [Aspect 4]
 aspect4.name = Plating
 aspect4.desc = Iron Armour absorbs 80 more
 aspect4.group = 0
 aspect4.change = t.dmg = +80
+
+# [Aspect 5]
 aspect5.name = Cable Reel
 aspect5.desc = Armoured Plates stacks up to 4 times
 aspect5.group = 0
 aspect5.change = p.stat1 = defence 5 3000 self x4
+
+# [Aspect 6]
 aspect6.name = Net
 aspect6.desc = Roundup reaches 100 wider
 aspect6.group = 0

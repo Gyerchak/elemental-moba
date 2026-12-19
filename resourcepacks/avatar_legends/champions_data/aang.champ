@@ -2,11 +2,8 @@
 # a mobility mage that cycles the four elements. Kit method: his air flicks = the basic attack, his scooter / octopus / earth wave =
 # the skills, taking Ozai's bending = the ultimate-level T, the Avatar State = the ultimate.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/aang.champ
-range = Ranged
-hp_per_level = 85
-attack = 48
-ep_per_level = 3
-body = Slim
+
+# [Identity]
 name = Aang
 element = Air
 sub = Air
@@ -15,22 +12,39 @@ mage = 1
 avatar = 1
 groups = Monk Avatar
 colour = f0a830
+
+# [Base stats and growth]
+body = Slim
+hp = 500
+hp_per_level = 85
+attack = 48
+ep_per_level = 3
+move_speed = 345
+
+# [Basic attacks]
+range = Ranged
+attack_range = 780
+auto_look = Gust
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.42
 model.body = child
 model.clips = idle:bounce attack:Air attack2:Air cast_w:scooter cast_e:Water cast_r:Earth cast_t:meditate cast_y:rise
-hp = 500
-attack_range = 780
-move_speed = 345
-auto_look = Gust
-q1 = Air Blade
-q2 = Fire Bolt
-q3 = Rock Throw
+
+# [P - Passive]
 p.kind = Passive
 p.passive = ElementalCycle
 p.name = Elemental Cycle
 p.desc = Passive: he learned all four elements in one year. Use water, earth, fire and air skills in any order: the next skill deals 40 % more.
+
+# [Q - Choices]
+q1 = Air Blade
+q2 = Fire Bolt
+q3 = Rock Throw
+
+# [W]
 w = @dash
 w.name = Air Scooter
 w.sub = Air
@@ -46,6 +60,8 @@ w.cd_ms = 9000
 w.cost = 0
 w.free_cast = 1
 w.desc = He hops onto a spinning ball of air and rides it to the point: the enemies on the way take damage and are knocked aside. Usable during another cast.
+
+# [E]
 e = @ring_blast
 e.name = Octopus Form
 e.sub = Water
@@ -63,6 +79,8 @@ e.sweet_pct = 30
 e.cd_ms = 11000
 e.cost = 0
 e.desc = Eight arms of water whip out around him after 0.5 s: the ring hurts and throws the enemies outward; the tips of the arms (the outer edge) hit 30 % harder. Right next to him is safe.
+
+# [R]
 r = @rect_slam
 r.name = Rising Earth Wave
 r.sub = Earth
@@ -82,6 +100,8 @@ r.ground = 1
 r.cd_ms = 12000
 r.cost = 0
 r.desc = A stomp and a push: a wave of earth rolls out along your aim and knocks the enemies up for 0.5 s; its far end hits 25 % harder.
+
+# [T]
 t = Energy Bending
 t.name = Energybending
 t.cc = ChiBlock
@@ -91,38 +111,52 @@ t.cc_val = 0
 t.cd_ms = 100000
 t.cast_ms = 800
 t.cost = 0
+t.desc = Ultimate-level: a hand on the forehead, a hand on the chest. He touches the enemy you click and blocks all of its bending for 8 s (+4 s per rank).
 t_ultimate = 1
 t_unlock_level = 6
-t.desc = Ultimate-level: a hand on the forehead, a hand on the chest. He touches the enemy you click and blocks all of its bending for 8 s (+4 s per rank).
+
+# [Y]
 y.kind = AvatarState
 y.sub = Air
-y_ultimate = 1
 y.cc_val = 25
 y.name = Avatar State
 y.cast_ms = 600
 y.cd_ms = 120000
 y.dur_ms = 6000
 y.desc = Ultimate: his arrows and eyes glow. For 6 s he flies, his skills are 25 % bigger and stronger, and he runs faster.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Penguin Sled
 aspect1.desc = Air Scooter becomes a slide on a path of ice that he freezes ahead of him
 aspect1.change = w.sub = Ice; w.range = +15%
 aspect1.group = 1
+
+# [Aspect 2]
 aspect2.name = Sphere Rider
 aspect2.desc = Air Scooter reaches 25 % farther and knocks 20 % harder
 aspect2.change = w.range = +25%; w.knock = +20%
 aspect2.group = 1
+
+# [Aspect 3]
 aspect3.name = Eight Arms Frenzy
 aspect3.desc = Octopus Form can be cast once more within 2 s: a second, smaller ring
 aspect3.group = 0
 aspect3.change = e.casts = 2; e.recast_ms = 2000; e.stage2.kind = Burst; e.stage2.radius = 260; e.stage2.inner = 60; e.stage2.dmg_pct = 70
+
+# [Aspect 4]
 aspect4.name = Earth Kingdom Rhythm
 aspect4.desc = Rising Earth Wave is 40 % wider and comes back 2 s sooner
 aspect4.group = 0
 aspect4.change = r.width = +40%; r.cd_ms = -2000
+
+# [Aspect 5]
 aspect5.name = Waterbending Scroll
 aspect5.desc = Octopus Form also slows the enemies it hits by 30 % for 1.5 s
 aspect5.group = 0
 aspect5.change = e.cc = Slow; e.cc_ms = 1500; e.cc_val = 30
+
+# [Aspect 6]
 aspect6.name = Long Avatar State
 aspect6.desc = The Avatar State lasts 2 s longer, but comes back 20 s later
 aspect6.group = 0

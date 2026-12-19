@@ -1,12 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Jeong Jeong, the deserter and master of fire control.
 # Design: research/avatar-legends-design.md entry 36. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Fuel
-hp_per_level = 83
-attack = 46
-ep_per_level = 3.3
-resource_max = 100
-resource_regen = 5
+
+# [Identity]
 name = Jeong Jeong
 element = Fire
 sub = Fire
@@ -14,14 +9,28 @@ role = Mage
 mage = 1
 groups = Sage Rebel
 colour = 7a2e1a
+
+# [Base stats and growth]
 hp = 540
+hp_per_level = 83
+attack = 46
 defence = 32
+ep_per_level = 3.3
+
+# [Resource]
+resource = Fuel
+resource_max = 100
+resource_regen = 5
+
+# [Basic attacks]
+range = Ranged
 attack_range = 645
-q1 = Fire Bolt
-q2 = Fire Whip
-q3 = Spark Volley
+
+# [Model]
 model.height = 1.8         # (read by the model pipeline only)
 model.clips = idle:still attack:Fire attack2:Fire cast_w:Fire cast_e:block cast_r:Fire cast_t:rise cast_y:Fire   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @hunt                    # Master of Control
 p.name = Master of Control
 p.sub = Fire
@@ -30,6 +39,13 @@ p.seek_who = 0
 p.seek_haste = 0
 p.learned.elemental_defence = 15
 p.desc = Passive: decades of discipline: +15 elemental defence.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Fire Whip
+q3 = Spark Volley
+
+# [W]
 w = @field                   # Fire Wall: the wall that burned on the water to stop the boats
 w.name = Wall of Flame
 w.sub = Fire
@@ -51,6 +67,8 @@ w.barrier_blocks = 1
 w.cd_ms = 12000
 w.cost = 25
 w.desc = Raise a line of fire 700 wide across your aim for 2.5 s (on water too): enemy projectiles die in it, and those who touch it burn for 2 s.
+
+# [E]
 e = @reflect                 # Fire Orb: the ball that fended off the blasts
 e.name = Fire Orb
 e.sub = Fire
@@ -63,6 +81,8 @@ e.self_cc_ms = 1500
 e.cd_ms = 16000
 e.cost = 25
 e.desc = Spin an orb of fire around you: a shield for 3 s, and for its first 1.5 s enemy projectiles that reach you fly back at their owner.
+
+# [R]
 r = @bolt                    # Fireball
 r.name = Fireball
 r.sub = Fire
@@ -80,6 +100,8 @@ r.cd_ms = 7000
 r.cost = 25
 r.vis.colour = f0c820
 r.desc = A calm, precise ball of fire: it hits the first enemy and burns it for 1.5 s; the end of its flight hits harder.
+
+# [T]
 t = Updraft                  # Levitation under the comet
 t.name = Levitation
 t.sub = Fire
@@ -88,10 +110,11 @@ t.cc_val = 15
 t.cd_ms = 16000
 t.cost = 20
 t.desc = Rise on a column of flame for 3 s, over walls and out of reach of ground skills.
+
+# [Y]
 y = @field                   # Great Wall of Fire
 y.name = Great Wall of Fire
 y.sub = Fire
-y_ultimate = 1
 y.geo = Rect
 y.range = 750
 y.radius = 75
@@ -110,26 +133,39 @@ y.barrier_blocks = 7
 y.cd_ms = 100000
 y.cost = 60
 y.desc = Ultimate: a great wall of fire 1 400 long across your aim for 6 s: enemy projectiles, autoattacks and dashes die in it, and those who touch it burn.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Burning Curse
 aspect1.desc = Master of Control: +10 more elemental defence
 aspect1.group = 0
 aspect1.change = p.learned.elemental_defence = 25
+
+# [Aspect 2]
 aspect2.name = Water Fire
 aspect2.desc = Wall of Flame lasts 1 s longer
 aspect2.group = 0
 aspect2.change = w.dur_ms = +1000
+
+# [Aspect 3]
 aspect3.name = Four Shield
 aspect3.desc = Fire Orb sends projectiles back 1 s longer
 aspect3.group = 0
 aspect3.change = e.self_cc_ms = +1000
+
+# [Aspect 4]
 aspect4.name = Precise Fireball
 aspect4.desc = Fireball hits 10 % harder
 aspect4.group = 0
 aspect4.change = r.dmg = +10%; r.ep = +10%
+
+# [Aspect 5]
 aspect5.name = Slow Rise
 aspect5.desc = Levitation lasts 4 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 4000
+
+# [Aspect 6]
 aspect6.name = Longer Wall
 aspect6.desc = Great Wall of Fire is 400 longer
 aspect6.group = 0

@@ -2,12 +2,134 @@
 # hunger for more, a strike on his blue dragon, the volcano's heat drawn in and let out, a great wave of fire, the betrayal of his
 # friend, and the comet that made his dynasty unstoppable. Design: research/avatar-legends-design.md entry 48 (E9: a personal comet).
 # Check: ./build/dump_content --check-champ <this file>
-resource = Fuel
+
+# [Identity]
+name = Sozin
+element = Fire
+sub = Fire
+role = Mage
+mage = 1
+groups = Noble
+colour = a01818
+
+# [Base stats and growth]
+hp = 550
 hp_per_level = 90
+attack = 62
+defence = 32
 ep_per_level = 3
+move_speed = 335
+
+# [Resource]
+resource = Fuel
 resource_max = 100
 resource_regen = 5
+
+# [Basic attacks]
+range = Ranged
+attack_range = 690           # Imperial Palm: a heavy red flame fist, slow and strong
+attack_speed = 58
+auto_look = Fireball
+
+# [Model]
+# the 3D body (tools/art/art_models.py; the game reads none of these): a tall sharp-featured Fire Lord, a gold flame crown, a cape
+model.height = 1.88
+model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:Fire cast_e:block cast_r:Fire cast_t:None cast_y:arms_v
+
+# [P - Passive]
+p = @soul_harvest            # Hunger for More
+p.name = Hunger for More
+p.sub = Fire
+p.stack = elemental_power 1.5
+p.desc = Passive: every takedown feeds his hunger: each champion or unit he kills gives him 1.5 elemental power for good.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Fire Whip
 q3 = Spark Volley
+
+# [W]
+w = @dash                    # Blue Dragon Strike: the blue dragon he rode
+w.name = Blue Dragon Strike
+w.sub = BlueFire
+w.range = 650
+w.width = 140
+w.speed = 1500
+w.dmg = 70
+w.dmg_rank = 35
+w.ad = 0
+w.ep = 70
+w.cc = Burn
+w.cc_ms = 1500
+w.cc_val = 1200
+w.cd_ms = 11000
+w.cost = 30
+w.desc = He rushes to the point on his blue dragon: the enemies on its way are hit by blue fire and burn for 1.5 s.
+
+# [E]
+e = @circle_blast            # Heat Redirect: he drew in the volcano's heat and let it out again
+e.name = Heat Redirect
+e.sub = Fire
+e.range = 0
+e.radius = 320
+e.delay_ms = 1200
+e.dur_ms = 1200
+e.self_root_ms = 1200
+e.absorb_pct = 60
+e.cast_ms = 0
+e.dmg = 50
+e.dmg_rank = 25
+e.ad = 0
+e.ep = 40
+e.sweet_pct = 0
+e.cd_ms = 16000
+e.cost = 30
+e.desc = He draws the heat in for 1.2 s: no damage reaches him, it is stored. Then he lets it out: a ring of fire 320 around the spot deals its damage + 60 % of what he stored.
+
+# [R]
+r = @bolt                    # Wave of Fire: the huge wave he sent at Roku
+r.name = Wave of Fire
+r.kind = Wave
+r.sub = Fire
+r.range = 1000
+r.width = 600
+r.speed = 900
+r.pierce = 1
+r.sweet_pct = 0
+r.cast_ms = 400
+r.dmg = 100
+r.dmg_rank = 50
+r.ad = 0
+r.ep = 100
+r.ap = 0
+r.cd_ms = 12000
+r.cost = 45
+r.desc = A great wave of fire 600 wide rolls along your aim and burns through every enemy it meets.
+
+# [T]
+t = @vanish                  # Betrayal
+t.name = Betrayal
+t.sub = Fire
+t.cd_ms = 18000
+t.cost = 20
+t.desc = He turns away from his friend: he vanishes for 1.5 s (nobody can hit or see him) and comes out where you click (up to 450 away).
+
+# [Y]
+y = @transform               # Sozin's Comet: the comet that made his dynasty unstoppable
+y.name = Sozin's Comet
+y.sub = Fire
+y.comet = 50
+y.dur_ms = 10000
+y.cc_val = 15
+y.size_bonus = 1000
+y.buff_attack_pct = 0
+y.buff_heal_pct = 0
+y.stat1 = cast_speed 20 10000 self
+y.cd_ms = 120000
+y.cost = 50
+y.desc = Ultimate: his own comet burns for 10 s (his screen turns red): his firebending is as under Sozin's Comet at half its strength (50 % more power, 25 % bigger, cooldowns 10 % shorter, free fuel), he casts 20 % faster and runs 15 % faster.
+
+# [Combinations]
 combo1.meet = key W + skill Gust Push
 combo1.who = ally
 combo1.level = strong
@@ -28,122 +150,38 @@ combo1.dur_ms = 2500
 combo1.cc = Burn
 combo1.cc_ms = 1500
 combo1.cc_val = 1500
-name = Sozin
-element = Fire
-sub = Fire
-role = Mage
-mage = 1
-groups = Noble
-colour = a01818
-hp = 550
-attack = 62
-defence = 32
-range = Ranged
-attack_range = 690           # Imperial Palm: a heavy red flame fist, slow and strong
-attack_speed = 58
-move_speed = 335
-auto_look = Fireball
-q1 = Fire Bolt
-q2 = Fire Whip
-# the 3D body (tools/art/art_models.py; the game reads none of these): a tall sharp-featured Fire Lord, a gold flame crown, a cape
-model.height = 1.88
-model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:Fire cast_e:block cast_r:Fire cast_t:None cast_y:arms_v
-p = @soul_harvest            # Hunger for More
-p.name = Hunger for More
-p.sub = Fire
-p.stack = elemental_power 1.5
-p.desc = Passive: every takedown feeds his hunger: each champion or unit he kills gives him 1.5 elemental power for good.
-w = @dash                    # Blue Dragon Strike: the blue dragon he rode
-w.name = Blue Dragon Strike
-w.sub = BlueFire
-w.range = 650
-w.width = 140
-w.speed = 1500
-w.dmg = 70
-w.dmg_rank = 35
-w.ad = 0
-w.ep = 70
-w.cc = Burn
-w.cc_ms = 1500
-w.cc_val = 1200
-w.cd_ms = 11000
-w.cost = 30
-w.desc = He rushes to the point on his blue dragon: the enemies on its way are hit by blue fire and burn for 1.5 s.
-e = @circle_blast            # Heat Redirect: he drew in the volcano's heat and let it out again
-e.name = Heat Redirect
-e.sub = Fire
-e.range = 0
-e.radius = 320
-e.delay_ms = 1200
-e.dur_ms = 1200
-e.self_root_ms = 1200
-e.absorb_pct = 60
-e.cast_ms = 0
-e.dmg = 50
-e.dmg_rank = 25
-e.ad = 0
-e.ep = 40
-e.sweet_pct = 0
-e.cd_ms = 16000
-e.cost = 30
-e.desc = He draws the heat in for 1.2 s: no damage reaches him, it is stored. Then he lets it out: a ring of fire 320 around the spot deals its damage + 60 % of what he stored.
-r = @bolt                    # Wave of Fire: the huge wave he sent at Roku
-r.name = Wave of Fire
-r.kind = Wave
-r.sub = Fire
-r.range = 1000
-r.width = 600
-r.speed = 900
-r.pierce = 1
-r.sweet_pct = 0
-r.cast_ms = 400
-r.dmg = 100
-r.dmg_rank = 50
-r.ad = 0
-r.ep = 100
-r.ap = 0
-r.cd_ms = 12000
-r.cost = 45
-r.desc = A great wave of fire 600 wide rolls along your aim and burns through every enemy it meets.
-t = @vanish                  # Betrayal
-t.name = Betrayal
-t.sub = Fire
-t.cd_ms = 18000
-t.cost = 20
-t.desc = He turns away from his friend: he vanishes for 1.5 s (nobody can hit or see him) and comes out where you click (up to 450 away).
-y = @transform               # Sozin's Comet: the comet that made his dynasty unstoppable
-y.name = Sozin's Comet
-y.sub = Fire
-y.comet = 50
-y.dur_ms = 10000
-y.cc_val = 15
-y.size_bonus = 1000
-y.buff_attack_pct = 0
-y.buff_heal_pct = 0
-y.stat1 = cast_speed 20 10000 self
-y.cd_ms = 120000
-y.cost = 50
-y.desc = Ultimate: his own comet burns for 10 s (his screen turns red): his firebending is as under Sozin's Comet at half its strength (50 % more power, 25 % bigger, cooldowns 10 % shorter, free fuel), he casts 20 % faster and runs 15 % faster.
+
+# [Aspect 1]
 aspect1.name = Conqueror
 aspect1.desc = Hunger for More gives 2.5 elemental power per kill
 aspect1.group = 0
 aspect1.change = p.stack = elemental_power 2.5
+
+# [Aspect 2]
 aspect2.name = Red Dragon
 aspect2.desc = Blue Dragon Strike rides a red dragon: red fire, 15 % more damage
 aspect2.group = 0
 aspect2.change = w.sub = Fire; w.dmg = +15%; w.ep = +15%
+
+# [Aspect 3]
 aspect3.name = Mirror of Power
 aspect3.desc = Heat Redirect lets out 80 % of what he stored
 aspect3.group = 0
 aspect3.change = e.absorb_pct = 80
+
+# [Aspect 4]
 aspect4.name = Great Wave
 aspect4.desc = Wave of Fire is 200 wider
 aspect4.group = 0
 aspect4.change = r.width = +200
+
+# [Aspect 5]
 aspect5.name = Fast Betrayal
 aspect5.desc = Betrayal's cooldown is 4 s shorter
 aspect5.group = 0
 aspect5.change = t.cd_ms = -4000
+
+# [Aspect 6]
 aspect6.name = Comet Lord
 aspect6.desc = Sozin's Comet burns 12 s
 aspect6.group = 0

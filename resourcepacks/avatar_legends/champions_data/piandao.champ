@@ -2,17 +2,8 @@
 # non-bender duelist: exact cuts that crit, the paper test, a three-part sword dance, a riposte, finding the opening and the cut that
 # goes through anything he finds the line for. Design: research/avatar-legends-design.md entry 50.
 # Check: ./build/dump_content --check-champ <this file>
-attack_per_level = 4.2
-attack_speed_per_level = 2.8
-resource_max = 200
-resource_regen = 10
-stance = 1
-auto_projectile = 0
-autos.shape = Chain
-autos.chain_count = 1
-autos.chain_range = 180
-q2 = Knife Throw
-q3 = Bolas Throw
+
+# [Identity]
 name = Piandao
 element = None
 sub = Physical
@@ -20,16 +11,32 @@ role = Assassin
 mage = 0
 groups = Sage Warrior
 colour = 8a1a1a
-crits = 1
-resource = None              # (a swordsman: no resource, every skill costs nothing)
+stance = 1
+
+# [Base stats and growth]
 hp = 560
 attack = 68
+attack_per_level = 4.2
 defence = 32
+move_speed = 350
+
+# [Resource]
+resource = None              # (a swordsman: no resource, every skill costs nothing)
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
 range = Melee
 attack_range = 240           # Straight Cut: one exact cut, the left foot forward (U-762 melee scale)
 attack_speed = 70
-move_speed = 350
-q1 = Knife Throw
+attack_speed_per_level = 2.8
+crits = 1
+auto_projectile = 0
+autos.shape = Chain
+autos.chain_count = 1
+autos.chain_range = 180
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): an old, tall, calm man, a long grey hair-knot with a white
 # streak, a neat moustache, a deep red and black layered Fire Nation robe with gold edges, a white lotus tile at the belt, a long
 # straight sword on the left hip; every pose clean, no wobble; a thin white line where a cut passed, a pale after-image
@@ -37,6 +44,8 @@ model.height = 1.86
 model.weapon = sword
 model.accent = 8a1a1a
 model.clips = idle:still attack:None attack2:None cast_w:None cast_e:None cast_r:block cast_t:throw cast_y:None
+
+# [P - Passive]
 p = @fourth_spell            # Sword Mastery: he knows his weapon
 p.name = Sword Mastery
 p.proc = 1
@@ -51,9 +60,15 @@ p.empower_crit = 100
 p.empower_ms = 3000
 p.learned.crit_chance = 2000
 p.desc = Passive: he knows his weapon: +20 % critical chance. Every 4th hit of his (autoattacks and skills) on the same enemy within 6 s finds the opening: his next autoattack within 3 s is a sure critical hit.
+
+# [Q - Choices]
+q1 = Knife Throw
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @execute_strike          # Paper Cut: the test, cut the paper without tearing it
 w.name = Paper Cut
-w_ultimate = 0
 w.range = 380
 w.width = 300
 w.cast_ms = 250
@@ -65,6 +80,9 @@ w.execute_pct = 15
 w.cd_ms = 12000
 w.cost = 0
 w.desc = One wide, exact cut in front of him: an enemy champion it leaves under 15 % health is cut down.
+w_ultimate = 0
+
+# [E]
 e = @three_strikes           # Sword Dance: line, fan, circle
 e.name = Sword Dance
 e.sub = Physical
@@ -82,6 +100,8 @@ e.ad = 55
 e.cd_ms = 9000
 e.cost = 0
 e.desc = Three cuts within 4 s, each its own shape: a straight thrust, a sweeping fan, then a full turn around him (each cut harder).
+
+# [R]
 r = @guard                   # Riposte: stone face, then the counter
 r.name = Riposte
 r.dur_ms = 1250
@@ -95,6 +115,8 @@ r.empower_ms = 3000
 r.cd_ms = 14000
 r.cost = 0
 r.desc = Stone face: he stands still for 1.25 s and blocks all damage from the front; his next autoattack within 3 s is the riposte: a lunge that reaches 150 farther, hits 20 % harder and is a sure critical hit.
+
+# [T]
 t = @mark_and_dash           # Master's Mark: find the opening
 t.name = Master's Mark
 t.range = 900
@@ -104,9 +126,10 @@ t.ad = 60
 t.cd_ms = 12000
 t.cost = 0
 t.desc = Cast 1 flicks a marking blade along his aim; only after it marks an enemy, cast 2 (within 3 s) dashes him to it for +50 % damage.
+
+# [Y]
 y = @dash                    # Perfect Cut: the sword that cuts through anything he finds the line for
 y.name = Perfect Cut
-y_ultimate = 1
 y.range = 650
 y.width = 120
 y.speed = 2400
@@ -121,26 +144,39 @@ y.execute_pct = 25
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: a pause, a blink, then one cut along his aim: he dashes through every enemy on the line (60 % of the damage is true damage), and an enemy champion it leaves under 25 % health is cut down.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Left-Handed Edge
 aspect1.desc = Sword Mastery: +30 % critical chance
 aspect1.group = 0
 aspect1.change = p.learned.crit_chance = 3000
+
+# [Aspect 2]
 aspect2.name = Fine Paper
 aspect2.desc = Paper Cut reaches 60 farther
 aspect2.group = 0
 aspect2.change = w.range = +60
+
+# [Aspect 3]
 aspect3.name = Fourth Strike
 aspect3.desc = Sword Dance: a fourth cut, a long thrust
 aspect3.group = 0
 aspect3.change = e.casts = 4
+
+# [Aspect 4]
 aspect4.name = Stone Face
 aspect4.desc = Riposte guards 0.5 s longer
 aspect4.group = 0
 aspect4.change = r.dur_ms = 1750; r.self_cc_ms = 1750; r.self_root_ms = 1750
+
+# [Aspect 5]
 aspect5.name = Opening
 aspect5.desc = Master's Mark: the dash hits 70 % harder
 aspect5.group = 0
 aspect5.change = t.mark_dmg_pct = 70
+
+# [Aspect 6]
 aspect6.name = Sword Saint
 aspect6.desc = Perfect Cut reaches 150 farther
 aspect6.group = 0

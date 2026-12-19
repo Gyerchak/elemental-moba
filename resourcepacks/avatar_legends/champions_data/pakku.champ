@@ -1,13 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Pakku, the waterbending master of the North.
 # Design: research/avatar-legends-design.md entry 35. Check: ./build/dump_content --check-champ <this file>
-resource = Water
-hp_per_level = 105
-attack = 56
-ep_per_level = 2
-move_speed = 330
-resource_max = 300
-resource_regen = 3
-body = Broad
+
+# [Identity]
 name = Pakku
 element = Water
 sub = Water
@@ -15,15 +9,30 @@ role = Tank
 mage = 0
 groups = Sage Warrior
 colour = 4d92d9
+
+# [Base stats and growth]
+body = Broad
 hp = 640
+hp_per_level = 105
+attack = 56
 defence = 38
+ep_per_level = 2
+move_speed = 330
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3
+
+# [Basic attacks]
 range = Ranged
 attack_range = 690
-q1 = Ice Block
-q2 = Water Wave
-q3 = Ice Spear
+
+# [Model]
 model.height = 1.85         # (read by the model pipeline only)
 model.clips = idle:behind_back attack:Water attack2:Water cast_w:Water cast_e:palms_up cast_r:Water cast_t:block cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @frost_stacks            # Ice Armour: plates of ice that grow back
 p.name = Ice Armour
 p.sub = Ice
@@ -37,6 +46,13 @@ p.proc_cc_ms = 0
 p.brittle_pct = 0
 p.proc_shield = 10000
 p.desc = Passive: every 10 s plates of ice grow on you: a shield of 100 for 3 s.
+
+# [Q - Choices]
+q1 = Ice Block
+q2 = Water Wave
+q3 = Ice Spear
+
+# [W]
 w = @drawn_whip              # Tradition: the master's lash
 w.name = Tradition
 w.range = 900
@@ -48,6 +64,8 @@ w.ap = 0
 w.cd_ms = 5000
 w.cost = 25
 w.desc = The master's water whip: hold the key and its head follows the line you draw with the mouse, always at its own speed.
+
+# [E]
 e = Ice Block                # Ice Wall
 e.name = Ice Wall
 e.range = 650
@@ -57,6 +75,8 @@ e.dur_ms = 5000
 e.cd_ms = 13000
 e.cost = 35
 e.desc = Raise a wall of ice 600 long across your aim for 5 s (each piece holds 100 damage; fire melts it fast).
+
+# [R]
 r = @rect_slam               # Ice Spikes: rising one after another
 r.name = Ice Spikes
 r.sub = Ice
@@ -73,6 +93,8 @@ r.cc_val = 30
 r.cd_ms = 10000
 r.cost = 35
 r.desc = Spikes of ice rise along your aim: a strip 800 long and 200 wide hits after 0.35 s and slows the enemies 30 % for 1.5 s.
+
+# [T]
 t = @reflect                 # Waterbending Counter
 t.name = Waterbending Counter
 t.sub = Water
@@ -81,9 +103,10 @@ t.self_cc_ms = 1000
 t.cd_ms = 18000
 t.cost = 30
 t.desc = A perfect counter for 1 s: enemy projectiles that reach you fly back at their owner.
+
+# [Y]
 y = Ice Block                # Defence of the North: a rampart of ice around a point
 y.name = Defence of the North
-y_ultimate = 1
 y.range = 700
 y.radius = 480
 y.wall_hp = 300
@@ -91,26 +114,39 @@ y.dur_ms = 6000
 y.cd_ms = 100000
 y.cost = 70
 y.desc = Ultimate: the city's water defence: a ring of ice walls 480 around the point rises for 6 s (300 per piece): nobody walks in or out, and fire melts it slowly.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Master's Plates
 aspect1.desc = Ice Armour holds 130
 aspect1.group = 0
 aspect1.change = p.proc_shield = 13000
+
+# [Aspect 2]
 aspect2.name = Teacher's Reach
 aspect2.desc = Tradition reaches 150 farther
 aspect2.group = 0
 aspect2.change = w.range = +150
+
+# [Aspect 3]
 aspect3.name = Thick Wall
 aspect3.desc = Ice Wall's pieces hold 60 % more
 aspect3.group = 0
 aspect3.change = e.wall_hp = +60%
+
+# [Aspect 4]
 aspect4.name = Frost Sweep
 aspect4.desc = Ice Spikes slows 45 %
 aspect4.group = 0
 aspect4.change = r.cc_val = 45
+
+# [Aspect 5]
 aspect5.name = Perfect Form
 aspect5.desc = Waterbending Counter lasts 1.3 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 1300; t.self_cc_ms = 1300
+
+# [Aspect 6]
 aspect6.name = Great Rampart
 aspect6.desc = Defence of the North stands 8 s
 aspect6.group = 0

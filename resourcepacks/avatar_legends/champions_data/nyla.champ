@@ -2,14 +2,8 @@
 # the nose that finds the wounded, the paralysing tongue, the scent that cannot be hidden, the climb onto her prey, the bite on
 # the paralysed, and the chase that never ends. No voice: a wet tongue, paws. Design: research/avatar-legends-design.md entry 63.
 # Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 92
-attack_per_level = 4.3
-attack_speed_per_level = 3
-resource_max = 200
-resource_regen = 10
-stance = 1
-q2 = Knife Throw
-q3 = Bolas Throw
+
+# [Identity]
 name = Nyla
 element = None
 sub = Physical
@@ -17,28 +11,50 @@ role = Assassin
 mage = 0
 groups = Beast Hunter
 colour = 6a5a50
-resource = None              # (an animal: no resource, every skill costs nothing)
-range = Ranged
-hp = 540
-attack = 64
-defence = 30
-attack_range = 540           # Tongue Flick: a short whip of her long tongue
-attack_speed = 70
-move_speed = 355
+stance = 1
+
+# [Base stats and growth]
 body = Beast
 model_size = 10              # (a big animal)
+hp = 540
+hp_per_level = 92
+attack = 64
+attack_per_level = 4.3
+defence = 30
+move_speed = 355
+
+# [Resource]
+resource = None              # (an animal: no resource, every skill costs nothing)
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
+range = Ranged
+attack_range = 540           # Tongue Flick: a short whip of her long tongue
+attack_speed = 70
+attack_speed_per_level = 3
+auto_look = Thorn
 autos.shape = Line           # (the tongue whips through: the one behind the target is touched too)
 autos.line_length = 80
-auto_look = Thorn
-q1 = Chi Strike
+
+# [Model]
 # the 3D body (tools/art: the game reads no model.* key): a shirshu (quadruped rig: four legs), 1.5 m to the shoulders, a long thin
 # snout, a very long pale tongue, a dark brown-grey coat with a lighter belly, a short thick tail; June's harness in a skin
 model.height = 1.5
 model.body = quadruped
 model.accent = e8a0a8
+
+# [P - Passive]
 p = @hunt                    # Nose for Trouble: she smells the wounded from afar
 p.name = Nose for Trouble
 p.desc = Passive: enemy champions under 50 % health are sensed by her wherever they hide, and she runs 25 % faster toward them.
+
+# [Q - Choices]
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @bolt                    # Paralysing Tongue: one lick and the body goes limp
 w.name = Paralysing Tongue
 w.sub = Physical
@@ -54,6 +70,8 @@ w.cc_ms = 1200
 w.cd_ms = 11000
 w.cost = 0
 w.desc = Her tongue lashes out 450: the first enemy it touches is paralysed (stunned 1.2 s).
+
+# [E]
 e = @detect                  # Scent Track: no scent is lost
 e.name = Scent Track
 e.kind = Burst
@@ -72,6 +90,8 @@ e.self_cc_val = 15
 e.cd_ms = 16000
 e.cost = 0
 e.desc = She sniffs the air: every enemy champion within 900 is revealed for 4 s (seen even when invisible) and she runs 15 % faster for 4 s.
+
+# [R]
 r = @dash                    # Wall Climb: up the wall and onto the prey
 r.name = Wall Climb
 r.range = 500
@@ -86,6 +106,8 @@ r.cd_ms = 10000
 r.cost = 0
 r.vis.colour = ff9a30
 r.desc = She climbs 500 to the point over walls. A revealed enemy near the point: she climbs straight onto it, hitting it.
+
+# [T]
 t = @line                    # Snap Bite: on what cannot move
 t.name = Snap Bite
 t.range = 200
@@ -98,9 +120,10 @@ t.if1 = status Stun : damage 60
 t.cd_ms = 6000
 t.cost = 0
 t.desc = A snap of her jaws 200 in front of her; on a stunned (paralysed) enemy it hits 60 % harder.
+
+# [Y]
 y = @haste                   # Run Them Down
 y.name = Run Them Down
-y_ultimate = 1
 y.dur_ms = 6000
 y.cc_val = 40
 y.cast_ms = 0
@@ -110,26 +133,39 @@ y.stat1 = haste 100 6000 self
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: for 6 s she runs 40 % faster, sees through every invisibility within 1 200, and her skills come back twice as fast (+100 haste).
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Sensitive Nose
 aspect1.desc = Nose for Trouble senses enemies under 60 % health
 aspect1.group = 0
 aspect1.change = p.seek_pct = 60
+
+# [Aspect 2]
 aspect2.name = Long Tongue
 aspect2.desc = Paralysing Tongue reaches 100 farther
 aspect2.group = 0
 aspect2.change = w.range = +100
+
+# [Aspect 3]
 aspect3.name = Strong Scent
 aspect3.desc = Scent Track reveals for 6 s
 aspect3.group = 0
 aspect3.change = e.cc_ms = 6000; e.true_sight_ms = 6000
+
+# [Aspect 4]
 aspect4.name = Climbing Claws
 aspect4.desc = Wall Climb reaches 150 farther
 aspect4.group = 0
 aspect4.change = r.range = +150
+
+# [Aspect 5]
 aspect5.name = Quick Snap
 aspect5.desc = Snap Bite comes back 2 s sooner
 aspect5.group = 0
 aspect5.change = t.cd_ms = 4000
+
+# [Aspect 6]
 aspect6.name = Hunt Master
 aspect6.desc = Run Them Down lasts 8 s
 aspect6.group = 0

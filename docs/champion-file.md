@@ -7,6 +7,33 @@ Put the file in `custom_champions/<name>.champ`. Check it without starting the g
 
 With ANY problem (unknown key, bad number) the game ignores the file — the checker prints the reason.
 
+## Where to edit a skill [U-754]
+
+| Change | Open |
+| --- | --- |
+| One champion’s stats, attacks, abilities or modifiers | Its single file under [champions_data](../resourcepacks/avatar_legends/champions_data/) |
+| A shared Q choice, special, summoner spell, item active or awakening | The [shared skill registry](../src/game/skills/README.md) and its individual `.inc` entries |
+| A template used by several champions | The [template index](../src/game/skills/templates/INDEX.md) |
+| The rules for an entire pack | The pack’s `data/` folder |
+
+The shipped champion files follow the same reading order. Identity and base stats come first, followed by resources, basic
+attacks and model settings. Find the ability by its key in a bracketed comment such as `# [W]`. Each section begins with
+the template or shared ability when one is used. Keep its overrides underneath. The sections for combinations, evolutions
+and individual aspects follow the abilities. A file can omit sections it does not use.
+
+The headers are comments. They do not change the file format. An override such as `w.cd_ms = 6000` affects only this
+champion. Changes to a shared template reach everyone using it unless they override the field.
+
+After changing a shipped pack, refresh its manifest and check the loaded roster. Run these commands from the game folder.
+
+    python3 tools/pack_index.py resourcepacks/avatar_legends
+    python3 tools/pack_index.py resourcepacks/avatar_legends --check
+    ./build/dump_content --check-roster avatar_legends
+    ./build/dump_content --resolved avatar_legends
+
+The last command prints the effective values after the loader applies defaults and overrides. Use it to compare results
+before and after moving fields. Edits to the C++ shared skills and templates require rebuilding the game and checker.
+
 ## 0b. The champion maker's folders [U-734]
 
     custom_makers/

@@ -1,13 +1,8 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Ruhi, Nisha's cat monkey (Seven Havens). An animal guardian: she takes a
 # part of her friends' hurt, ties herself to them, rides with them, pounces, shakes it off, and holds the line. No voice: claws, paws, fur.
 # Design: research/avatar-legends-design.md entry 45. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 110
-attack_per_level = 3.8
-resource_max = 200
-resource_regen = 9
-body = Broad
-q2 = Knife Throw
-q3 = Bolas Throw
+
+# [Identity]
 name = Ruhi
 element = None
 sub = Physical
@@ -15,32 +10,55 @@ role = Tank
 mage = 0
 groups = Beast
 colour = 5a4a3a
-resource = None              # (an animal: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Broad
 hp = 660
+hp_per_level = 110
 attack = 60
+attack_per_level = 3.8
 defence = 40
 elemental_defence = 36
+move_speed = 345
+
+# [Resource]
+resource = None              # (an animal: no resource, every skill costs nothing)
+resource_max = 200
+resource_regen = 9
+
+# [Basic attacks]
 attack_range = 170            # Pounce Bite: one bite and a shove (U-762 melee scale)
 attack_speed = 64
-move_speed = 345
 auto_look = Dagger
-q1 = Chi Strike
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a four-legged cat monkey (a quadruped rig, like the
 # companions of art_model_blender.quad_main), 0.95 m to the top of the head, strong limbs, black, tan and white fur
 model.height = 0.95
 model.body = quadruped
+
+# [P - Passive]
 p = @storm_stacks            # Loyal Companion: she stays at Nisha's side
 p.name = Loyal Companion
 p.proc = 0
 p.guard_pct = 10
 p.guard_range = 600
 p.desc = Passive: she stays at her friends' side: 10 % of the damage the ally champions within 600 of her take from enemies is taken by her instead.
+
+# [Q - Choices]
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @tether                  # Tether
 w.name = Tether
 w.dur_ms = 12000
 w.cd_ms = 16000
 w.cost = 0
 w.desc = She ties herself to the ally champion nearest the point for 12 s: she follows them and half of the healing she gets goes to them too (League- and Dota-like setups, and with this pack).
+
+# [E]
 e = @ride_ally               # Rider's Seat
 e.name = Rider's Seat
 e.dmg = 40
@@ -52,6 +70,8 @@ e.dur_ms = 6000
 e.cd_ms = 20000
 e.cost = 0
 e.desc = She jumps onto the ally champion nearest the point and rides with them for up to 6 s (nobody can hit her, she moves with them and can cast) and heals them; cast again to jump off sooner.
+
+# [R]
 r = @leap                    # Pounce
 r.name = Pounce
 r.range = 450
@@ -65,6 +85,8 @@ r.cc_val = 0
 r.cd_ms = 11000
 r.cost = 0
 r.desc = She pounces to the point over walls and units: the enemies she lands on are hit and stunned for 0.6 s.
+
+# [T]
 t = @skill_ward              # Shake It Off
 t.name = Shake It Off
 t.dur_ms = 2000
@@ -75,9 +97,10 @@ t.dispel = 1
 t.cd_ms = 16000
 t.cost = 0
 t.desc = She shakes herself: for 2 s she takes 40 % less damage, and the slows, roots and silences on her are shaken off (where dispels work: Dota-like setups and with this pack).
+
+# [Y]
 y = @aura_taunt              # Hold the Line (named Hold Fast: the name is taken)
 y.name = Hold Fast
-y_ultimate = 1
 y.radius = 550
 y.dmg = 30
 y.dmg_rank = 20
@@ -86,26 +109,39 @@ y.ap = 0
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: she plants herself for 2 s: every half second the enemies within 550 must come at her (taunted), and she takes 50 % less damage.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Desert Child
 aspect1.desc = Loyal Companion takes 14 % of her allies' damage
 aspect1.group = 0
 aspect1.change = p.guard_pct = 14
+
+# [Aspect 2]
 aspect2.name = Strong Tether
 aspect2.desc = Tether lasts 16 s
 aspect2.group = 0
 aspect2.change = w.dur_ms = 16000
+
+# [Aspect 3]
 aspect3.name = Quick Ride
 aspect3.desc = Rider's Seat's cooldown is 4 s shorter
 aspect3.group = 0
 aspect3.change = e.cd_ms = -4000
+
+# [Aspect 4]
 aspect4.name = Long Pounce
 aspect4.desc = Pounce reaches 150 farther
 aspect4.group = 0
 aspect4.change = r.range = +150
+
+# [Aspect 5]
 aspect5.name = Thick Fur
 aspect5.desc = Shake It Off lasts 3 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 3000; t.self_cc_ms = 3000
+
+# [Aspect 6]
 aspect6.name = Unmoving
 aspect6.desc = Hold Fast lasts 3 s
 aspect6.group = 0

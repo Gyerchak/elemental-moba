@@ -1,13 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Ming-Hua, the armless waterbender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 33. Check: ./build/dump_content --check-champ <this file>
-resource = Water
-attack_per_level = 3.6
-ep_per_level = 2.2
-attack_speed = 72
-resource_max = 300
-resource_regen = 3.2
-body = Slim
-auto_projectile = 0
+
+# [Identity]
 name = Ming-Hua
 element = Water
 sub = Water
@@ -15,15 +9,30 @@ role = Assassin
 mage = 0
 groups = Rebel Pirate
 colour = 36aefb
+
+# [Base stats and growth]
+body = Slim
 hp = 520
 attack = 62
-attack_range = 500
+attack_per_level = 3.6
+ep_per_level = 2.2
 move_speed = 350
-q1 = Water Whip
-q2 = Ice Spear
-q3 = Ice Shards
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.2
+
+# [Basic attacks]
+attack_range = 500
+attack_speed = 72
+auto_projectile = 0
+
+# [Model]
 model.height = 1.85         # (read by the model pipeline only)
 model.clips = idle:sway attack:Water attack2:Water cast_w:throw cast_e:Water cast_r:jabs cast_t:frontflip cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @frost_stacks            # Water Arms: bending arms, never disarmed; every 3rd lash drags
 p.name = Water Arms
 p.sub = Water
@@ -35,6 +44,13 @@ p.cc_val = 30
 p.brittle_pct = 0
 p.proc_dmg = 25
 p.desc = Passive: your arms are water: your long lashes are bending, so nothing can disarm you. Every 3rd lash on the same enemy within 4 s deals 25 more damage and drags it (slowed 30 % for 1.2 s).
+
+# [Q - Choices]
+q1 = Water Whip
+q2 = Ice Spear
+q3 = Ice Shards
+
+# [W]
 w = @water_grab              # Arm Grab
 w.name = Arm Grab
 w.range = 750
@@ -44,6 +60,8 @@ w.ad = 50
 w.cd_ms = 12000
 w.cost = 40
 w.desc = Shoot a water arm along your aim: the first unit it catches is pulled to you.
+
+# [E]
 e = @tentacles               # Tentacle Net
 e.name = Tentacle Net
 e.dmg = 60
@@ -52,6 +70,8 @@ e.ad = 60
 e.cd_ms = 18000
 e.cost = 50
 e.desc = Raise a water tentacle at the point for 20 s: every 3 s it slams a line 650 long toward the nearest enemy (a 0.6 s warning).
+
+# [R]
 r = @three_strikes           # Octopus Strike
 r.name = Octopus Strike
 r.sub = Water
@@ -61,6 +81,8 @@ r.ad = 55
 r.cd_ms = 9000
 r.cost = 40
 r.desc = Three lashes of your water arms within 4 s (cast it again): a straight lash, a sweeping fan, then all arms slam the ground around a point.
+
+# [T]
 t = @dash                    # Water Dive
 t.name = Water Dive
 t.sub = Water
@@ -76,10 +98,11 @@ t.cd_ms = 11000
 t.cost = 30
 t.vis.colour = 7a5af0
 t.desc = Dive forward on a rush of water (also during another cast): the enemies on the way are hit, soaked and slowed 25 %.
+
+# [Y]
 y = @pull_in                 # Drowning Net
 y.name = Drowning Net
 y.sub = Water
-y_ultimate = 1
 y.range = 700
 y.radius = 400
 y.delay_ms = 500
@@ -92,26 +115,39 @@ y.cc_ms = 1500
 y.cd_ms = 100000
 y.cost = 80
 y.desc = Ultimate: a net of twelve water arms 400 wide closes at the point: the enemies in it are drawn to its middle, held there for 1.5 s and soaked.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Long Arms
 aspect1.desc = Water Arms' drag deals 15 more and lasts 0.3 s longer
 aspect1.group = 0
 aspect1.change = p.proc_dmg = +15; p.proc_cc_ms = +300
+
+# [Aspect 2]
 aspect2.name = Wide Grab
 aspect2.desc = Arm Grab is 60 wider
 aspect2.group = 0
 aspect2.change = w.width = +60
+
+# [Aspect 3]
 aspect3.name = Twin Tentacles
 aspect3.desc = Tentacle Net raises two tentacles
 aspect3.group = 0
 aspect3.change = e.summon = 2
+
+# [Aspect 4]
 aspect4.name = Eight Arms
 aspect4.desc = Octopus Strike's lashes hit 20 % harder
 aspect4.group = 0
 aspect4.change = r.dmg = +20%; r.ad = +20%
+
+# [Aspect 5]
 aspect5.name = Wet Dive
 aspect5.desc = Water Dive slows 1 s longer
 aspect5.group = 0
 aspect5.change = t.cc_ms = +1000
+
+# [Aspect 6]
 aspect6.name = Deep Net
 aspect6.desc = Drowning Net is 80 wider
 aspect6.group = 0

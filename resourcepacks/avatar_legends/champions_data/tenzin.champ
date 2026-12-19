@@ -2,27 +2,34 @@
 # palm gales, a calm that turns skills aside, spiral kicks, a wind barrier, a holding whirlwind, a meditation that heals, and the
 # guardian gale that nothing outside gets through. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/tenzin.champ
-hp_per_level = 100
-defence = 34
-elemental_defence = 34
-body = Broad
-q1 = Air Gust
-q2 = Mist Bolt
-q3 = Air Blade
+
+# [Identity]
 name = Tenzin
 element = Air
 sub = Air
 role = Tank
 groups = Monk Sage
 colour = d98b2b
-model.height = 1.88           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:still attack:Air attack2:Air cast_w:spin_kick cast_e:Air cast_r:Air cast_t:meditate cast_y:Air
+
+# [Base stats and growth]
+body = Broad
 hp = 640
+hp_per_level = 100
 attack = 58
+defence = 34
+elemental_defence = 34
+
+# [Basic attacks]
 attack_range = 350           # Palm Gale: a short flat gust of air from one palm
 autos.shape = Line
 autos.line_length = 220
-# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+
+# [Model]
+model.height = 1.88           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:still attack:Air attack2:Air cast_w:spin_kick cast_e:Air cast_r:Air cast_t:meditate cast_y:Air
+
+# [P - Passive]
+# Skills use cooldowns without a resource cost.
 p = @storm_stacks
 p.name = Master's Calm
 p.sub = Air
@@ -31,6 +38,13 @@ p.learned.defence = 8
 p.learned.elemental_defence = 12
 p.aura = 500
 p.desc = Passive: an airbending master's calm: +8 defence and +12 elemental defence. Where auras work (Dota-like setups) the allies within 500 get them too.
+
+# [Q - Choices]
+q1 = Air Gust
+q2 = Mist Bolt
+q3 = Air Blade
+
+# [W]
 w = @arc
 w.name = Spiral Kicks
 w.cost = 0
@@ -44,12 +58,16 @@ w.ad = 60
 w.knock = 160
 w.cd_ms = 8000
 w.desc = A spinning kick that throws a fan of air: the enemies in it (not right next to you) are hit and pushed back.
+
+# [E]
 e = @wind_barrier
 e.name = Wind Barrier
 e.cost = 0
 e.dur_ms = 4000
 e.cd_ms = 14000
 e.desc = A wall of wind across your aim for 4 s: enemy projectiles and autoattacks die in it; everyone walks through.
+
+# [R]
 r = @bolt
 r.name = Whirlwind Hold
 r.cost = 0
@@ -66,6 +84,8 @@ r.cc = Airborne
 r.cc_ms = 600
 r.cd_ms = 11000
 r.desc = A small whirlwind rolls along your aim: the enemies it catches are lifted and held in the air.
+
+# [T]
 t = @heal
 t.name = Meditation
 t.cost = 0
@@ -81,6 +101,8 @@ t.self_cc_ms = 2000
 t.self_cc_val = 30
 t.cd_ms = 18000
 t.desc = Sit still and breathe for 1.5 s: then you heal and take 30 % less damage for 2 s.
+
+# [Y]
 y = @field
 y.name = Guardian Gale
 y.cost = 0
@@ -96,28 +118,40 @@ y.ad = 20
 y.knock = 200
 y.knock_from = 1
 y.cd_ms = 100000
-y_ultimate = 1
 y.desc = Ultimate: close a circle of wind around you for 5 s: your allies inside cannot be hit from outside, and the enemies in it are blown out.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Airbender's Patience
 aspect1.desc = Master's Calm gives +4 more defence and elemental defence
 aspect1.group = 0
 aspect1.change = p.learned.defence = 12; p.learned.elemental_defence = 16
+
+# [Aspect 2]
 aspect2.name = Spinning Heel
 aspect2.desc = Spiral Kicks can be cast a second time within 2 s
 aspect2.group = 0
 aspect2.change = w.casts = 2; w.recast_ms = 2000
+
+# [Aspect 3]
 aspect3.name = Strong Barrier
 aspect3.desc = Wind Barrier lasts 1 s longer
 aspect3.group = 0
 aspect3.change = e.dur_ms = +1000
+
+# [Aspect 4]
 aspect4.name = Gust Lock
 aspect4.desc = Whirlwind Hold holds 0.3 s longer
 aspect4.group = 0
 aspect4.change = r.cc_ms = +300
+
+# [Aspect 5]
 aspect5.name = Calm Mind
 aspect5.desc = Meditation heals 50 % more
 aspect5.group = 0
 aspect5.change = t.dmg = +50%; t.dmg_rank = +50%
+
+# [Aspect 6]
 aspect6.name = Air Nation Shield
 aspect6.desc = Guardian Gale lasts 1.5 s longer
 aspect6.group = 0

@@ -2,31 +2,45 @@
 # takedowns that reset his skills, a three-strike combo, the suffocation he steers with the mouse, a cyclone throw, an air step
 # through units, and the true flight that defied the Avatar. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/zaheer.champ
-hp_per_level = 85
-attack_per_level = 4
-attack_speed = 72
-attack_speed_per_level = 2.8
-move_speed = 355
-body = Slim
-q1 = Air Blade
-q2 = Air Gust
-q3 = Mist Bolt
+
+# [Identity]
 name = Zaheer
 element = Air
 sub = Air
 role = Assassin
 groups = Rebel Monk
 colour = 7a2a2a
+
+# [Base stats and growth]
+body = Slim
+hp = 520
+hp_per_level = 85
+attack = 66
+attack_per_level = 4
+move_speed = 355
+
+# [Basic attacks]
+attack_range = 200
+attack_speed = 72
+attack_speed_per_level = 2.8
+
+# [Model]
 model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
 model.clips = idle:still attack:jabs attack2:jabs cast_w:jabs cast_e:None cast_r:Air cast_t:Air cast_y:rise
-hp = 520
-attack = 66
-attack_range = 200
-# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+
+# [P - Passive]
+# Skills use cooldowns without a resource cost.
 p = @takedown_rush           # (the pack's data switches takedown effects on)
 p.name = Beyond Nations
 p.sub = Air
 p.desc = Passive: no nation holds you: every champion takedown of yours resets Q, W and E and gives +30 move speed for 4 s.
+
+# [Q - Choices]
+q1 = Air Blade
+q2 = Air Gust
+q3 = Mist Bolt
+
+# [W]
 w = @three_strikes
 w.name = Air Fist Combo
 w.cost = 0
@@ -36,6 +50,8 @@ w.dmg_rank = 25
 w.ad = 55
 w.cd_ms = 8000
 w.desc = Three casts within 4 s: a straight air fist, a fan, a slam around you.
+
+# [E]
 e = @steered_beam
 e.name = Suffocation
 e.cost = 0
@@ -53,8 +69,10 @@ e.ad = 35
 e.cc = Silence
 e.cc_ms = 600
 e.cd_ms = 14000
-e_ultimate = 0
 e.desc = Pull the air out of the enemies along a line from you for 1.5 s: they are silenced and choke; while you hold the key the line turns after your cursor.
+e_ultimate = 0
+
+# [R]
 r = @bolt
 r.name = Cyclone Throw
 r.cost = 0
@@ -71,6 +89,8 @@ r.cc = Airborne
 r.cc_ms = 600
 r.cd_ms = 11000
 r.desc = Throw a cyclone along your aim: the enemies it catches are thrown up.
+
+# [T]
 t = @ghost_dash
 t.name = Air Stride
 t.cost = 0
@@ -82,6 +102,8 @@ t.ad = 40
 t.cd_ms = 9000
 t.vis.colour = 30e0a8
 t.desc = Step on the air through units and over walls to the point.
+
+# [Y]
 y = Sky Ascension (rare)
 y.name = Free Flight
 y.cost = 0
@@ -90,28 +112,40 @@ y.cast_ms = 300
 y.reach_height = 200
 y.cc_val = 20
 y.cd_ms = 100000
-y_ultimate = 1
 y.desc = Ultimate: rise into true flight for 8 s, 20 % faster: the farther you aim, the higher you fly. You may cast while flying.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Red Lotus Rush
 aspect1.desc = Beyond Nations gives +40 move speed
 aspect1.group = 0
 aspect1.change = p.stat1 = move_speed 40 4000 self
+
+# [Aspect 2]
 aspect2.name = Heavy Fists
 aspect2.desc = Air Fist Combo can be cast a 4th time
 aspect2.group = 0
 aspect2.change = w.casts = 4
+
+# [Aspect 3]
 aspect3.name = Long Vacuum
 aspect3.desc = Suffocation lasts 2 s
 aspect3.group = 0
 aspect3.change = e.dur_ms = 2000; e.self_root_ms = 2000
+
+# [Aspect 4]
 aspect4.name = Twin Cyclone
 aspect4.desc = Cyclone Throw throws two cyclones
 aspect4.group = 0
 aspect4.change = r.if1 = level 1 : copies 1
+
+# [Aspect 5]
 aspect5.name = Void Step
 aspect5.desc = Air Stride goes 150 farther
 aspect5.group = 0
 aspect5.change = t.range = +150
+
+# [Aspect 6]
 aspect6.name = Higher Flight
 aspect6.desc = Free Flight lasts 10 s
 aspect6.group = 0

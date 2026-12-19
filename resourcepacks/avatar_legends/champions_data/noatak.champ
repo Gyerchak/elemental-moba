@@ -3,29 +3,38 @@
 # without a moon (the victim is his puppet), a water whip, an electro-glove arrest, and the taking of bending.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/noatak.champ
-resource = Water
-attack_per_level = 3.6
-ep_per_level = 2.2
-attack_speed = 72
-move_speed = 350
-resource_max = 300
-resource_regen = 3.2
-body = Slim
-auto_projectile = 0
-q1 = Ice Shards
-q2 = Ice Spear
-q3 = Water Whip
+
+# [Identity]
 name = Noatak
 element = Water
 sub = Blood
 role = Assassin
 groups = Rebel Noble
 colour = 6b1f2a
-model.height = 1.90           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:behind_back attack:jabs attack2:jabs cast_w:rise cast_e:None cast_r:Water cast_t:jabs cast_y:None
+
+# [Base stats and growth]
+body = Slim
 hp = 540
 attack = 64
+attack_per_level = 3.6
+ep_per_level = 2.2
+move_speed = 350
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.2
+
+# [Basic attacks]
 attack_range = 170
+attack_speed = 72
+auto_projectile = 0
+
+# [Model]
+model.height = 1.90           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:behind_back attack:jabs attack2:jabs cast_w:rise cast_e:None cast_r:Water cast_t:jabs cast_y:None
+
+# [P - Passive]
 p = @camouflage
 p.name = Mask of Equality
 p.sub = Physical
@@ -39,12 +48,21 @@ p.proc_cc = ChiBlock
 p.proc_cc_ms = 800
 p.cc_val = 0
 p.desc = Passive: after 4 s without attacking, casting or damage from champions you are camouflaged (enemy champions within 700 see you). Every 3rd autoattack on the same enemy blocks its chi: no bending for 0.8 s.
+
+# [Q - Choices]
+q1 = Ice Shards
+q2 = Ice Spear
+q3 = Water Whip
+
+# [W]
 w = Water Spout
 w.name = Water Spout Rush
 w.dur_ms = 6000
 w.cc_val = 20
 w.cd_ms = 20000
 w.desc = Rise on a spout of water for 6 s, 20 % faster: melee and ground skills cannot reach you.
+
+# [E]
 e.kind = Bloodbend
 e.sub = Blood
 e.targeted = 1
@@ -58,6 +76,8 @@ e.puppet = 1
 e.cd_ms = 14000
 e.cost = 40
 e.desc = Click an enemy: you seize its blood with your mind, no moon needed. For 1.2 s it is your puppet: your move clicks walk it, your attack clicks make it strike (its own allies too).
+
+# [R]
 r = @bolt
 r.name = Northern Water Whip
 r.sub = Water
@@ -71,6 +91,8 @@ r.ad = 60
 r.cd_ms = 7000
 r.cost = 30
 r.desc = Crack a whip of water along your aim; while you hold the key its head follows your cursor.
+
+# [T]
 t = @line
 t.name = Electro-Glove Arrest
 t.sub = Physical
@@ -86,6 +108,8 @@ t.cc2_ms = 3000
 t.cd_ms = 10000
 t.cost = 35
 t.desc = A short jab of an electrified glove: the enemies hit are stunned 0.6 s and cannot bend for 3 s.
+
+# [Y]
 y = @line
 y.name = Take Bending
 y.sub = Blood
@@ -101,28 +125,40 @@ y.cc_val = 0
 y.bend_loss_ms = -1
 y.cd_ms = 110000
 y.cost = 80
-y_ultimate = 1
 y.desc = Ultimate: reach out slowly (0.8 s) and press a thumb to the brow of the enemies in front of you: no bending at all for 15 s, and each loses the bending of its last cast skill for the rest of the match (only an ally Avatar's energybending gives it back).
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Face of the Revolution
 aspect1.desc = Mask of Equality hides you after 3 s
 aspect1.group = 0
 aspect1.change = p.stealth_wait_ms = 3000
+
+# [Aspect 2]
 aspect2.name = High Spout
 aspect2.desc = Water Spout Rush lasts 2 s longer
 aspect2.group = 0
 aspect2.change = w.dur_ms = +2000
+
+# [Aspect 3]
 aspect3.name = Heavy Mind
 aspect3.desc = Psychic Bloodbend holds 1.6 s
 aspect3.group = 0
 aspect3.change = e.cc_ms = 1600
+
+# [Aspect 4]
 aspect4.name = Whip Crack
 aspect4.desc = Northern Water Whip reaches 200 farther
 aspect4.group = 0
 aspect4.change = r.range = +200
+
+# [Aspect 5]
 aspect5.name = Prison Jab
 aspect5.desc = Electro-Glove Arrest stuns 0.4 s longer
 aspect5.group = 0
 aspect5.change = t.cc_ms = +400
+
+# [Aspect 6]
 aspect6.name = Final Blow
 aspect6.desc = Take Bending blocks all bending 5 s longer
 aspect6.group = 0

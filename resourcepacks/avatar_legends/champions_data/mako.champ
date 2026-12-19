@@ -2,42 +2,58 @@
 # speed up with every hit, a triple fire jab, a blinding flare, a piercing lightning arc, a roll, and a net of lightning.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/mako.champ
-range = Ranged
-resource = Fuel
-hp_per_level = 84
-attack_per_level = 3.3
-ep_per_level = 1.8
-attack_speed_per_level = 2.8
-resource_max = 100
-resource_regen = 6
-body = Slim
-autos.shape = Line
-autos.move_while_attacking = 1
-autos.line_length = 250
-autos.line_width = 50
-q1 = Fire Bolt
-q2 = Spark Volley
-q3 = Lightning Bolt
+
+# [Identity]
 name = Mako
 element = Fire
 sub = Fire
 role = Assassin
 groups = Soldier Rebel
 colour = b8262a
-model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:jabs cast_e:Fire cast_r:Lightning cast_t:frontflip cast_y:Lightning
+
+# [Base stats and growth]
+body = Slim
 hp = 520
+hp_per_level = 84
 attack = 60
+attack_per_level = 3.3
+ep_per_level = 1.8
+move_speed = 345
+
+# [Resource]
+resource = Fuel
+resource_max = 100
+resource_regen = 6
+
+# [Basic attacks]
+range = Ranged
 attack_range = 720
 attack_speed = 70
-move_speed = 345
+attack_speed_per_level = 2.8
+autos.shape = Line
+autos.move_while_attacking = 1
+autos.line_length = 250
+autos.line_width = 50
 autos.hits = 2               # Quick Jabs: two fire pellets, one from each hand
 autos.hit_pct = 55
 autos.hit_gap_ms = 120
+
+# [Model]
+model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:behind_back attack:Fire attack2:Fire cast_w:jabs cast_e:Fire cast_r:Lightning cast_t:frontflip cast_y:Lightning
+
+# [P - Passive]
 p = @storm_stacks            # each autoattack hit: +6 % attack speed for 6 s, up to 5 times
 p.name = Pro-bender's Rhythm
 p.sub = Fire
 p.desc = Passive: each autoattack hit of yours gives +6 % attack speed for 6 s, up to 5 times.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Spark Volley
+q3 = Lightning Bolt
+
+# [W]
 w = @bolt
 w.name = Triple Fire Jab
 w.sub = Fire
@@ -53,6 +69,8 @@ w.ad = 40
 w.cd_ms = 7000
 w.cost = 25
 w.desc = Three quick fire jabs: cast up to 3 times within 3 s, each a small fireball along your aim.
+
+# [E]
 e = @circle_blast
 e.name = Flare
 e.sub = Fire
@@ -68,6 +86,8 @@ e.cc_val = 60
 e.cd_ms = 11000
 e.cost = 40
 e.desc = A burst of fire at the point after 0.25 s: its flash blinds the enemies in it for 1.2 s.
+
+# [R]
 r = @bolt
 r.name = Lightning Arc
 r.sub = Lightning
@@ -83,6 +103,8 @@ r.ad = 100
 r.cd_ms = 14000
 r.cost = 50
 r.desc = Circle the arms and point two fingers: a bolt of lightning through every enemy on its way (wet ones take 25 % more).
+
+# [T]
 t = @dash
 t.name = Roll Dodge
 t.sub = Fire
@@ -96,6 +118,8 @@ t.aa_reset = 1
 t.cd_ms = 7000
 t.cost = 20
 t.desc = Roll a short way: your next autoattack is ready at once.
+
+# [Y]
 y = @field
 y.name = Lightning Net
 y.sub = Lightning
@@ -112,28 +136,40 @@ y.cc = Stun
 y.cc_ms = 300
 y.cd_ms = 100000
 y.cost = 80
-y_ultimate = 1
 y.desc = Ultimate: a net of lightning at the point for 6 s: every 1.2 s it shocks the enemies in it and stuns them 0.3 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Brother's Shield
 aspect1.desc = Roll Dodge also gives you a 60 shield for 2 s
 aspect1.group = 0
 aspect1.change = t.self_cc = Shield; t.self_cc_ms = 2000; t.self_cc_val = 6000
+
+# [Aspect 2]
 aspect2.name = Four Jabs
 aspect2.desc = Triple Fire Jab can be cast 4 times
 aspect2.group = 0
 aspect2.change = w.casts = 4
+
+# [Aspect 3]
 aspect3.name = Smoke Flare
 aspect3.desc = The flare's smoke blinds 0.5 s longer
 aspect3.group = 0
 aspect3.change = e.cc_ms = +500
+
+# [Aspect 4]
 aspect4.name = Overload
 aspect4.desc = Lightning Arc deals 25 % more damage but takes 0.2 s longer to cast
 aspect4.group = 0
 aspect4.change = r.dmg = +25%; r.dmg_rank = +25%; r.ad = +25%; r.cast_ms = +200
+
+# [Aspect 5]
 aspect5.name = Detective
 aspect5.desc = Pro-bender's Rhythm stacks up to 6 times
 aspect5.group = 0
 aspect5.change = p.stat1 = attack_speed 6% 6000 self x6
+
+# [Aspect 6]
 aspect6.name = Storm Net
 aspect6.desc = Lightning Net is 100 wider
 aspect6.group = 0

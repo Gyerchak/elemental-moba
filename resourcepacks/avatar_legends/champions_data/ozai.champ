@@ -6,8 +6,167 @@
 # Sozin's Comet = the ultimate (a full comet: y.comet = 100, twice what Sozin and Azula burn at). Design:
 # research/avatar-legends-design.md entry 72. His flight on jets of fire is the Phoenix King skin (champions/ozai/skins/phoenix_king,
 # models3d/ozai__phoenix_king.glb).
-# The file is self-contained apart from the base line (every stat and skill field it relies on is written out).
 # Check: ./build/dump_content --check-champ <this file>
+
+# [Identity]
+name = Ozai
+element = Fire
+sub = Fire
+role = Mage
+mage = 1
+groups = Noble
+colour = 8a1022
+
+# [Base stats and growth]
+hp = 620
+hp_per_level = 90
+attack = 64
+attack_per_level = 3.5
+defence = 36
+elemental_defence = 34
+ep_per_level = 3
+move_speed = 330
+
+# [Resource]
+resource = Fuel
+resource_max = 100
+resource_regen = 5
+
+# [Basic attacks]
+range = Ranged
+attack_range = 650           # Fire Fist: a heavy flame fist, a little slower than a mage's jab
+attack_speed = 60
+auto_look = Fireball
+autos2.shape = Line
+autos2.line_length = 700
+autos2.range_add = 200
+autos2.hit_pct = 120
+autos2.period_pct = 110
+
+# [Model]
+# the 3D body (tools/art/art_models.py; the game reads none of these): a tall broad-shouldered Fire Lord, long black hair in a high
+# topknot with the gold flame crown, a short black beard and sideburns, red and gold robes with dark shoulder pieces; the Phoenix
+# King skin: his hair let down long, the tall phoenix headpiece, dark red-black and gold robes, no wings (he flies on jets of fire
+# from his feet; model.height.phoenix_king is its own height)
+model.height = 1.92
+model.height.phoenix_king = 1.92
+model.clips = idle:still attack:Fire attack2:Fire cast_w:cross_spin cast_e:jabs cast_r:slam_ground cast_t:Lightning cast_y:arms_v
+
+# [P - Passive]
+p = @storm_stacks            # Unflinching Flame: the Fire Lord never shows weakness; his fire does not flicker
+p.name = Unflinching Flame
+p.sub = Fire
+p.proc = 2
+p.stat1 = skill_amp 4 6000 self x5
+p.if1 = sky day : damage 12
+p.if2 = sky comet : damage 20
+p.desc = Passive: his fire never flickers. Every skill hit stokes it: his skills deal 4 % more for 6 s, up to 5 times. By day they deal 12 % more, under a comet 20 % more.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Fire Whip
+q3 = Lightning Bolt
+
+# [W]
+w = @sweeping_line           # Imperial Sweep: the great streams of flame he swung at Aang across the rocks in the final battle
+w.name = Imperial Sweep
+w.sub = Fire
+w.range = 650
+w.width = 150
+w.dur_ms = 900
+w.cast_ms = 250
+w.dmg = 90
+w.dmg_rank = 45
+w.ad = 0
+w.ep = 90
+w.cc = Burn
+w.cc_ms = 1500
+w.cc_val = 1200
+w.cd_ms = 8000
+w.cost = 40
+w.desc = He swings a stream of flame across the field: a long line of fire 150 wide turns through 120 degrees in 0.9 s and burns every enemy it passes for 1.5 s.
+
+# [E]
+e = @cone                    # Scarring Palm: the Agni Kai, the palm of fire that scarred Zuko's face
+e.name = Scarring Palm
+e.sub = Fire
+e.range = 380
+e.width = 220
+e.cast_ms = 200
+e.dmg = 110
+e.dmg_rank = 55
+e.ad = 0
+e.ep = 90
+e.cc = Burn
+e.cc_ms = 2000
+e.cc_val = 1200
+e.stat1 = heal_amp -40 4000 hit
+e.sweet_pct = 30
+e.sweet_zone = Tip
+e.cd_ms = 9000
+e.cost = 40
+e.desc = A point-blank palm of fire in a short fan: the enemies burn for 2 s, and the wound heals badly: they heal 40 % less for 4 s. Its tip hits 30 % harder.
+
+# [R]
+r = @circle_blast            # Dominion Blast: fire from both hands and both feet at once, as he fought Aang
+r.name = Dominion Blast
+r.sub = Fire
+r.geo = Star
+r.range = 0
+r.radius = 420
+r.delay_ms = 450
+r.cast_ms = 150
+r.dmg = 120
+r.dmg_rank = 60
+r.ad = 0
+r.ep = 110
+r.sweet_pct = 0
+r.knock = 300
+r.cd_ms = 15000
+r.cost = 55
+r.desc = Fire bursts from his fists and feet: after 0.45 s a star of fire 420 across explodes around him, burns the enemies in it and throws them back.
+
+# [T]
+t = @bolt                    # Twin Lightning: the lightning he shot from his fingers (at Zuko, who sent it back at him)
+t.name = Twin Lightning
+t.sub = Lightning
+t.arcane = 0
+t.casts = 2
+t.recast_ms = 2500
+t.range = 1050
+t.width = 70
+t.speed = 3000
+t.pierce = 1
+t.cast_ms = 250
+t.sweet_pct = 0
+t.dmg = 85
+t.dmg_rank = 42
+t.ad = 0
+t.ep = 85
+t.cd_ms = 20000
+t.cost = 55
+t.desc = Two fingers, then two bolts: cast up to 2 times within 2.5 s, each a bolt of lightning along your aim through every enemy on it.
+
+# [Y]
+y = @transform               # Phoenix King's Wrath: the Phoenix King under Sozin's Comet, the final battle with Aang
+y.name = Phoenix King's Wrath
+y.sub = Fire
+y.comet = 100
+y.dur_ms = 8000
+y.size_bonus = 1500
+y.buff_attack_pct = 30
+y.buff_heal_pct = 0
+y.cc_val = 10
+y.stat1 = cast_speed 30 8000 self
+y.auto_mode = 3
+y.auto_mode_ms = 8000
+y.cast_ms = 300
+y.cd_ms = 120000
+y.cost = 50
+y.desc = Ultimate: a full Sozin's Comet for 8 s (his screen turns red): twice the comet power of Sozin and Azula, fire 50 % bigger, cooldowns 20 % shorter, free fuel; +15 % size, +30 % attack and cast speed, +10 % speed, autoattacks become streams of fire through a line.
+y_ultimate = 1
+
+# [Combinations]
 combo1.meet = key W + skill Gust Push
 combo1.who = ally
 combo1.level = strong
@@ -28,160 +187,38 @@ combo1.dur_ms = 2500
 combo1.cc = Burn
 combo1.cc_ms = 1500
 combo1.cc_val = 1500
-name = Ozai
-element = Fire
-sub = Fire
-role = Mage
-mage = 1
-groups = Noble
-colour = 8a1022
-resource = Fuel
-resource_max = 100
-resource_regen = 5
-hp = 620
-hp_per_level = 90
-attack = 64
-attack_per_level = 3.5
-ep_per_level = 3
-defence = 36
-elemental_defence = 34
-range = Ranged
-attack_range = 650           # Fire Fist: a heavy flame fist, a little slower than a mage's jab
-attack_speed = 60
-move_speed = 330
-auto_look = Fireball
-q1 = Fire Bolt
-q2 = Fire Whip
-q3 = Lightning Bolt
-# the 3D body (tools/art/art_models.py; the game reads none of these): a tall broad-shouldered Fire Lord, long black hair in a high
-# topknot with the gold flame crown, a short black beard and sideburns, red and gold robes with dark shoulder pieces; the Phoenix
-# King skin: his hair let down long, the tall phoenix headpiece, dark red-black and gold robes, no wings (he flies on jets of fire
-# from his feet; model.height.phoenix_king is its own height)
-model.height = 1.92
-model.height.phoenix_king = 1.92
-model.clips = idle:still attack:Fire attack2:Fire cast_w:cross_spin cast_e:jabs cast_r:slam_ground cast_t:Lightning cast_y:arms_v
-p = @storm_stacks            # Unflinching Flame: the Fire Lord never shows weakness; his fire does not flicker
-p.name = Unflinching Flame
-p.sub = Fire
-p.proc = 2
-p.stat1 = skill_amp 4 6000 self x5
-p.if1 = sky day : damage 12
-p.if2 = sky comet : damage 20
-p.desc = Passive: his fire never flickers. Every skill hit stokes it: his skills deal 4 % more for 6 s, up to 5 times. By day they deal 12 % more, under a comet 20 % more.
-w = @sweeping_line           # Imperial Sweep: the great streams of flame he swung at Aang across the rocks in the final battle
-w.name = Imperial Sweep
-w.sub = Fire
-w.range = 650
-w.width = 150
-w.dur_ms = 900
-w.cast_ms = 250
-w.dmg = 90
-w.dmg_rank = 45
-w.ad = 0
-w.ep = 90
-w.cc = Burn
-w.cc_ms = 1500
-w.cc_val = 1200
-w.cd_ms = 8000
-w.cost = 40
-w.desc = He swings a stream of flame across the field: a long line of fire 150 wide turns through 120 degrees in 0.9 s and burns every enemy it passes for 1.5 s.
-e = @cone                    # Scarring Palm: the Agni Kai, the palm of fire that scarred Zuko's face
-e.name = Scarring Palm
-e.sub = Fire
-e.range = 380
-e.width = 220
-e.cast_ms = 200
-e.dmg = 110
-e.dmg_rank = 55
-e.ad = 0
-e.ep = 90
-e.cc = Burn
-e.cc_ms = 2000
-e.cc_val = 1200
-e.stat1 = heal_amp -40 4000 hit
-e.sweet_pct = 30
-e.sweet_zone = Tip
-e.cd_ms = 9000
-e.cost = 40
-e.desc = A point-blank palm of fire in a short fan: the enemies burn for 2 s, and the wound heals badly: they heal 40 % less for 4 s. Its tip hits 30 % harder.
-r = @circle_blast            # Dominion Blast: fire from both hands and both feet at once, as he fought Aang
-r.name = Dominion Blast
-r.sub = Fire
-r.geo = Star
-r.range = 0
-r.radius = 420
-r.delay_ms = 450
-r.cast_ms = 150
-r.dmg = 120
-r.dmg_rank = 60
-r.ad = 0
-r.ep = 110
-r.sweet_pct = 0
-r.knock = 300
-r.cd_ms = 15000
-r.cost = 55
-r.desc = Fire bursts from his fists and feet: after 0.45 s a star of fire 420 across explodes around him, burns the enemies in it and throws them back.
-t = @bolt                    # Twin Lightning: the lightning he shot from his fingers (at Zuko, who sent it back at him)
-t.name = Twin Lightning
-t.sub = Lightning
-t.arcane = 0
-t.casts = 2
-t.recast_ms = 2500
-t.range = 1050
-t.width = 70
-t.speed = 3000
-t.pierce = 1
-t.cast_ms = 250
-t.sweet_pct = 0
-t.dmg = 85
-t.dmg_rank = 42
-t.ad = 0
-t.ep = 85
-t.cd_ms = 20000
-t.cost = 55
-t.desc = Two fingers, then two bolts: cast up to 2 times within 2.5 s, each a bolt of lightning along your aim through every enemy on it.
-y = @transform               # Phoenix King's Wrath: the Phoenix King under Sozin's Comet, the final battle with Aang
-y.name = Phoenix King's Wrath
-y.sub = Fire
-y.comet = 100
-y.dur_ms = 8000
-y.size_bonus = 1500
-y.buff_attack_pct = 30
-y.buff_heal_pct = 0
-y.cc_val = 10
-y.stat1 = cast_speed 30 8000 self
-y.auto_mode = 3
-y.auto_mode_ms = 8000
-y.cast_ms = 300
-y.cd_ms = 120000
-y.cost = 50
-y_ultimate = 1
-y.desc = Ultimate: a full Sozin's Comet for 8 s (his screen turns red): twice the comet power of Sozin and Azula, fire 50 % bigger, cooldowns 20 % shorter, free fuel; +15 % size, +30 % attack and cast speed, +10 % speed, autoattacks become streams of fire through a line.
-autos2.shape = Line
-autos2.line_length = 700
-autos2.range_add = 200
-autos2.hit_pct = 120
-autos2.period_pct = 110
+
+# [Aspect 1]
 aspect1.name = Throne of Flame
 aspect1.desc = Unflinching Flame gives 5 % more skill damage per stack instead of 4 %
 aspect1.group = 0
 aspect1.change = p.stat1 = skill_amp 5 6000 self x5
+
+# [Aspect 2]
 aspect2.name = Long Sweep
 aspect2.desc = Imperial Sweep reaches 150 farther
 aspect2.group = 0
 aspect2.change = w.range = +150
+
+# [Aspect 3]
 aspect3.name = Deep Scar
 aspect3.desc = Scarring Palm cuts healing by 60 % instead of 40 %
 aspect3.group = 0
 aspect3.change = e.stat1 = heal_amp -60 4000 hit
+
+# [Aspect 4]
 aspect4.name = Wide Dominion
 aspect4.desc = Dominion Blast is 25 % bigger
 aspect4.group = 0
 aspect4.change = r.radius = +25%
+
+# [Aspect 5]
 aspect5.name = Three Bolts
 aspect5.desc = Twin Lightning can be cast 3 times
 aspect5.group = 0
 aspect5.change = t.casts = 3
+
+# [Aspect 6]
 aspect6.name = Full Comet
 aspect6.desc = Phoenix King's Wrath burns 10 s
 aspect6.group = 0

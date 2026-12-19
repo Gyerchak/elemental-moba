@@ -1,10 +1,8 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Pavi, the earthbending Avatar of Ellora's eastern outskirts (Seven Havens).
 # A calm builder and absorber: shelter walls, a kalimba lullaby, a burrow, the copy of what she sees, and the dome she took on her body.
 # Design: research/avatar-legends-design.md entry 37 (E8 chakras: her walls at level 11). Check: ./build/dump_content --check-champ <this file>
-attack = 50
-ep_per_level = 2.8
-q4 = Stone Wall
-q5 = Earth Pillar
+
+# [Identity]
 name = Pavi
 element = Earth
 sub = Earth
@@ -13,24 +11,42 @@ mage = 1
 avatar = 1
 groups = Avatar Rebel
 colour = 9a5a3a
-resource = None              # (an earthbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
 hp = 540
+attack = 50
 defence = 34
+ep_per_level = 2.8
+move_speed = 330             # (her carved wooden leg)
+
+# [Resource]
+resource = None              # (an earthbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
 range = Ranged
 attack_range = 645           # Pebble Toss: a small stone from her pocket, slow and soft
-move_speed = 330             # (her carved wooden leg)
 auto_look = RockShard
-q1 = Rock Throw
-q2 = Water Whip
-q3 = Air Gust
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a girl of nine (a child's proportions) with a wooden left leg
 model.height = 1.30
 model.body = child
 model.clips = idle:planted attack:throw attack2:throw cast_w:Earth cast_e:palms_up cast_r:slam_ground cast_t:Earth cast_y:arms_v
+
+# [P - Passive]
 p.kind = Passive
 p.passive = SeismicSense
 p.name = Close to the Ground
 p.desc = Passive: she feels the ground she stays close to: enemies walking on the ground near her are sensed (seismic sense).
+
+# [Q - Choices]
+q1 = Rock Throw
+q2 = Water Whip
+q3 = Air Gust
+q4 = Stone Wall
+q5 = Earth Pillar
+
+# [W]
 w = @cage                    # Shelter Walls: the shelter whose doors only earthbending opens
 w.name = Shelter Walls
 w.radius = 0
@@ -43,18 +59,8 @@ w.cast_ms = 300
 w.cd_ms = 13000
 w.cost = 0
 w.desc = Raise a wall of stone 400 long and two levels high across your aim for 5 s (each piece holds 350).
-evolved.w = @cage            # E8 the Root Chakra opens at level 11: the walls close into a shelter around the point
-evolved.w.name = Root Chakra Shelter
-evolved.w.evolve = chakra 11
-evolved.w.range = 600
-evolved.w.radius = 240
-evolved.w.wall_level = 2
-evolved.w.wall_hp = 450
-evolved.w.dur_ms = 4000
-evolved.w.cast_ms = 300
-evolved.w.cd_ms = 15000
-evolved.w.cost = 0
-evolved.w.desc = The Root Chakra is open: a ring of stone walls 240 around the point rises for 4 s (each piece holds 450): a shelter nobody walks into or out of.
+
+# [E]
 e = @cone                    # Kalimba Lullaby: she calmed a rampaging camodillo
 e.name = Kalimba Lullaby
 e.sub = Earth
@@ -76,6 +82,8 @@ e.cast_ms = 350
 e.cd_ms = 14000
 e.cost = 0
 e.desc = She plays the kalimba: the enemies in a fan 500 long grow drowsy (slowed 40 %) and fall asleep after 0.9 s for 1.8 s. A hit wakes them, 25 % harder.
+
+# [R]
 r.kind = Dash
 r.sub = Earth
 r.speed = 900
@@ -93,6 +101,8 @@ r.cc_ms = 500
 r.cd_ms = 14000
 r.cost = 0
 r.desc = She tunnels under the ground to the point (nobody sees or hits her on the way, she passes walls) and pops out: the enemies on her way are thrown into the air for 0.5 s.
+
+# [T]
 t = @bolt                    # Observe and Replicate: she copies other benders' movements in real time
 t.name = Observe and Replicate
 t.sub = Earth
@@ -112,10 +122,11 @@ t.cast_ms = 200
 t.cd_ms = 14000
 t.cost = 0
 t.desc = She copies what she saw: the last skill another champion within 1 000 cast in the last 6 s (an enemy's too, never an ultimate) comes from her, at 60 % of its strength. Nothing seen: a small stone.
+
+# [Y]
 y = @circle_blast            # Absorb the Dome: she took the energy dome onto her body and sent it into the sky
 y.name = Absorb the Dome
 y.sub = Earth
-y_ultimate = 1
 y.range = 0
 y.radius = 500
 y.delay_ms = 4000
@@ -132,26 +143,53 @@ y.cast_ms = 300
 y.cd_ms = 110000
 y.cost = 0
 y.desc = Ultimate: for 4 s she stands and takes every hit onto her body: no damage reaches her, it is stored. Then she sends it up: a blast 500 around the spot deals its damage + all she stored (at most 40 % of each enemy's max health).
+y_ultimate = 1
+
+# [Evolutions]
+evolved.w = @cage            # E8 the Root Chakra opens at level 11: the walls close into a shelter around the point
+evolved.w.name = Root Chakra Shelter
+evolved.w.evolve = chakra 11
+evolved.w.range = 600
+evolved.w.radius = 240
+evolved.w.wall_level = 2
+evolved.w.wall_hp = 450
+evolved.w.dur_ms = 4000
+evolved.w.cast_ms = 300
+evolved.w.cd_ms = 15000
+evolved.w.cost = 0
+evolved.w.desc = The Root Chakra is open: a ring of stone walls 240 around the point rises for 4 s (each piece holds 450): a shelter nobody walks into or out of.
+
+# [Aspect 1]
 aspect1.name = Rock Doll Friend
 aspect1.desc = Close to the Ground also gives her 6 defence
 aspect1.group = 0
 aspect1.change = p.learned.defence = 6
+
+# [Aspect 2]
 aspect2.name = Door Builder
 aspect2.desc = Shelter Walls hold 40 % more
 aspect2.group = 0
 aspect2.change = w.wall_hp = +40%
+
+# [Aspect 3]
 aspect3.name = Soothing Song
 aspect3.desc = Kalimba Lullaby puts them asleep after 0.6 s
 aspect3.group = 0
 aspect3.change = e.sleep_delay_ms = 600
+
+# [Aspect 4]
 aspect4.name = Underground Home
 aspect4.desc = Burrow Pop reaches 200 farther
 aspect4.group = 0
 aspect4.change = r.range = +200
+
+# [Aspect 5]
 aspect5.name = Quick Learner
 aspect5.desc = Observe and Replicate copies at 80 % strength
 aspect5.group = 0
 aspect5.change = t.borrow_pct = 80
+
+# [Aspect 6]
 aspect6.name = Root Chakra
 aspect6.desc = Absorb the Dome stores for 5.5 s
 aspect6.group = 0

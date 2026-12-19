@@ -1,11 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Kyoshi, the Earth Avatar who split the land.
 # Design: research/avatar-legends-design.md entry 26. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 105
-attack_per_level = 4.2
-body = Broad
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Metal Cable
+
+# [Identity]
 name = Kyoshi
 element = Earth
 sub = Earth
@@ -14,19 +10,29 @@ mage = 0
 avatar = 1
 groups = Avatar Warrior
 colour = 2f6b3a
-resource = None
+
+# [Base stats and growth]
+body = Broad
+model_size = 8               # the tallest of the Avatars
 hp = 640
+hp_per_level = 105
 attack = 68
+attack_per_level = 4.2
 defence = 36
+move_speed = 335
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
 attack_range = 250
 attack_speed = 60
-move_speed = 335
-model_size = 8               # the tallest of the Avatars
-q1 = Heavy Stone
-q2 = Stone Wall
-q3 = Rock Throw
+
+# [Model]
 model.height = 2.15         # (read by the model pipeline only)
 model.clips = idle:still attack:throw attack2:throw cast_w:jabs cast_e:Earth cast_r:block cast_t:throw cast_y:Earth   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @frost_stacks            # Unbroken Warrior: every 3rd hit on the same enemy in 4 s cuts deep
 p.name = Unbroken Warrior
 p.sub = Earth
@@ -38,6 +44,16 @@ p.brittle_pct = 0
 p.proc_dmg = 40
 p.proc_pct_max_hp = 400
 p.desc = Passive: every 3rd autoattack of yours on the same enemy within 4 s cuts deep: 40 damage and 4 % of its maximum health more.
+
+# [Q - Choices]
+q1 = Heavy Stone
+q2 = Stone Wall
+q3 = Rock Throw
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
+
+# [W]
 w = @cone                    # Fan Flurry: the Kyoshi Warrior triple cut
 w.name = Fan Flurry
 w.range = 240
@@ -52,6 +68,8 @@ w.sweet_pct = 20
 w.cd_ms = 8000
 w.cost = 0
 w.desc = Three quick cuts of your war fans within 2.5 s (cast it again): each a short fan in front of you; the tips cut 20 % harder.
+
+# [E]
 e = Stone Wall               # Earth Wall
 e.name = Earth Wall
 e.wall_level = 2
@@ -62,6 +80,8 @@ e.dur_ms = 4000
 e.cd_ms = 13000
 e.cost = 0
 e.desc = Raise a wall of earth 500 long across your aim (650 away at most) for 4 s; each piece holds 400 damage.
+
+# [R]
 r = @shield                  # Earth Armour
 r.name = Earth Armour
 r.sub = EarthArmor
@@ -72,6 +92,8 @@ r.dur_ms = 4000
 r.cd_ms = 14000
 r.cost = 0
 r.desc = Wrap yourself in armour of stone for 4 s: a shield of 180 (+60 per rank) + 40 % of your attack.
+
+# [T]
 t = @wall_pin                # Chin's Fall: thrown into a wall
 t.name = Chin's Fall
 t.range = 500
@@ -83,11 +105,12 @@ t.wall_cc_ms = 1500
 t.cd_ms = 12000
 t.cost = 0
 t.desc = Hurl a block of earth: the first enemy hit is thrown into a wall within 500 and pinned for 1.5 s. No wall near: no pin.
+
+# [Y]
 y = @rect_slam               # Split the Land: a chasm 1 500 long, only mobility gets out
 y.kind = Pillar
 y.name = Split the Land
 y.sub = Earth
-y_ultimate = 1
 y.geo = Rect
 y.dent = 2
 y.range = 700
@@ -104,26 +127,39 @@ y.cc_val = 30
 y.cd_ms = 110000
 y.cost = 0
 y.desc = Ultimate: one stomp and you pull the land apart: a chasm 1 500 long and 240 wide along your aim drops for 3 s. Enemies in it are hit and slowed, and only a dash, a blink or a flight gets them out.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Warrior's Paint
 aspect1.desc = Unbroken Warrior cuts 20 % deeper
 aspect1.group = 0
 aspect1.change = p.proc_dmg = +20%; p.proc_pct_max_hp = +20%
+
+# [Aspect 2]
 aspect2.name = Fan Shield
 aspect2.desc = Fan Flurry's cuts push the enemies back 120
 aspect2.group = 0
 aspect2.change = w.knock = +120
+
+# [Aspect 3]
 aspect3.name = Long Wall
 aspect3.desc = Earth Wall is 300 longer
 aspect3.group = 0
 aspect3.change = e.width = +300
+
+# [Aspect 4]
 aspect4.name = Heavy Armour
 aspect4.desc = Earth Armour holds 100 more
 aspect4.group = 0
 aspect4.change = r.dmg = +100
+
+# [Aspect 5]
 aspect5.name = Chin's Reckoning
 aspect5.desc = Chin's Fall pins 0.5 s longer and reaches walls 150 farther
 aspect5.group = 0
 aspect5.change = t.wall_cc_ms = +500; t.pin_range = +150
+
+# [Aspect 6]
 aspect6.name = Wider Chasm
 aspect6.desc = Split the Land is 100 wider
 aspect6.group = 0

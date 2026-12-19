@@ -1,19 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): P'Li, the combustionbender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 34. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Fuel
-hp_per_level = 87
-attack_per_level = 3.4
-ep_per_level = 2
-attack_speed = 66
-attack_speed_per_level = 2.6
-resource_max = 100
-resource_regen = 5.5
-autos.shape = Line
-autos.line_length = 220
-autos.line_width = 50
-autos.hits_walls = 1
-autos.wall_pct = 80
+
+# [Identity]
 name = P'Li
 element = Fire
 sub = Combustion
@@ -21,14 +9,35 @@ role = Marksman
 mage = 0
 groups = Rebel Bandit
 colour = 9a1c14
+
+# [Base stats and growth]
 hp = 500
+hp_per_level = 87
 attack = 64
+attack_per_level = 3.4
+ep_per_level = 2
+
+# [Resource]
+resource = Fuel
+resource_max = 100
+resource_regen = 5.5
+
+# [Basic attacks]
+range = Ranged
 attack_range = 975
-q1 = Fire Bolt
-q2 = Spark Volley
-q3 = Lightning Bolt
+attack_speed = 66
+attack_speed_per_level = 2.6
+autos.shape = Line
+autos.line_length = 220
+autos.line_width = 50
+autos.hits_walls = 1
+autos.wall_pct = 80
+
+# [Model]
 model.height = 1.78         # (read by the model pipeline only)
 model.clips = idle:still attack:Fire attack2:Fire cast_w:Fire cast_e:Fire cast_r:Fire cast_t:backflip cast_y:Fire   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @hunt                    # Focus Chi: her chi gathers, the next blasts reach farther and hit harder
 p.name = Focus Chi
 p.sub = Combustion
@@ -40,6 +49,13 @@ p.proc_cd_ms = 8000
 p.stat1 = skill_amp 30 2500 self
 p.stat2 = skill_range 200 2500 self
 p.desc = Passive: every 8 s your chi gathers in your third eye: for 2.5 s your skills hit 30 % harder and reach 200 farther.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Spark Volley
+q3 = Lightning Bolt
+
+# [W]
 w = @bolt                    # Combustion Beam
 w.name = Combustion Beam
 w.sub = Combustion
@@ -54,6 +70,8 @@ w.sweet_pct = 25
 w.cd_ms = 8000
 w.cost = 25
 w.desc = A thin combustion beam from your third eye flies 1 200 along your aim and blows up on the first enemy; the end of its flight hits 25 % harder.
+
+# [E]
 e = @bolt                    # Curved Beam
 e.name = Curved Beam
 e.sub = Combustion
@@ -70,10 +88,11 @@ e.cd_ms = 10000
 e.cost = 25
 e.vis.colour = f0e040
 e.desc = The only combustionbender who curves her blasts: while you hold the key the beam turns toward your cursor.
+
+# [R]
 r = @ablaze_spread           # Chain Detonation
 r.name = Chain Detonation
 r.sub = Combustion
-r_ultimate = 0
 r.dmg = 50
 r.dmg_rank = 25
 r.ad = 60
@@ -82,6 +101,9 @@ r.ap = 0
 r.cd_ms = 12000
 r.cost = 30
 r.desc = A blast that jumps 4 times between enemies (champions first) and sets them on fire; a burning enemy takes 30 % more.
+r_ultimate = 0
+
+# [T]
 t = @dash                    # Backflip
 t.name = Backflip
 t.sub = Combustion
@@ -95,10 +117,11 @@ t.cd_ms = 8000
 t.cost = 15
 t.vis.colour = f04090
 t.desc = A quick flip toward the cursor (also during another cast); your next autoattack comes at once.
+
+# [Y]
 y = @bolt                    # Beam Salvo: several beams in a row
 y.name = Beam Salvo
 y.sub = Combustion
-y_ultimate = 1
 y.casts = 5
 y.recast_ms = 3000
 y.range = 1250
@@ -114,26 +137,39 @@ y.cd_ms = 100000
 y.cost = 60
 y.vis.colour = f0e040
 y.desc = Ultimate: five combustion beams within 3 s (cast it again): each flies at your cursor and turns after it while you hold the key.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Steady Gaze
 aspect1.desc = Focus Chi gathers every 6 s
 aspect1.group = 0
 aspect1.change = p.proc_cd_ms = 6000
+
+# [Aspect 2]
 aspect2.name = Far Beam
 aspect2.desc = Combustion Beam flies 300 farther
 aspect2.group = 0
 aspect2.change = w.range = +300
+
+# [Aspect 3]
 aspect3.name = Hairpin Curve
 aspect3.desc = Curved Beam turns twice as tight
 aspect3.group = 0
 aspect3.change = e.steer_turn = *2
+
+# [Aspect 4]
 aspect4.name = Six Bounces
 aspect4.desc = Chain Detonation jumps 6 times
 aspect4.group = 0
 aspect4.change = r.bounce = 6
+
+# [Aspect 5]
 aspect5.name = Evasive
 aspect5.desc = Backflip is 100 longer
 aspect5.group = 0
 aspect5.change = t.range = +100
+
+# [Aspect 6]
 aspect6.name = Salvo
 aspect6.desc = Beam Salvo fires six beams
 aspect6.group = 0

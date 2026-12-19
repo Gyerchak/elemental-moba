@@ -2,15 +2,8 @@
 # "Zhao (?: zi)": the design's note gives the slot to Zi). An acrobatic assassin: an edge on lone targets, fire daggers thrown out and
 # called back, a spinning fire kick, a blade at the throat, and the Faceless raid. Design: research/avatar-legends-design.md entry 43.
 # Check: ./build/dump_content --check-champ <this file>
-resource = Rage
-hp_per_level = 85
-attack_per_level = 3.3
-ep_per_level = 2.5
-attack_speed_per_level = 3
-resource_max = 100
-resource_regen = 9
-body = Slim
-q3 = Fire Whip
+
+# [Identity]
 name = Zi
 element = Fire
 sub = Fire
@@ -18,24 +11,47 @@ role = Assassin
 mage = 0
 groups = Rebel Bandit
 colour = d04a1a
+
+# [Base stats and growth]
+body = Slim
 hp = 540
+hp_per_level = 85
 attack = 66
+attack_per_level = 3.3
 defence = 30
+ep_per_level = 2.5
+move_speed = 355
+
+# [Resource]
+resource = Rage
+resource_max = 100
+resource_regen = 9
+
+# [Basic attacks]
 attack_range = 180            # Fire Dagger Cut: a short flame blade held in the hand, fast (U-762 melee scale)
 attack_speed = 78
-move_speed = 355
+attack_speed_per_level = 3
 auto_look = Dagger
-q1 = Fire Whip
-q2 = Spark Volley
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): an agile young woman, black hair, a plain dark Faceless outfit
 model.height = 1.66
 model.clips = idle:bounce attack:jabs attack2:spin_kick cast_w:throw cast_e:Fire cast_r:spin_kick cast_t:jabs cast_y:frontflip
+
+# [P - Passive]
 p = @storm_stacks            # Faceless Edge: she strikes those left alone
 p.name = Faceless Edge
 p.sub = Fire
 p.proc = 0
 p.if1 = isolated 400 : damage 30
 p.desc = Passive: the Faceless strike those left alone: her skills deal 30 % more to an enemy with no unit of its own team within 400.
+
+# [Q - Choices]
+q1 = Fire Whip
+q2 = Spark Volley
+q3 = Fire Whip
+
+# [W]
 w = @feather_throw           # Fire Daggers: daggers sharp enough to cut ice
 w.name = Fire Daggers
 w.sub = Fire
@@ -48,6 +64,8 @@ w.ad = 55
 w.cd_ms = 8000
 w.cost = 20
 w.desc = Two daggers of flame fly along your aim through every enemy on their way and stay where they end for 6 s.
+
+# [E]
 e = @feather_recall          # Dagger Recall
 e.name = Dagger Recall
 e.sub = Fire
@@ -58,6 +76,8 @@ e.cc_ms = 1200
 e.cd_ms = 10000
 e.cost = 15
 e.desc = Calls her daggers on the ground back: each flies to her through the enemies on its way; an enemy hit by the third one is rooted for 1.2 s.
+
+# [R]
 r = @ring_blast              # Spinning Fire Kick
 r.name = Spinning Fire Kick
 r.sub = Fire
@@ -74,6 +94,8 @@ r.cc_val = 1000
 r.cd_ms = 9000
 r.cost = 25
 r.desc = A full spinning kick: a ring of fire 260 around her (not right at her feet) hits and burns the enemies in it for 1.5 s; its outer edge hits harder.
+
+# [T]
 t = @isolation               # Blade at the Throat
 t.name = Blade at the Throat
 t.sub = Fire
@@ -87,10 +109,11 @@ t.cc_ms = 1000
 t.cd_ms = 12000
 t.cost = 20
 t.desc = A precise flame blade to the throat, a short line in front of her: it silences the enemy for 1 s and deals 60 % more to an enemy with no unit of its own team close by.
+
+# [Y]
 y = @invisible               # Faceless Raid: the raid on Ellora's prison
 y.name = Faceless Raid
 y.sub = Fire
-y_ultimate = 1
 y.self_cc = Haste
 y.self_cc_ms = 6000
 y.self_cc_val = 25
@@ -114,26 +137,39 @@ y.cc_val = 1500
 y.cd_ms = 100000
 y.cost = 40
 y.desc = Ultimate: she vanishes into the raid for 6 s: invisible (her autoattacks do not end it, a skill does), 25 % faster; her daggers on the ground fly back to her at once, hitting, and her next 3 autoattacks make the enemy bleed for 3 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Cold Heart
 aspect1.desc = Faceless Edge gives 40 %
 aspect1.group = 0
 aspect1.change = p.if1 = isolated 400 : damage 40
+
+# [Aspect 2]
 aspect2.name = Wide Daggers
 aspect2.desc = Fire Daggers throws three daggers
 aspect2.group = 0
 aspect2.change = w.if1 = level 1 : copies 2
+
+# [Aspect 3]
 aspect3.name = Quick Recall
 aspect3.desc = Dagger Recall's cooldown is 2 s shorter
 aspect3.group = 0
 aspect3.change = e.cd_ms = -2000
+
+# [Aspect 4]
 aspect4.name = Fire Spinner
 aspect4.desc = Spinning Fire Kick spins twice (cast it again within 2 s)
 aspect4.group = 0
 aspect4.change = r.casts = 2; r.recast_ms = 2000
+
+# [Aspect 5]
 aspect5.name = Hidden Sigil
 aspect5.desc = Blade at the Throat also shows the enemy for 4 s
 aspect5.group = 0
 aspect5.change = t.reveal_ms = 4000
+
+# [Aspect 6]
 aspect6.name = Night Raid
 aspect6.desc = Faceless Raid lasts 8 s
 aspect6.group = 0

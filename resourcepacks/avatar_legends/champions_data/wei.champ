@@ -3,12 +3,8 @@
 # discs. Told apart from Wing: a round necklace and belt buckle, the band on his LEFT arm, the hair parted right to left. Twin
 # play: near Wing his skills hit harder; his Disc Volley and Wing's Boulder Lift make the Shattered Disc combo. Design:
 # research/avatar-legends-design.md entry 70. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 89
-attack_per_level = 3.8
-q3 = Stone Push
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Metal Cable
+
+# [Identity]
 name = Wei
 element = Earth
 sub = Metal
@@ -16,27 +12,37 @@ role = Marksman
 mage = 0
 groups = Noble
 colour = 6e9a5a
-resource = None
-range = Ranged
+
+# [Base stats and growth]
+body = Humanoid
 hp = 540
+hp_per_level = 89
 attack = 58
+attack_per_level = 3.8
 defence = 30
+move_speed = 330
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
+range = Ranged
 attack_range = 780           # Power Disc: a flat metal disc that bounces on once
 attack_speed = 66
-move_speed = 330
-body = Humanoid
+auto_look = MetalShard
 autos.shape = Chain          # (the disc ricochets to one more enemy within 300 with 60 % of the hit)
 autos.chain_count = 1
 autos.chain_range = 300
 autos.chain_pct = 60
-auto_look = MetalShard
-q1 = Iron Cleave
-q2 = Metal Cable
+
+# [Model]
 # the 3D body (tools/art: the game reads no model.* key): a young man, short black hair parted right to left, olive-green eyes,
 # a green and silver Metal Clan outfit, a round necklace, a round belt buckle, a metal band on the LEFT arm, a cocky grin
 model.height = 1.78
 model.accent = c8ccd0
 model.clips = idle:bounce attack:throw attack2:None cast_w:throw cast_e:block cast_r:throw cast_t:throw cast_y:arms_v
+
+# [P - Passive]
 p = @storm_stacks            # Twin Rhythm: the twins play best together
 p.name = Twin Rhythm
 p.proc = 0
@@ -44,6 +50,16 @@ p.sub = Metal
 p.stat1 = attack 0 1000 self
 p.if1 = ally Wing : damage 10
 p.desc = Passive: while his twin Wing is within 1 000 his skills hit 10 % harder.
+
+# [Q - Choices]
+q1 = Iron Cleave
+q2 = Metal Cable
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
+
+# [W]
 w = @bolt                    # Disc Volley: the power discs, one after another
 w.name = Disc Volley
 w.sub = Metal
@@ -65,6 +81,8 @@ w.cd_ms = 8000
 w.cost = 0
 w.vis.colour = e8b030
 w.desc = He flicks a metal disc 600 out, up to 3 times within 3 s: each disc bounces on to 2 more enemies within 400 and slows the ones it hits 15 % for 0.8 s.
+
+# [E]
 e = @reflect                 # Disc Catch: he catches what is thrown at him and throws it back
 e.name = Disc Catch
 e.sub = Metal
@@ -73,6 +91,8 @@ e.self_cc_ms = 800
 e.cd_ms = 14000
 e.cost = 0
 e.desc = For 0.8 s he catches the enemy projectiles that reach him and throws them back at their owners.
+
+# [R]
 r = @bolt                    # Metal Meteorite: a chunk of meteorite metal
 r.name = Metal Meteorite
 r.sub = Metal
@@ -89,6 +109,8 @@ r.cc_val = 30
 r.cd_ms = 9000
 r.cost = 0
 r.desc = He hurls a heavy chunk of meteorite metal 950: the first enemy hit takes a heavy blow and is slowed 30 % for 1 s.
+
+# [T]
 t = @metal_cable             # Cable Dash: the Metal Clan's cables
 t.name = Cable Dash
 t.sub = Metal
@@ -96,9 +118,10 @@ t.range = 800
 t.cd_ms = 12000
 t.cost = 0
 t.desc = He shoots a metal cable 800 out: it catches the first wall or unit and pulls him to it.
+
+# [Y]
 y = @bolt                    # Disc Storm: discs from both hands
 y.name = Disc Storm
-y_ultimate = 1
 y.sub = Metal
 y.range = 800
 y.width = 70
@@ -114,30 +137,45 @@ y.cd_ms = 100000
 y.cost = 0
 y.vis.colour = 3090e0
 y.desc = Ultimate: both arms sweep: five metal discs fly 800 out in a fan, each bouncing on to 2 more enemies within 400.
+y_ultimate = 1
+
+# [Combinations]
 combo1.meet = skill Disc Volley + skill Boulder Lift
 combo1.who = ally
 combo1.level = strong
 combo1.label = Shattered Disc
+
+# [Aspect 1]
 aspect1.name = Close Twin
 aspect1.desc = Twin Rhythm makes his skills 15 % harder
 aspect1.group = 0
 aspect1.change = p.if1 = ally Wing : damage 15
+
+# [Aspect 2]
 aspect2.name = Four Discs
 aspect2.desc = Disc Volley can be cast 4 times
 aspect2.group = 0
 aspect2.change = w.casts = 4; w.recast_ms = 4000
+
+# [Aspect 3]
 aspect3.name = Sharp Catch
 aspect3.desc = Disc Catch lasts 1.2 s
 aspect3.group = 0
 aspect3.change = e.dur_ms = 1200; e.self_cc_ms = 1200
+
+# [Aspect 4]
 aspect4.name = Heavy Chunk
 aspect4.desc = Metal Meteorite hits 30 % harder
 aspect4.group = 0
 aspect4.change = r.dmg = +30%; r.ad = 117
+
+# [Aspect 5]
 aspect5.name = Long Cable
 aspect5.desc = Cable Dash reaches 120 farther
 aspect5.group = 0
 aspect5.change = t.range = +120
+
+# [Aspect 6]
 aspect6.name = Storm Master
 aspect6.desc = Disc Storm throws 6 discs
 aspect6.group = 0

@@ -2,13 +2,8 @@
 # Desna's twin. A controlling ice mage: nothing moves her, her "you will marry me" drags a champion to her, ice that locks a target,
 # a fan of shards, a jealous ring of ice nobody leaves, and the twins' dark-water strike, harder with her brother beside her. Design:
 # research/avatar-legends-design.md entry 54. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Water
-ep_per_level = 2.7
-resource_max = 300
-resource_regen = 3.3
-body = Slim
-q3 = Water Wave
+
+# [Identity]
 name = Eska
 element = Water
 sub = Ice
@@ -16,20 +11,34 @@ role = Mage
 mage = 1
 groups = Noble
 colour = 3a6fb8
+
+# [Base stats and growth]
+body = Slim
 hp = 520
 attack = 46
+ep_per_level = 2.7
+move_speed = 330
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.3
+
+# [Basic attacks]
+range = Ranged
 attack_range = 750           # Ice Needle: a flat, monotone throw of one needle of ice; slow but exact
 attack_speed = 60
-move_speed = 330
 auto_look = IceShard
-q1 = Ice Spear
-q2 = Ice Shards
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a girl in her late teens, long black hair with a straight fringe,
 # blue-and-white Northern robes with a big fur collar, a blank narrow stare, a blue spirit-water mark; stands completely straight,
 # hands at her sides; pale blue ice with a white rim
 model.height = 1.66
 model.accent = cfe8ff
 model.clips = idle:still attack:None attack2:None cast_w:palms_up cast_e:Water cast_r:throw cast_t:arms_v cast_y:Water
+
+# [P - Passive]
 p = @storm_stacks            # Cold Resolve: her flat, unmoved face
 p.name = Cold Resolve
 p.sub = Ice
@@ -41,6 +50,13 @@ p.cc_groups = Driven
 p.stat1 = slow_resist 0 1200 self
 p.if1 = ally Desna : damage 8
 p.desc = Passive: nothing moves her: she cannot be feared, terrified, charmed or taunted (no one makes her walk anywhere). While Desna is within 1 000 her skills hit 8 % harder.
+
+# [Q - Choices]
+q1 = Ice Spear
+q2 = Ice Shards
+q3 = Water Wave
+
+# [W]
 w = @bolt                    # Betrothal: "you will marry me"
 w.name = Betrothal
 w.sub = Ice
@@ -58,6 +74,8 @@ w.hits = Champion
 w.cd_ms = 14000
 w.cost = 50
 w.desc = An ice-blue ribbon of water flies along your aim: the first enemy champion it touches is hers now, and must walk to her and attack her for 1.2 s.
+
+# [E]
 e = @bolt                    # Ice Prison: the target's body locked in a block of ice
 e.name = Ice Prison
 e.sub = Ice
@@ -75,6 +93,8 @@ e.cd_ms = 11000
 e.cost = 50
 e.vis.colour = 8070f0
 e.desc = A slow lance of water: the first enemy it hits is locked in a block of ice for 1.2 s (it cannot move or act).
+
+# [R]
 r = @missile_swarm           # Shard Volley: a fan of ice needles
 r.name = Shard Volley
 r.sub = Ice
@@ -90,6 +110,8 @@ r.ep = 40
 r.cd_ms = 9000
 r.cost = 40
 r.desc = Six needles of ice fan out toward your aim; each enemy they hit is hurt by each needle that reaches it.
+
+# [T]
 t = @cage                    # Jealous Wall: nobody leaves her
 t.name = Jealous Wall
 t.sub = Ice
@@ -100,10 +122,11 @@ t.cast_ms = 300
 t.cd_ms = 16000
 t.cost = 60
 t.desc = A ring of ice walls 260 wide rises round the point for 3 s: nobody walks in or out.
+
+# [Y]
 y = @circle_blast            # Dark Water Pair-Strike: the twins' dark water
 y.name = Dark Water Pair-Strike
 y.sub = Water
-y_ultimate = 1
 y.range = 750
 y.radius = 480
 y.delay_ms = 500
@@ -120,30 +143,45 @@ y.if1 = ally Desna : damage 40
 y.cd_ms = 100000
 y.cost = 100
 y.desc = Ultimate: a dark tide crashes down in a ring 480 wide at the point after 0.5 s: the enemies in it are badly hurt and slowed 40 % for 1.5 s. With Desna within 1 000 it hits 40 % harder.
+y_ultimate = 1
+
+# [Combinations]
 combo1.meet = skill Tide Arms + skill Betrothal
 combo1.who = ally
 combo1.level = strong
 combo1.label = Frozen Vow
+
+# [Aspect 1]
 aspect1.name = No Emotion
 aspect1.desc = Cold Resolve also shrugs off 20 % of every slow
 aspect1.group = 0
 aspect1.change = p.stat1 = slow_resist 20 1200 self
+
+# [Aspect 2]
 aspect2.name = Long Vow
 aspect2.desc = Betrothal holds 0.4 s longer
 aspect2.group = 0
 aspect2.change = w.cc_ms = +400
+
+# [Aspect 3]
 aspect3.name = Deep Freeze
 aspect3.desc = Ice Prison holds 0.4 s longer
 aspect3.group = 0
 aspect3.change = e.cc_ms = +400
+
+# [Aspect 4]
 aspect4.name = Needle Storm
 aspect4.desc = Shard Volley throws 8 needles
 aspect4.group = 0
 aspect4.change = r.if1 = level 1 : copies 7
+
+# [Aspect 5]
 aspect5.name = Long Prison
 aspect5.desc = Jealous Wall stands 1 s longer
 aspect5.group = 0
 aspect5.change = t.dur_ms = 4000
+
+# [Aspect 6]
 aspect6.name = Twin Strike
 aspect6.desc = Dark Water Pair-Strike: +60 % with Desna near
 aspect6.group = 0

@@ -1,12 +1,8 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Unavaatu, Unalaq fused with Vaatu, the Dark Avatar (skin: Unalaq).
 # Design: research/avatar-legends-design.md entry 31 (E6 dark spirits; the giant form is a stand-in until E7).
 # Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Water
-attack = 47
-ep_per_level = 2.7
-resource_max = 300
-resource_regen = 3.3
+
+# [Identity]
 name = Unavaatu
 element = Water
 sub = Water
@@ -15,15 +11,28 @@ mage = 1
 dark = 1
 groups = Avatar Dark Spirit
 colour = 0d1d72
+
+# [Base stats and growth]
 hp = 580
+attack = 47
 defence = 34
+ep_per_level = 2.7
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.3
+
+# [Basic attacks]
+range = Ranged
 attack_range = 750
-q1 = Water Whip
-q2 = Ice Spear
-q3 = Mist Bolt
+
+# [Model]
 model.height = 2.3         # (read by the model pipeline only)
 model.clips = idle:sway attack:throw attack2:throw cast_w:Water cast_e:palms_up cast_r:None cast_t:Water cast_y:arms_v   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
 model.height.unalaq = 1.85   # (the Unalaq skin: a man, not the spirit giant)
+
+# [P - Passive]
 p = @frost_stacks            # Infused Vaatu: every 4th autoattack on the same enemy blocks its bending
 p.name = Infused Vaatu
 p.sub = Water
@@ -36,6 +45,13 @@ p.cc_val = 0
 p.brittle_pct = 0
 p.proc_dmg = 30
 p.desc = Passive: Vaatu's chaos. Every 4th autoattack of yours on the same enemy within 6 s deals 30 more damage and blocks all its bending for 1.2 s.
+
+# [Q - Choices]
+q1 = Water Whip
+q2 = Ice Spear
+q3 = Mist Bolt
+
+# [W]
 w = @bolt                    # Spirit Vines
 w.name = Spirit Vines
 w.sub = Wood
@@ -51,6 +67,8 @@ w.cc_ms = 1400
 w.cd_ms = 9000
 w.cost = 40
 w.desc = Thorny vines of the Spirit Wilds shoot along your aim: the first enemy is held by the feet for 1.4 s (fire frees it). No tree needed.
+
+# [E]
 e = @spirit_wolves           # Dark Spirits (E6 look)
 e.name = Dark Spirits
 e.sub = Water
@@ -61,6 +79,8 @@ e.summon_pct = 30
 e.cd_ms = 18000
 e.cost = 50
 e.desc = Call two dark spirits beside you for 12 s: they follow you and bite what you attack.
+
+# [R]
 r = @portal                  # Spirit Portal (the pack allows portals): it opens and you step through
 r.name = Spirit Portal
 r.sub = Water
@@ -70,6 +90,8 @@ r.range = 800
 r.cd_ms = 20000
 r.cost = 40
 r.desc = Open a spirit portal from where you stand to the point (up to 800 away) and step through it; it stays open 10 s: champions who walk into it come out at its end.
+
+# [T]
 t = @bolt                    # Corrupting Wave
 t.kind = Wave
 t.name = Corrupting Wave
@@ -88,6 +110,8 @@ t.cc_val = 20
 t.cd_ms = 14000
 t.cost = 50
 t.desc = A wave of dark water rolls along your aim: the enemies it reaches are filled with dread and run away from you for 0.8 s.
+
+# [Y]
 y = @transform               # Merge: Dark Avatar (stand-in size until giant forms exist)
 y.name = Merge Dark Avatar
 y.sub = Water
@@ -98,7 +122,6 @@ y.cc_val = 15
 y.size_bonus = 4000
 y.cc = Fear
 y.cc_ms = 1000
-y.cc_val = 15
 y.radius = 400
 y.summon = 2
 y.summon_ms = 12000
@@ -107,26 +130,38 @@ y.summon_pct = 30
 y.cd_ms = 120000
 y.cost = 80
 y.desc = Ultimate: you merge with Vaatu into the Dark Avatar for 12 s: a much bigger body, +35 % attack, +20 % healing, 15 % faster; enemies within 400 flee in dread for 1 s and two dark spirits fight beside you.
+
+# [Aspect 1]
 aspect1.name = Spirit Chieftain
 aspect1.desc = Infused Vaatu works on every 3rd autoattack
 aspect1.group = 0
 aspect1.change = p.proc_every = 3
+
+# [Aspect 2]
 aspect2.name = Thorn Crown
 aspect2.desc = Spirit Vines also slows 30 % after the hold
 aspect2.group = 0
 aspect2.change = w.stat1 = move_speed_pct -30 2400 hit
+
+# [Aspect 3]
 aspect3.name = Pack of Spirits
 aspect3.desc = Dark Spirits calls three spirits
 aspect3.group = 0
 aspect3.change = e.summon = 3
+
+# [Aspect 4]
 aspect4.name = Long Portal
 aspect4.desc = Spirit Portal reaches 300 farther
 aspect4.group = 0
 aspect4.change = r.range = +300
+
+# [Aspect 5]
 aspect5.name = Fearsome Wave
 aspect5.desc = Corrupting Wave's dread lasts 0.4 s longer
 aspect5.group = 0
 aspect5.change = t.cc_ms = +400
+
+# [Aspect 6]
 aspect6.name = Spirit Bending
 aspect6.desc = The Dark Avatar's spirits are 40 % stronger
 aspect6.group = 0

@@ -2,16 +2,8 @@
 # talking. A fast air marksman: three tiny gusts per attack, faster after every skill that hits, quick puffs cast like attacks, an air
 # scooter spin, a small whirl that follows her words, her spirit eyes, and a never-ending story of gusts all round her. Design:
 # research/avatar-legends-design.md entry 57. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-hp_per_level = 86
-attack_per_level = 3.8
-attack_speed_per_level = 2.8
-body = Slim
-autos.shape = Line
-autos.move_while_attacking = 1
-autos.line_length = 300
-autos.line_width = 50
-q3 = Air Gust
+
+# [Identity]
 name = Ikki
 element = Air
 sub = Air
@@ -19,31 +11,55 @@ role = Marksman
 mage = 1
 groups = Monk
 colour = f0b040
-resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Slim
 hp = 480
+hp_per_level = 86
 attack = 50
+attack_per_level = 3.8
 ep_per_level = 2.4         # (her gusts grow with her elemental power; the base archer has none)
+move_speed = 345
+
+# [Resource]
+resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
+range = Ranged
 attack_range = 660           # Chatter Gusts: three tiny gusts per attack, very fast
 attack_speed = 68
-move_speed = 345
+attack_speed_per_level = 2.8
 auto_look = Gust
+autos.shape = Line
+autos.move_while_attacking = 1
+autos.line_length = 300
+autos.line_width = 50
 autos.hits = 3
 autos.hit_pct = 40
 autos.hit_gap_ms = 90
-q1 = Air Gust
-q2 = Mist Bolt
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a girl of about ten with a thick black pigtail braid, a
 # yellow-orange Air Nation outfit, the blue arrows, big expressive eyes, hands always moving; she bounces on her toes; tiny pale swirls
 model.height = 1.30
 model.body = child
 model.accent = fff0c8
 model.clips = idle:bounce attack:Air attack2:None cast_w:jabs cast_e:scooter cast_r:spin_kick cast_t:meditate cast_y:cross_spin
+
+# [P - Passive]
 p = @storm_stacks            # Bouncy: she cannot keep still
 p.name = Bouncy
 p.sub = Air
 p.proc = 2
 p.stat1 = attack_speed 15% 2000 self
 p.desc = Passive: she cannot keep still: each time one of her skills hits an enemy, she attacks 15 % faster for 2 s.
+
+# [Q - Choices]
+q1 = Air Gust
+q2 = Mist Bolt
+q3 = Air Gust
+
+# [W]
 w = @burst_fire              # Rapid Gusts: a quick puff at the first enemy on the line
 w.name = Rapid Gusts
 w.sub = Air
@@ -55,6 +71,8 @@ w.ep = 50
 w.cd_ms = 4000
 w.cost = 0
 w.desc = A quick puff of air at the first enemy on the line, cast as fast as an autoattack.
+
+# [E]
 e = @dash                    # Air Scooter Spin: a spinning ball of air under her feet
 e.name = Air Scooter Spin
 e.sub = Air
@@ -70,6 +88,8 @@ e.cc_ms = 500
 e.cd_ms = 9000
 e.cost = 0
 e.desc = She scoots 350 to the point on a spinning ball of air: the enemies she passes are hurt and thrown into the air for 0.5 s.
+
+# [R]
 r.kind = Tornado
 r.group = 1
 r.name = Whirl of Words
@@ -88,6 +108,8 @@ r.cc_val = 30
 r.cd_ms = 11000
 r.cost = 0
 r.desc = A small whirl of air spins slowly along your aim for 3 s: the enemies it touches are hurt and slowed 30 %. Other airbenders of her team can feed it.
+
+# [T]
 t = @haste                   # Spirit Vision: she saw the spirits at Harmonic Convergence
 t.name = Spirit Vision
 t.kind = WindSense
@@ -104,10 +126,11 @@ t.true_sight_ms = 6000
 t.cd_ms = 18000
 t.cost = 0
 t.desc = Her eyes open to the spirit world: for 10 s the enemy skills cast outside her sight show as waves, and for 6 s she sees the invisible enemies within 900.
+
+# [Y]
 y = @lotus_storm             # Never-Ending Story: gusts all round her, and she just keeps going
 y.name = Never-Ending Story
 y.sub = Air
-y_ultimate = 1
 y.radius = 450
 y.dur_ms = 2500
 y.tick_ms = 250
@@ -122,26 +145,39 @@ y.cc_groups = Hard
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: for 2.5 s gusts whirl all round her (450): the enemies in them are hurt every quarter second (each hit also carries her autoattack effects at 30 %), and nothing can stun her while it lasts.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Hyper
 aspect1.desc = Bouncy: +20 % attack speed instead
 aspect1.group = 0
 aspect1.change = p.stat1 = attack_speed 20% 2000 self
+
+# [Aspect 2]
 aspect2.name = Quick Shot
 aspect2.desc = Rapid Gusts come back 1 s sooner
 aspect2.group = 0
 aspect2.change = w.cd_ms = -1000
+
+# [Aspect 3]
 aspect3.name = Bouncing
 aspect3.desc = Air Scooter Spin has 2 charges
 aspect3.group = 0
 aspect3.change = e.charges = 2; e.charge_ms = 9000
+
+# [Aspect 4]
 aspect4.name = Long Whirl
 aspect4.desc = Whirl of Words spins 1 s longer
 aspect4.group = 0
 aspect4.change = r.dur_ms = 4000
+
+# [Aspect 5]
 aspect5.name = Chatty Eyes
 aspect5.desc = Spirit Vision sees for 8 s
 aspect5.group = 0
 aspect5.change = t.true_sight_ms = 8000
+
+# [Aspect 6]
 aspect6.name = Longer Story
 aspect6.desc = Never-Ending Story lasts 1 s longer
 aspect6.group = 0

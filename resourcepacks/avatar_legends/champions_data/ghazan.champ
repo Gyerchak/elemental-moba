@@ -1,11 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Ghazan, the lavabender of the Red Lotus.
 # Design: research/avatar-legends-design.md entry 32. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-attack = 50
-ep_per_level = 3
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Lava Glob
+
+# [Identity]
 name = Ghazan
 element = Earth
 sub = Lava
@@ -13,14 +9,24 @@ role = Mage
 mage = 1
 groups = Rebel Bandit
 colour = 5c2e0a
-resource = None
+
+# [Base stats and growth]
 hp = 580
+attack = 50
+ep_per_level = 3
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
+range = Ranged
 attack_range = 750
-q1 = Lava Glob
-q2 = Magma Spit
-q3 = Rock Throw
+
+# [Model]
 model.height = 2.05         # (read by the model pipeline only)
 model.clips = idle:planted attack:Earth attack2:Earth cast_w:throw cast_e:Earth cast_r:palms_up cast_t:scooter cast_y:slam_ground   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @frost_stacks            # Heat Mastery: his autoattacks ignite; his skills hit burning units harder
 p.name = Heat Mastery
 p.sub = Lava
@@ -33,6 +39,16 @@ p.proc_cc_ms = 1500
 p.cc_val = 1000
 p.brittle_pct = 0
 p.desc = Passive: your autoattacks set the enemy on fire for 1.5 s (once every 2 s), and every skill of yours hits burning enemies 20 % harder.
+
+# [Q - Choices]
+q1 = Lava Glob
+q2 = Magma Spit
+q3 = Rock Throw
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Lava Glob
+
+# [W]
 w = @returning_bolt          # Lava Disc: it comes back
 w.name = Lava Disc
 w.sub = Lava
@@ -48,6 +64,8 @@ w.cd_ms = 8000
 w.cost = 0
 w.vis.colour = e02870
 w.desc = Throw a glowing disc of molten rock: it flies through the enemies and comes back to you, hitting them again. Burning enemies take 20 % more.
+
+# [E]
 e = @bolt                    # Lava Wave
 e.kind = Wave
 e.name = Lava Wave
@@ -66,6 +84,8 @@ e.if1 = status Burn : damage 20
 e.cd_ms = 11000
 e.cost = 0
 e.desc = A wave of lava 420 wide rolls along your aim, burning everything it reaches. Burning enemies take 20 % more.
+
+# [R]
 r = @wall_breaker            # Melt the Wall: the prison breaker
 r.name = Melt the Wall
 r.sub = Lava
@@ -79,6 +99,8 @@ r.if1 = status Burn : damage 20
 r.cd_ms = 12000
 r.cost = 0
 r.desc = Melt the ground at the point: walls there take four times the damage and every wall piece it covers breaks; enemies are hit too (burning ones 20 % harder).
+
+# [T]
 t = @poison_trail            # Lava Surf: he rides a lava flow and leaves a burning road
 t.name = Lava Surf
 t.sub = Lava
@@ -96,10 +118,11 @@ t.stat1 = move_speed_pct 35 4000 self
 t.cd_ms = 18000
 t.cost = 0
 t.desc = Ride a flow of lava for 4 s, 35 % faster: you leave a road of lava behind you (each piece 4 s) that burns the enemies on it.
+
+# [Y]
 y = @circle_blast            # Eruption: both palms to the ground
 y.name = Eruption
 y.sub = Lava
-y_ultimate = 1
 y.range = 700
 y.radius = 600
 y.delay_ms = 900
@@ -115,26 +138,39 @@ y.if1 = status Burn : damage 20
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: both palms to the ground: after 0.9 s the ground at the point erupts 600 wide, burns everyone in it, melts the walls and leaves a pool of lava.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Slow Burn
 aspect1.desc = Heat Mastery's burn lasts 1 s longer
 aspect1.group = 0
 aspect1.change = p.proc_cc_ms = +1000
+
+# [Aspect 2]
 aspect2.name = Boomerang Disc
 aspect2.desc = Lava Disc flies 30 % faster
 aspect2.group = 0
 aspect2.change = w.speed = +30%
+
+# [Aspect 3]
 aspect3.name = Tsunami of Lava
 aspect3.desc = Lava Wave is 100 wider
 aspect3.group = 0
 aspect3.change = e.width = +100
+
+# [Aspect 4]
 aspect4.name = Prison Breaker
 aspect4.desc = Melt the Wall is 60 wider
 aspect4.group = 0
 aspect4.change = r.radius = +60
+
+# [Aspect 5]
 aspect5.name = Magma Road
 aspect5.desc = Lava Surf lasts 6 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 6000; t.stat1 = move_speed_pct 35 6000 self
+
+# [Aspect 6]
 aspect6.name = Dormant Volcano
 aspect6.desc = Eruption comes 0.4 s sooner but is 100 smaller
 aspect6.group = 0

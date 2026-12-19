@@ -1,16 +1,8 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Wan, the first Avatar, who learns by copying.
 # Design: research/avatar-legends-design.md entry 29 (E10: element copy and all four elements at once).
 # Check: ./build/dump_content --check-champ <this file>
-resource = Rage
-hp_per_level = 98
-attack_per_level = 3.6
-ep_per_level = 2
-attack_speed = 68
-resource_max = 100
-resource_regen = 8
-autos.shape = Splash
-autos.splash_radius = 90
-autos.splash_pct = 40
+
+# [Identity]
 name = Wan
 element = Fire
 sub = Fire
@@ -19,15 +11,32 @@ mage = 0
 avatar = 1
 groups = Avatar Rebel
 colour = b5562a
+
+# [Base stats and growth]
 hp = 590
+hp_per_level = 98
 attack = 64
-attack_range = 200
+attack_per_level = 3.6
+ep_per_level = 2
 move_speed = 350
-q1 = Fire Bolt
-q2 = Air Blade
-q3 = Water Whip
+
+# [Resource]
+resource = Rage
+resource_max = 100
+resource_regen = 8
+
+# [Basic attacks]
+attack_range = 200
+attack_speed = 68
+autos.shape = Splash
+autos.splash_radius = 90
+autos.splash_pct = 40
+
+# [Model]
 model.height = 1.75         # (read by the model pipeline only)
 model.clips = idle:jitter attack:jabs attack2:jabs cast_w:Fire cast_e:spin_kick cast_r:Fire cast_t:backflip cast_y:rise   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @hunt                    # Copycat (E10): a skill that hits him lends its element to his next skill
 p.name = Copycat
 p.sub = Fire
@@ -36,6 +45,13 @@ p.seek_who = 0
 p.seek_haste = 0
 p.copy_elem_ms = 5000
 p.desc = Passive: you learn by copying. An enemy skill with an element that hits you gives your next damaging skill (within 5 s) that element and its effect: water slows, ice and plants root, fire and lava burn, earth and metal hit harder, air pushes.
+
+# [Q - Choices]
+q1 = Fire Bolt
+q2 = Air Blade
+q3 = Water Whip
+
+# [W]
 w = @element_grab            # Lion Turtle's Gift
 w.name = Lion Turtle's Gift
 w.sub = Fire
@@ -45,6 +61,8 @@ w.ad = 60
 w.cd_ms = 8000
 w.cost = 20
 w.desc = Take the element of the ground where you aim (water, ice, rock, lava, fire, a tree, mud, metal) and throw it with that element's effect; you keep it 8 s. With nothing to take, it is fire.
+
+# [E]
 e = @dash                    # Dancing Dragon: three short jets of fire
 e.name = Dancing Dragon
 e.sub = Fire
@@ -61,10 +79,11 @@ e.cc_val = 1000
 e.cd_ms = 12000
 e.cost = 20
 e.desc = The dance of the dragons: three short jets of fire within 3 s (cast it again), each hitting and burning the enemies on its way.
+
+# [R]
 r = @mimic                   # Mimic: his last skill again (the pack allows borrowed skills); nothing to copy: the element he holds
 r.name = Mimic
 r.sub = Fire
-r_ultimate = 0
 r.ground_elem = 1
 r.ground_elem_ms = 8000
 r.dmg = 60
@@ -75,12 +94,17 @@ r.cd_ms = 12000
 r.cost = 25
 r.vis.colour = 70c030
 r.desc = Copy yourself: cast the last skill you cast again (not an ultimate). With none to copy, throw the element you hold (or fire) as a bolt.
+r_ultimate = 0
+
+# [T]
 t = @decoy                   # Trickster's Smoke
 t.name = Trickster's Smoke
 t.sub = Fire
 t.cd_ms = 18000
 t.cost = 20
 t.desc = Vanish into smoke for 1 s and leave a copy of yourself that fights for 6 s (enemies see a champion).
+
+# [Y]
 y = @transform               # Fusion with Raava (E10: every skill fires four versions; E6: Raava's light spirits fight beside him)
 y.name = Fusion with Raava
 y.sub = Air
@@ -99,27 +123,39 @@ y.stat1 = cast_speed 20 10000 self
 y.cd_ms = 110000
 y.cost = 50
 y.desc = Ultimate: you fuse with Raava for 10 s: +30 % attack, 20 % faster casts, two light spirits fight beside you, and every bolt, wave, blast and fan you cast fires four versions at once, one of each element (40 % each) with its effect.
+
+# [Aspect 1]
 aspect1.name = Sun Warrior's Teaching
 aspect1.desc = Dancing Dragon has a fourth jet
 aspect1.group = 0
 aspect1.change = e.casts = 4; e.recast_ms = 4000
+
+# [Aspect 2]
 aspect2.name = Spirit Wilds Hunter
 aspect2.desc = Lion Turtle's Gift reaches 300 farther for elements
 aspect2.group = 0
 aspect2.change = w.needs_range = +300
+
+# [Aspect 3]
 aspect3.name = Mimic Master
 aspect3.desc = Mimic comes back 4 s sooner
 aspect3.group = 0
 aspect3.change = r.cd_ms = -4000
+
+# [Aspect 4]
 aspect4.name = Decoy Twin
 aspect4.desc = Trickster's Smoke leaves two copies
 aspect4.group = 0
 aspect4.change = t.summon = 2
+
+# [Aspect 5]
 aspect5.name = Raava's Gift
 aspect5.desc = Fusion with Raava lasts 2 s longer
 aspect5.group = 0
 aspect5.change = y.dur_ms = +2000; y.summon_ms = +2000
 aspect5.ultimate = 1
+
+# [Aspect 6]
 aspect6.name = Lion Turtle Fire
 aspect6.desc = Dancing Dragon leaves a trail of fire for 2 s
 aspect6.group = 0

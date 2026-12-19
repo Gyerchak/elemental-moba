@@ -2,16 +2,8 @@
 # assassin. Kit method: her pressure-point jabs = the basic attack (with the passive's chi block on every 4th), the limb-by-limb chi
 # block / handsprings / pirouettes / circus flips = the skills, blocking Azula at the Boiling Rock = the ultimate.
 # Her evasion needs the "auto_evasion" stat: the pack's data switches it on (data/avatar_legends.txt).
-resource = Energy
-attack_per_level = 4.2
-attack_speed_per_level = 3
-resource_max = 200
-resource_regen = 10
-stance = 1
-body = Slim
-q1 = Chi Strike
-q2 = Knife Throw
-q3 = Bolas Throw
+
+# [Identity]
 name = Ty Lee
 element = None
 sub = Physical
@@ -19,16 +11,33 @@ role = Assassin
 mage = 0
 groups = Noble
 colour = e07aa0
+stance = 1
+
+# [Base stats and growth]
+body = Slim
+hp = 540
+attack = 64
+attack_per_level = 4.2
+move_speed = 355
+
+# [Resource]
+resource = Energy
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
+attack_range = 160
+attack_speed = 80
+attack_speed_per_level = 3
+auto_look = ChiDart
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.68
 model.clips = idle:bounce attack:jabs attack2:jabs cast_w:jabs cast_e:frontflip cast_r:spin_kick cast_t:backflip cast_y:jabs
-hp = 540
-attack = 64
-attack_range = 160
-attack_speed = 80
-move_speed = 355
-auto_look = ChiDart
+
+# [P - Passive]
 p = @frost_stacks
 p.name = Cartwheel
 p.sub = Physical
@@ -40,6 +49,13 @@ p.cc_val = 0
 p.brittle_pct = 0
 p.learned.auto_evasion = 2000
 p.desc = Passive: she never stays where you aim: 20 % of the autoattacks against her miss. Every 4th of her jabs on the same enemy within 6 s blocks all its bending for 1 s.
+
+# [Q - Choices]
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @line
 w.name = Chi Chain
 w.sub = Physical
@@ -65,6 +81,8 @@ w.cc_ms = 700
 w.cd_ms = 10000
 w.cost = 30
 w.desc = Four jabs to the limbs, each within 2.5 s of the last: the arms (disarmed 1.2 s), the legs (rooted 0.8 s), the torso (silenced 1 s), the head (stunned 0.7 s).
+
+# [E]
 e = @leap
 e.name = Handspring
 e.range = 500
@@ -74,6 +92,8 @@ e.ad = 60
 e.cd_ms = 10000
 e.cost = 40
 e.desc = A handspring to the point over walls and units; she lands with a small blow around her that slows.
+
+# [R]
 r = @ghost_dash
 r.name = Pirouette
 r.range = 420
@@ -84,14 +104,18 @@ r.cd_ms = 8000
 r.cost = 30
 r.vis.colour = ff9a30
 r.desc = A spinning dash through the enemies (over walls too), striking the ones on the way. Usable during another cast.
+
+# [T]
 t = @invulnerable
 t.name = Circus Dodge
 t.dur_ms = 600
 t.self_cc_ms = 600
 t.cd_ms = 14000
 t.cost = 20
-t_ultimate = 0
 t.desc = A backflip: for 0.6 s nothing can hurt her.
+t_ultimate = 0
+
+# [Y]
 y = @dash
 y.name = Betrayal at Boiling Rock
 y.range = 550
@@ -106,28 +130,40 @@ y.cc_ms = 3000
 y.stat1 = move_speed_pct -80 1000 hit
 y.cd_ms = 100000
 y.cost = 0
-y_ultimate = 1
 y.desc = Ultimate: she flips in and jabs every nerve: the enemies she rushes through can neither bend nor use weapons for 3 s, and can hardly move for 1 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Pink Circus
 aspect1.desc = Chi Chain jabs 15 % harder
 aspect1.group = 0
 aspect1.change = w.ad = +15%; w.dmg = +15%
+
+# [Aspect 2]
 aspect2.name = Cartwheel Queen
 aspect2.desc = Cartwheel: 30 % of the autoattacks against her miss
 aspect2.group = 0
 aspect2.change = p.learned.auto_evasion = 3000
+
+# [Aspect 3]
 aspect3.name = Long Leap
 aspect3.desc = Handspring reaches 150 farther
 aspect3.group = 0
 aspect3.change = e.range = +150
+
+# [Aspect 4]
 aspect4.name = Trapeze
 aspect4.desc = Pirouette comes back 2 s sooner
 aspect4.group = 0
 aspect4.change = r.cd_ms = -2000
+
+# [Aspect 5]
 aspect5.name = Flip Out
 aspect5.desc = Circus Dodge lasts 0.9 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 900; t.self_cc_ms = 900
+
+# [Aspect 6]
 aspect6.name = Total Block
 aspect6.desc = Betrayal at Boiling Rock blocks 1.5 s longer
 aspect6.group = 0

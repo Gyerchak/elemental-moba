@@ -1,15 +1,8 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Geet, Pavi's cat monkey (Seven Havens). An animal skirmisher and carrier:
 # a four-legged sprint, rooftop leaps, a claw combo, tunnel dashes, a grip strong enough to carry a grown-up, and the run that outran
 # the Anomaly. No voice: claws, paws, fur. Design: research/avatar-legends-design.md entry 44. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 92
-attack_per_level = 4.3
-attack_speed_per_level = 3
-resource_max = 200
-resource_regen = 10
-stance = 1
-body = Slim
-q2 = Knife Throw
-q3 = Bolas Throw
+
+# [Identity]
 name = Geet
 element = None
 sub = Physical
@@ -17,27 +10,50 @@ role = Assassin
 mage = 0
 groups = Beast
 colour = c09a6a
-resource = None              # (an animal: no resource, every skill costs nothing)
+stance = 1
+
+# [Base stats and growth]
+body = Slim
 hp = 560
+hp_per_level = 92
 attack = 64
+attack_per_level = 4.3
 defence = 30
+move_speed = 360
+
+# [Resource]
+resource = None              # (an animal: no resource, every skill costs nothing)
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
 attack_range = 170            # Claw Swipe: two quick scratches (U-762 melee scale)
+attack_speed = 72
+attack_speed_per_level = 3
+auto_look = Dagger
 autos.hits = 2
 autos.hit_pct = 55
 autos.hit_gap_ms = 110
-attack_speed = 72
-move_speed = 360
-auto_look = Dagger
-q1 = Chi Strike
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a four-legged cat monkey (a quadruped rig, like the
 # companions of art_model_blender.quad_main), 0.95 m to the top of the head, a long tail, a tan, white and brown patched coat
 model.height = 0.95
 model.body = quadruped
+
+# [P - Passive]
 p = @storm_stacks            # Four-Legged Sprint
 p.name = Four-Legged Sprint
 p.proc = 0
 p.learned.move_speed_pct = 10
 p.desc = Passive: she runs on all four: +10 % move speed.
+
+# [Q - Choices]
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @leap                    # Rooftop Leap
 w.name = Rooftop Leap
 w.range = 500
@@ -48,6 +64,8 @@ w.ad = 60
 w.cd_ms = 10000
 w.cost = 0
 w.desc = She leaps to the point over walls and units and lands among the enemies: those she lands on are hit and slowed 30 % for 1 s.
+
+# [E]
 e = @third_hit               # Claw Combo
 e.name = Claw Combo
 e.range = 200
@@ -58,6 +76,8 @@ e.ad = 70
 e.cd_ms = 6000
 e.cost = 0
 e.desc = A flurry of claws in front of her: 60 % more damage to an enemy that took 2 of her hits in the last 4 s.
+
+# [R]
 r = @dash                    # Tunnel Dash: through narrow gaps
 r.name = Tunnel Dash
 r.range = 450
@@ -70,18 +90,21 @@ r.ad = 45
 r.cd_ms = 9000
 r.cost = 0
 r.desc = She squeezes through to the point: walls and trees do not stop her, and the enemies on her way are hit.
+
+# [T]
 t = @grab_and_carry          # Strong Grip: she can carry an adult
 t.name = Strong Grip
-t_ultimate = 0
 t.dmg = 70
 t.dmg_rank = 35
 t.ad = 70
 t.cd_ms = 14000
 t.cost = 0
 t.desc = She grabs the enemy in front of her and carries it along beside her for 1.5 s.
+t_ultimate = 0
+
+# [Y]
 y = @phase_walk              # Outrun the Anomaly
 y.name = Outrun the Anomaly
-y_ultimate = 1
 y.dur_ms = 5000
 y.phase_ms = 5000
 y.cc_val = 60
@@ -90,26 +113,39 @@ y.self_cc_ms = 5000
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: she runs flat out for 5 s: 60 % faster, through walls and trees, and no sense (heat, seismic, hearing) finds her.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Pavi's Mount
 aspect1.desc = Four-Legged Sprint gives 15 % move speed and 30 health
 aspect1.group = 0
 aspect1.change = p.learned.move_speed_pct = 15; p.learned.health = 30
+
+# [Aspect 2]
 aspect2.name = Roof Run
 aspect2.desc = Rooftop Leap reaches 150 farther
 aspect2.group = 0
 aspect2.change = w.range = +150
+
+# [Aspect 3]
 aspect3.name = Quick Scratch
 aspect3.desc = Claw Combo's combo hits 90 % harder
 aspect3.group = 0
 aspect3.change = e.if1 = hits 2 : damage 90
+
+# [Aspect 4]
 aspect4.name = Tight Squeeze
 aspect4.desc = Tunnel Dash reaches 100 farther
 aspect4.group = 0
 aspect4.change = r.range = +100
+
+# [Aspect 5]
 aspect5.name = Carry Home
 aspect5.desc = Strong Grip carries 0.5 s longer
 aspect5.group = 0
 aspect5.change = t.carry_ms = 2000
+
+# [Aspect 6]
 aspect6.name = Desert Run
 aspect6.desc = Outrun the Anomaly lasts 7 s
 aspect6.group = 0

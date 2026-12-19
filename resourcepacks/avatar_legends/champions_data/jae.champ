@@ -2,11 +2,8 @@
 # airbending teacher (Seven Havens; the user's list wrote "Jay"). A squad support: a leader's pace, an air skimmer, a redirect, a gust,
 # a quiet mind, and the speech that united the Havens. Design: research/avatar-legends-design.md entry 40.
 # Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 84
-attack = 50
-ep_per_level = 2.6
-body = Slim
-q3 = Steam Burst
+
+# [Identity]
 name = Jae
 element = Air
 sub = Air
@@ -14,18 +11,30 @@ role = Support
 mage = 1
 groups = Soldier Scholar
 colour = 3c78c8
-resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Slim
 hp = 540
+hp_per_level = 84
+attack = 50
 defence = 32
+ep_per_level = 2.6
+move_speed = 345
+
+# [Resource]
+resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
 range = Ranged
 attack_range = 720           # Circle Gust: a round gust from a circular arm, his redirecting style
-move_speed = 345
 auto_look = Gust
-q1 = Air Gust
-q2 = Air Blade
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): an earnest young man, brown hair with a blue hair tie
 model.height = 1.78
 model.clips = idle:still attack:Air attack2:Air cast_w:scooter cast_e:block cast_r:Air cast_t:palms_up cast_y:arms_v
+
+# [P - Passive]
 p = @storm_stacks            # Squad Leader
 p.name = Squad Leader
 p.sub = Air
@@ -34,6 +43,13 @@ p.learned.move_speed_pct = 8
 p.learned.tenacity = 10
 p.aura = 600
 p.desc = Passive: he leads from the front: +8 % move speed and 10 % shorter crowd control on him. Where auras work (Dota-like setups) the allies within 600 get them too.
+
+# [Q - Choices]
+q1 = Air Gust
+q2 = Air Blade
+q3 = Steam Burst
+
+# [W]
 w = @dash                    # Air Skimmer: a sphere of air under his feet at high speed
 w.name = Air Skimmer
 w.sub = Air
@@ -49,6 +65,8 @@ w.knock = 80
 w.cd_ms = 11000
 w.cost = 0
 w.desc = He steps onto a sphere of air and skims to the point at high speed (even while casting), nudging the enemies on his way 80 aside.
+
+# [E]
 e = @rebound_ward            # Redirect: he turns an incoming attack with his circular style
 e.name = Redirect
 e.sub = Air
@@ -58,6 +76,8 @@ e.stat1 = move_speed_pct 30 1500 self
 e.cd_ms = 14000
 e.cost = 0
 e.desc = For 0.8 s his circling arms turn every enemy projectile that reaches him back at its owner, and he slips away 30 % faster for 1.5 s.
+
+# [R]
 r = @cone                    # Gust Blast
 r.name = Gust Blast
 r.sub = Air
@@ -72,6 +92,8 @@ r.sweet_pct = 0
 r.cd_ms = 8000
 r.cost = 0
 r.desc = A gust that knocks grown people off their feet: the enemies in a fan 380 long are hit and thrown 250 back.
+
+# [T]
 t = @shield                  # Quiet Mind: the calm he taught the twins
 t.name = Quiet Mind
 t.sub = Air
@@ -90,10 +112,11 @@ t.stat1 = cast_speed 15 3000 self
 t.cd_ms = 16000
 t.cost = 0
 t.desc = A breath of calm for 3 s: he and the allies within 300 of the point run 20 % faster, and his own casts are 15 % quicker.
+
+# [Y]
 y = @shield                  # Unite the Havens: the honest speech that united the delegates
 y.name = Unite the Havens
 y.sub = Air
-y_ultimate = 1
 y.ally = 1
 y.range = 0
 y.radius = 1400
@@ -109,26 +132,39 @@ y.cc_val = 20
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: his honest speech: every ally champion within 1 400 of him gets a shield of 100 for 4 s and runs 20 % faster for 5 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Blue Hair Tie
 aspect1.desc = Squad Leader gives 12 % move speed
 aspect1.group = 0
 aspect1.change = p.learned.move_speed_pct = 12
+
+# [Aspect 2]
 aspect2.name = Long Skimmer
 aspect2.desc = Air Skimmer reaches 200 farther
 aspect2.group = 0
 aspect2.change = w.range = +200
+
+# [Aspect 3]
 aspect3.name = Turn the Tide
 aspect3.desc = Redirect lasts 1.2 s
 aspect3.group = 0
 aspect3.change = e.dur_ms = 1200; e.self_cc_ms = 1200
+
+# [Aspect 4]
 aspect4.name = Wide Gust
 aspect4.desc = Gust Blast is 80 wider
 aspect4.group = 0
 aspect4.change = r.width = +80
+
+# [Aspect 5]
 aspect5.name = Teacher's Calm
 aspect5.desc = Quiet Mind reaches allies 150 farther
 aspect5.group = 0
 aspect5.change = t.radius = +150
+
+# [Aspect 6]
 aspect6.name = Honest Speech
 aspect6.desc = Unite the Havens' haste lasts 1.5 s longer
 aspect6.group = 0

@@ -1,9 +1,8 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Karthik, the Human Hurricane of the Order of the White Lotus (Seven Havens).
 # A defensive airbending tank: a veteran's reflex, a deflection, a guard sweep, the vacuum that takes the breath, a gust that carries
 # allies out of harm, and the walking hurricane. Design: research/avatar-legends-design.md entry 39. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 100
-body = Broad
-q3 = Air Blade
+
+# [Identity]
 name = Karthik
 element = Air
 sub = Air
@@ -11,21 +10,31 @@ role = Tank
 mage = 0
 groups = Sage Warrior
 colour = c88a3a
-resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Broad
 hp = 650
+hp_per_level = 100
 attack = 60
 defence = 38
 elemental_defence = 36
+move_speed = 335
+
+# [Resource]
+resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
 attack_range = 400           # Defensive Palm: a short flat push of air from one palm (U-762 melee scale)
+auto_look = Gust
 autos.shape = Line
 autos.line_length = 180
-move_speed = 335
-auto_look = Gust
-q1 = Air Gust
-q2 = Mist Bolt
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): an adult man, brown hair with grey streaks
 model.height = 1.80
 model.clips = idle:behind_back attack:Air attack2:Air cast_w:block cast_e:Air cast_r:palms_up cast_t:Air cast_y:arms_v
+
+# [P - Passive]
 p = @fourth_spell            # Veteran's Reflex: a captain's reflex against the first blast
 p.name = Veteran's Reflex
 p.sub = Air
@@ -38,6 +47,13 @@ p.proc_cd_ms = 10000
 p.self_cc = SpellShield
 p.self_cc_ms = 10000
 p.desc = Passive: a veteran's reflex: every 10 s he is ready again to turn aside the next enemy skill that reaches him (it does nothing).
+
+# [Q - Choices]
+q1 = Air Gust
+q2 = Mist Bolt
+q3 = Air Blade
+
+# [W]
 w = @reflect                 # Deflect the Blast: he turned Bountan's firebending away from Nisha
 w.name = Deflect the Blast
 w.sub = Air
@@ -46,6 +62,8 @@ w.self_cc_ms = 1200
 w.cd_ms = 14000
 w.cost = 0
 w.desc = For 1.2 s every enemy projectile that reaches him (skills and autoattacks) is turned back at its owner.
+
+# [E]
 e = @cone                    # Guard Sweep: he sent several guards flying
 e.name = Guard Sweep
 e.sub = Air
@@ -59,6 +77,8 @@ e.sweet_pct = 0
 e.cd_ms = 9000
 e.cost = 0
 e.desc = A wide sweep of both arms: the enemies in a fan 320 long are hit and thrown 300 back.
+
+# [R]
 r = @bolt                    # Vacuum Head: he drew the air out of a target's lungs
 r.name = Vacuum Head
 r.sub = Air
@@ -76,6 +96,8 @@ r.cd_ms = 12000
 r.cost = 0
 r.vis.colour = 30e0a8
 r.desc = He draws the air out of the first enemy his aim reaches: for 1.5 s it cannot breathe to bend (silenced) and is slowed 30 %.
+
+# [T]
 t = @shield                  # Safe Gust: gusts that move a person out of harm
 t.name = Safe Gust
 t.sub = Air
@@ -93,10 +115,11 @@ t.cc_val = 30
 t.cd_ms = 14000
 t.cost = 0
 t.desc = A gust lifts the allies within 260 of the point out of harm's way: each gets a shield of 90 (+ 20 % of his attack) for 2.5 s and runs 30 % faster for 1.5 s.
+
+# [Y]
 y = @field                   # Human Hurricane
 y.name = Human Hurricane
 y.sub = Air
-y_ultimate = 1
 y.follow = 1
 y.zone = 1
 y.range = 0
@@ -113,26 +136,39 @@ y.stat1 = move_speed_pct -50 5000 self
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: he becomes a hurricane 380 wide for 5 s that walks with him (at half his speed): every half second it hits the enemies in it and throws them outward, and nothing from outside reaches him or his allies inside.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Captain's Eye
 aspect1.desc = Veteran's Reflex is ready every 8 s
 aspect1.group = 0
 aspect1.change = p.proc_cd_ms = 8000; p.self_cc_ms = 8000
+
+# [Aspect 2]
 aspect2.name = Long Deflection
 aspect2.desc = Deflect the Blast lasts 1.6 s
 aspect2.group = 0
 aspect2.change = w.dur_ms = 1600; w.self_cc_ms = 1600
+
+# [Aspect 3]
 aspect3.name = Wide Sweep
 aspect3.desc = Guard Sweep is 100 wider
 aspect3.group = 0
 aspect3.change = e.width = +100
+
+# [Aspect 4]
 aspect4.name = Short Breath
 aspect4.desc = Vacuum Head holds 0.5 s longer
 aspect4.group = 0
 aspect4.change = r.cc_ms = +500
+
+# [Aspect 5]
 aspect5.name = Brigade Mentor
 aspect5.desc = Safe Gust's shield holds 50 % more
 aspect5.group = 0
 aspect5.change = t.dmg = +50%; t.dmg_rank = +50%
+
+# [Aspect 6]
 aspect6.name = Eye of the Storm
 aspect6.desc = Human Hurricane lasts 2 s longer
 aspect6.group = 0

@@ -3,32 +3,46 @@
 # brings both together, armour forged onto the whole team, and the Zaofu dome that no damage gets into.
 # Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/suyin_beifong.champ
-range = Ranged
-ep_per_level = 2.8
-q1 = Lift and Throw
-q2 = Raise Stone
-q3 = Stone Push
-q4 = Stone Wall
-q5 = Earth Pillar
+
+# [Identity]
 name = Suyin Beifong
 element = Earth
 sub = Metal
 role = Support
 groups = Noble Sage
 colour = 2f7d4f
-model.height = 1.76           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:sway attack:None cast_w:Water cast_e:palms_up cast_r:throw cast_t:palms_up cast_y:arms_v
+
+# [Base stats and growth]
 hp = 550
 attack = 50
+ep_per_level = 2.8
+
+# [Basic attacks]
+range = Ranged
 attack_range = 675
 autos.hits = 2               # Metal Shard: two slivers bent from the buckle
 autos.hit_pct = 55
 autos.hit_gap_ms = 120
-# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+
+# [Model]
+model.height = 1.76           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:sway attack:None cast_w:Water cast_e:palms_up cast_r:throw cast_t:palms_up cast_y:arms_v
+
+# [P - Passive]
+# Skills use cooldowns without a resource cost.
 p = @forge_anywhere          # (the pack's data switches forging on)
 p.name = Master Craftsman
 p.sub = Metal
 p.desc = Passive: the Zaofu workshops go with you: you buy items anywhere after 3 s without taking damage.
+
+# [Q - Choices]
+q1 = Lift and Throw
+q2 = Raise Stone
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+
+# [W]
 w.kind = Wall
 w.sub = Metal
 w.width = 320
@@ -39,6 +53,8 @@ w.range = 700
 w.cast_ms = 300
 w.cd_ms = 14000
 w.desc = Sweep the arm: one thin, very strong piece of metal wall rises at the point (600 HP) for 4 s; lightning bends toward it.
+
+# [E]
 e = @shield
 e.name = Iron Cloak
 e.cost = 0
@@ -53,6 +69,8 @@ e.ap = 40
 e.dur_ms = 3000
 e.cd_ms = 12000
 e.desc = Wrap the ally nearest the point (or yourself) in a cloak of iron: a 150 shield for 3 s.
+
+# [R]
 r = @metal_cable
 r.name = Metal Cable Lasso
 r.cost = 0
@@ -64,12 +82,16 @@ r.dmg_rank = 25
 r.ad = 50
 r.cd_ms = 11000
 r.desc = Throw a lasso of cable: whatever it catches first (a wall or a unit) and you are pulled together, meeting in the middle.
+
+# [T]
 t = @forge
 t.name = Master's Touch
 t.cost = 0
 t.sub = Metal
-t_ultimate = 0
 t.desc = The Zaofu craft: one item of yours and of each ally within 1 000 is forged into its masterwork (a long cooldown: about once a match).
+t_ultimate = 0
+
+# [Y]
 y = @field
 y.name = Zaofu Dome
 y.cost = 0
@@ -87,28 +109,40 @@ y.cc = Slow
 y.cc_ms = 600
 y.cc_val = 30
 y.cd_ms = 100000
-y_ultimate = 1
 y.desc = Ultimate: domes of metal close over the point for 3 s: your allies inside take no damage at all; enemies inside are slowed 30 %.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Heavy Wall
 aspect1.desc = Metal Wall has 300 more HP
 aspect1.group = 0
 aspect1.change = w.wall_hp = 900
+
+# [Aspect 2]
 aspect2.name = Twin Cloak
 aspect2.desc = Iron Cloak covers every ally within 250 of the point
 aspect2.group = 0
 aspect2.change = e.radius = 250
+
+# [Aspect 3]
 aspect3.name = Reeled In
 aspect3.desc = Metal Cable Lasso reaches 200 farther
 aspect3.group = 0
 aspect3.change = r.range = +200
+
+# [Aspect 4]
 aspect4.name = Zaofu Plate
 aspect4.desc = Master Craftsman also gives +6 defence and +6 elemental defence (Zaofu armour)
 aspect4.group = 0
 aspect4.change = p.learned.defence = 6; p.learned.elemental_defence = 6
+
+# [Aspect 5]
 aspect5.name = Forge Light
 aspect5.desc = Master's Touch also gives you +3 haste (cooldowns) for 60 s
 aspect5.group = 0
 aspect5.change = t.stat1 = haste 3 60000 self
+
+# [Aspect 6]
 aspect6.name = Metal City
 aspect6.desc = Zaofu Dome lasts 1 s longer
 aspect6.group = 0

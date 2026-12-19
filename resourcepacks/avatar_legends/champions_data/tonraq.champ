@@ -2,13 +2,8 @@
 # the Northern army. A stubborn waterbending guardian: harder to put down when hurt, a slam of the tide, ice armour, a wall of ice, the
 # chief's leap back into the fight, and the Southern Water Tribe's defiant stand against Unalaq's army. Design:
 # research/avatar-legends-design.md entry 53. Check: ./build/dump_content --check-champ <this file>
-resource = Water
-hp_per_level = 105
-ep_per_level = 2
-resource_max = 300
-resource_regen = 3
-body = Broad
-q3 = Water Whip
+
+# [Identity]
 name = Tonraq
 element = Water
 sub = Ice
@@ -16,22 +11,36 @@ role = Tank
 mage = 0
 groups = Warrior Noble
 colour = 2c5f9e
+
+# [Base stats and growth]
+body = Broad
 hp = 650
+hp_per_level = 105
 attack = 62
 defence = 42
+ep_per_level = 2
+move_speed = 340
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3
+
+# [Basic attacks]
 range = Melee
 attack_range = 180            # Ice Fist: a short, heavy punch with a block of ice on the knuckle (U-762 melee scale)
 attack_speed = 63
-move_speed = 340
 auto_look = IceShard
-q1 = Ice Block
-q2 = Water Wave
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a broad man in his fifties, dark hair in a wolf-tail with grey
 # streaks, a short beard, a blue Southern Water Tribe coat with thick white fur, silver armour pieces, tribal necklaces; Korra's stubborn
 # jaw; arms folded in a wide stance; pale-blue, thick ice
 model.height = 1.92
 model.accent = 9ad4f0
 model.clips = idle:planted attack:None attack2:None cast_w:slam_ground cast_e:block cast_r:Water cast_t:frontflip cast_y:arms_v
+
+# [P - Passive]
 p = @storm_stacks            # Stubborn as a Wolf: the worse it gets, the harder he stands
 p.name = Stubborn as a Wolf
 p.sub = Ice
@@ -48,6 +57,13 @@ p.empower_hits = 3
 p.empower_pct = 20
 p.empower_ms = 4000
 p.desc = Passive: stubborn as a wolf. When his health falls under 40 % he takes 20 % less damage and runs 15 % faster for 4 s, and his next 3 Ice Fists hit 20 % harder (once every 20 s).
+
+# [Q - Choices]
+q1 = Ice Block
+q2 = Water Wave
+q3 = Water Whip
+
+# [W]
 w = @cone                    # Tide Slam: a fist of water slammed into the ground in front of him
 w.name = Tide Slam
 w.sub = Water
@@ -63,6 +79,8 @@ w.knock = 120
 w.cd_ms = 8000
 w.cost = 40
 w.desc = He slams a fist of water into the ground in front of him: the enemies in a short fan are hurt and thrown back 120.
+
+# [E]
 e = @shield                  # Southern Ice Plate: plates of ice over the fur coat
 e.name = Southern Ice Plate
 e.sub = Ice
@@ -74,6 +92,8 @@ e.dur_ms = 4000
 e.cd_ms = 14000
 e.cost = 40
 e.desc = Plates of ice close over his coat: a shield of 160 (+60 per rank, +40 % of his attack) for 4 s.
+
+# [R]
 r = Ice Block                # Chief's Wall: a long wall of ice across the way
 r.name = Chief's Wall
 r.kind = Wall
@@ -89,6 +109,8 @@ r.cast_ms = 300
 r.cd_ms = 13000
 r.cost = 50
 r.desc = A wall of ice 600 long rises across your aim for 4 s (each piece holds 100, +25 per rank): it cuts off a chase or shuts a path.
+
+# [T]
 t = @leap                    # Return of the Chief: he leaps back into the fight and lands in a ring of ice
 t.name = Return of the Chief
 t.sub = Ice
@@ -104,10 +126,11 @@ t.cc_val = 30
 t.cd_ms = 12000
 t.cost = 50
 t.desc = He leaps to the point over walls and units and lands in a ring of ice: the enemies he lands among are hurt and chilled (slowed 30 % for 1.5 s).
+
+# [Y]
 y = @field                   # Frozen Stand: the Southern Water Tribe holds its ground
 y.name = Frozen Stand
 y.sub = Ice
-y_ultimate = 1
 y.range = 0
 y.radius = 450
 y.follow = 0
@@ -130,26 +153,39 @@ y.cc_groups = 0
 y.cd_ms = 100000
 y.cost = 100
 y.desc = Ultimate: the tribe holds its ground. The ice freezes in a ring 450 wide round him for 6 s: enemies in it are chilled (slowed 50 %) and hurt every half second, allied champions in it take 20 % less damage, and for the first 4 s no crowd control can touch him.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Wolf-Bear
 aspect1.desc = Stubborn as a Wolf: 50 % health instead of 40 %
 aspect1.group = 0
 aspect1.change = p.proc_hp_pct = 50
+
+# [Aspect 2]
 aspect2.name = Long Slam
 aspect2.desc = Tide Slam reaches 80 farther
 aspect2.group = 0
 aspect2.change = w.range = +80
+
+# [Aspect 3]
 aspect3.name = Thick Ice
 aspect3.desc = Southern Ice Plate holds 80 more
 aspect3.group = 0
 aspect3.change = e.dmg = +80
+
+# [Aspect 4]
 aspect4.name = Tall Wall
 aspect4.desc = Chief's Wall pieces hold 60 % more
 aspect4.group = 0
 aspect4.change = r.wall_hp = +60%
+
+# [Aspect 5]
 aspect5.name = Chief's Leap
 aspect5.desc = Return of the Chief reaches 150 farther
 aspect5.group = 0
 aspect5.change = t.range = +150
+
+# [Aspect 6]
 aspect6.name = Winter Stand
 aspect6.desc = Frozen Stand lasts 2 s longer
 aspect6.group = 0

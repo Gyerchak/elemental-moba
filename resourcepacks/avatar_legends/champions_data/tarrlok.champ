@@ -2,14 +2,8 @@
 # quick ice darts, cold needles that freeze, a water dome, a barrage of darts, a puppet hold without a moon, a task-force raid,
 # and the council of puppets: three champions moved, made to strike and to cast at their own team. Fan rendition: own pictures, model, sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/tarrlok.champ
-range = Ranged
-resource = Water
-ep_per_level = 2.8
-resource_max = 300
-resource_regen = 3.2
-q1 = Water Whip
-q2 = Ice Shards
-q3 = Water Wave
+
+# [Identity]
 name = Tarrlok
 element = Water
 sub = Blood
@@ -17,16 +11,38 @@ role = Mage
 mage = 1
 groups = Noble Sage
 colour = 2a4f8f
-model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:behind_back attack:throw attack2:throw cast_w:Water cast_e:throw cast_r:None cast_t:None cast_y:arms_v
+
+# [Base stats and growth]
 hp = 500
 attack = 44
+ep_per_level = 2.8
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.2
+
+# [Basic attacks]
+range = Ranged
 attack_range = 780
 attack_speed = 85            # Ice Dart: thin needles, thrown quickly
 autos.sub = Ice
+
+# [Model]
+model.height = 1.86           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:behind_back attack:throw attack2:throw cast_w:Water cast_e:throw cast_r:None cast_t:None cast_y:arms_v
+
+# [P - Passive]
 p = @frost_stacks            # (the pack's data switches brittle on)
 p.name = Cold Needles
 p.desc = Passive: every 4th autoattack on the same enemy within 6 s freezes it for 1 s and makes it brittle: your next hit on it deals 10 % of its max health more.
+
+# [Q - Choices]
+q1 = Water Whip
+q2 = Ice Shards
+q3 = Water Wave
+
+# [W]
 w = @shield
 w.name = Water Dome
 w.sub = Water
@@ -41,6 +57,8 @@ w.self_cc_val = 120
 w.cd_ms = 12000
 w.cost = 40
 w.desc = A dome of water around you: a 120 shield for 3 s; for its first 1.5 s it also stops all damage coming from the front (120°).
+
+# [E]
 e = @missile_swarm
 e.name = Ice Dart Barrage
 e.sub = Ice
@@ -53,6 +71,8 @@ e.ep = 45
 e.cd_ms = 8000
 e.cost = 40
 e.desc = Hurl six ice darts fanned out toward the point.
+
+# [R]
 r.kind = Bloodbend
 r.sub = Blood
 r.targeted = 1
@@ -66,6 +86,8 @@ r.puppet = 1
 r.cd_ms = 14000
 r.cost = 50
 r.desc = Click an enemy: you bloodbend it without a moon. For 2 s it is your puppet: your move clicks walk it, your attack clicks make it strike that unit (its own allies too).
+
+# [T]
 t = @spirit_wolves
 t.name = Task Force Raid
 t.sub = Water
@@ -77,6 +99,8 @@ t.summon_pct = 40
 t.cd_ms = 18000
 t.cost = 50
 t.desc = Two officers of your task force rush in at the point for 8 s: they follow you and strike what you attack.
+
+# [Y]
 y = @circle_blast
 y.name = Council of Puppets
 y.sub = Blood
@@ -97,28 +121,40 @@ y.casts = 2
 y.recast_ms = 3000
 y.cd_ms = 100000
 y.cost = 100
-y_ultimate = 1
 y.desc = Ultimate: raise both hands and work the fingers: up to three enemy champions within 600 become your puppets for 3 s (move and attack clicks steer them). Cast again to make each of them cast its own skill at the point, against its own team.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Brittle Ice
 aspect1.desc = Cold Needles freezes on every 3rd autoattack
 aspect1.group = 0
 aspect1.change = p.proc_every = 3
+
+# [Aspect 2]
 aspect2.name = Thick Dome
 aspect2.desc = Water Dome lasts 4 s
 aspect2.group = 0
 aspect2.change = w.dur_ms = 4000
+
+# [Aspect 3]
 aspect3.name = Twelve Darts
 aspect3.desc = Ice Dart Barrage hurls twelve darts
 aspect3.group = 0
 aspect3.change = e.if1 = level 1 : copies 11
+
+# [Aspect 4]
 aspect4.name = No Moon Needed
 aspect4.desc = Puppet Hold lasts 2.5 s
 aspect4.group = 0
 aspect4.change = r.cc_ms = 2500
+
+# [Aspect 5]
 aspect5.name = Officers' Drill
 aspect5.desc = Task Force Raid calls three officers
 aspect5.group = 0
 aspect5.change = t.summon = 3
+
+# [Aspect 6]
 aspect6.name = Terror of Republic City
 aspect6.desc = Council of Puppets holds them 4 s
 aspect6.group = 0

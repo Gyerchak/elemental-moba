@@ -2,9 +2,8 @@
 # cutting airbender: closing the gap, a compressed bolt like a bullet, a current too fast to be felt, air that makes fire explode, a
 # sphere that turns attacks aside, and the calm that quenches storms. Design: research/avatar-legends-design.md entry 46.
 # Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 90
-body = Slim
-q3 = Mist Bolt
+
+# [Identity]
 name = Tagah
 element = Air
 sub = Air
@@ -12,26 +11,43 @@ role = Assassin
 mage = 0
 groups = Monk Rebel
 colour = d8a030
-resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Slim
 hp = 540
+hp_per_level = 90
 attack = 64
 defence = 30
+move_speed = 350
+
+# [Resource]
+resource = None              # (an airbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
 range = Ranged
 attack_range = 720           # Cutting Gust: a sharp pellet of compressed air, like a bullet
 attack_speed = 70
-move_speed = 350
 auto_look = WindBlade
-q1 = Air Blade
-q2 = Air Gust
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a lean young man in an Air Acolyte's robes with Sonam's staff
 model.height = 1.76
 model.clips = idle:guard attack:jabs attack2:jabs cast_w:Air cast_e:Air cast_r:palms_up cast_t:block cast_y:arms_v
+
+# [P - Passive]
 p = @storm_stacks            # Canyon Crawler: moving fast, closing the gap and attacking
 p.name = Canyon Crawler
 p.sub = Air
 p.proc = 0
 p.if1 = hit_by E : damage 30
 p.desc = Passive: he closes the gap and strikes: his skills deal 30 % more to an enemy his Supercharged Current went through in the last 4 s.
+
+# [Q - Choices]
+q1 = Air Blade
+q2 = Air Gust
+q3 = Mist Bolt
+
+# [W]
 w = @bolt                    # Compressed Bolt
 w.name = Compressed Bolt
 w.sub = Air
@@ -45,6 +61,8 @@ w.ad = 85
 w.cd_ms = 7000
 w.cost = 0
 w.desc = Air pressed hard into a bolt flies along your aim very fast, through every enemy on its way; the end of its flight hits harder.
+
+# [E]
 e = @dash                    # Supercharged Current: faster than seismic sense can follow
 e.name = Supercharged Current
 e.sub = Air
@@ -60,6 +78,8 @@ e.cc_groups = Seismic
 e.cd_ms = 12000
 e.cost = 0
 e.desc = He rides a supercharged current of air to the point, hitting the enemies on his way; seismic sense cannot feel him while it lasts.
+
+# [R]
 r = @circle_blast            # Volatile Air: air so charged it makes fire explode
 r.name = Volatile Air
 r.sub = Air
@@ -74,6 +94,8 @@ r.if2 = status Burn : knock 200
 r.cd_ms = 11000
 r.cost = 0
 r.desc = A ball of charged air bursts at the point after 0.25 s: an enemy in it that is burning takes double damage and is blown 200 away.
+
+# [T]
 t = @shield_wall             # Air Sphere: a sphere that deflects many attacks
 t.name = Air Sphere
 t.sub = Air
@@ -85,10 +107,11 @@ t.ad = 20
 t.cd_ms = 18000
 t.cost = 0
 t.desc = He holds a sphere of spinning air in front of him for 1.5 s (he walks with it): enemy projectiles and autoattacks that reach it are destroyed, and he has a shield of 40.
+
+# [Y]
 y = @circle_blast            # Quench the Storm: he dispelled huge tornadoes and storms
 y.name = Quench the Storm
 y.sub = Air
-y_ultimate = 1
 y.range = 0
 y.radius = 700
 y.delay_ms = 0
@@ -104,26 +127,39 @@ y.ad = 90
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: he calms the storm: every enemy projectile, blast still to land and zone within 700 of him is gone, and the enemies there are hit and pushed 250 out (their buffs are stripped where dispels work).
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Restless Teen
 aspect1.desc = Canyon Crawler gives 40 %
 aspect1.group = 0
 aspect1.change = p.if1 = hit_by E : damage 40
+
+# [Aspect 2]
 aspect2.name = Long Bolt
 aspect2.desc = Compressed Bolt flies 300 farther
 aspect2.group = 0
 aspect2.change = w.range = +300
+
+# [Aspect 3]
 aspect3.name = Blind Speed
 aspect3.desc = Supercharged Current reaches 150 farther
 aspect3.group = 0
 aspect3.change = e.range = +150
+
+# [Aspect 4]
 aspect4.name = Chain Reaction
 aspect4.desc = Volatile Air is 60 wider
 aspect4.group = 0
 aspect4.change = r.radius = +60
+
+# [Aspect 5]
 aspect5.name = Sphere Wall
 aspect5.desc = Air Sphere lasts 2 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 2000
+
+# [Aspect 6]
 aspect6.name = Great Calm
 aspect6.desc = Quench the Storm reaches 150 farther
 aspect6.group = 0

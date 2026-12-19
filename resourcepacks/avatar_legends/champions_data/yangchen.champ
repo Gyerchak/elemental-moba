@@ -1,9 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Yangchen, the compassionate Air Avatar.
 # Design: research/avatar-legends-design.md entry 27. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-attack = 50
-ep_per_level = 2.5
-body = Slim
+
+# [Identity]
 name = Yangchen
 element = Air
 sub = Air
@@ -12,14 +10,25 @@ mage = 1
 avatar = 1
 groups = Avatar Monk Healer
 colour = e8a23a
-resource = None
+
+# [Base stats and growth]
+body = Slim
 hp = 520
+attack = 50
+ep_per_level = 2.5
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
+range = Ranged
 attack_range = 750
-q1 = Air Gust
-q2 = Water Wave
-q3 = Mist Bolt
+
+# [Model]
 model.height = 1.85         # (read by the model pipeline only)
 model.clips = idle:sway attack:Air attack2:Air cast_w:breath cast_e:palms_up cast_r:rise cast_t:Air cast_y:Air   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @hunt                    # Pacifist's Resolve: a skill hit heals the ally nearest her
 p.name = Pacifist's Resolve
 p.sub = Air
@@ -30,6 +39,13 @@ p.proc = 2
 p.proc_cd_ms = 6000
 p.proc_heal_max_hp = 300     # (stand-in until wt-avl-b1's proc_heal_ally is in main: then p.proc_heal_max_hp = 0, p.proc_heal_ally = 500)
 p.desc = Passive: once every 6 s, a skill of yours that hits an enemy heals you 3 % of your maximum health.
+
+# [Q - Choices]
+q1 = Air Gust
+q2 = Water Wave
+q3 = Mist Bolt
+
+# [W]
 w = @taunt                   # Raised Voice: her voice, carried by the air, draws everyone
 w.name = Raised Voice
 w.sub = Air
@@ -42,6 +58,8 @@ w.ep = 30
 w.cd_ms = 14000
 w.cost = 0
 w.desc = Raise your voice on the wind: the enemies within 280 walk to you and attack you for 1.5 s.
+
+# [E]
 e = @shield                  # Breath of Calm: the air around her stops the next skill
 e.name = Breath of Calm
 e.sub = Air
@@ -55,6 +73,8 @@ e.self_cc_ms = 3000
 e.cd_ms = 16000
 e.cost = 0
 e.desc = Draw the air around you still for 3 s: the next enemy skill that reaches you is stopped whole, and a small shield covers you.
+
+# [R]
 r = Updraft                  # Air Spouts: spouts for her and her companions ([avl-b6] E5: the allies near rise with her)
 r.name = Air Spouts
 r.dur_ms = 3000
@@ -64,10 +84,11 @@ r.passengers = 4
 r.passenger_range = 220
 r.passenger_cast = 2
 r.desc = Rise on a spout of air for 3 s, over walls and out of reach of ground skills, 20 % faster. The ally champions within 220 rise on spouts with her: they fight from them (cast and attack) and ground skills miss them too.
+
+# [T]
 t = @steered_beam            # Dizzying Draw: the air pulled out of the lungs, faint but never a kill
 t.name = Dizzying Draw
 t.sub = Air
-t_ultimate = 0
 t.arcane = 0
 t.control = 0
 t.range = 650
@@ -86,10 +107,12 @@ t.stat1 = move_speed_pct -40 1200 hit
 t.cd_ms = 12000
 t.cost = 0
 t.desc = Pull the air out of a line 650 long for 1 s: the enemies in it cannot cast (silenced while in it) and are slowed 40 %.
+t_ultimate = 0
+
+# [Y]
 y = @field                   # Moving the Sky: circular currents that carry everyone round
 y.name = Moving the Sky
 y.sub = Air
-y_ultimate = 1
 y.range = 700
 y.radius = 520
 y.dur_ms = 4000
@@ -103,26 +126,39 @@ y.ep = 40
 y.cd_ms = 110000
 y.cost = 0
 y.desc = Ultimate: turn the sky itself: for 4 s a current 520 wide carries the enemies round and draws them to its middle, hurting them every half second.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Festival Healer
 aspect1.desc = Pacifist's Resolve heals 5 %
 aspect1.group = 0
 aspect1.change = p.proc_heal_max_hp = 500
+
+# [Aspect 2]
 aspect2.name = Resounding Voice
 aspect2.desc = Raised Voice reaches 80 farther
 aspect2.group = 0
 aspect2.change = w.radius = +80
+
+# [Aspect 3]
 aspect3.name = Combustion Counter
 aspect3.desc = Breath of Calm also sends projectiles back for 1 s
 aspect3.group = 0
 aspect3.change = e.self_cc = Reflect; e.self_cc_ms = 1000
+
+# [Aspect 4]
 aspect4.name = Long Spouts
 aspect4.desc = Air Spouts lasts 4 s
 aspect4.group = 0
 aspect4.change = r.dur_ms = 4000
+
+# [Aspect 5]
 aspect5.name = Spirit Guide
 aspect5.desc = Dizzying Draw is 150 longer
 aspect5.group = 0
 aspect5.change = t.range = +150
+
+# [Aspect 6]
 aspect6.name = Whole Sky
 aspect6.desc = Moving the Sky is 100 wider
 aspect6.group = 0

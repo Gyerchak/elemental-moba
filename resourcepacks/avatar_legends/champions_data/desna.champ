@@ -2,12 +2,8 @@
 # his best beside his sister: a ward of water on an ally, arms of water that drag a unit to him, a pulling current, a healing splash,
 # and a spirit tide that slows the enemies and shields the allies it passes. Design: research/avatar-legends-design.md entry 55.
 # Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Water
-ep_per_level = 2.5
-resource_max = 300
-resource_regen = 3.3
-q3 = Ice Shards
+
+# [Identity]
 name = Desna
 element = Water
 sub = Water
@@ -15,19 +11,32 @@ role = Support
 mage = 1
 groups = Noble
 colour = 3d7fc0
+
+# [Base stats and growth]
 hp = 540
 attack = 44
+ep_per_level = 2.5
+move_speed = 335
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3.3
+
+# [Basic attacks]
+range = Ranged
 attack_range = 720           # Water Dart: an easy flick of a small wet bolt
 attack_speed = 62
-move_speed = 335
 auto_look = WaterOrb
-q1 = Water Wave
-q2 = Water Whip
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): the same face and white fur collar as Eska but short black hair,
 # a friendly eyebrow, an open stance leaning toward his twin, blue-and-white Northern robes; bright water, a gentle glow on heals
 model.height = 1.68
 model.accent = 9fd8ff
 model.clips = idle:sway attack:None attack2:None cast_w:palms_up cast_e:Water cast_r:Water cast_t:palms_up cast_y:Water
+
+# [P - Passive]
 p = @storm_stacks            # Eager Brother: the twins are stronger together
 p.name = Eager Brother
 p.sub = Water
@@ -41,6 +50,13 @@ p.stat1 = attack 0 1200 self
 p.if1 = ally Eska : damage 8
 p.if2 = not ally Eska : refuse
 p.desc = Passive: the twins are stronger together. While Eska is within 1 000 his skills hit 8 % harder and he takes 8 % less damage.
+
+# [Q - Choices]
+q1 = Water Wave
+q2 = Water Whip
+q3 = Ice Shards
+
+# [W]
 w = @shield                  # Brother's Ward: a skin of water over an ally
 w.name = Brother's Ward
 w.sub = Water
@@ -55,6 +71,8 @@ w.dur_ms = 3000
 w.cd_ms = 11000
 w.cost = 50
 w.desc = A skin of water closes over the allied champion nearest to the point (or over him): a shield of 130 (+45 per rank) for 3 s.
+
+# [E]
 e = @water_grab              # Tide Arms: arms of water catch a unit and pull it to him
 e.name = Tide Arms
 e.range = 750
@@ -67,6 +85,8 @@ e.ep = 40
 e.cd_ms = 12000
 e.cost = 50
 e.desc = Arms of water shoot along your aim: the first unit they catch is pulled to him and hurt.
+
+# [R]
 r = @field                   # Pulling Current: a whirl that draws its catch to the middle
 r.name = Pulling Current
 r.sub = Water
@@ -87,6 +107,8 @@ r.cc_val = 25
 r.cd_ms = 14000
 r.cost = 60
 r.desc = A whirl of water 260 wide turns at the point for 3 s: the enemies in it are swept round and drawn to its middle, slowed 25 % and hurt every half second.
+
+# [T]
 t = @heal                    # Tide Heal: a splash of healing water at a point
 t.name = Tide Heal
 t.sub = Water
@@ -101,11 +123,12 @@ t.ep = 60
 t.cd_ms = 12000
 t.cost = 60
 t.desc = A splash of glowing water at the point heals every allied champion within 180 of it for 80 (+40 per rank).
+
+# [Y]
 y = @bolt                    # Spirit Tide: a broad tide that slows the enemies and shields the allies it passes
 y.name = Spirit Tide
 y.kind = Wave
 y.sub = Water
-y_ultimate = 1
 y.range = 1000
 y.width = 560
 y.speed = 900
@@ -125,26 +148,39 @@ y.ally_cc_val = 150
 y.cd_ms = 100000
 y.cost = 100
 y.desc = Ultimate: a broad spirit tide 560 wide rolls 1 000 along your aim: the enemies it passes are hurt and slowed 40 % for 2 s, and the allied champions it passes get a shield of 150 for 3 s.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Close Twin
 aspect1.desc = Eager Brother: 10 % harder and tougher with Eska
 aspect1.group = 0
 aspect1.change = p.self_cc_val = 10; p.if1 = ally Eska : damage 10
+
+# [Aspect 2]
 aspect2.name = Big Ward
 aspect2.desc = Brother's Ward holds 30 more
 aspect2.group = 0
 aspect2.change = w.dmg = +30
+
+# [Aspect 3]
 aspect3.name = Wide Arms
 aspect3.desc = Tide Arms are 80 wider
 aspect3.group = 0
 aspect3.change = e.width = +80
+
+# [Aspect 4]
 aspect4.name = Deep Whirl
 aspect4.desc = Pulling Current turns 1 s longer
 aspect4.group = 0
 aspect4.change = r.dur_ms = 4000
+
+# [Aspect 5]
 aspect5.name = Quick Heal
 aspect5.desc = Tide Heal comes back 3 s sooner
 aspect5.group = 0
 aspect5.change = t.cd_ms = -3000
+
+# [Aspect 6]
 aspect6.name = Great Tide
 aspect6.desc = Spirit Tide's shield holds 100 more
 aspect6.group = 0

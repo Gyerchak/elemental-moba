@@ -2,12 +2,8 @@
 # for most of his life and became an airbender at Harmonic Convergence. A sabre fighter: hits hard out of every charge, a wide slash,
 # a combat roll, a roar that sends enemies running, a glider dive that he can only use once the air is his, and the late awakening
 # itself. Design: research/avatar-legends-design.md entry 58. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 98
-attack_per_level = 4.3
-attack_speed_per_level = 2.8
-resource_max = 200
-resource_regen = 10
-q3 = Bolas Throw
+
+# [Identity]
 name = Bumi II
 element = None
 sub = Physical
@@ -15,16 +11,27 @@ role = Fighter
 mage = 0
 groups = Soldier Noble
 colour = 4f6b3a
-resource = None              # (a soldier: no resource, every skill costs nothing)
+
+# [Base stats and growth]
 hp = 600
+hp_per_level = 98
 attack = 64
+attack_per_level = 4.3
 defence = 34
+move_speed = 345
+
+# [Resource]
+resource = None              # (a soldier: no resource, every skill costs nothing)
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
 range = Melee
 attack_range = 200           # Sabre Cut: a laughing slash with his officer's sabre (U-762 melee scale)
 attack_speed = 66
-move_speed = 345
-q1 = Chi Strike
-q2 = Knife Throw
+attack_speed_per_level = 2.8
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a bulky man in his fifties, a grey beard and short grey hair,
 # a dark green United Forces officer's uniform with a rank badge, a sabre at the hip; hands on his hips, laughing; no element glow
 # until his ultimate, then pale air
@@ -32,6 +39,8 @@ model.height = 1.84
 model.accent = c8d0a0
 model.weapon = sword
 model.clips = idle:planted attack:None attack2:None cast_w:None cast_e:frontflip cast_r:arms_v cast_t:Air cast_y:meditate
+
+# [P - Passive]
 p = @storm_stacks            # Commander's Charge: a charge, then a cut
 p.name = Commander's Charge
 p.proc = 9
@@ -45,6 +54,13 @@ p.cc = Slow
 p.cc_ms = 1000
 p.cc_val = 30
 p.desc = Passive: after each of his dashes (his roll, any dash or blink) his next autoattack within 4 s hits 40 % harder and slows the target 30 % for 1 s.
+
+# [Q - Choices]
+q1 = Chi Strike
+q2 = Knife Throw
+q3 = Bolas Throw
+
+# [W]
 w = @cone                    # Sabre Slash: a wide cut in front
 w.name = Sabre Slash
 w.range = 260
@@ -59,6 +75,8 @@ w.melee = 1
 w.cd_ms = 7000
 w.cost = 0
 w.desc = A wide sabre cut in front of him (260 long); the enemies at its tip are hit harder.
+
+# [E]
 e = @dash                    # Leaping Roll: an army combat roll
 e.name = Leaping Roll
 e.range = 400
@@ -72,6 +90,8 @@ e.pass_units = 1
 e.cd_ms = 10000
 e.cost = 0
 e.desc = He rolls 400 to the point through units: the enemies he rolls past are hurt. His next autoattack is a Commander's Charge.
+
+# [R]
 r = @fear                    # Warrior's Roar: his battle cry
 r.name = Warrior's Roar
 r.arcane = 0
@@ -85,6 +105,8 @@ r.cc_ms = 1000
 r.cd_ms = 15000
 r.cost = 0
 r.desc = He roars: the enemies within 320 are hurt and run straight away from him for 1 s.
+
+# [T]
 t = Updraft                  # Glider Dive: the glider of an airbender, his at last
 t.name = Glider Dive
 t.sub = Air
@@ -93,10 +115,11 @@ t.cd_ms = 16000
 t.cost = 0
 t.if1 = not my_form : refuse
 t.desc = Only while Harmonic Awakening is on: he opens a glider and flies for 2 s, over walls, cliffs and water.
+
+# [Y]
 y = Gale Stance              # Harmonic Awakening: the air came to him at Harmonic Convergence
 y.name = Harmonic Awakening
 y.sub = Air
-y_ultimate = 1
 y.cast_ms = 300
 y.dur_ms = 10000
 y.stat1 = damage_dealt 25 10000 self
@@ -104,26 +127,39 @@ y.stat2 = move_speed_pct 20 10000 self
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: the air answers him at last. For 10 s his sabre and his skills become airbending (magic), he deals 25 % more damage, runs 20 % faster, and he can use Glider Dive.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Lieutenant's Pride
 aspect1.desc = Commander's Charge: +60 % instead of 40 %
 aspect1.group = 0
 aspect1.change = p.empower_pct = 60
+
+# [Aspect 2]
 aspect2.name = Long Sabre
 aspect2.desc = Sabre Slash reaches 60 farther
 aspect2.group = 0
 aspect2.change = w.range = +60
+
+# [Aspect 3]
 aspect3.name = Rolling Thunder
 aspect3.desc = Leaping Roll goes 100 farther
 aspect3.group = 0
 aspect3.change = e.range = +100
+
+# [Aspect 4]
 aspect4.name = Terrifying
 aspect4.desc = Warrior's Roar: 0.4 s longer
 aspect4.group = 0
 aspect4.change = r.cc_ms = +400
+
+# [Aspect 5]
 aspect5.name = Late Bloomer
 aspect5.desc = Glider Dive works from the start
 aspect5.group = 0
 aspect5.change = t.if1 = none
+
+# [Aspect 6]
 aspect6.name = Airbender Bumi
 aspect6.desc = Harmonic Awakening lasts 4 s longer
 aspect6.group = 0

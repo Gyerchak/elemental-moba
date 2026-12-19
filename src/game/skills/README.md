@@ -1,5 +1,8 @@
 # Shared skills
 
+For a change to one champion, start with the [champion file guide](../../../docs/champion-file.md).
+Find shared `@name` definitions in the [template index](templates/INDEX.md).
+
 Each `.inc` file contains one complete C++ array entry, including its trailing comma.
 The matching header lists the entries in game order. Open the header to browse a
 category or search this directory for the skill's English name.

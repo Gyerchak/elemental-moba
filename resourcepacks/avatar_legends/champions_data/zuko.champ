@@ -2,16 +2,8 @@
 # a duelist. Kit method: the dao cuts = the basic attack, the Blue Spirit sword dance / fire kicks / the redirection Iroh taught him
 # = the skills, taking the hit (the lightning meant for Katara) = the grit passive and T, the Agni Kai = the ultimate.
 # Grit needs the "grit" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-resource = Rage
-hp_per_level = 98
-attack_per_level = 3.6
-ep_per_level = 2
-resource_max = 100
-resource_regen = 8
-autos.shape = Splash
-autos.splash_radius = 90
-autos.splash_pct = 40
-q3 = Spark Volley
+
+# [Identity]
 name = Zuko
 element = Fire
 sub = Fire
@@ -19,23 +11,47 @@ role = Fighter
 mage = 0
 groups = Noble Warrior Rebel
 colour = b8281e
+
+# [Base stats and growth]
+hp = 600
+hp_per_level = 98
+attack = 66
+attack_per_level = 3.6
+defence = 34
+ep_per_level = 2
+move_speed = 345
+
+# [Resource]
+resource = Rage
+resource_max = 100
+resource_regen = 8
+
+# [Basic attacks]
+attack_range = 180
+attack_speed = 70
+auto_look = Fireball
+autos.shape = Splash
+autos.splash_radius = 90
+autos.splash_pct = 40
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.80
 model.clips = idle:guard attack:Fire attack2:Fire cast_w:jabs cast_e:kick cast_r:Lightning cast_t:Fire cast_y:bow
-hp = 600
-attack = 66
-defence = 34
-attack_range = 180
-attack_speed = 70
-move_speed = 345
-auto_look = Fireball
-q1 = Fire Whip
-q2 = Fire Bolt
+
+# [P - Passive]
 p = @grit
 p.name = Scar's Resolve
 p.sub = Fire
 p.desc = Passive: he takes the hit and keeps going. Half of the damage he takes is stored as grit (up to a quarter of his health, lost 4 s after the last hit).
+
+# [Q - Choices]
+q1 = Fire Whip
+q2 = Fire Bolt
+q3 = Spark Volley
+
+# [W]
 w = @three_strikes
 w.name = Blue Spirit Dance
 w.sub = Fire
@@ -49,6 +65,8 @@ w.stage3.cc_ms = 2000
 w.cd_ms = 9000
 w.cost = 30
 w.desc = The Blue Spirit's sword dance: three cuts within 4 s, a thrust (a line), a sweep (a fan) and a crossed slash around him; the third sets the enemies on fire for 2 s.
+
+# [E]
 e = @bolt
 e.name = Fire Kick Stream
 e.sub = Fire
@@ -67,12 +85,16 @@ e.sweet_zone = Tip
 e.cd_ms = 7000
 e.cost = 25
 e.desc = A high kick throws a stream of flame: the first enemy hit burns for 1.5 s; the end of its flight hits 25 % harder.
+
+# [R]
 r = Lightning Redirection
 r.name = Redirection
 r.cd_ms = 30000
 r.free_cast = 1
 r.cost = 20
 r.desc = For 0.7 s his arms sweep in and out: enemy lightning that hits him flies on toward your cursor. Usable during another cast. Caught: 30 s cooldown; missed: 1 s.
+
+# [T]
 t = @grit_blast
 t.name = Resolve Burst
 t.sub = Fire
@@ -84,6 +106,8 @@ t.ad = 60
 t.cd_ms = 16000
 t.cost = 30
 t.desc = He stands in front of the bolt: his grit becomes a shield and a blast of fire in a fan before him (true damage).
+
+# [Y]
 y = @cage
 y.name = Agni Kai
 y.sub = Fire
@@ -93,28 +117,40 @@ y.dur_ms = 8000
 y.stat1 = damage_dealt 20 8000 self
 y.cd_ms = 100000
 y.cost = 50
-y_ultimate = 1
 y.desc = Ultimate: a ring of tall flames rises around him for 8 s; nobody walks in or out. He deals 20 % more damage for 8 s: it is a duel.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Blue Spirit
 aspect1.desc = The Blue Spirit Dance starts with 1 s of invisibility
 aspect1.group = 0
 aspect1.change = w.self_cc = Invisible; w.self_cc_ms = 1000
+
+# [Aspect 2]
 aspect2.name = Dragon Breath
 aspect2.desc = Fire Kick Stream leaves a burning trail on the ground
 aspect2.group = 0
 aspect2.change = e.burns_ground = 1
+
+# [Aspect 3]
 aspect3.name = Prince's Pride
 aspect3.desc = Scar's Resolve stores 70 % of the damage instead of half
 aspect3.group = 0
 aspect3.change = p.grit_pct = 70
+
+# [Aspect 4]
 aspect4.name = Iroh's Student
 aspect4.desc = Redirection comes back 4 s sooner
 aspect4.group = 0
 aspect4.change = r.cd_ms = -4000
+
+# [Aspect 5]
 aspect5.name = Rising Fire Lord
 aspect5.desc = Resolve Burst's fan is 20 % wider
 aspect5.group = 0
 aspect5.change = t.width = +20%
+
+# [Aspect 6]
 aspect6.name = Duel of Honour
 aspect6.desc = The Agni Kai lasts 3 s longer
 aspect6.group = 0

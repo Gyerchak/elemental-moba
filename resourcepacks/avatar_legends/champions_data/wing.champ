@@ -4,12 +4,8 @@
 # his RIGHT arm, the hair parted left to right. Twin play: near Wei his skills hit harder; his Boulder Lift and Wei's Disc Volley
 # make the Shattered Disc combo. Design: research/avatar-legends-design.md entry 71.
 # Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 105
-attack_per_level = 4.2
-q3 = Stone Push
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Metal Cable
+
+# [Identity]
 name = Wing
 element = Earth
 sub = Metal
@@ -17,24 +13,34 @@ role = Fighter
 mage = 0
 groups = Noble
 colour = 5e8a4e
-resource = None
-range = Ranged
+
+# [Base stats and growth]
+body = Humanoid
 hp = 610
+hp_per_level = 105
 attack = 62
+attack_per_level = 4.2
 defence = 36
+move_speed = 335
+
+# [Resource]
+resource = None
+
+# [Basic attacks]
+range = Ranged
 attack_range = 720           # Stone Throw: a hand-sized rock thrown hard
 attack_speed = 60
-move_speed = 335
-body = Humanoid
 auto_look = RockShard
-q1 = Heavy Stone
-q2 = Stone Push
+
+# [Model]
 # the 3D body (tools/art: the game reads no model.* key): the same face as Wei (olive-green eyes), the hair parted left to right,
 # a thicker build in the shoulders, a green and silver Metal Clan outfit, a pointed necklace, a hexagonal belt buckle, a metal band
 # on the RIGHT arm
 model.height = 1.78
 model.accent = c8ccd0
 model.clips = idle:still attack:throw attack2:Earth cast_w:Earth cast_e:Earth cast_r:guard cast_t:dash cast_y:arms_v
+
+# [P - Passive]
 p = @storm_stacks            # Brother's Rhythm: the twins play best together
 p.name = Brother's Rhythm
 p.proc = 0
@@ -42,6 +48,16 @@ p.sub = Earth
 p.stat1 = attack 0 1000 self
 p.if1 = ally Wei : damage 10
 p.desc = Passive: while his twin Wei is within 1 000 his skills hit 10 % harder.
+
+# [Q - Choices]
+q1 = Heavy Stone
+q2 = Stone Push
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Metal Cable
+
+# [W]
 w = Lift and Throw           # Boulder Lift: cast 1 raises the boulder, cast 2 throws it
 w.name = Boulder Lift
 w.range = 700
@@ -52,6 +68,8 @@ w.ad = 90
 w.cd_ms = 12000
 w.cost = 0
 w.desc = Cast 1 lifts a boulder out of the ground beside him (it blocks the way; Stone Push can push it too); cast 2 within 4 s throws it 700: the first enemy hit takes a heavy blow and is slowed 25 % for 0.8 s.
+
+# [E]
 e = Stone Wall               # Metal Clan Wall
 e.name = Metal Clan Wall
 e.range = 650
@@ -61,6 +79,8 @@ e.dur_ms = 5000
 e.cd_ms = 13000
 e.cost = 0
 e.desc = A stone wall 500 long rises at the point for 5 s (400 health a piece): nobody walks or shoots through it.
+
+# [R]
 r = @shield                  # Metal Plate: the Metal Clan armour
 r.name = Metal Plate
 r.sub = MetalArmor
@@ -70,6 +90,8 @@ r.dur_ms = 4000
 r.cd_ms = 14000
 r.cost = 0
 r.desc = Metal plates close over him: a shield of 180 for 4 s (metal armour: lightning hits it 25 % harder).
+
+# [T]
 t = @ally_dash               # Hand-Off: to his brother's side
 t.name = Hand-Off
 t.sub = Earth
@@ -77,9 +99,10 @@ t.range = 750
 t.cd_ms = 14000
 t.cost = 0
 t.desc = He dashes to the ally champion nearest the point, up to 750 (Wei, ideally), through units.
+
+# [Y]
 y = @bolt                    # Boulder Fan: three boulders heaved at once
 y.name = Boulder Fan
-y_ultimate = 1
 y.sub = Earth
 y.range = 850
 y.width = 130
@@ -94,30 +117,45 @@ y.if1 = level 1 : copies 2
 y.cd_ms = 100000
 y.cost = 0
 y.desc = Ultimate: both arms heave: three boulders fly 850 out in a fan: the first enemy each one hits takes a heavy blow and is knocked up for 0.4 s.
+y_ultimate = 1
+
+# [Combinations]
 combo1.meet = skill Boulder Lift + skill Disc Volley
 combo1.who = ally
 combo1.level = strong
 combo1.label = Shattered Disc
+
+# [Aspect 1]
 aspect1.name = Twin Bond
 aspect1.desc = Brother's Rhythm makes his skills 15 % harder
 aspect1.group = 0
 aspect1.change = p.if1 = ally Wei : damage 15
+
+# [Aspect 2]
 aspect2.name = Bigger Rock
 aspect2.desc = Boulder Lift hits 30 % harder
 aspect2.group = 0
 aspect2.change = w.dmg = +30%; w.ad = 117
+
+# [Aspect 3]
 aspect3.name = Long Wall
 aspect3.desc = Metal Clan Wall is 200 longer
 aspect3.group = 0
 aspect3.change = e.width = +200
+
+# [Aspect 4]
 aspect4.name = Thicker Plate
 aspect4.desc = Metal Plate holds 60 more
 aspect4.group = 0
 aspect4.change = r.dmg = +60
+
+# [Aspect 5]
 aspect5.name = Quick Hand-Off
 aspect5.desc = Hand-Off comes back 4 s sooner
 aspect5.group = 0
 aspect5.change = t.cd_ms = 10000
+
+# [Aspect 6]
 aspect6.name = Boulder Rain
 aspect6.desc = Boulder Fan throws 4 boulders
 aspect6.group = 0

@@ -2,12 +2,8 @@
 # blood), a support. Kit method: the water whip = the basic attack, her healing / the siege wave / the ice shackles / bloodbending in
 # "The Puppetmaster" = the skills, healing Aang with the Spirit Oasis water = the ultimate.
 # The bailout of the ultimate needs the "bailout" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-range = Ranged
-resource = Water
-attack = 48
-ep_per_level = 2.5
-resource_max = 300
-resource_regen = 3
+
+# [Identity]
 name = Katara
 element = Water
 sub = Water
@@ -15,17 +11,30 @@ role = Support
 mage = 1
 groups = Healer
 colour = 2a78c8
+
+# [Base stats and growth]
+hp = 520
+attack = 48
+ep_per_level = 2.5
+move_speed = 340
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3
+
+# [Basic attacks]
+range = Ranged
+attack_range = 720
+auto_look = WaterOrb
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.64
 model.clips = idle:sway cast_w:palms_up cast_e:Water cast_r:Water cast_t:Earth cast_y:kneel
-hp = 520
-attack_range = 720
-move_speed = 340
-auto_look = WaterOrb
-q1 = Water Whip
-q2 = Water Wave
-q3 = Ice Shards
+
+# [P - Passive]
 p = @fourth_spell
 p.name = Hope
 p.sub = Water
@@ -33,6 +42,13 @@ p.proc_every = 3
 p.proc_cc = None
 p.proc_heal_ally = 400
 p.desc = Passive: she keeps the team going. Every 3rd skill hit heals the ally champion nearest to her (within 700) for 4 % of its health.
+
+# [Q - Choices]
+q1 = Water Whip
+q2 = Water Wave
+q3 = Ice Shards
+
+# [W]
 w = @heal
 w.name = Healing Water
 w.sub = Water
@@ -46,6 +62,8 @@ w.ep = 70
 w.cd_ms = 9000
 w.cost = 60
 w.desc = Her hands glow with water: she heals the allies at the point (and herself when nobody is there).
+
+# [E]
 e = @bolt
 e.name = Tidal Surge
 e.kind = Wave
@@ -64,6 +82,8 @@ e.sweet_pct = 0
 e.cd_ms = 12000
 e.cost = 70
 e.desc = A wall of water like the one at the siege of the North: it rolls along your aim and pushes every enemy it meets back.
+
+# [R]
 r = @bolt
 r.name = Ice Shackles
 r.sub = Ice
@@ -80,6 +100,8 @@ r.sweet_pct = 0
 r.cd_ms = 10000
 r.cost = 50
 r.desc = A ribbon of water that freezes around the first enemy's feet: rooted in ice for 1.4 s.
+
+# [T]
 t.kind = Bloodbend
 t.sub = Blood
 t.cast_ms = 300
@@ -92,6 +114,8 @@ t.cc_ms = 2500
 t.cd_ms = 26000
 t.cost = 60
 t.desc = Only under a full moon: she grips the blood of the enemy you click and moves it for 2.5 s. Her only click-targeted skill.
+
+# [Y]
 y = @shield
 y.name = Spirit Oasis Water
 y.sub = Water
@@ -108,28 +132,40 @@ y.bailout_ms = 3000
 y.dispel = 2
 y.cd_ms = 110000
 y.cost = 100
-y_ultimate = 1
 y.desc = Ultimate: she kneels for 1.5 s and lifts the water of the Spirit Oasis: she and every ally within 450 get a shield for 4 s and cannot die then (whoever would die rises with full health that drains away over 3 s). It cleans her crowd control.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Moonless Will
 aspect1.desc = Bloodbending lasts 1 s longer
 aspect1.group = 0
 aspect1.change = t.cc_ms = +1000
+
+# [Aspect 2]
 aspect2.name = Gran Gran's Care
 aspect2.desc = Healing Water heals 20 % more
 aspect2.group = 0
 aspect2.change = w.dmg = +20%; w.ep = +20%
+
+# [Aspect 3]
 aspect3.name = Frostbite
 aspect3.desc = Ice Shackles hold the feet 0.4 s longer and reach 15 % farther
 aspect3.group = 0
 aspect3.change = r.cc_ms = +400; r.range = +15%
+
+# [Aspect 4]
 aspect4.name = Wave Rider
 aspect4.desc = Tidal Surge is 20 % faster and wider
 aspect4.group = 0
 aspect4.change = e.speed = +20%; e.width = +20%
+
+# [Aspect 5]
 aspect5.name = Healer's Glow
 aspect5.desc = Hope heals 6 % instead of 4 %
 aspect5.group = 0
 aspect5.change = p.proc_heal_ally = 600
+
+# [Aspect 6]
 aspect6.name = River of Life
 aspect6.desc = Spirit Oasis Water reaches 100 farther and its shield lasts 2 s longer
 aspect6.group = 0

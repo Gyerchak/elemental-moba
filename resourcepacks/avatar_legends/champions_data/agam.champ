@@ -1,16 +1,8 @@
 # [U-719] Avatar Legends pack, batch 4 (a fan rendition): Agam, the sandbending baker of the Faceless in Ellora (Seven Havens; the
 # user's list wrote "Agham"). A feeding fighter: kachoris for everyone, a sand slide, quicksand, a dust veil, and the dune walls that
 # held back the Anomaly. Design: research/avatar-legends-design.md entry 41. Check: ./build/dump_content --check-champ <this file>
-hp_per_level = 102
-attack_per_level = 4
-body = Broad
-autos.shape = Splash
-autos.splash_radius = 80
-autos.splash_pct = 40
-q3 = Stone Push
-q4 = Stone Wall
-q5 = Earth Pillar
-q6 = Iron Cleave
+
+# [Identity]
 name = Agam
 element = Earth
 sub = Earth
@@ -18,19 +10,33 @@ role = Fighter
 mage = 0
 groups = Rebel Healer
 colour = c8a050
-resource = None              # (an earthbender: no resource, every skill costs nothing)
+
+# [Base stats and growth]
+body = Broad
 hp = 620
+hp_per_level = 102
 attack = 65
+attack_per_level = 4
 defence = 36
+move_speed = 340
+
+# [Resource]
+resource = None              # (an earthbender: no resource, every skill costs nothing)
+
+# [Basic attacks]
 attack_range = 210           # Sand Fist: a short punch with a puff of hardened sand (U-762 melee scale)
 attack_speed = 68
-move_speed = 340
 auto_look = RockShard
-q1 = Rock Throw
-q2 = Stone Wall
+autos.shape = Splash
+autos.splash_radius = 80
+autos.splash_pct = 40
+
+# [Model]
 # the 3D body (tools/art/art_models.py; the game reads none of these): a woman in a parna headcovering and a baker's apron
 model.height = 1.68
 model.clips = idle:sway attack:jabs attack2:jabs cast_w:throw cast_e:Earth cast_r:slam_ground cast_t:Earth cast_y:palms_up
+
+# [P - Passive]
 p = @storm_stacks            # Hospitality: she feeds the street children
 p.name = Hospitality
 p.sub = Earth
@@ -42,6 +48,16 @@ p.drop_radius = 45
 p.drop_ahead = -160
 p.drop_fly_ms = 300
 p.desc = Passive: every skill she uses drops a kachori behind her (8 s): she or an ally who picks it up is healed 3 % of their max health.
+
+# [Q - Choices]
+q1 = Rock Throw
+q2 = Stone Wall
+q3 = Stone Push
+q4 = Stone Wall
+q5 = Earth Pillar
+q6 = Iron Cleave
+
+# [W]
 w = @blob_strike             # Kachori Toss
 w.name = Kachori Toss
 w.sub = Earth
@@ -56,6 +72,8 @@ w.drop_heal_pct = 4
 w.cd_ms = 8000
 w.cost = 0
 w.desc = A punch of hardened sand flies along your aim and drops a kachori where it ends (6 s): she or an ally who picks it up is healed 4 % of their max health.
+
+# [E]
 e = @dash                    # Sand Slide: she propelled herself on sand
 e.name = Sand Slide
 e.sub = Earth
@@ -74,6 +92,8 @@ e.cc_val = 20
 e.cd_ms = 11000
 e.cost = 0
 e.desc = She slides to the point on a stream of sand, through units, and leaves loose sand behind her for 1.5 s: enemies on it are slowed 20 %.
+
+# [R]
 r = @trap                    # Quicksand Trap: the quicksand that trapped Nisha
 r.name = Quicksand Trap
 r.sub = Earth
@@ -87,6 +107,8 @@ r.cc_ms = 1400
 r.cd_ms = 14000
 r.cost = 0
 r.desc = Loosen the ground at the point into hidden quicksand (60 s): the first enemy that steps on it is held for 1.4 s and hurt.
+
+# [T]
 t = @field                   # Dust Veil: she hid the Faceless base under the dunes
 t.name = Dust Veil
 t.sub = Earth
@@ -106,11 +128,12 @@ t.veil = 1
 t.cd_ms = 14000
 t.cost = 0
 t.desc = A cloud of sand 280 wide at the point for 1.5 s: enemies inside see 70 % less far, and her allies inside are camouflaged.
+
+# [Y]
 y = Stone Wall               # Wall of the Dunes: enormous walls of rock that held back the Anomaly
 y.name = Wall of the Dunes
 y.kind = Wall
 y.sub = Earth
-y_ultimate = 1
 y.range = 700
 y.radius = 0
 y.width = 1500
@@ -123,26 +146,39 @@ y.cd_ms = 110000
 y.cost = 0
 y.vis.colour = 70c030
 y.desc = Ultimate: a wall of rock 1 500 long and two levels high rises across your aim for 6 s (each piece holds 600): it holds back armies.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Master Baker
 aspect1.desc = Hospitality's kachoris heal 4 %
 aspect1.group = 0
 aspect1.change = p.drop_heal_pct = 4
+
+# [Aspect 2]
 aspect2.name = Chakra Diagram
 aspect2.desc = Kachori Toss flies 200 farther
 aspect2.group = 0
 aspect2.change = w.range = +200
+
+# [Aspect 3]
 aspect3.name = Dune Glide
 aspect3.desc = Sand Slide reaches 150 farther
 aspect3.group = 0
 aspect3.change = e.range = +150
+
+# [Aspect 4]
 aspect4.name = Deep Sand
 aspect4.desc = Quicksand Trap holds 2 s
 aspect4.group = 0
 aspect4.change = r.cc_ms = 2000
+
+# [Aspect 5]
 aspect5.name = Faceless Veil
 aspect5.desc = Dust Veil lasts 2.5 s
 aspect5.group = 0
 aspect5.change = t.dur_ms = 2500
+
+# [Aspect 6]
 aspect6.name = Raised Wall
 aspect6.desc = Wall of the Dunes holds 300 more per piece
 aspect6.group = 0

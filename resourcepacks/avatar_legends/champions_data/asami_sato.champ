@@ -2,34 +2,50 @@
 # the Equalist electro-glove she kept (every 3rd hit stuns), a sparking cable, the Satomobile rush, a grapple hook, an electro-net
 # and the Hummingbird mecha suit (fly, then a fan of missiles). Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/asami_sato.champ
-mage = 0
-range = Ranged
-resource = Energy
-hp_per_level = 86
-attack_per_level = 4
-attack_speed_per_level = 2.9
-resource_max = 200
-resource_regen = 10
-body = Slim
-autos.move_while_attacking = 1
-q1 = Knife Throw
-q2 = Bolas Throw
-q3 = Chi Strike
+
+# [Identity]
 name = Asami Sato
 element = None
 role = Marksman
+mage = 0
 groups = Machine Noble
 colour = 8a1c2c
-model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:still attack:jabs attack2:jabs cast_w:throw cast_e:None cast_r:throw cast_t:throw cast_y:rise
+
+# [Base stats and growth]
+body = Slim
 hp = 540
+hp_per_level = 86
 attack = 62
+attack_per_level = 4
+move_speed = 345
+
+# [Resource]
+resource = Energy
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
+range = Ranged
 attack_range = 495           # the glove's short spark (melee jabs up close)
 attack_speed = 72
-move_speed = 345
+attack_speed_per_level = 2.9
+autos.move_while_attacking = 1
+
+# [Model]
+model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:still attack:jabs attack2:jabs cast_w:throw cast_e:None cast_r:throw cast_t:throw cast_y:rise
+
+# [P - Passive]
 p = @storm_marks             # every 3rd hit on one enemy within 6 s: the glove discharges (stun)
 p.name = Glove Charge
 p.desc = Passive: every 3rd hit of yours (autoattacks and skills) on the same enemy within 6 s discharges the electro-glove: 30 damage and a 1.25 s stun.
+
+# [Q - Choices]
+q1 = Knife Throw
+q2 = Bolas Throw
+q3 = Chi Strike
+
+# [W]
 w = @line
 w.name = Sparking Cable
 w.sub = Physical
@@ -45,6 +61,8 @@ w.cd_ms = 6000
 w.cost = 30
 w.vis.colour = 7fe8ff
 w.desc = Lash the glove's cable straight along your aim: the enemies on it are shocked and slowed 30 % for 1.5 s.
+
+# [E]
 e = @dash
 e.name = Satomobile
 e.sub = Physical
@@ -59,6 +77,8 @@ e.cd_ms = 13000
 e.cost = 40
 e.free_cast = 1
 e.desc = Floor it: a fast rush to the point that rams the enemies on the way aside. Usable during another cast.
+
+# [R]
 r = @metal_cable
 r.name = Grappling Hook
 r.sub = Physical
@@ -70,6 +90,8 @@ r.ad = 40
 r.cd_ms = 12000
 r.cost = 30
 r.desc = Fire a grappling hook: it catches the first wall or unit on its way and reels you there.
+
+# [T]
 t = @sticky_ground
 t.name = Electro-Net
 t.sub = Physical
@@ -85,6 +107,8 @@ t.cd_ms = 16000
 t.cost = 50
 t.vis.colour = 7fe8ff
 t.desc = Throw an electrified net at the point for 3 s: enemies in it are shocked every half second, slowed 40 % and cannot dash, blink or fly.
+
+# [Y]
 y = @missile_swarm
 y.name = Hummingbird Mecha Suit
 y.sub = Physical
@@ -101,28 +125,40 @@ y.ad = 60
 y.ap = 0
 y.cd_ms = 100000
 y.cost = 80
-y_ultimate = 1
 y.desc = Ultimate: the Hummingbird suit snaps on: you fly for 6 s, 25 % faster. Cast again to fire six missiles fanned out toward the point.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Overcharged Glove
 aspect1.desc = Glove Charge discharges on every 2nd hit instead of every 3rd
 aspect1.group = 0
 aspect1.change = p.proc_every = 2
+
+# [Aspect 2]
 aspect2.name = Thin Wire
 aspect2.desc = Sparking Cable reaches 150 farther
 aspect2.group = 0
 aspect2.change = w.range = +150
+
+# [Aspect 3]
 aspect3.name = Racing Line
 aspect3.desc = The Satomobile leaves a trail of burnt rubber for 2 s that slows enemies 30 %
 aspect3.group = 0
 aspect3.change = e.trail_ms = 2000; e.cc = Slow; e.cc_ms = 1000; e.cc_val = 30
+
+# [Aspect 4]
 aspect4.name = Winch
 aspect4.desc = Grappling Hook reels the unit it catches to you instead
 aspect4.group = 0
 aspect4.change = r.grapple = 2
+
+# [Aspect 5]
 aspect5.name = Static Field
 aspect5.desc = Electro-Net lasts 1 s longer
 aspect5.group = 0
 aspect5.change = t.dur_ms = +1000
+
+# [Aspect 6]
 aspect6.name = Hummingbird II
 aspect6.desc = The suit fires nine missiles instead of six
 aspect6.group = 0

@@ -2,13 +2,8 @@
 # Avatar), a pro-bending combo fighter. Kit method: her boxing-style bending = the basic attack and the style passive, the tide surf /
 # heel stomp / spinning fire kick = the skills, the all-element flurry = T, the Spirit Giant of Harmonic Convergence = the ultimate.
 # Style grades need the "style" mechanic: the pack's data switches it on (data/avatar_legends.txt).
-resource = Water
-attack_per_level = 3.9
-ep_per_level = 1.5
-resource_max = 300
-resource_regen = 3
-stance = 1
-auto_projectile = 0
+
+# [Identity]
 name = Korra
 element = Water
 sub = Water
@@ -17,24 +12,45 @@ mage = 0
 avatar = 1
 groups = Warrior Avatar
 colour = 2f6fc0
+stance = 1
+
+# [Base stats and growth]
+hp = 610
+attack = 65
+attack_per_level = 3.9
+defence = 34
+ep_per_level = 1.5
+move_speed = 345
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3
+
+# [Basic attacks]
+attack_range = 200
+attack_speed = 72
+auto_look = WaterOrb
+auto_projectile = 0
+
+# [Model]
 # [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
 # the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
 model.height = 1.82
 model.clips = idle:guard attack:Fire attack2:Fire crit:Earth cast_w:Water cast_e:Earth cast_r:spin_kick cast_t:jabs cast_y:rise
-hp = 610
-attack = 65
-defence = 34
-attack_range = 200
-attack_speed = 72
-move_speed = 345
-auto_look = WaterOrb
-q1 = Water Whip
-q2 = Fire Bolt
-q3 = Air Blade
+
+# [P - Passive]
 p = @style
 p.name = Pro-bending Combo
 p.sub = Water
 p.desc = Passive: she links the elements like a pro-bender. Every hit with another key than the last raises her style (up to 6 grades, 4 s each): +2 % move speed per grade. At the full style the Four-Element Finale opens.
+
+# [Q - Choices]
+q1 = Water Whip
+q2 = Fire Bolt
+q3 = Air Blade
+
+# [W]
 w = @dash
 w.name = Tidal Surf
 w.sub = Water
@@ -49,6 +65,8 @@ w.cc_ms = 3000
 w.cd_ms = 8000
 w.cost = 40
 w.desc = She surfs a wave to the point: the enemies on the way take damage and are soaked for 3 s (lightning hurts the wet more).
+
+# [E]
 e = @circle_blast
 e.name = Earthen Heel
 e.sub = Earth
@@ -66,6 +84,8 @@ e.ground = 1
 e.cd_ms = 10000
 e.cost = 40
 e.desc = A heel stomp raises a slab of stone under the point after 0.3 s: the enemies on it are knocked up for 0.4 s; the middle hits 25 % harder.
+
+# [R]
 r = @arc
 r.name = Fire Roundhouse
 r.sub = Fire
@@ -83,6 +103,8 @@ r.cc_val = 1200
 r.cd_ms = 11000
 r.cost = 45
 r.desc = A spinning kick rings her in fire: every enemy around her (not right at her feet) is knocked back and burns for 2 s.
+
+# [T]
 t = @style_finale
 t.name = Four-Element Finale
 t.sub = Water
@@ -92,8 +114,10 @@ t.dmg_rank = 8
 t.ad = 25
 t.cd_ms = 20000
 t.cost = 50
-t_ultimate = 0
 t.desc = Only at her full style: 2 s of strikes all around her, water, earth, fire and air in turn.
+t_ultimate = 0
+
+# [Y]
 y = @transform
 y.name = Spirit Giant
 y.sub = Air
@@ -108,26 +132,38 @@ y.radius = 450
 y.cd_ms = 110000
 y.cost = 0
 y.desc = Ultimate: her eyes glow and she rises as a giant of spirit light for 10 s: +30 % attack, +10 % speed and a far bigger body. Rising, she knocks up every enemy within 450.
+
+# [Aspect 1]
 aspect1.name = Metalbender
 aspect1.desc = Earthen Heel becomes a metal cable: it catches the first enemy and pulls it to her
 aspect1.group = 1
 aspect1.change = e.kind = Bolt; e.sub = Metal; e.range = 650; e.width = 50; e.speed = 2200; e.grapple = 2; e.cc = None; e.ground = 0
+
+# [Aspect 2]
 aspect2.name = Lava Fist
 aspect2.desc = Earthen Heel bursts up as lava: it also burns for 2 s
 aspect2.group = 1
 aspect2.change = e.sub = Lava; e.cc = Burn; e.cc_ms = 2000; e.cc_val = 1500
+
+# [Aspect 3]
 aspect3.name = Airbender's Spiral
 aspect3.desc = Tidal Surf reaches 30 % farther and carries the enemies along to its end
 aspect3.group = 0
 aspect3.change = w.range = +30%; w.pass_units = 1; w.knock = 250
+
+# [Aspect 4]
 aspect4.name = Dragon's Heat
 aspect4.desc = Fire Roundhouse hits 20 % harder and burns 1 s longer
 aspect4.group = 0
 aspect4.change = r.dmg = +20%; r.ad = +20%; r.cc_ms = +1000
+
+# [Aspect 5]
 aspect5.name = Raava's Rhythm
 aspect5.desc = The Four-Element Finale comes back 5 s sooner
 aspect5.group = 0
 aspect5.change = t.cd_ms = -5000
+
+# [Aspect 6]
 aspect6.name = Raava's Light
 aspect6.desc = As the Spirit Giant she heals 40 % more
 aspect6.group = 0

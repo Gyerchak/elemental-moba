@@ -2,34 +2,48 @@
 # that throw crescents of air, speed after every hit, a wingsuit glide, cyclone kicks, a volley of air blades, a run over the
 # walls, and the wingsuit dive into an army. Fan rendition: own pictures, model and sounds.
 # Check: ./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/opal.champ
-hp_per_level = 92
-attack_per_level = 3.8
-attack_speed = 70
-move_speed = 345
-body = Slim
-q1 = Air Blade
-q2 = Air Gust
-q3 = Mist Bolt
+
+# [Identity]
 name = Opal
 element = Air
 sub = Air
 role = Fighter
 groups = Noble Monk
 colour = c4552e
-model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
-model.clips = idle:bounce attack:kick attack2:kick cast_w:rise cast_e:spin_kick cast_r:throw cast_t:frontflip cast_y:rise
+
+# [Base stats and growth]
+body = Slim
 hp = 570
+hp_per_level = 92
 attack = 63
+attack_per_level = 3.8
+move_speed = 345
+
+# [Basic attacks]
 attack_range = 200
+attack_speed = 70
 autos.shape = Line           # Airbending Kick: a step-in kick that throws a crescent of air
 autos.line_length = 260
-# (no resource, like its base and its element: every skill costs nothing; cooldowns instead)
+
+# [Model]
+model.height = 1.70           # (the 3D body: tools/art/art_models.py; the game reads no model.* key)
+model.clips = idle:bounce attack:kick attack2:kick cast_w:rise cast_e:spin_kick cast_r:throw cast_t:frontflip cast_y:rise
+
+# [P - Passive]
+# Skills use cooldowns without a resource cost.
 p = @storm_stacks
 p.name = Zaofu Heritage
 p.sub = Air
 p.proc = 2
 p.stat1 = move_speed_pct 20 2000 self
 p.desc = Passive: every skill hit of yours (the dive and the run too) gives +20 % move speed for 2 s.
+
+# [Q - Choices]
+q1 = Air Blade
+q2 = Air Gust
+q3 = Mist Bolt
+
+# [W]
 w = Updraft
 w.name = Wingsuit Glide
 w.cost = 0
@@ -39,6 +53,8 @@ w.cast_ms = 0
 w.cc_val = 25
 w.cd_ms = 14000
 w.desc = Spread the wingsuit and glide for 4 s, 25 % faster: you fly over walls and ground skills and may cast while gliding.
+
+# [E]
 e = @arc
 e.name = Cyclone Kicks
 e.cost = 0
@@ -52,6 +68,8 @@ e.ad = 55
 e.knock = 150
 e.cd_ms = 8000
 e.desc = A spinning double kick that throws a fan of air: the enemies in it are hit and pushed back.
+
+# [R]
 r = @missile_swarm
 r.name = Air Blade Volley
 r.cost = 0
@@ -64,6 +82,8 @@ r.ap = 0
 r.if1 = level 1 : copies 3
 r.cd_ms = 9000
 r.desc = Four crescents of air fanned out toward the point.
+
+# [T]
 t = @dash
 t.name = Metal-Run
 t.cost = 0
@@ -77,6 +97,8 @@ t.dmg_rank = 15
 t.ad = 40
 t.cd_ms = 11000
 t.desc = Run along the walls: a dash to the point that goes over walls, rocks and trees, hitting the enemies on the way.
+
+# [Y]
 y = @gilded_rush
 y.name = Wingsuit Dive
 y.cost = 0
@@ -99,28 +121,40 @@ y.sweet_pct = 0
 y.cc = Airborne
 y.cc_ms = 600
 y.cd_ms = 100000
-y_ultimate = 1
 y.desc = Ultimate: rise on the wind for 2 s. Cast again to dive to the point: you land within 0.5 s and every enemy within 380 is hit and knocked up.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Light Feet
 aspect1.desc = Zaofu Heritage lasts 3 s
 aspect1.group = 0
 aspect1.change = p.stat1 = move_speed_pct 20 3000 self
+
+# [Aspect 2]
 aspect2.name = Long Glide
 aspect2.desc = Wingsuit Glide lasts 2 s longer
 aspect2.group = 0
 aspect2.change = w.dur_ms = +2000
+
+# [Aspect 3]
 aspect3.name = Triple Cyclone
 aspect3.desc = Cyclone Kicks can be cast 3 times within 3 s
 aspect3.group = 0
 aspect3.change = e.casts = 3; e.recast_ms = 3000
+
+# [Aspect 4]
 aspect4.name = Fan Volley
 aspect4.desc = Air Blade Volley throws 6 crescents
 aspect4.group = 0
 aspect4.change = r.if1 = level 1 : copies 5
+
+# [Aspect 5]
 aspect5.name = Skimmer
 aspect5.desc = Metal-Run goes 150 farther
 aspect5.group = 0
 aspect5.change = t.range = +150
+
+# [Aspect 6]
 aspect6.name = Meteor Dive
 aspect6.desc = The dive hits 80 wider
 aspect6.group = 0

@@ -1,19 +1,8 @@
 # [U-719] Avatar Legends, batch 1 (research/avatar-legends-design.md entry 12): Mai, the knife-thrower. A non-bender marksman.
 # Kit method: her endless sleeve knives = the basic attack (6 in the pouch, then a stab), the knife fans / pinning Aang and Katara to
 # the wall by the sleeves / the darts / her boredom = the skills, standing against Azula at the Boiling Rock = the ultimate.
-range = Ranged
-attack_per_level = 4.2
-attack_speed_per_level = 2.9
-resource_max = 200
-resource_regen = 10
-body = Slim
-autos.line_length = 160
-autos.line_width = 50
-autos2.line_length = 160
-autos2.line_width = 50
-q1 = Knife Throw
-q2 = Bolas Throw
-q3 = Chi Strike
+
+# [Identity]
 name = Mai
 element = None
 sub = Physical
@@ -21,27 +10,54 @@ role = Marksman
 mage = 0
 groups = Noble
 colour = 6a1e28
-# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
-# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
-model.height = 1.72
-model.clips = idle:still attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:throw cast_t:None cast_y:cross_spin
+
+# [Base stats and growth]
+body = Slim
 hp = 530
 attack = 66
+attack_per_level = 4.2
+move_speed = 340
+
+# [Resource]
+resource = None
+resource_max = 200
+resource_regen = 10
+
+# [Basic attacks]
+range = Ranged
 attack_range = 930
 attack_speed = 74
-move_speed = 340
-resource = None
+attack_speed_per_level = 2.9
 auto_look = Dagger
+autos.line_length = 160
+autos.line_width = 50
 autos.shape = Single
 autos.ammo = 6
+autos2.line_length = 160
+autos2.line_width = 50
 autos2.shape = Single
 autos2.range_add = -560
 autos2.hit_pct = 80
 autos2.ammo = 2
+
+# [Model]
+# [U-719] the 3D body (tools/art/art_models.py; the game reads none of these): height in metres, a child's proportions,
+# the champion's own clips (a casting style or a pose of tools/art/art_model_blender.py POSES)
+model.height = 1.72
+model.clips = idle:still attack:throw attack2:throw cast_w:throw cast_e:throw cast_r:throw cast_t:None cast_y:cross_spin
+
+# [P - Passive]
 p.kind = Passive
 p.passive = None
 p.name = Knife Pouch
 p.desc = Passive: hundreds of blades in her sleeves. Her autoattacks throw knives (6 in the pouch); with the pouch empty her next 2 autoattacks are short stabs while she refills it.
+
+# [Q - Choices]
+q1 = Knife Throw
+q2 = Bolas Throw
+q3 = Chi Strike
+
+# [W]
 w = @missile_swarm
 w.name = Shuriken Fan
 w.sub = Physical
@@ -54,6 +70,8 @@ w.if1 = level 1 : copies 4
 w.cd_ms = 8000
 w.cost = 0
 w.desc = Five knives fanned out toward the point, each hitting the first enemy on its way.
+
+# [E]
 e = @wall_pin
 e.name = Sleeve Pin
 e.sub = Physical
@@ -69,6 +87,8 @@ e.cd_ms = 11000
 e.cost = 0
 e.vis.colour = ff9a30
 e.desc = Knives through the sleeves: the first enemy is thrown into a wall close by and pinned there for 1.5 s (no wall, no pin).
+
+# [R]
 r = @bolt
 r.name = Sleeve Darts
 r.sub = Physical
@@ -86,6 +106,8 @@ r.cd_ms = 6000
 r.cost = 0
 r.vis.colour = 50d070
 r.desc = A dart flicked from the sleeve with no wind-up, very fast: the first enemy hit is slowed 40 % for 1.5 s.
+
+# [T]
 t = @skill_ward
 t.name = Boredom
 t.dur_ms = 2000
@@ -96,6 +118,8 @@ t.auto_mode = 2
 t.cd_ms = 16000
 t.cost = 0
 t.desc = Nothing frightens her: for 2 s she takes 30 % less damage, and her pouch is full again at once.
+
+# [Y]
 y = @field
 y.name = Knife Storm
 y.sub = Physical
@@ -114,28 +138,40 @@ y.self_root_ms = 1500
 y.auto_mode = 2
 y.cd_ms = 100000
 y.cost = 0
-y_ultimate = 1
 y.desc = Ultimate: arms out in a cross, she throws knives in every direction for 1.5 s: three rings of blades around her (not right at her feet); then her pouch is full.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Heavy Pouch
 aspect1.desc = Shuriken Fan throws 7 knives
 aspect1.group = 0
 aspect1.change = w.if1 = level 1 : copies 6
+
+# [Aspect 2]
 aspect2.name = Needle Net
 aspect2.desc = Shuriken Fan also roots for 0.4 s
 aspect2.group = 0
 aspect2.change = w.cc = Root; w.cc_ms = 400
+
+# [Aspect 3]
 aspect3.name = Long Pin
 aspect3.desc = Sleeve Pin reaches 150 farther
 aspect3.group = 0
 aspect3.change = e.range = +150
+
+# [Aspect 4]
 aspect4.name = Poison Dart
 aspect4.desc = Sleeve Darts also make the enemy bleed for 2 s
 aspect4.group = 0
 aspect4.change = r.cc = Bleed; r.cc_ms = 2000; r.cc_val = 800
+
+# [Aspect 5]
 aspect5.name = Deadpan
 aspect5.desc = Boredom lasts 1 s longer
 aspect5.group = 0
 aspect5.change = t.dur_ms = +1000; t.self_cc_ms = +1000
+
+# [Aspect 6]
 aspect6.name = Boiling Rock Stand
 aspect6.desc = Knife Storm throws a 4th ring of blades
 aspect6.group = 0

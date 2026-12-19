@@ -1,12 +1,7 @@
 # [U-719] Avatar Legends pack, batch 3 (a fan rendition): Kuruk, the Water Avatar and spirit hunter.
 # Design: research/avatar-legends-design.md entry 28. Check: ./build/dump_content --check-champ <this file>
-range = Ranged
-resource = Water
-attack = 49
-ep_per_level = 2.7
-resource_max = 300
-resource_regen = 3
-body = Slim
+
+# [Identity]
 name = Kuruk
 element = Water
 sub = Water
@@ -15,14 +10,28 @@ mage = 1
 avatar = 1
 groups = Avatar Hunter
 colour = 2a6fc0
+
+# [Base stats and growth]
+body = Slim
 hp = 500
+attack = 49
+ep_per_level = 2.7
+
+# [Resource]
+resource = Water
+resource_max = 300
+resource_regen = 3
+
+# [Basic attacks]
+range = Ranged
 attack_range = 780
 attack_speed = 70
-q1 = Ice Spear
-q2 = Air Blade
-q3 = Rock Throw
+
+# [Model]
 model.height = 1.92         # (read by the model pipeline only)
 model.clips = idle:sway attack:Water attack2:Water cast_w:bow cast_e:Water cast_r:cross_spin cast_t:Water cast_y:Lightning   # (the design's Animation notes: a casting style or a pose of tools/art/art_model_blender.py)
+
+# [P - Passive]
 p = @hunt                    # Hunter's Eye: the wounded are sensed (where seeking is allowed); a hit speeds the hunt
 p.name = Hunter's Eye
 p.sub = Water
@@ -30,6 +39,13 @@ p.proc = 2
 p.proc_cd_ms = 4000
 p.stat1 = move_speed_pct 25 2000 self
 p.desc = Passive: enemy champions under 50 % health are sensed by you and you run 25 % faster toward them; and once every 4 s, a skill of yours that hits an enemy makes you run 25 % faster for 2 s.
+
+# [Q - Choices]
+q1 = Ice Spear
+q2 = Air Blade
+q3 = Rock Throw
+
+# [W]
 w = @gate                    # Pai Sho Gate: a tile placed on the ground
 w.name = Pai Sho Gate
 w.sub = Water
@@ -38,6 +54,8 @@ w.radius = 140
 w.cd_ms = 14000
 w.cost = 40
 w.desc = Place a Pai Sho gate on the ground for 6 s: your bolts that fly through it fly 60 % faster, grow 50 % and hit 40 % harder.
+
+# [E]
 e = @gate_bolt               # Gate Bolt
 e.name = Gate Bolt
 e.sub = Water
@@ -49,6 +67,8 @@ e.ep = 85
 e.cd_ms = 8000
 e.cost = 40
 e.desc = A ribbon of water with lotus petals. Through your gate it flies 60 % faster, 50 % bigger and hits 40 % harder.
+
+# [R]
 r = @field                   # Lotus Tornado
 r.kind = Tornado
 r.name = Lotus Tornado
@@ -68,6 +88,8 @@ r.cc_val = 30
 r.cd_ms = 12000
 r.cost = 45
 r.desc = A small tornado full of lotus petals rolls along your aim for 3 s: it hurts the enemies in it every half second and slows them 30 %.
+
+# [T]
 t = @element_grab            # Mixed Forms: water moves inside every element
 t.name = Mixed Forms
 t.sub = Water
@@ -78,10 +100,11 @@ t.ep = 70
 t.cd_ms = 8000
 t.cost = 40
 t.desc = Take the element of the ground where you aim (water, ice, rock, lava, fire, a tree, mud, metal) and throw it with that element's effect; you keep it 8 s.
+
+# [Y]
 y = @death_mark              # Hunt of the Dark Spirits
 y.name = Hunt of the Dark Spirits
 y.sub = Water
-y_ultimate = 1
 y.range = 900
 y.dmg = 90
 y.dmg_rank = 60
@@ -93,26 +116,39 @@ y.cd_ms = 90000
 y.cost = 80
 y.vis.colour = 7a5af0
 y.desc = Ultimate: mark the prey with a bolt: for 3 s it is revealed, and when the time ends 40 % of all your damage to it hits it again. A hit that leaves it under 15 % health executes it.
+y_ultimate = 1
+
+# [Aspect 1]
 aspect1.name = Spirit Hunter
 aspect1.desc = Hunter's Eye: the hunt speed lasts 1 s longer
 aspect1.group = 0
 aspect1.change = p.stat1 = move_speed_pct 25 3000 self
+
+# [Aspect 2]
 aspect2.name = Wide Gate
 aspect2.desc = Pai Sho Gate is 30 % wider
 aspect2.group = 0
 aspect2.change = w.radius = +30%; w.ground_radius = +30%
+
+# [Aspect 3]
 aspect3.name = Twin Bolt
 aspect3.desc = Gate Bolt throws two ribbons
 aspect3.group = 0
 aspect3.change = e.if2 = level 1 : copies 1
+
+# [Aspect 4]
 aspect4.name = Lotus Garden
 aspect4.desc = Lotus Tornado lasts 1 s longer and is 30 wider
 aspect4.group = 0
 aspect4.change = r.dur_ms = +1000; r.radius = +30
+
+# [Aspect 5]
 aspect5.name = Pure Water
 aspect5.desc = Mixed Forms keeps its element 6 s longer
 aspect5.group = 0
 aspect5.change = t.ground_elem_ms = +6000
+
+# [Aspect 6]
 aspect6.name = Last Hunt
 aspect6.desc = Hunt of the Dark Spirits marks for 4 s
 aspect6.group = 0
