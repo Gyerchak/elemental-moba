@@ -276,10 +276,8 @@ std::array<std::string_view, 6> counter_build(const World& w, const Unit& u, con
     }
 }
 
-// [final-sim] how well a special suits a bot of this class: only what the logic below casts counts (fight: offensive kinds; low
-// health: shields, heals, dashes, blinks, flight; night: lanterns). Senses, redirects, ground shaping and full-moon skills do nothing
-// in a bot's hands; skills that need a source near (mud, ice, a tree, snow) or a wall behind the target, or are steered by the mouse,
-// work only now and then.
+// [final-sim] Choose specials for the role. Prefer reliable casts over situational ones
+// that need a particular source, sky, projectile, wall or steering.
 int special_score(const SkillDef& s, Role role) {
     const bool off = offensive(s.kind) && !s.full_moon_only, esc = escape(s), keep = s.kind == SkillKind::Shield || s.kind == SkillKind::Heal;
     if (!off && !esc && !keep) return s.kind == SkillKind::Lantern ? 8 : 0;
@@ -684,6 +682,22 @@ void World::step_bot(Unit& u) {
     }
     Look L = look_around(*this, u, lv.react_ms);
     Unit* enemy = L.enemy;
+    // [U-752] Swim out even when no enemy is present. Ride above melee attacks on shallow water,
+    // or draw heat from nearby lava / steam when fuel is low. can_cast_now checks the surface.
+    if (can(kBotWorld) && !u.casting && !swinging && !u.flying()) {
+        const bool swimming = u.st.has(StatusKind::Swimming);
+        for (Slot s : {Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::Q, Slot::F, Slot::G}) {
+            const SkillDef* d = u.skill[std::size_t(s)];
+            if (!d || d->targeted || (d->kind != SkillKind::WaterSpout && d->kind != SkillKind::IcePath)) continue;
+            if (d->kind == SkillKind::WaterSpout) {
+                if (u.st.has(StatusKind::WaterRide) || (!swimming && (!enemy || L.ed > 700LL * 700))) continue;
+            } else if (fire_family(d->sub) ? u.res >= u.res_max / 2 : !swimming && !(d->surf && enemy && on_any_water(u))) continue;
+            if (can_cast_now(u, s)) {
+                send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = u.ux(), .y = u.uy()});
+                return;
+            }
+        }
+    }
     // [U-752] Keep a held skill on a visible target with the same cursor command as a player.
     // Releasing the key (no refresh for 200 ms) lets a charge fire if the target disappears.
     if (enemy && can(kBotSkillData)) {
@@ -738,7 +752,12 @@ void World::step_bot(Unit& u) {
     // ---- [U-573] dodge: step out of telegraphs I can see (bursts not landed yet, natural lightning, twisting ground,
     // skillshots flying at me) — [U-658] my own and my allies' lava too: it burns me as well
     // ([U-752] a level that dodges: a threat once it saw it for its reaction time, by its dodge chance)
-    if (can(kBotDodge) && u.st.can_move() && !u.casting) {
+    const bool mobile = u.st.can_move() && !u.casting;
+    // [U-752] A free redirect can also answer lightning during another cast or while rooted.
+    const bool redirect = can(kBotSkillData) && std::ranges::any_of(u.skill, [&](const SkillDef* d) {
+        return d && d->kind == SkillKind::Redirect && (!u.casting || d->free_cast);
+    });
+    if (can(kBotDodge) && (mobile || redirect)) {
         const std::int64_t body = body_reach(*u.body, size_pct(u));
         // the worst threat: from where (a circle's middle, or a point on the projectile's line), which way out, how far
         std::int64_t need = 0, ox = 0, oy = 0, far = 0;
@@ -750,7 +769,8 @@ void World::step_bot(Unit& u) {
                 continue;
             const std::int64_t dx = std::int64_t(u.ux()) - e.ux(), dy = std::int64_t(u.uy()) - e.uy();
             if (std::abs(dx) > 1'500 || std::abs(dy) > 1'500) continue;
-            if (now_ms - e.born_ms < lv.react_ms || bot_roll(u.id, e.id, 1) >= lv.dodge_pct) continue;  // [U-752]
+            const bool lightning = redirect && e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave);
+            if ((!mobile && !lightning) || now_ms - e.born_ms < lv.react_ms || bot_roll(u.id, e.id, 1) >= lv.dodge_pct) continue;  // [U-752]
             if ((e.kind == FxKind::Burst && now_ms < e.arm_ms) || (e.kind == FxKind::Field && e.def && (e.def->twist || e.damage > 0 || e.cc != StatusKind::Count))) {
                 // [U-752] A scripted field may have a hollow middle or several lobes. Evade the deepest overlap.
                 if (can(kBotShapes)) {
@@ -778,14 +798,15 @@ void World::step_bot(Unit& u) {
                 const std::int64_t l = std::max<std::int64_t>(1, isqrt(v2));
                 const std::int64_t side = (dx * vy - dy * vx) / l;  // signed distance to its line (units)
                 const std::int64_t r = std::max(e.radius, e.width / 2) + body + 40;
-                if (std::abs(side) >= r || r - std::abs(side) <= need || !visible_to(u.team, e)) continue;
+                if (std::abs(side) >= r || !visible_to(u.team, e)) continue;
                 // [U-752] Send an incoming lightning bolt back along its visible path.
-                if (can(kBotSkillData) && e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave))
+                if (lightning)
                     for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G})
-                        if (const SkillDef* d = u.skill[std::size_t(s)]; d && d->kind == SkillKind::Redirect && can_cast_now(u, s)) {
+                        if (const SkillDef* d = u.skill[std::size_t(s)]; d && d->kind == SkillKind::Redirect && (!u.casting || d->free_cast) && can_cast_now(u, s)) {
                             send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = e.ux(), .y = e.uy()});
                             return;
                         }
+                if (!mobile || r - std::abs(side) <= need) continue;
                 need = r - std::abs(side), far = r + 40, line = true;
                 const std::int64_t sgn = side >= 0 ? 1 : -1;  // my side of its line first
                 out = dir_of(sgn * vy, -sgn * vx);
@@ -794,7 +815,7 @@ void World::step_bot(Unit& u) {
         }
         // [U-658] standing in lava a skill left that burns me (anyone's, mine too; it cools soon — the map's own lava the paths
         // go round): off to the nearest ground without lava
-        if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits; need == 0 && !u.flying())
+        if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits; mobile && need == 0 && !u.flying())
             if (const LavaCell l = lava_cell(u, cx, cy); l.left && l.pct > 0) {
                 constexpr int kR = 6;  // cells
                 int best = -1, bx = 0, by = 0;
@@ -830,9 +851,10 @@ void World::step_bot(Unit& u) {
     }
 
     // [U-752] A multicast may change kind and reach on each press. Use the same stage as finish_cast.
-    auto next_stage = [&](Slot s, const SkillDef& d) {
+    auto next_stage = [&](Slot s, const SkillDef& d, int offset = 0) {
         const auto& mc = u.ab[std::size_t(s)].mc;
-        return cast_stage_of(d, mc.casts_used < d.casts && now_ms <= mc.window_end_ms ? mc.casts_used : 0);
+        const int index = (mc.casts_used < d.casts && now_ms <= mc.window_end_ms ? mc.casts_used : 0) + offset;
+        return index < d.casts ? cast_stage_of(d, std::size_t(index)) : nullptr;
     };
     auto cast_at = [&](Slot s, const Unit& t) -> bool {
         const SkillDef* d = u.skill[std::size_t(s)];
@@ -968,11 +990,13 @@ void World::step_bot(Unit& u) {
                 for (Slot s : {Slot::W, Slot::E, Slot::R, Slot::Y, Slot::Q, Slot::T, Slot::F, Slot::G}) {
                     const SkillDef* d = u.skill[std::size_t(s)];
                     if (!d || !can_cast_now(u, s)) continue;
-                    if (d->kind == SkillKind::Shield || d->kind == SkillKind::Heal || d->kind == SkillKind::Haste ||
+                    if ((can(kBotSkillData) && d->trail_ms && ed < 700LL * 700) ||
+                        d->kind == SkillKind::Shield || d->kind == SkillKind::Heal || d->kind == SkillKind::Haste ||
                         d->kind == SkillKind::Transform || d->kind == SkillKind::Flight || (d->kind == SkillKind::SelfFreeze && hp < 18)) {
                         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = u.ux(), .y = u.uy()});
                         break;
                     }
+                    if (can(kBotSkillData) && d->kind == SkillKind::Blink && (d->team_radius > 0 || resolved(u, s).cast_time_ms > 1'000)) continue;
                     if ((d->kind == SkillKind::Blink || d->kind == SkillKind::Dash) && ed < 600LL * 600) {  // [U-573] the kept escape
                         const Dir home = dir_of(std::int64_t(fx_) - u.ux(), std::int64_t(fy_) - u.uy());
                         const Dir away = dir_of(std::int64_t(u.ux()) - enemy->ux(), std::int64_t(u.uy()) - enemy->uy());
@@ -982,7 +1006,7 @@ void World::step_bot(Unit& u) {
                               .y = std::int32_t(u.uy() + go.y * far / kOne)});
                         break;
                     }
-                    if (d->kind == SkillKind::Wall && d->radius == 0) {
+                    if (d->kind == SkillKind::Wall && (d->radius == 0 || (can(kBotSkillData) && Geo(d->geo) == Geo::Custom))) {
                         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = (u.ux() + enemy->ux()) / 2,
                               .y = (u.uy() + enemy->uy()) / 2});
                         break;
@@ -1079,6 +1103,31 @@ void World::step_bot(Unit& u) {
             for (const Unit& o : units)
                 grouped += o.alive && o.kind == UnitKind::Champion && o.team == enemy->team && o.id != enemy->id &&
                            dist2(o.ux(), o.uy(), enemy->ux(), enemy->uy()) < 400LL * 400 && visible_to(u.team, o);
+            // [U-752] Cast a ring centred on me before a dash or knockback puts either of us outside.
+            if (can(kBotSkillData) && !u.casting && hp >= their && L.enemies_near <= L.allies_near + 1 && !enemy_under_turret)
+                for (Slot s : {Slot::Y, Slot::T, Slot::R, Slot::E, Slot::W, Slot::Q, Slot::F, Slot::G}) {
+                    const SkillDef* d = u.skill[std::size_t(s)];
+                    if (!d || d->kind != SkillKind::Wall || d->range || !d->radius || Geo(d->geo) == Geo::Custom || d->control == 2 || d->path_use) continue;
+                    const auto radius = resolved(u, s).radius;
+                    if (ed < radius * radius * 9 / 16 && (!d->ultimate || lethal || their < 65) && cast_at(s, *enemy)) return;
+                }
+            // [U-752] Activate combat forms before spending the skills they enhance. Keep a
+            // permanent form through the fight instead of switching it off when the key refreshes.
+            if (can(kBotSkillData) && !u.casting && edge_gap(u, *enemy) <= u.attack_range + 250)
+                for (Slot s : {Slot::Y, Slot::T, Slot::R, Slot::E, Slot::W, Slot::Q, Slot::F, Slot::G}) {
+                    const SkillDef* d = u.skill[std::size_t(s)];
+                    if (!d || d->targeted || d->summon || d->ward || (d->ultimate && !grouped && their < 20)) continue;
+                    // A field that travels with me can catch a pursuer or the enemy I am closing on.
+                    const bool moving_field = d->kind == SkillKind::Field && !d->range && (d->trail_ms || d->follow) &&
+                                              edge_gap(u, *enemy) <= resolved(u, s).radius + (d->trail_ms ? 250 : 100);
+                    const bool activate = moving_field || (d->kind == SkillKind::Transform && !u.form_on && u.transform_until <= now_ms) ||
+                                          (d->kind == SkillKind::MagicStance && u.magic_until <= now_ms) ||
+                                          (d->kind == SkillKind::AvatarState && u.avatar_until <= now_ms);
+                    if (!activate) continue;
+                    if (!can_cast_now(u, s)) continue;
+                    send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = u.ux(), .y = u.uy()});
+                    return;
+                }
             // ([U-752] a level that casts; one without combos: one skill now and then, in key order, its escapes kept)
             const bool combos = can(kBotCombos);
             std::int64_t last_cast = -1;
@@ -1090,7 +1139,10 @@ void World::step_bot(Unit& u) {
                     if (!d) continue;
                     const auto* stage = can(kBotSkillData) ? next_stage(s, *d) : nullptr;
                     const SkillKind kind = stage ? stage->kind : d->kind;
-                    if (!offensive(kind) && !(can(kBotSkillData) && kind == SkillKind::MoveWater && (d->dmg || holds(*d)))) continue;
+                    // [U-752] A flight can open an attack. Judge it by the shot or dive it unlocks.
+                    const auto* follow = stage && kind == SkillKind::Flight ? next_stage(s, *d, 1) : nullptr;
+                    if (!offensive(kind) && !(follow && offensive(follow->kind)) &&
+                        !(can(kBotSkillData) && kind == SkillKind::MoveWater && (d->dmg || holds(*d)))) continue;
                     if (!combos && (escape(*d) || d->pin_range > 0)) continue;
                     if (combos && (pass == 0) != (held ? !holds(*d) : holds(*d))) continue;  // pass 0: CC first (or damage first when held)
                     if (combos && d->ultimate && !(their < 45 || grouped >= 1 || hp < 30 || lethal || (stage && u.ab[std::size_t(s)].mc.casts_used))) continue;
@@ -1114,16 +1166,40 @@ void World::step_bot(Unit& u) {
                     const SkillDef* d = u.skill[std::size_t(s)];
                     if (!d || d->ward || d->summon || d->summon_move || d->targeted || !can_cast_now(u, s)) continue;
                     switch (d->kind) {
-                        case SkillKind::Transform: case SkillKind::AvatarState: case SkillKind::MagicStance:
-                            if (edge_gap(u, *enemy) > u.attack_range + 250 || (d->ultimate && !grouped && their < 20)) continue;
-                            break;
                         case SkillKind::Haste: case SkillKind::Flight:
                             if (!enemy->moving || edge_gap(u, *enemy) <= u.attack_range || enemy_under_turret) continue;
                             break;
                         case SkillKind::WindSense: case SkillKind::Lantern:
                             if (vision_range_pct(sky) >= 70) continue;
                             break;
+                        case SkillKind::StonePush: {
+                            // [U-752] Pick a visible lifted rock within reach of both caster and target.
+                            for (const Effect& rock : fx) {
+                                if (rock.dead || rock.kind != FxKind::Boulder || rock.vx || rock.vy) continue;
+                                const auto reach = resolved(u, s).range;
+                                if (dist2(rock.ux(), rock.uy(), u.ux(), u.uy()) > std::int64_t(d->range) * d->range ||
+                                    dist2(rock.ux(), rock.uy(), enemy->ux(), enemy->uy()) > reach * reach || !visible_to(u.team, rock)) continue;
+                                send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = enemy->ux(), .y = enemy->uy(), .sx = rock.ux(), .sy = rock.uy()});
+                                return;
+                            }
+                            continue;
+                        }
                         case SkillKind::Wall: {
+                            // [U-752] A walkable barrier blocks shots, so put it between me and a ranged attacker.
+                            if (d->barrier) {
+                                if (!(d->barrier_blocks & 2) || !shoots(*enemy) || !attacked || d->barrier_elems) continue;
+                                send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = (enemy->ux() + u.ux()) / 2, .y = (enemy->uy() + u.uy()) / 2});
+                                return;
+                            }
+                            // [U-752] A ring traps targets inside it. A line cuts across their path.
+                            if (d->radius > 0 && Geo(d->geo) != Geo::Custom && d->control != 2 && !d->path_use) {
+                                const auto r = resolved(u, s);
+                                if (r.range == 0) continue;  // the centred ring was considered before the combo
+                                if (ed > (r.range + r.radius / 2) * (r.range + r.radius / 2)) continue;
+                                if (d->ultimate && !grouped && !lethal && their > 60) continue;
+                                if (cast_at(s, *enemy)) return;
+                                continue;
+                            }
                             if (!enemy->moving || held || their >= 45 || edge_gap(u, *enemy) + 200 > resolved(u, s).range) continue;
                             const auto [vx, vy] = velocity(*this, *enemy);
                             if (vx * (enemy->ux() - u.ux()) + vy * (enemy->uy() - u.uy()) <= 0) continue;
@@ -1241,6 +1317,34 @@ void World::step_bot(Unit& u) {
             u.botm.goal = kGoalLane;
         } else {
             std::int64_t gx = g ? g->ux() : u.botm.goal_x, gy = g ? g->uy() : u.botm.goal_y, arrive = 700;
+            // [U-752] Join a hurt ally with a long teleport when it beats walking.
+            // Avoid enemy structures and skip team teleports near human players.
+            if (can(kBotRoam) && u.botm.goal == kGoalJoin && g && g->team == u.team && !enemy && !u.casting &&
+                hp >= 65 && hp_pct(*g) >= 30 && now_ms - g->last_hurt_ms < 2'000 && !in_enemy_fountain(u.team, gx, gy, 300)) {
+                const auto distance = isqrt(dist2(gx, gy, u.ux(), u.uy()));
+                for (Slot s : {Slot::Y, Slot::T, Slot::R, Slot::E, Slot::W, Slot::Q, Slot::F, Slot::G}) {
+                    const SkillDef* d = u.skill[std::size_t(s)];
+                    if (!d || d->kind != SkillKind::Blink || !d->teleport || d->targeted || !can_cast_now(u, s)) continue;
+                    const auto r = resolved(u, s);
+                    if (distance > r.range || distance < 1'400 || distance * 100'000 <= (r.cast_time_ms + 500) * u.stats.move_speed.total()) continue;
+                    bool unsafe = false;
+                    int allies = 1, enemies = 0;
+                    for (const Unit& o : units) {
+                        if (!o.alive || o.team == Team::Neutral) continue;
+                        if (o.team != u.team && (o.kind == UnitKind::Turret || o.kind == UnitKind::Nexus) &&
+                            in_turret_reach(*this, o, gx, gy, 200)) unsafe = true;
+                        if (o.kind != UnitKind::Champion || o.master) continue;
+                        if (d->team_radius > 0 && !o.bot && o.team == u.team &&
+                            dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(d->team_radius) * d->team_radius) unsafe = true;
+                        if (dist2(o.ux(), o.uy(), gx, gy) > 1'200LL * 1'200) continue;
+                        if (o.team == u.team) ++allies;
+                        else if (visible_to(u.team, o)) ++enemies;
+                    }
+                    if (unsafe || enemies == 0 || enemies > allies) continue;
+                    send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = g->ux(), .y = g->uy()});
+                    return;
+                }
+            }
             if (u.botm.goal == kGoalJungle && !g) arrive = 120;  // [U-752] scout inside brush
             if (u.botm.goal == kGoalJungle && g) {  // [sec-roles] a camp: walk there, then hit it (Spirit Strike finishes it: bot_summoners)
                 if (dist2(gx, gy, u.ux(), u.uy()) < 900LL * 900) attack(*g);
