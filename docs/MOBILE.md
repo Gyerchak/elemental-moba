@@ -108,7 +108,7 @@ Practice remembers the last group choice. The server sets the initial difficulty
   (`build.gradle`, the manifest, the name) over SDL's `android-project` template (its Gradle files and SDL's Java part,
   `org.libsdl.app.SDLActivity`), adds the icons and the data, runs Gradle. App id `io.github.gyerchak.elementalmoba`, landscape,
   min SDK 26 (Android 8), Vulkan.
-- **Data**: `install/mobile_data.py` makes the **mobile subset** (477 MiB, 2,875 files at protocol 43,
+- **Data**: `install/mobile_data.py` makes the **mobile subset** (494 MiB, 2,982 files at protocol 44,
   `--sizes` only counts): every file of `install/game-files.txt` that git has, but each 3D model that has a far model
   (`<id>_lod.glb`) comes only as that one under its own name, a skin's model without a far model stays out (the
   champion's model shows), no face / hand tracking models. It is the APK's assets with a `files.txt` list (the version

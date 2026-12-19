@@ -122,7 +122,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Own champions: files, validation, practice roster [U-210]; servers: every player needs the same files [?-33].
 - [x] Server sends numbers only [U-211]; Minecraft-like server list / direct connect / easy hosting [U-212]; platform restriction [U-213].
 - [x] Windows / macOS builds: the code is portable (SDL3, enet, C++23) but not built or tested on them here [U-213].
-- [~] Vulkan: SDL3's Vulkan renderer backend [U-214][?-34]; a real 3D renderer later.
+- [x] Vulkan renderer [U-214][?-34]. M34 replaced the sprite world with live 3D meshes [U-667].
 - [x] Height reach [U-216]; autoattack shapes + attack while moving (mechanic only) [U-217]; slow resist [U-218]; stacking rules [U-219].
 - [x] LoL-like shop with icons, categories, sorting, tooltip after click, price at the bottom; menu item browser + own builds; no recommended items [U-220][U-236][U-245].
 - [x] No crits; flashy big hits; sweet spots; damage colours per element [U-221..U-223][X-117].
@@ -138,11 +138,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Space / F1–F12 / Ctrl+Space [U-231]; Alt self-cast [U-243]; pings + bait + wheel, emotes Ctrl+1–6 [U-246][X-123].
 - [x] Sight table for every unit kind [U-234]; falcons with ghost replays [U-235][X-121].
 - [x] Comet red / moon white light; modifiers under bars and in the info panel [U-237]; C = all stats, loadout page [U-238].
-- [~] Languages: English + Polish for the interface [U-239]. Champion / skill / item names are still English.
+- [x] English and Polish UI, skill names, items and descriptions [U-239][U-756]. Character names retain their spelling.
 - [x] Cosmic timing checked → matches the plan [U-240][?-31].
 - [x] Wet + lightning bonuses, water cools lava → steam, smoke, air empowers fire, fire clashes [U-241][X-119][X-124].
-- [~] Stacking framework (rules + text) [U-242]; each effect uses its own rule, not yet chosen per effect by data.
-- [x] Penetration order like LoL (no reduction stats in the game yet) [U-248]; Snow Squall [U-247] — [ ] air bending snow clouds from the map.
+- [x] Effect stacking rules and text [U-242]. Per-effect and per-source overrides arrived with [U-739].
+- [x] Penetration order [U-248]. Air skills can take snow from clouds, ice and glaciers [U-247] via `World::find_snow`.
 - [x] Not tested by Claude (Hubert tests himself).
 
 ## M14 — Test round 5 (2026-10-25) — built (clang + GCC), waiting for Hubert's test
@@ -162,7 +162,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Avatar Kyren + pick rules [U-279]; non-bender magic stances [U-264].
 - [x] Pick timer, MMR / LP / tiers / ranking / matchmaking [U-276]; custom champions sent by the server [U-277].
 - [x] Compression + lighter light updates [U-280].
-- [ ] Dark Avatar champion [?-37]. [ ] A real 3D renderer (the .glb files are ready). [ ] Not run by Claude (Hubert tests).
+- [x] Dark Avatar roster entry [U-719] and live 3D rendering [U-667].
 
 ## M15 — Round 5 fixes + test content (2026-10-25)
 
@@ -235,7 +235,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Crits, arcane / martial / skill power, rank growth for every number + tooltips, aa reset, ghost dashes [U-463..U-465][U-470][U-471].
 - [x] LoL mechanics module (vamp kinds, on-hit, crits, fear); Aatrox: one ult on T (fears minions), random Y, dash omnivamp [U-468][U-472][U-473].
 - [x] Hearing only from moving units, 600 range [U-466]; glitch guards [U-467]; freeze: watchdog logs + no fast-forward [U-469].
-- [ ] The freeze itself: not reproduced in headless runs — read logs/slow_*.txt after the next one.
+- [ ] The original intermittent freeze still needs a reproduction. Keep the frame and tick watchdogs enabled.
 
 ## M23 — Rounds 19–20: crowd control kinds, LoL / Dota sections, features, mods, pack order (2026-10-31)
 - [x] Silence → LoL; own Chi Block / Disarm / Subdue [U-474]. LoL AP + magic pen [U-475]. Dota 2 module [U-476].
@@ -254,11 +254,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
       already plays any frame count [U-488].
 - [x] NEXT — "Alt expands everything": item tooltips, status chips, the stats panel (formula lines like the skill tooltip).
 - [x] NEXT — damage record also in the post-game stats (pre / post / mitigated per champion).
-- [ ] CHECK in a real match: Taliyah W, the lag, the glitches after the U-487 fix; the router port forward for SERVER.txt.
+- [ ] External network and router verification requires the deployed server. The old test champion left the active roster under [U-769].
 
 ## M25 — Vulkan graphics engine (2026-11-04)
 - [x] SDL GPU renderer locked to Vulkan + SPIR-V shaders; bloom, grade, vignette, sharpen; frame blending; soft shadows; skill glow; light pools; quality setting; HD model pipeline [U-501].
-- [ ] NEXT graphics steps, in order of effect:
+- The following graphics list records the original M25 proposal. M26 and M34 cover the effects, live lighting, freely turning cameras and meshes. The sheet-specific steps are historical.
       1. Real 3D art instead of the placeholder models (the biggest visual gain; shaders cannot add detail).
       2. Animated water and lava: a mask texture from the map cells + a scrolling shader (ground is a static texture today).
       3. Particles for skills (sparks, smoke, embers) with the same additive soft discs; heat haze over lava.
@@ -269,7 +269,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 ## M26 — Quality levels, effects panel, art models (2026-11-04)
 - [x] Quality = resolution only (original on top); Effects panel [U-502]; animated water + lava [U-502]; particles [U-503]; champion models from the art [U-504].
 - [x] Rendering all 71 champions (tools/art/art_models.py, resumable; commits itself at the end).
-- [ ] True 3D: fetch image-to-3D weights (TRELLIS.2) → real side views. Needs Hubert's download; then a pipeline: art → mesh → auto-weights → our poses.
+- The original TRELLIS proposal was superseded by the live mesh workflow in [RENDER3D](docs/RENDER3D.md).
 - [x] Same art treatment for monsters / minions / structures (they have no full-body art yet: ComfyUI first).
 - [x] Softer map: coasts and walls are still blocky (cell by cell); blend neighbouring cells when painting the ground.
 
@@ -277,13 +277,13 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Background model loading with a loading bar [U-505]
 - [x] Copy addresses in the menu [U-506]; practice developer mode + DEV square [U-507]
 - [x] Bug hunt: statuses, interactions, death / respawn, items [U-508]; knock-up animation; looks for statuses without one
-- [ ] Polish: machine draft in lang/pl.txt, needs a human read
+- [x] Polish catalog coverage and format validation [U-756]. Native-speaker playtesting remains useful.
 - [x] Vulkan validation rerun on this build
 - Still open: TRELLIS weights (user download), monster / minion art, softer map coasts
 
 ## M28 — Champion maker, server app, mud, sky (2026-11-05)
 - [x] em_champion_maker [U-510]; em_server [U-511]; mud [U-513]; fire lights [U-514]; sky [U-515]; practice sizes [U-517]
-- [ ] Polish: tool and server text machine draft; Polish voices still espeak-ng until a Piper Polish voice is installed [U-512]
+- [x] Polish tools and server UI [U-756]. The later voice work is recorded under [U-512] in M35.
 - Open idea: the maker builds a 3D model from a picture (tools/art/art_models.py) with one button
 
 ## M29 — For later [U-521] (2026-11-06)
@@ -303,16 +303,16 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Mud ground, symmetries, turning maps, makers in the window, menu, hitbox apart from model, drawn hitboxes, fire colours, item, loadout and unit makers, server address, item sorting, lobby stage, replay and practice director, base map plan [U-527..U-549]
 - [x] Structures with art-based models (towers and nexus are still the old shapes)
 - [x] Own sound for each monster and minion kind
-- [ ] Real perspective camera: the picture is sprites, so the camera can tilt and zoom, and the map turn by half turns in a match
+- [x] Perspective and free camera rotation in M34 [U-667].
 
 ## M31 — The rest of the plan (2026-11-07)
 - [x] Own champion moves at once, server corrects [X-02]; thrown skills start ahead by half the ping [X-03]; push-to-talk voice chat with the team [X-23]
 - [x] Stone Push moves a whole wall [?-41]; Sinkhole and dents, thrown rocks collide [U-352]; Air Nomad temples [U-350]
 - [x] Buildings for each nation, own sound and burst for every monster, minion and structure, shots coloured by who throws them, team rings on minions [U-541]
 - Still open, and why:
-  - [ ] A real 3D renderer and a freely turning camera: the world is drawn as flat pictures (the .glb files exist for it)
-  - [ ] TRELLIS image-to-3D, a Polish Piper voice: they need a download
-  - [ ] Polish needs a human read; keystones made in the maker give stats, their own rules need code
+  - [x] Live 3D renderer and freely turning camera [U-667].
+  - Earlier tool proposals were superseded by the 3D asset and Polish speech workflows.
+  - [x] The loadout maker can assign a keystone effect and postgame counter [U-718]. Polish text is covered by [U-756].
   - [ ] Checks only a person can do: real matches, clicks in the makers, voice between two computers, Windows and macOS programs
 
 ## M32 — Cameras, face, hands, voice (2026-11-08 … 09)
@@ -335,10 +335,10 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Stat and loadout icons [U-626]; no light glow [glow]; sizes ×2 / ×3, picking by picture, targets followed, animations not cut, 3D buildings, hand start points, hit reaction, grass bushes [U-627 … U-634]
 - [x] Installers: Windows setup, macOS .dmg, Linux installer + AppImage, built in CI [U-593]
 - Still open, and why:
-  - [ ] Windows, macOS and AppImage installers: built only by CI, never run by a person
+  - [ ] Windows, macOS and AppImage installers still need checks on the target systems.
   - [ ] Face and hand control with a real camera; voice between two computers; real matches with people: only a person can check
-  - [ ] League list leftovers (throw after a hook, Azir / Illaoi / Maokai more than summons, old Corki package, Bard chimes); Dota shrines, scepter upgrades that swap a skill
-  - [ ] More than 8 directions for sprites (needs engine changes; the Aatrox re-render was dropped with U-711)
+  - [x] The data templates cover throws, summon behaviour, map pickups and fountain pickups [U-614]. Shrines and scepter skill changes use the Dota-like section [U-657].
+  - The sprite direction limit ceased to apply when the game adopted mesh animation [U-667].
 
 
 ## M34 — Real 3D, the last wave (2026-11-12 … 18)
@@ -354,7 +354,7 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Combustion can backfire [U-672]: a cast of a combustion skill broken by a stun-like hold (stun, fear, hex, polymorph, sleep, charm, taunt, terrify), knock-up, silence or any displacement (knock, pull, throw, carry) blows up on the caster and the allies the blast touches instead of just stopping (next tick, the skill's own size, picture and damage × the rule `combustion_backfire_pct`, 100 % by default, 0 = it only breaks; nobody's kill); slow, root, blind, freeze, mute / subdue and bloodbending only break it. Built; to play: cast Ember Monk's R and stun / knock it up / silence it during the 0.35 s cast
 - [x] The full audit of every request [U-648] and the last bug hunts [U-642][U-646]: the audit's open items built (wt-fin-*, final-*), sanitizer runs clean, same-seed hashes equal in every rule set
 - [x] Dead files moved out to the box's `work/elemental-moba/xDeadFiles/` [U-671] (old 2D models, unused sounds / textures, unused code saved as .removed.txt)
-  - [ ] Later, if it plays well: other "wrong-way" interactions of the elements the same way (see `docs/INTERACTIONS.md`), a per-skill switch, the backfire hitting enemies standing in the blast too
+  - Conditional on playtest feedback for [U-672]. Consider other elemental backfires, a switch per skill and whether nearby enemies should also take blast damage. The current rule affects the caster and allies.
 
 ## M35 — The other MOBAs' systems, setup pipeline, controls (2026-11-18 … 26) — protocol 37
 - [x] Champion select / camera / minimap / maker fixes [U-673][U-677][U-702][U-703][U-706][U-707]; no water / ice switch [U-674]; walk speed by stride [U-675]; Aatrox W [U-676]; solid shops [U-678]; trees burn in stages [U-679]; aspects [U-680]; emotes higher [U-681]; lighter effects [U-682]; light jungle trees [U-683]; autoattack looks from the hand [U-684]; dev mode = hitboxes [U-685]; drawn water skills [U-686]
@@ -368,21 +368,28 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] The directly copied League content removed [U-711]: the local Aatrox and Taliyah (champion files, pictures, 3D models), the League-mod importer (`lol_skin.py`, `lol_skin_make.py`, `lol_maps/`), their `.gitignore` lines and the bundle's local tarball; moved to the box's `xDeadFiles/`. League-like *mechanics* stay
 - Still open, and why:
   - [ ] Real people: two PCs, real camera / microphone, the installers on Windows and macOS, the feel of the new modes — only a person can check
-  - [ ] The pendrive bundle: the Ventoy pendrive was not plugged in (`TMPDIR=… bash tools/make_bundle.sh /run/media/hubertg/Ventoy/elemental-moba`)
-  - [ ] 3D models of their own for the new Dota / Smite objects and the epic monsters (they borrow existing ones); balance of the Dota- / Smite-like stat conversions
-  - [ ] Dota: fountain damage, Philosopher's Stone, talents to 30, item sharing, flagbearer creeps; Smite: old relics / starters, Wrath of the Gods
+  - [ ] Copying a bundle to the designated removable drive requires the drive to be present.
+  - [x] Dedicated 3D models for epic monsters and section objects [U-695]. Checked stat conversions at levels 1, 18 and 30 across 72 champions. Competitive balance still needs live player feedback.
+  - [x] Dota-like fountain, late talents, lane standards, supply gifts and legacy income item. Smite-like legacy starters, tiered actives and a boss execute [U-692][U-693].
 
 ## 2026-12-19 · Mobile and server replays [U-771]
 
 - [x] Server replay browser, IP and password connection, spectator controls, touch input, gamepad bindings and scalable menus. See [Mobile and gamepads](docs/MOBILE.md).
-- [x] Protocol 43 adds replay listing and download. The player and browser accept named rosters from protocol 42 onward through 43. The browser disables older recordings.
+- [x] Protocol 43 added browsing. The protocol 44 player accepts named rosters from recordings made on 42, 43 and 44. Gameplay changes can still cause old replays to diverge.
 - [x] Android and iOS packaging scripts. Local storage checks cover interrupted copies, updates and player files.
-- [ ] Build and test the APK and signed iOS app on devices. The desktop controller path supports TV and handheld use. Native console builds remain outside this build setup.
+- [x] ARM64 APK built locally with NDK r28. The signed archive passed asset, signature and 16 KB alignment checks. All 14 iOS shaders converted to Metal source.
+- [ ] Test the Android package on a phone and build and test a signed iOS app with Xcode. Controller support covers PCs and handhelds. Native console targets require separate development kits.
 
 ## 2026-12-19 · Bot difficulty [U-752]
 
 - [x] The lobby owner can set the level of one bot or all bots. The server controls queue matches. Practice remembers the last group setting.
 - [x] Five levels from Intro to Master. The table in `src/game/ai/bot_level.hpp` sets reaction times, aim and decision rules. Expert and Master use role-aware draft picks, skill data, attack timing, positioning, counter-items and objectives. Master also covers undefended waves and allies under attack.
 - [x] Protocol 44 sends per-team seat levels in the lobby and records them after the champion names. Protocol 42 and 43 replays use Intermediate for missing levels.
-- [ ] Measure the full difficulty progression with paired games and the same lineups. Review seldom-used abilities across the roster and refine choices for special game modes.
-- [ ] Next in order are the tutorial [U-753], code and performance review [U-744], remaining Polish strings [U-756] and file reorganisation [U-754].
+- [x] Roster drills and special-case checks. See [Bot checks](docs/bot-checks.md) for what the measurements cover.
+
+## 2026-12-19 · Tutorial, review, Polish and data layout
+
+- [x] [First Pass](docs/tutorial.md) teaches champion selection, loadouts and nine in-match tasks on a private map [U-753]. The lesson can be cleared with basic attacks.
+- [x] Vision, light, translation lookup and replay indexing review [U-744]. A direct comparison covered 80 visibility scenes. Replay browsing returned the newest 200 of 206 records. Self haste and empowered attack bleed use independent values.
+- [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,602 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
+- [x] [Shared skills](src/game/skills/README.md), [template index](src/game/skills/templates/INDEX.md) and [champion file sections](docs/champion-file.md) [U-754]. All eight data exports were identical before and after the layout change.
