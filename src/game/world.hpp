@@ -302,7 +302,7 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // borrows one)
                                                "Fang", "Light Spirit", "Darkened Spirit",
                                                // [avl-b5] [U-719] E6 (96, 97): June's shirshu Nyla, Huan's monument (models shirshu, metal_monument)
-                                               "Shirshu", "Metal Monument"};
+                                               "Shirshu", "Metal Monument", "Standard Bearer"};  // [U-692] 98
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -327,6 +327,7 @@ struct Unit {
     bool alive = true;
     ChampId champ = -1;  // index into champions() ([roster16] was int8)
     MinionType mtype = MinionType::Melee;
+    bool standard_bearer = false;  // [U-692] a melee minion carrying the lane standard
     std::uint8_t lane = 0;
     std::int8_t tier = 0;    // turrets: 1 outer … 3 base, 4 nexus turret
     std::string name;
@@ -1920,11 +1921,11 @@ public:
     [[nodiscard]] bool in_secret_shop(const Unit& u) const;
     [[nodiscard]] static int bag_slot(const Bag& bag, const ItemDef& d);  // where a new item goes (boots / special / 1…8; −1 = full)
     void put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges);
-    bool stack_charges(Unit& u, int item);                     // a charged item already in the bag: its charges grow (true = done)
+    bool stack_charges(Unit& u, int item, int count = -1);                     // a charged item already in the bag: its charges grow (true = done)
     bool to_stash(Unit& u, int item);                          // bought away from the shop: into the stash (false = it is full)
     void dota_courier_cmd(Unit& u, std::uint8_t what);
     void step_couriers();
-    void dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y);
+    void dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y, std::uint32_t ally = 0);
     void dota_pick_up(Unit& u, std::uint32_t id);              // within reach: take it now
     void drop_pickup(std::uint8_t kind, std::int16_t what, std::uint8_t charges, std::int32_t x, std::int32_t y);
     void step_runes();
@@ -2372,8 +2373,13 @@ public:
     [[nodiscard]] Unit* hero_deny_by(const Unit& u);              // an ally may deny u: the enemy whose debuff makes it deniable
     [[nodiscard]] int backpack_from() const;                            // the first backpack slot (kItemSlots: none)
     [[nodiscard]] bool in_backpack(int slot) const { return slot >= backpack_from() && slot < kBootsSlot; }
+    // [U-692] An equipped item's stats and passives wait for the same backpack delay as its active.
+    [[nodiscard]] bool item_equipped(const Unit& u, std::size_t slot) const {
+        return u.items[slot] >= 0 && u.bag_ready[slot] <= now_ms && !in_backpack(int(slot));
+    }
     void move_item(Unit& u, int from, int to);
     void neutral_pick(Unit& u, int choice);
+    [[nodiscard]] static bool neutral_available(std::size_t index);  // [U-693] era-gated neutral drops and offers
     void neutral_offer(Unit& u, int tier);
     void dota_attribute_bonus(Unit& u);
     void step_dota_economy(Unit& u);                                    // every tick per champion: backpack cooldowns, stones crafting

@@ -426,7 +426,7 @@ inline constexpr std::array kBuiltinItems = {
 };
 
 // [U-478] feature Neutral items: jungle monsters drop these (one neutral slot per champion; a better tier replaces it).
-struct NeutralItem { ItemDef item; std::uint8_t tier; };
+struct NeutralItem { ItemDef item; std::uint8_t tier; bool mint = false; };  // [U-693] old passive income
 }  // namespace em
 // [U-656][U-657] the items of the sections, each in its own header (the order is fixed: built-in, League, Dota, Smite)
 #include "core/items_lol.hpp"

@@ -348,7 +348,7 @@ std::string GameView::model_id(const net::NetUnit& u) const {
                 // [avl-b3] [U-719] E6 the newer summon looks without a model of their own (a pack gives one) borrow the closest one
                 static constexpr std::pair<std::string_view, std::string_view> kBorrow[] = {
                     {"fang", "companion_dragon"}, {"light_spirit", "wandering_spirit"}, {"darkened_spirit", "dark_spirit"},
-                    {"shirshu", "angry_beast"}, {"metal_monument", "earth_pillar"}};  // ([avl-b5] June's shirshu, Huan's monument)
+                    {"standard_bearer", "minion_melee"}, {"shirshu", "angry_beast"}, {"metal_monument", "earth_pillar"}};  // ([avl-b5] June's shirshu, Huan's monument)
                 for (const auto& [own, other] : kBorrow)
                     if (id == own && res_.file("models3d/" + id + ".glb").empty()) return std::string(other);
                 return id;
@@ -862,6 +862,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const Rgba hc = u.team == net.my_team ? (u.id == net.my_unit ? Rgba{90, 220, 70} : Rgba{70, 160, 255})
                         : u.team == 2 ? Rgba{230, 170, 60} : Rgba{230, 60, 50};
         draw_health_bar(bx, by, bw, bh, u.hp / 100, u.hp_max / 100, u.shield, u.shield_sub, hc, kind == UnitKind::Champion || is_struct || kind == UnitKind::Boss);
+        // [U-692] A gold pennant beside the bearer, clear of the last-hit marker.
+        if (kind == UnitKind::Minion && u.name_id < std::size(net::kMobNames) && std::string_view(net::kMobNames[u.name_id]) == "Standard Bearer") {
+            fill_rect(r_, bx - 8, by - 8, 2, bh + 8, {60, 33, 12, 255});
+            fill_tri(r_, {bx - 7, by - 8}, {bx - 18, by - 5}, {bx - 7, by - 1}, {255, 210, 65, 255});
+        }
         // [U-765] the last-hit marker: my next autoattack kills it (the server's list: only where the server allows it, and I want it)
         if (set_.last_hit_marker && net.last_hit_ok && kind != UnitKind::Champion && !is_struct)
             for (std::size_t i = 0; i < std::min<std::size_t>(net.cur.me.last_hit_n, std::size(net.cur.me.last_hit)); ++i)
@@ -1112,9 +1117,14 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
         if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
             draw_item_icon(r_, p.what, ix, iy, sz);
         } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
-            if (SDL_Texture* tex = res_.item_icon(neutral_items()[std::size_t(p.what)].item.name)) {
+            const auto& neutral = neutral_items()[std::size_t(p.what)];
+            if (SDL_Texture* tex = res_.item_icon(neutral.item.name)) {
                 const SDL_FRect dst{ix, iy, sz, sz};
                 SDL_RenderTexture(r_, tex, nullptr, &dst);
+            } else if (neutral.mint) {  // [U-693] a brass seal with a square jade centre
+                fill_circle(r_, ix + sz / 2, iy + sz / 2, sz * 0.50f, {72, 43, 9, 255}, 16);
+                fill_circle(r_, ix + sz / 2, iy + sz / 2, sz * 0.43f, {255, 207, 89, 255}, 16);
+                fill_rect(r_, ix + sz * 0.33f, iy + sz * 0.33f, sz * 0.34f, sz * 0.34f, {19, 85, 68, 255});
             } else {
                 fill_rect(r_, ix, iy, sz, sz, {70, 120, 60, 255});
             }

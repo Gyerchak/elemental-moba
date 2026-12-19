@@ -1133,6 +1133,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     else if (item_more(d, StatKey::RegenCutOnHit)) impact = std::format(" — {} {}", tr("regen cut"), me.item_impact[i]);
                     else if (d.grievous_on_hit || item_more(d, StatKey::GrievousOnHit)) impact = std::format(" — {} {}", tr("healing cut"), me.item_impact[i]);
                 }
+                if (i < kBootsSlot && dota_shareable(d)) {  // [U-692]
+                    const auto hint = tr("Alt + item key over a nearby ally gives them one charge.");
+                    const float left = std::max(0.f, std::min(sx, W - text_w(hint) - 12));
+                    fill_rect(r_, left, sy - 34, text_w(hint) + 8, 14, {0, 0, 0, 230});
+                    text(r_, left + 4, sy - 31, hint, {255, 220, 145});
+                }
                 const std::string t = std::format("{} ({} g){}{}", tr(d.name), d.cost,
                                                   d.active != ItemActive::None ? std::format(" — {} {}", tr("active, key"), i + 1) : "", impact);
                 const float tx = std::min(sx, W - text_w(t) - 12);  // stays on the screen
@@ -1220,8 +1226,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 if (st >= 0) draw_item_icon(r_, st, sx2, ly - 6, 18), sx2 += 20;
             if (sx2 > ix) ly -= 22;
         }
-        if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size()))
-            text(r_, ix, ly, std::format("{}: {} (T{})", tr("Neutral"), tr(neutral_items()[std::size_t(me.neutral)].item.name), neutral_items()[std::size_t(me.neutral)].tier), {190, 230, 160}), ly -= 14;
+        if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size())) {
+            const auto& neutral = neutral_items()[std::size_t(me.neutral)];
+            const auto label = neutral.mint ? trf("{} (T{}) +{} gold/min", tr(neutral.item.name), neutral.tier, dota_rule(RuleKey::DotaMintGpm))
+                                            : std::format("{}: {} (T{})", tr("Neutral"), tr(neutral.item.name), neutral.tier);
+            text(r_, ix, ly, label, {190, 230, 160}), ly -= 14;
+        }
         // [sec-dota] [U-692][U-693] the Dota-like things I carry: the extra life, the shard, Spirit Stones, my courier's level
         std::string dl;
         if (me.aegis_ms > 0) dl += std::format("{} {}:{:02}   ", tr("Spirit Cloak of Rebirth"), me.aegis_ms / 60'000, me.aegis_ms / 1000 % 60);

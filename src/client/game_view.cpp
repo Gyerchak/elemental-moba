@@ -880,7 +880,11 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
     if (a >= Action::Item1 && a <= Action::Item9) {  // keys 1…9 = slots 0…8 (the boots slot has no key) [U-322]
         const std::uint8_t slot = std::uint8_t(int(a) - int(Action::Item1));
         if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-657] Alt + item key: drop it at the cursor (Dota-like)
-            net.send_cmd({.kind = CmdKind::DropItem, .slot = slot, .x = std::int32_t(wx), .y = std::int32_t(wy)});
+            // [U-692] Explicit ally target for a handoff. Empty ground still drops the whole stack.
+            const auto item = net.cur.me.items[slot];
+            const DrawUnit* a = item >= 0 && dota_shareable(kItems[std::size_t(item)]) ? unit_at(wx, wy, false, true) : nullptr;
+            const auto ally = a && a->u.team == net.my_team && a->u.id != net.my_unit ? a->u.id : 0u;
+            net.send_cmd({.kind = CmdKind::DropItem, .slot = slot, .target = ally, .x = std::int32_t(wx), .y = std::int32_t(wy)});
             return;
         }
         const DrawUnit* t = unit_at(wx, wy, true, false);  // [U-657] a unit under the cursor: the target of a targeted item

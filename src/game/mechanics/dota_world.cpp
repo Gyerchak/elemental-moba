@@ -136,6 +136,18 @@ void World::step_dota_world() {
     const bool quarter = tick % std::max<std::uint32_t>(1, cfg.tick_hz / 4) == 0, second = tick % cfg.tick_hz == 0;
     for (Unit& u : units) {
         if (!u.alive) continue;
+        // [U-692] The standard heals nearby allies once a second. Overlapping standards do not stack.
+        if (second && u.standard_bearer) {
+            for (Unit& a : units) {
+                if (!a.alive || a.team != u.team || (a.kind != UnitKind::Champion && a.kind != UnitKind::Minion) ||
+                    a.still || a.ward || a.hp >= a.stats.health.total() || dist2(u.ux(), u.uy(), a.ux(), a.uy()) > sq(700)) continue;
+                if (std::ranges::any_of(units, [&](const Unit& other) {
+                        return other.standard_bearer && other.alive && other.id < u.id && other.team == a.team &&
+                               dist2(other.ux(), other.uy(), a.ux(), a.uy()) <= sq(700);
+                    })) continue;
+                heal(a, 300, &u);
+            }
+        }
         if (colossus(u)) step_colossus(u);
         if (idol(u)) {  // the barrier comes back; The Shining hurts everyone near
             const std::int32_t regen = (R(K::DotaTormentorRegen) + R(K::DotaTormentorRegenGrow) * u.deaths) * 100;

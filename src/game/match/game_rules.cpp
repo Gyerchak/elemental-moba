@@ -152,7 +152,8 @@ std::uint8_t stat_sections(StatKey k) {
 }
 std::uint8_t rule_sections(RuleKey k) {  // [U-730] by the blocks of RuleKey
     const auto in = [k](RuleKey a, RuleKey b) { return k >= a && k <= b; };
-    if (in(RuleKey::DotaEra, RuleKey::DotaCasterVisionRange) || in(RuleKey::DotaFountainDamage, RuleKey::DotaFountainAuraR) || k == RuleKey::DotaSwingHold)  // ([U-765])
+    if (in(RuleKey::DotaEra, RuleKey::DotaCasterVisionRange) || in(RuleKey::DotaFountainDamage, RuleKey::DotaFountainAuraR) || k == RuleKey::DotaSwingHold ||
+        in(RuleKey::DotaStandardEvery, RuleKey::DotaMintGpm))  // ([U-765])
         return kSecDota;
     if (k == RuleKey::SkillCritDamage || k == RuleKey::HardCcImmunityMs || in(RuleKey::LegacyEra, RuleKey::AspectPicks) ||
         in(RuleKey::SmiteFountainPct, RuleKey::SmiteFountainManaPct) || k == RuleKey::SmiteSwingHold)

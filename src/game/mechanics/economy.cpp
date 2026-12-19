@@ -197,7 +197,8 @@ int buy_slot(const Bag& bag, const ItemDef& d, const std::array<bool, kItemSlots
         if (open(kSpecialSlot) || (d.recharge_ms > 0 && kItems[std::size_t(cur)].recharge_ms > 0 && kItems[std::size_t(cur)].name != d.name)) return kSpecialSlot;
         if (d.mech != std::uint8_t(Mech::Relics)) return -1;  // ([U-657] the second relic goes into an item slot: Smite carries two)
     }
-    for (std::size_t s = 1; s <= 8; ++s)
+    if (dota_tp_slot(d) && open(kSpecialSlot)) return kSpecialSlot;
+    for (std::size_t s = 1; s < std::size_t(dota_bag_end(d)); ++s)
         if (open(s)) return int(s);
     return -1;
 }
@@ -574,7 +575,7 @@ void World::item_stack_event(Unit& u, std::uint8_t on) {
     if (u.kind != UnitKind::Champion || !u.alive) return;
     bool changed = false;
     for (std::size_t sl = 0; sl < u.items.size(); ++sl) {
-        if (u.items[sl] < 0) continue;
+        if (!item_equipped(u, sl)) continue;
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         if (d.stack_on != on || d.stack_max <= 0 || !allows(stack_mech(d))) continue;
         Unit::ItemStack& st = slot_stacks(u, sl, now_ms);
@@ -589,7 +590,7 @@ void World::item_stack_event(Unit& u, std::uint8_t on) {
 // recompute_stats: + stack_value of stack_key per stack (flat)
 void World::item_stack_stats(Stats& s, const Unit& u) const {
     for (std::size_t sl = 0; sl < u.items.size(); ++sl)
-        if (u.items[sl] >= 0 && u.item_stack[sl].item == u.items[sl] && u.item_stack[sl].n > 0)
+        if (u.item_stack[sl].n > 0 && u.item_stack[sl].item == u.items[sl] && item_equipped(u, sl))
             if (const ItemDef& d = kItems[std::size_t(u.items[sl])]; d.stack_key != StatKey::Count && allows(stack_mech(d)))
                 add_stat(s, d.stack_key, d.stack_value * u.item_stack[sl].n);
 }
@@ -616,7 +617,7 @@ void World::items_step(Unit& u) {
             st.n = 0, u.phantom_n = 0, stacked = true;
             continue;
         }
-        if (d.stack_on != 3 || d.stack_ms <= 0 || st.n >= d.stack_max || now_ms < st.next_ms || !allows(stack_mech(d))) continue;
+        if (d.stack_on != 3 || !item_equipped(u, sl) || d.stack_ms <= 0 || st.n >= d.stack_max || now_ms < st.next_ms || !allows(stack_mech(d))) continue;
         ++st.n, st.next_ms = now_ms + d.stack_ms, stacked = true;
     }
     if (!stacked) return;

@@ -426,6 +426,9 @@ inline constexpr std::array kNeutralItemsDota = {
     NeutralItem{ItemDef{.name = "Royal Regalia", .attack = 3'000, .skill_amp = 1'500, .more = {{{StatKey::Strength, 2'000}, {StatKey::Agility, 2'000}, {StatKey::Intelligence, 2'000}}}}, 5},
     NeutralItem{ItemDef{.name = "Rift Prism", .crit_chance = 1'500, .crit_damage = 5'000, .more = {{{StatKey::Agility, 3'000}, {StatKey::AutoEvasion, 1'500}}}}, 5},
     NeutralItem{ItemDef{.name = "Balance Keeper", .more = {{{StatKey::Strength, 1'200}, {StatKey::Agility, 1'200}, {StatKey::Intelligence, 1'200}, {StatKey::ManaRegen, 400}, {StatKey::Haste, 2'500}}}}, 5},
+    // [U-693] Only available where dota.mint_gpm is positive. Append to preserve neutral IDs.
+    NeutralItem{ItemDef{.name = "Old Mint Seal", .attack = -3'500, .more = {{{StatKey::Mana, 20'000}}},
+                        .info = "Earns extra gold each minute while equipped."}, 2, true},
 };
 
 }  // namespace em
