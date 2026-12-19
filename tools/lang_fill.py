@@ -59,7 +59,7 @@ def strings_from_sources(direct=None):
     # [U-512] the small apps: their tables hold every label and tip
     for f in ROOT.glob("src/apps/*.cpp"):
         for lit in re.findall(r'"((?:[^"\\]|\\.)*)"', f.read_text(errors="replace")):
-            if (" " in lit or lit[:1].isupper()) and "/" not in lit and "\\" not in lit and not lit.startswith(("#", "--", "SDL")) and "." not in lit.split(" ")[0][1:]:
+            if not lit.endswith(" ") and (" " in lit or lit[:1].isupper()) and "/" not in lit and "\\" not in lit and not lit.startswith(("#", "--", "SDL")) and "." not in lit.split(" ")[0][1:]:
                 out.add(lit)
     out |= set(re.findall(r'return "(needs [^"]*|only [^"]*)"', (ROOT / "src/game/world.cpp").read_text(errors="replace")))
     out |= {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire"}
