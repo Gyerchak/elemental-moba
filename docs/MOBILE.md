@@ -153,8 +153,10 @@ stretched).
 ## 5. Limits
 
 - No store versions (fan game); Android = an APK file, iOS = sideloaded (above).
-- The Android and iOS jobs run on GitHub only (no SDK on the PC): until their first green run they may need fixes; they do
-  not fail the run (`continue-on-error`) and are not on a GitHub release yet.
+- The Android package builds locally with NDK r28, SDK 35 and Java 17. Both packaging scripts check the archive against the
+  tracked mobile file list. To repeat that check, run `python3 install/mobile_data.py --verify <apk-or-ipa>` in the same checkout.
+- The iOS shader conversion runs on Linux. Compiling and signing the iOS app still requires a Mac with Xcode.
+  Phone CI jobs currently allow failures and publish their packages as workflow artifacts only.
 - Real PlayStation / Xbox / Switch builds need the makers' closed SDKs and dev kits: not possible for an open project.
   "Console" = gamepad play on a PC, a TV PC, a Steam Deck or a Linux handheld.
 - Phones are slower: the far models only, Quality Medium by default on phones; long matches drain the battery.

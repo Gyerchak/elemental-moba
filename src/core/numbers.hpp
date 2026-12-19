@@ -7,6 +7,12 @@
 // "current value" = what the key had before this line (the base champion's / the official number).
 #include <algorithm>
 #include <charconv>
+#if defined(__ANDROID__)
+#include <cerrno>
+#include <cstdlib>
+#include <locale.h>
+#include <string>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -33,8 +39,21 @@ struct NumExpr {
     const bool pct = !s.empty() && s.back() == '%';
     if (pct) s.remove_suffix(1);
     double x = 0;
+#if defined(__ANDROID__)
+    // [U-771] NDK r28 lacks floating-point from_chars. Keep the same decimal
+    // syntax and dot separator even if the device uses a different locale.
+    if (s.empty() || s.front() == '+' || s.find_first_not_of("0123456789-+.eE") != std::string_view::npos) return std::nullopt;
+    static const locale_t numeric = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+    if (!numeric) return std::nullopt;
+    const std::string token(s);
+    char* end = nullptr;
+    errno = 0;
+    x = strtod_l(token.c_str(), &end, numeric);
+    if (end != token.data() + token.size() || !std::isfinite(x) || (errno == ERANGE && x == 0)) return std::nullopt;
+#else
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), x);
     if (ec != std::errc{} || p != s.data() + s.size() || !std::isfinite(x)) return std::nullopt;
+#endif
     e.v = sgn * x;
     if (e.op == NumExpr::Mul) {
         if (pct) return std::nullopt;

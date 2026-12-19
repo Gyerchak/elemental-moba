@@ -29,4 +29,5 @@ python3 "$SRC/install/mobile_data.py" "$APP"
 
 # 3. the .ipa (a zip of Payload/): Sideloadly, AltStore or your own certificate signs it
 (cd "$OUT" && zip -qry "elemental-moba-$VERSION-unsigned.ipa" Payload)
+python3 "$SRC/install/mobile_data.py" --verify "$OUT/elemental-moba-$VERSION-unsigned.ipa"
 echo "made $OUT/elemental-moba-$VERSION-unsigned.ipa"

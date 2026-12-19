@@ -15,7 +15,7 @@ WORK="$OUT/android"
 
 # 1. the game (libmain.so) and SDL (libSDL3.so) for 64-bit ARM phones (16 KB pages too)
 cmake -S "$SRC" -B "$WORK/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DEM_DEPS_DIR="$DEPS"
 cmake --build "$WORK/build" --target elemental_moba
 mkdir -p "$WORK/app/libs/arm64-v8a"
@@ -45,4 +45,5 @@ chmod +x "$WORK/gradlew"
 (cd "$WORK" && ./gradlew --no-daemon assembleRelease -PemData="$WORK/data" -PemVersionName="$VERSION" \
     -PemVersionCode="$(git -C "$SRC" rev-list --count HEAD)")
 cp "$WORK/app/build/outputs/apk/release/app-release.apk" "$OUT/elemental-moba-$VERSION-android.apk"
+python3 "$SRC/install/mobile_data.py" --verify "$OUT/elemental-moba-$VERSION-android.apk"
 echo "made $OUT/elemental-moba-$VERSION-android.apk"
