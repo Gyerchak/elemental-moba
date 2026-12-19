@@ -226,8 +226,10 @@ int main(int argc, char** argv) {
         for (const SkillDef& d : specials()) row("(special)", "f", d);
         for (const SkillDef& d : data::kItemSkills) row("(item)", "active", d);
         for (const SkillDef& d : data::kAwakenSkills) row("(awakening)", "skill", d);
-        if (strings)
+        if (strings) {
             for (const ItemDef& item : kItems) emit(item.info);
+            for (const auto& entry : skill_template_list()) emit(entry.second);
+        }
         return 0;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--check-version") {  // [U-478] apply a version, print its mods / items
