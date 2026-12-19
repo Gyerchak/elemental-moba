@@ -310,6 +310,21 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         }
         ~Unstamp() { put_back(); }
     } bodies{clearance, {}};
+    // [U-758] A broad body can still be wedged after a clearance retry. Exclude first
+    // steps that hit fixed terrain from its actual position, even on a diagonal.
+    // These stamps are temporary and share the fallback for a search with no exit.
+    if (u.walk_tick + 1 >= tick && u.stuck_ms > 1'500 && no_headway(u) && !u.flying() && u.phase_until <= now_ms) {
+        for (int y = sy - 1; y <= sy + 1; ++y)
+            for (int x = sx - 1; x <= sx + 1; ++x) {
+                if ((x == sx && y == sy) || !Grid::in_bounds(x, y)) continue;
+                const auto i = std::uint32_t(y * kGridSize + x);
+                if (!clearance[i]) continue;
+                const auto nx = (x * kCellUnits + kCellUnits / 2) * kSub, ny = (y * kCellUnits + kCellUnits / 2) * kSub;
+                if (walkable_at(u, nx, ny, kCollUnit) && walkable_at(u, (u.x + nx) / 2, (u.y + ny) / 2, kCollUnit)) continue;
+                bodies.undo.push_back({i, clearance[i]});
+                clearance[i] = 0;
+            }
+    }
     stamp_bodies(u, tx, ty, bodies.undo);
     const bool dry = u.kind == UnitKind::Minion;  // [U-651] minions never take a way through water
     if (u.flying() || u.phase_until > now_ms || (sx == gx && sy == gy) || line_walkable(grid, sx, sy, gx, gy, clearance.data(), k, dry)) {  // ([U-614] phasing: straight)
