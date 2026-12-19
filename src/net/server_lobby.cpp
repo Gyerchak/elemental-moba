@@ -653,7 +653,7 @@ void Server::on_pick(Player& p, Reader& r) {
 // [U-752] the lobby owner picks the level of one bot seat, of a whole team's, or of every bot (before the match)
 void Server::on_bot_levels(Player& p, Reader& r) {
     const std::uint8_t team = r.get<std::uint8_t>(), seat = r.get<std::uint8_t>(), level = r.get<std::uint8_t>();
-    if (r.bad() || world_ || &p - players_.data() != owner_ || level >= std::uint8_t(BotLevel::Count)) return;
+    if (r.bad() || world_ || cfg_.queue_mode || &p - players_.data() != owner_ || level >= std::uint8_t(BotLevel::Count)) return;
     for (int t = 0; t < kMaxTeams; ++t)
         for (int k = 0; k < kMaxBotSeats; ++k)
             if ((team == 255 || team == t) && (seat == 255 || seat == k)) bot_levels_[std::size_t(t)][std::size_t(k)] = BotLevel(level);
