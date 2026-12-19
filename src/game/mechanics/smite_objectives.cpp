@@ -46,9 +46,28 @@ const smite::CampDef* camp_of(std::string_view id) {
 }  // namespace
 
 // ---------------------------------------------------------------- eras and rows
-std::uint8_t World::smite_era() const {
+std::uint8_t World::smite_era() {
     const int v = allows(Mech::SmiteLegacy) ? rule_value(RuleKey::LegacyEra) / 100 : 0;
     return v <= 0 || v >= smite::kNow ? std::uint8_t(smite::kNow) : std::uint8_t(v);
+}
+
+// [U-693] A legacy objective relic. A direct target must qualify on its own.
+// For a ground click, pick the closest eligible boss at the cursor.
+bool World::smite_boss_strike(Unit& u, const ItemDef& d, std::uint32_t target, std::int32_t x, std::int32_t y) {
+    if (!allows(Mech::Relics) || !allows(Mech::SmiteLegacy)) return false;
+    Unit* picked = nullptr;
+    std::int64_t best = 251LL * 251;
+    for (Unit& m : units) {
+        if (target && target != m.id) continue;
+        if (m.kind != UnitKind::Boss || m.team != Team::Neutral || !targetable(m) || !visible_to(u.team, m)) continue;
+        if (edge_gap(u, m) > d.prange || m.hp * 100LL > m.stats.health.total() * std::clamp<std::int64_t>(d.pv, 0, 100)) continue;
+        if (blocks_effect(m, Block::Death) || m.bailout_until > now_ms) continue;
+        const auto dist = dist2(x, y, m.ux(), m.uy());
+        if (target || dist < best) picked = &m, best = dist;
+    }
+    if (!picked) return false;
+    lol_execute(&u, *picked);
+    return true;
 }
 
 int World::smite_mob(std::string_view name) const {

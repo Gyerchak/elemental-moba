@@ -162,6 +162,8 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::SentryWard)
         L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: places a hidden watcher (within 600) that sees invisible enemies within 900 for 7 min."));
     if (d.active == ItemActive::Reveal) L.push_back(stat_icon(StatIcon::TrueSight) + tr("Use: invisible enemies within 1050 are shown for 12 s."));
+    if (d.active == ItemActive::BossStrike)
+        L.push_back(trf("Active: execute a neutral boss at or below {}% health within {} units.", d.pv, d.prange) + cd);
     if (d.active == ItemActive::Cleanse) L.push_back(tr("Active: removes every crowd control, then none can land for 2 s.") + cd);
     if (d.active == ItemActive::Sprint) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
     if (d.consumed) L.push_back(tr("Used up when used."));

@@ -2397,7 +2397,8 @@ public:
     std::array<std::uint8_t, 2> siege_beasts{}, golems{};  // queued for the next wave
     std::uint8_t moon_phase = 0;
     bool smite_started_ = false;
-    [[nodiscard]] std::uint8_t smite_era() const;                    // [U-693] the era in use (smite::Era; kNow unless legacy_era says)
+    bool smite_boss_strike(Unit& u, const ItemDef& d, std::uint32_t target, std::int32_t x, std::int32_t y);
+    [[nodiscard]] static std::uint8_t smite_era();                    // [U-693] the era in use (smite::Era; kNow unless legacy_era says)
     [[nodiscard]] int smite_mob(std::string_view name) const;        // the kMonsters row of this name for the era (−1: none)
     [[nodiscard]] std::int64_t smite_timer(RuleKey k, std::int64_t table_ms) const;  // a rule value in s (0 = the table's ms)
     [[nodiscard]] bool smite_jungle() const;                          // the map's Smite jungle replaces its own (spawn_jungle)

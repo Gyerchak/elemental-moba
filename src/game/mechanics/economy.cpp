@@ -129,6 +129,10 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
     if (d.replaced_in && allowed().any_section(d.replaced_in)) return false;  // a League / Dota core version: not where its section takes over
     if (d.not_with < std::uint8_t(Mech::Count) && allows(Mech(d.not_with))) return false;  // a Smite core version: not where its Smite version is sold
     if (!item_allowed(d)) return false;  // [U-591] everything it gives is disallowed here
+    if (d.era_kind == 4) {  // [U-693] Smite-like legacy equipment
+        const auto era = World::smite_era();
+        if (!allows(Mech::SmiteLegacy) || era < d.era_min || era > d.era_max) return false;
+    }
     if (!lol_item_era_ok(d)) return false;  // [sec-roles] [U-693] an item of another era
     if (!mode_item_allowed(d)) return false;  // [U-691] [sec-modes] the mode's item set
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
@@ -146,10 +150,13 @@ std::string bag_limit(const Bag& bag, std::span<const std::int16_t> coming, int 
     const ItemDef& d = kItems[std::size_t(item)];
     // [U-745] League-like: one of each legendary item [S wiki.leagueoflegends.com/en-us/Item_group]
     const bool one = d.unique || d.limit == BuyLimit::One || (allowed().any_section(kSecLeague) && item_tier(d) == ItemTier::Legendary);
+    int relics = 0;  // [U-693] A recipe replaces its components. Only the resulting relic counts.
     // [U-245] buy limits (items used up as parts do not count)
     for (std::size_t s = 0; s < bag.size(); ++s) {
         const std::int16_t it = bag[s];
         if (it < 0 || used[s]) continue;
+        if (d.mech == kItemMechRelics && kItems[std::size_t(it)].mech == kItemMechRelics && ++relics >= 2)
+            return "you can carry only two relics";
         if (one && it == item && !second) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
@@ -158,6 +165,8 @@ std::string bag_limit(const Bag& bag, std::span<const std::int16_t> coming, int 
     // what the courier carries)
     for (const std::int16_t it : coming) {
         if (it < 0) continue;
+        if (d.mech == kItemMechRelics && kItems[std::size_t(it)].mech == kItemMechRelics && ++relics >= 2)
+            return "you can carry only two relics";
         if (one && it == item) return "you can carry only one of this item";
         if (d.limit == BuyLimit::OnePerGroup && kItems[std::size_t(it)].group == d.group)
             return "you can carry only one item of this kind (e.g. one pair of boots)";
@@ -439,7 +448,9 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (d.active >= ItemActive::Skill) {  // [U-657] the Dota-like actives (dota.cpp): false = refused, nothing used
         if (d.charges && d.consumed && !u.item_charges[std::size_t(slot)]) return;
         const std::int16_t was = u.items[std::size_t(slot)];
-        if (!dota_use_item(u, slot, d, target_x, target_y, target)) return;
+        if (d.active == ItemActive::BossStrike) {
+            if (!smite_boss_strike(u, d, target, target_x, target_y)) return;
+        } else if (!dota_use_item(u, slot, d, target_x, target_y, target)) return;
         ++u.item_impact[std::size_t(slot)];  // [U-209] times used
         if (u.items[std::size_t(slot)] != was) return;  // (used up for good / given away)
         u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
