@@ -204,6 +204,12 @@ bool in_turret_reach(const World& w, const Unit& turret, std::int64_t x, std::in
     return dist2(x, y, turret.ux(), turret.uy()) < r * r;
 }
 
+// [U-752] A rough preview in hundredths of health for comparing trades and finishing blows.
+std::int64_t skill_damage_estimate(const SkillDef& skill, const ResolvedAbility& r, const Unit& target) {
+    const auto defence = skill.sub == SubElement::Physical ? target.stats.defence.total() : target.stats.elemental_defence.total();
+    return std::int64_t(r.damage) * 100 * 10'000 / (10'000 + std::max<std::int64_t>(0, defence));
+}
+
 // ---- [U-752] the power estimate. Damage a second (hundredths of health) of a against b: its autoattacks and its learned damage
 // skills spread over their cooldowns; my own ready skills count as a burst over a 4 s fight (I know my cooldowns; a player does not
 // know the enemy's: theirs count by their cooldowns only)
@@ -213,8 +219,7 @@ std::int64_t dps_of(const World& w, const Unit& a, const Unit& b, bool mine) {
         const SkillDef* k = a.skill[std::size_t(s)];
         if (!k || !offensive(k->kind) || a.ab[std::size_t(s)].rank == 0) continue;
         const ResolvedAbility r = w.resolved(a, s);
-        const std::int64_t def = k->sub == SubElement::Physical ? b.stats.defence.total() : b.stats.elemental_defence.total();
-        const std::int64_t hund = std::int64_t(r.damage) * 100 * 10'000 / (10'000 + std::max<std::int64_t>(0, def)) * std::max<std::int32_t>(1, k->casts);
+        const auto hund = skill_damage_estimate(*k, r, b) * std::max<std::int32_t>(1, k->casts);
         d += mine && w.can_cast_now(a, s) ? hund / 4 : hund * 1'000 / std::max<std::int64_t>(3'000, r.cooldown_ms);
     }
     return d;
@@ -931,7 +936,22 @@ void World::step_bot(Unit& u) {
     }
 
     // ---- retreat: low health, or home to shop
-    const bool low = hp < 30;
+    // [U-752] Estimate the next second of incoming attacks when deciding whether
+    // to withdraw. Only count opponents the bot noticed and who can already hit it.
+    std::int64_t focus_damage = 0;
+    if (can(kBotCover) && enemy && hp < 60) {
+        for (int i = 0; i < L.nchamps; ++i) {
+            const Unit& e = *L.champs[std::size_t(i)];
+            if (edge_gap(e, u) <= e.attack_range + 80 && e.order.kind == OrderKind::Attack && e.order.target == u.id)
+                focus_damage += dps_of(*this, e, u, false);
+        }
+        for (int i = 0; i < L.nfoes; ++i) {
+            const Unit& m = *L.foes[std::size_t(i)];
+            if (m.order.kind == OrderKind::Attack && m.order.target == u.id && edge_gap(m, u) <= m.attack_range + 80)
+                focus_damage += auto_damage_preview(m, u);
+        }
+    }
+    const bool low = hp < 30 || (focus_damage > 0 && u.hp - focus_damage < u.stats.health.total() * 3LL / 10);
     if (can(kBotRetreat) && (low || u.botm.mode == 1)) {  // ([U-752] a level that retreats)
         u.botm.mode = hp > 80 ? 0 : 1;
         if (u.botm.mode == 1) {
@@ -1030,7 +1050,11 @@ void World::step_bot(Unit& u) {
         // what I can do to them now: my ready skills + three autoattacks
         std::int64_t burst = auto_damage_preview(u, *enemy) * 3;
         for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G})
-            if (const SkillDef* d = u.skill[std::size_t(s)]; d && offensive(d->kind) && can_cast_now(u, s)) burst += resolved(u, s).damage * 100;
+            if (const SkillDef* d = u.skill[std::size_t(s)]; d && offensive(d->kind) && can_cast_now(u, s)) {
+                const ResolvedAbility r = resolved(u, s);
+                if (can(kBotCover) && edge_gap(u, *enemy) > r.range + r.radius) continue;
+                burst += can(kBotCover) ? skill_damage_estimate(*d, r, *enemy) : std::int64_t(r.damage) * 100;
+            }
         const bool lethal = burst >= enemy->hp;
         const bool enemy_under_turret = turret && turret_unsafe && in_turret_reach(*this, *turret, enemy->ux(), enemy->uy(), 0);
         // (hitting a champion within the turret's call for help makes it shoot me)
