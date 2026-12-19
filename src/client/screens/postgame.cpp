@@ -269,7 +269,7 @@ void App::loading(double now_s) {
     if (const char* at = SDL_getenv("EM_LOAD_HOVER"))  // (a test: the mouse rests there)
         ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     fill_rect(ren_, 0, 0, W, H, {8, 8, 14, 255});
     res_.load_async(true), res_.load_budget(3);  // [U-721] new pictures (the background, splash arts, icons) decoded on worker threads, 3 made a
@@ -414,7 +414,7 @@ void App::loading(double now_s) {
 // [U-179] statistics of the match + what every keystone did
 void App::postgame() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     if (const char* at = SDL_getenv("EM_POST_HOVER"))  // [U-755] (a test: the mouse rests there, "x,y")
         ui_.mx = float(std::atof(at)), ui_.my = float(std::atof(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));

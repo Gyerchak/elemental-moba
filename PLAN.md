@@ -371,3 +371,10 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
   - [ ] The pendrive bundle: the Ventoy pendrive was not plugged in (`TMPDIR=… bash tools/make_bundle.sh /run/media/hubertg/Ventoy/elemental-moba`)
   - [ ] 3D models of their own for the new Dota / Smite objects and the epic monsters (they borrow existing ones); balance of the Dota- / Smite-like stat conversions
   - [ ] Dota: fountain damage, Philosopher's Stone, talents to 30, item sharing, flagbearer creeps; Smite: old relics / starters, Wrath of the Gods
+
+## 2026-12-19 · Mobile and server replays [U-771]
+
+- [x] Server replay browser, IP and password connection, spectator controls, touch input, gamepad bindings and scalable menus. See [Mobile and gamepads](docs/MOBILE.md).
+- [x] Protocol 43 adds replay listing and download. The player and browser accept named rosters from protocol 42 onward through 43. The browser disables older recordings.
+- [x] Android and iOS packaging scripts. Local storage checks cover interrupted copies, updates and player files.
+- [ ] Build and test the APK and signed iOS app on devices. The desktop controller path supports TV and handheld use. Native console builds remain outside this build setup.

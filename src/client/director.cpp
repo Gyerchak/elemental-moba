@@ -448,6 +448,9 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
 
 // A video through ffmpeg, if this computer has it (the picture goes in raw, 30 frames a second).
 void GameView::director_record(NetClient&) {
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    hint(tr("Use your phone’s screen recorder to record a video."));
+#else
     Director& d = dir_;
     if (d.rec) {
 #if defined(_WIN32)
@@ -475,6 +478,7 @@ void GameView::director_record(NetClient&) {
     if (!d.rec) return hint(tr("A video needs the ffmpeg program on this computer")), void();
     d.rec_w = w, d.rec_h = h, d.rec_next = 0;
     hint(tr("Recording: F10 stops it"));
+#endif
 }
 
 void GameView::record_frame(double now_s) {

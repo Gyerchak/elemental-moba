@@ -13,9 +13,25 @@ namespace em {
 
 using namespace gfx;
 
+// [U-100] practice against bots on a server of my own (watch: only the bots play) ([U-771] the phone's home screen too)
+void App::start_practice(bool watch) {
+    net::ServerConfig c;
+    c.version = set_.version;  // [U-95]
+    c.port = std::uint16_t(7790 + std::random_device{}() % 200);
+    c.practice = true;
+    c.ruleset = std::uint8_t(set_.ruleset);  // [U-416] Options → Game
+    c.map = std::clamp(set_.map, 0, int(maps().size()) - 1);  // [U-420]
+    c.loopback_only = true;
+    c.host_secret = secret_;
+    std::string err;
+    watch_next_ = watch;
+    if (start_server(c, &err)) connect_local(c.port);
+    else status_ = err, watch_next_ = false;
+}
+
 void App::menu() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     if (!version_offer_.empty()) {  // [U-374] agree or stay out
         const float dw = 640, dx = (float(w) - dw) / 2, dy = float(h) / 2 - 90;
         fill_rect(ren_, dx, dy, dw, 180, {30, 32, 44, 255});
@@ -48,20 +64,7 @@ void App::menu() {
     // ---- play
     const float watch_w = std::round(bw * 0.4f);  // [U-584] "Watch bots": the same practice, only the bots play
     const bool watch = button(ren_, ui_, x0 + bw - watch_w, row(0), watch_w, bh, tr("Watch bots"));
-    if (button(ren_, ui_, x0, row(0), bw - watch_w - gap, bh, tr("Practice")) || watch) {  // [U-100]
-        net::ServerConfig c;
-        c.version = set_.version;  // [U-95]
-        c.port = std::uint16_t(7790 + std::random_device{}() % 200);
-        c.practice = true;
-        c.ruleset = std::uint8_t(set_.ruleset);  // [U-416] Options → Game
-        c.map = std::clamp(set_.map, 0, int(maps().size()) - 1);  // [U-420]
-        c.loopback_only = true;
-        c.host_secret = secret_;
-        std::string err;
-        watch_next_ = watch;
-        if (start_server(c, &err)) connect_local(c.port);
-        else status_ = err, watch_next_ = false;
-    }
+    if (button(ren_, ui_, x0, row(0), bw - watch_w - gap, bh, tr("Practice")) || watch) start_practice(watch);  // [U-100]
     if (button(ren_, ui_, x0, row(1), bw, bh, tr("Multiplayer"))) back_ = Screen::Menu, go(Screen::Multiplayer);  // [U-101][U-212]
     if (button(ren_, ui_, x0, row(2), bw, bh, tr("Host a match"))) back_ = Screen::Menu, go(Screen::HostMatch);   // [U-102]
     if (button(ren_, ui_, x0, row(3), bw, bh, tr("Host a server"))) back_ = Screen::Menu, go(Screen::HostServer); // [U-103]

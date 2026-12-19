@@ -27,6 +27,8 @@ void Server::receive(int pid, Reader& r) {
     Player& p = players_[std::size_t(pid)];
     const Msg m = r.get<Msg>();
     if (m == Msg::StatusQuery) return on_status_query(p, r);
+    if (m == Msg::ReplayList) return on_replay_list(p, r);  // [U-771] (no Hello needed either: a phone that only watches replays)
+    if (m == Msg::ReplayGet) return on_replay_get(p, r);
     if (m == Msg::GetVersion) {  // [U-374] (no Hello needed: a player who does not have the version cannot join yet)
         const auto files = version_files(cfg_.version);
         {

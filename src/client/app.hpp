@@ -62,6 +62,7 @@ private:
         Menu, Options, Multiplayer, ServerEdit, HostMatch, HostServer, ServerRunning,
         ChampSelect, Loading, Game, PostGame,
         Items, Setups, ChampionInfo, CustomChampions, Interactions, Replays,
+        ServerReplays,  // [U-771]
     };
     // ---- app.cpp
     void frame(double now_s);
@@ -91,13 +92,34 @@ private:
     void go(Screen s);
     // ---- screens/menu.cpp
     void menu();
+    void start_practice(bool watch);
+    // ---- [U-771] screens/phone.cpp: the phone layout (Settings::phone_layout) — home, the saved servers, direct connect / add / edit
+    void phone_menu();
+    void phone_servers();
+    void phone_edit();
+    bool big_button(float x, float y, float w, float h, std::string_view label, bool active = false, bool enabled = true);  // (big letters)
+    float phone_scroll_ = 0;
+    float finger_x_ = 0, finger_y_ = 0;  // where a finger (SDL's mouse from it) went down in a menu; dragged: it scrolls, no click
+    bool finger_drag_ = false;
     // ---- screens/options.cpp
     void options(bool in_game);
     // ---- screens/multiplayer.cpp
     void multiplayer();
     void server_edit();
+    void open_server_edit(int index);              // add (-1) / edit (index) a saved server, direct connect (-2)
+    void save_edited_server(bool remove = false);  // … into the list (or out of it), back to the list
+    void poll_servers(bool again);                 // the saved servers' status, pinged in the background
+    [[nodiscard]] std::string server_status(const ServerInfo& in) const;
     void host(bool dedicated);
     void server_running();
+    // [U-771] a server's stored matches: the list (date, map, mode, the teams' champions, length, winner), one downloaded and played
+    void server_replays();
+    void open_server_replays(const std::string& address, const std::string& password);  // (back_ = the screen to go back to)
+    std::string sreplays_addr_, sreplays_pass_, sreplay_stem_;
+    std::future<ServerReplays> sreplays_job_;
+    ServerReplays sreplays_;
+    std::future<std::pair<std::string, std::string>> sreplay_fetch_;  // the replay's path, else why not
+    float sreplays_scroll_ = 0;
     // ---- screens/champ_select.cpp
     void champ_select();
     // [U-698][U-700] the lobby's Game loadout tab (screens/game_setup.cpp): ready combinations, the five steps, the priority, the values
@@ -219,6 +241,23 @@ private:
     int dev_seen_ = 0;                                        // the last finished job taken in (NetClient::DevStatus::seq)
     // ---- shared
     void ingame_menu();  // Esc in a match: live options, leave [U-207]
+    void back_key(bool typing);  // Esc (and the gamepad's B / Start): a text field lets go, the in-game menu closes, a screen goes back
+    // ---- [U-771] gamepads in the menus (app.cpp): the focus moves between buttons, A clicks, B goes back; a chord bound in Options
+    void pad_menu(const SDL_Event& e);
+    void pad_menu_frame();          // the left stick moves the focus (repeating), the right one scrolls
+    void pad_focus_to(int dx, int dy);
+    void pad_test();                // (a test: EM_PAD — a virtual gamepad pressed and pushed at set times)
+    void touch_test();              // (a test: EM_TOUCH — fingers down, moved and lifted at set times)
+    [[nodiscard]] std::vector<std::string> due_test_steps(std::string_view script, std::size_t& done) const;
+    bool touch_layer_ = false;      // the match's touch layer has the fingers (SDL's mouse from a finger is off)
+    SDL_JoystickID pad_menu_id_ = 0;
+    double pad_nav_at_ = 0;
+    int pad_bind_wait_ = -1;        // Options → Controls → Gamepad: waiting for a button for this action
+    int controls_tab_ = 0;          // … the Controls page shows: 0 the keys, 1 the gamepad's buttons, 2 touch
+    // [U-771] the size of the UI and the match (Settings::ui_scale): the renderer's logical size = the pixels / it (not in a maker)
+    [[nodiscard]] float ui_scale() const;
+    void apply_ui_scale();
+    int logical_w_ = 0, logical_h_ = 0;
 
     AppOptions opt_;
     SDL_Window* win_ = nullptr;

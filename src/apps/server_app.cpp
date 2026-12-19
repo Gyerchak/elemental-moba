@@ -278,6 +278,7 @@ void draw_panel(tool::Window& win, Panel& p) {
     toggle(tr("Last-hit marker: players may see which minion their next autoattack kills"), p.cfg.last_hit_marker);  // [U-765]
     toggle(tr("People may join to watch"), p.cfg.allow_spectators);
     toggle(tr("Save a replay of every match (replays folder)"), p.cfg.record_replays);
+    toggle(tr("Anyone may list the stored matches and download one to watch (also phones)"), p.cfg.share_replays);  // [U-771]
     text(r, x, y + 6, tr("Allowed systems:"), {200, 200, 210});
     {
         float px = x + 170;

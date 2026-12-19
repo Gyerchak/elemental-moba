@@ -1,0 +1,43 @@
+# [U-771] A phone build (Android, iOS; docs/MOBILE.md). Phones have no system packages: SDL3, SDL3_ttf and enet are built
+# from their sources in EM_DEPS_DIR (SDL/, SDL_ttf/ with its submodules, enet/; the CI clones them at fixed tags) and stand
+# in for the PC build's pkg-config targets PkgConfig::SDL3, PkgConfig::SDL3TTF and PkgConfig::ENET.
+# Included before the game's own build settings, so the libraries keep theirs.
+if(NOT EM_DEPS_DIR)
+  message(FATAL_ERROR "a phone build needs -DEM_DEPS_DIR=<folder with SDL, SDL_ttf and enet>")
+endif()
+enable_language(C)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(ANDROID)  # SDL's Java part loads libSDL3.so and libmain.so (the game): both into one folder for the APK
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+  set(SDL_SHARED ON)
+  set(SDL_STATIC OFF)
+else()  # (iOS: one program, no frameworks to carry)
+  set(SDL_SHARED OFF)
+  set(SDL_STATIC ON)
+endif()
+set(SDL_TEST_LIBRARY OFF)
+set(SDL_TESTS OFF)
+set(SDL_EXAMPLES OFF)
+add_subdirectory(${EM_DEPS_DIR}/SDL ${CMAKE_BINARY_DIR}/deps/SDL EXCLUDE_FROM_ALL)
+set(BUILD_SHARED_LIBS OFF)
+set(SDLTTF_VENDORED ON)  # (FreeType and HarfBuzz from its submodules)
+set(SDLTTF_PLUTOSVG OFF)
+set(SDLTTF_SAMPLES OFF)
+add_subdirectory(${EM_DEPS_DIR}/SDL_ttf ${CMAKE_BINARY_DIR}/deps/SDL_ttf EXCLUDE_FROM_ALL)
+# enet: its few C files, built here (both phones have these socket calls)
+set(EM_ENET ${EM_DEPS_DIR}/enet)
+add_library(em_enet STATIC ${EM_ENET}/callbacks.c ${EM_ENET}/compress.c ${EM_ENET}/host.c ${EM_ENET}/list.c
+            ${EM_ENET}/packet.c ${EM_ENET}/peer.c ${EM_ENET}/protocol.c ${EM_ENET}/unix.c)
+target_include_directories(em_enet PUBLIC ${EM_ENET}/include)
+target_compile_definitions(em_enet PRIVATE HAS_GETADDRINFO=1 HAS_GETNAMEINFO=1 HAS_INET_PTON=1 HAS_INET_NTOP=1 HAS_POLL=1
+                           HAS_FCNTL=1 HAS_MSGHDR_FLAGS=1 HAS_SOCKLEN_T=1)
+foreach(P IN ITEMS "SDL3;SDL3::SDL3" "SDL3TTF;SDL3_ttf::SDL3_ttf" "ENET;em_enet")
+  list(GET P 0 NAME)
+  list(GET P 1 LIB)
+  add_library(PkgConfig::${NAME} INTERFACE IMPORTED)
+  target_link_libraries(PkgConfig::${NAME} INTERFACE ${LIB})
+endforeach()
+# the phones' C++ libraries (the NDK's libc++, Apple's) still call std::jthread / std::stop_token experimental (headers only)
+if(ANDROID OR IOS)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+endif()

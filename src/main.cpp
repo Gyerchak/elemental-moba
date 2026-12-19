@@ -6,6 +6,9 @@
 //   elemental_moba --autotest S --shot f.bmp [--champ i] [--start-min m] [--first-wave s] [--manual]
 #include "game/match/maps.hpp"
 #include <SDL3/SDL.h>
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+#include <SDL3/SDL_main.h>  // [U-771] SDL starts the game there (Android: libmain.so's SDL_main; iOS: inside the app's own start)
+#endif
 #include <enet/enet.h>
 #undef near  // (Windows headers define these words)
 #undef far
@@ -21,6 +24,15 @@
 #include "client/app.hpp"
 #include "net/server.hpp"
 #include "net/server_config.hpp"
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+#include "client/locale.hpp"
+#endif
+#if defined(SDL_PLATFORM_ANDROID)
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#endif
 
 namespace {
 std::stop_source g_stop;
@@ -45,9 +57,112 @@ void go_to_game_folder() {
         return;
     }
 }
+
+#if defined(SDL_PLATFORM_ANDROID)
+// [U-771] Android: the game files come in the APK's assets (install/mobile_data.py). The game reads and writes plain files in
+// its folder, so they are copied into the app's own storage (the first start, and again for a new version), which then is
+// the game folder. assets/files.txt = the version line, then one file per line; files.done = the list of the copy made.
+// (SDL opens a relative path from that storage first, then from the assets: an old copy is removed before the new one.)
+bool unpack_game_files() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const char* home = SDL_GetAndroidInternalStoragePath();
+    if (!home) return false;
+    fs::current_path(home, ec);
+    if (ec) return false;
+    std::size_t n = 0;
+    void* raw = SDL_LoadFile("files.txt", &n);
+    if (!raw) return false;
+    const std::string want(static_cast<const char*>(raw), n);
+    SDL_free(raw);
+    std::ifstream done_in("files.done", std::ios::binary);
+    const std::string done{std::istreambuf_iterator<char>(done_in), {}};
+    done_in.close();
+    if (want.empty()) return false;
+    if (done == want) return true;
+    const auto files = [](const std::string& list) {
+        std::vector<std::string> v;
+        std::istringstream in(list);
+        std::string line;
+        std::getline(in, line);  // (the version)
+        while (std::getline(in, line))
+            if (!line.empty()) v.push_back(line);
+        return v;
+    };
+    const std::vector<std::string> now = files(want);
+    if (now.empty()) return false;
+    for (const std::string& f : files(done))  // what the new version no longer has
+        if (std::ranges::find(now, f) == now.end()) {
+            fs::remove(f, ec);
+            if (ec) return false;
+        }
+    SDL_Log("copying %zu game files", now.size());
+    std::vector<char> buf(1 << 20);
+    for (const std::string& f : now) {
+        fs::remove(f, ec);
+        if (ec) return false;
+        const fs::path parent = fs::path(f).parent_path();
+        if (!parent.empty()) fs::create_directories(parent, ec);
+        if (ec) return false;
+        SDL_IOStream* from = SDL_IOFromFile(f.c_str(), "rb");
+        if (!from) return SDL_Log("%s: %s", f.c_str(), SDL_GetError()), false;
+        std::ofstream to(f, std::ios::binary);
+        for (std::size_t got; to && (got = SDL_ReadIO(from, buf.data(), buf.size())) > 0;) to.write(buf.data(), std::streamsize(got));
+        const bool complete = SDL_GetIOStatus(from) == SDL_IO_STATUS_EOF;
+        const bool closed = SDL_CloseIO(from);
+        to.close();
+        if (!complete || !closed || !to) return SDL_Log("%s: copy failed", f.c_str()), false;
+    }
+    // A failed or interrupted write must never mark a partial installation as complete.
+    std::ofstream marker("files.done.tmp", std::ios::binary);
+    marker << want;
+    marker.close();
+    if (!marker) return false;
+    fs::rename("files.done.tmp", "files.done", ec);
+    return !ec;
+}
+#elif defined(SDL_PLATFORM_IOS)
+// [U-771] iOS: the game files are inside the app (read only; install/ios/make_ipa.sh). The game folder is the app's Documents
+// (the Files app shows it: settings.cfg, replays/) with links to the app's folders of game files, made again at each start (the
+// app's path changes with every update); the folders the game also writes into are copied (newer files of an update too).
+bool link_game_files() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const char* docs = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    const char* base = SDL_GetBasePath();
+    if (!docs || !base) return false;
+    fs::current_path(docs, ec);
+    if (ec) return false;
+    for (const char* d : {"resourcepacks", "lang", "custom_emotes"}) {
+        const fs::path source = fs::path(base) / d;
+        if (!fs::is_directory(source, ec)) return false;
+        if (fs::is_symlink(d, ec) && !fs::remove(d, ec)) return false;
+        fs::create_directory_symlink(source, d, ec);
+        if (ec) return false;
+    }
+    for (const char* d : {"custom_champions", "versions"}) {
+        fs::copy(fs::path(base) / d, d, fs::copy_options::recursive | fs::copy_options::update_existing, ec);
+        if (ec) return false;
+    }
+    return true;
+}
+#endif
 }  // namespace
 
 int main(int argc, char** argv) {
+#if defined(SDL_PLATFORM_ANDROID)
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");  // [U-771] Android Back = Esc
+    const bool ready = unpack_game_files();
+#elif defined(SDL_PLATFORM_IOS)
+    const bool ready = link_game_files();
+#endif
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
+    if (!ready) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Elemental MOBA", em::loc::tr("The game files could not be copied (is the phone's storage full?)").c_str(), nullptr);
+        return 1;
+    }
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");  // [U-771] the game is wide
+#endif
     go_to_game_folder();
     if (enet_initialize() != 0) {
         std::println(stderr, "enet init failed");
@@ -130,7 +245,7 @@ int main(int argc, char** argv) {
         s.run(g_stop.get_token());
         return 0;
     }
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {  // [U-771] (gamepads: play and the menus)
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }

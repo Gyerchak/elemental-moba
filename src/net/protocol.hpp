@@ -21,7 +21,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
+inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
+//inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
 //inline constexpr std::uint16_t kProtocol = 41;  // 41: [U-765] Welcome last_hit_marker, NetMe autoattack timer + my last-hit units, Move / attack-move bits (finish the swing, cursor first)
 //inline constexpr std::uint16_t kProtocol = 40;  // 40: [U-726] NetFx key phase (keyq), NetUnit cast_range / cast_width / cast_radius / cast_ms (112 bytes)
 //inline constexpr std::uint16_t kProtocol = 39;  // 39: [leftovers] Q / F / G picks int16 (LobbySlot, FinalRow 196 bytes), the cell own-bending bits for 2-8 teams (CellChange.more), the Spectate byte = a team index
@@ -127,7 +128,18 @@ enum class Msg : std::uint8_t {
     // so after any lag spike it stayed up to 7 ms too high for the rest of the match. The client measures it itself.
     Ping,          // client → server (unreliable, every 0.5 s): u64 the client's clock (µs); the server answers at once
     Pong,          // server → client (unreliable): that u64 back
+    // [U-771] the server's stored matches, browsable from any client (no Hello needed, like StatusQuery; the server's password if it has one)
+    ReplayList,    // client → server: str password
+    ReplayIndex,   // server → client: u8 ReplayShare, u16 n + n × (str stem, u16 protocol, str map id, u8 mode, u8 rule set, u8 winner team
+                   //   (255 = unknown), u32 length ms, u32 bytes, u8 m + m × (u8 team, str champion, str player)), the newest first
+    ReplayGet,     // client → server: str password, str stem; answered by MatchFiles (its .emr and .emh) or by a ReplayIndex with the reason
 };
+// [U-769][U-771] Replays before 42 lack the champion names needed after the roster changed.
+// 43 only adds replay browsing messages. Keep the player and Watch button in sync.
+[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == kProtocol; }
+
+// [U-771] the answer to ReplayList / ReplayGet
+enum class ReplayShare : std::uint8_t { Ok, Off, WrongPassword, Missing, TooOften };
 enum class LoadPhase : std::uint8_t { Loading, Started, Disbanded };  // [U-721]
 // [U-722] the pause (Dota-like rules, server_match.cpp): what one player is told
 enum class PausePhase : std::uint8_t { Running, Pausing, Paused, Resuming };

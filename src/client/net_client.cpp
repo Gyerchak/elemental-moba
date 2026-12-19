@@ -7,6 +7,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include "client/net_client.hpp"
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
@@ -22,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
+#include <functional>
 #include <random>
 #include <SDL3/SDL.h>
 
@@ -1050,20 +1052,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             sanitize_rows(final_stats);
             break;
         }
-        case Msg::MatchFiles: {  // [U-587] the match's replay + history record → replays/ (a file already there stays: my own server wrote it)
-            const std::uint8_t n = r.get<std::uint8_t>();
-            for (int i = 0; i < n && !r.bad(); ++i) {
-                const std::string name = r.str(), bytes = r.long_str();
-                const bool safe = !name.empty() && name.size() < 80 && name.front() != '.' && (name.ends_with(".emr") || name.ends_with(".emh")) &&
-                                  std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'; });
-                std::error_code ec;
-                const std::filesystem::path path = std::filesystem::path("replays") / name;
-                if (r.bad() || !safe || std::filesystem::exists(path, ec)) continue;
-                std::filesystem::create_directories("replays", ec);
-                std::ofstream(path, std::ios::binary).write(bytes.data(), std::streamsize(bytes.size()));
-            }
-            break;
-        }
+        case Msg::MatchFiles: (void)save_match_files(r); break;  // [U-587] the match's replay + history record → replays/
         case Msg::SkinData: {
             const std::uint32_t unit = r.get<std::uint32_t>();
             const std::uint32_t sz = r.get<std::uint32_t>();
@@ -1255,16 +1244,51 @@ void NetClient::dev_finish(DevRefuse why) {
 }
 
 // ---------------------------------------------------------------- server list ping [U-212]
-ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms, std::vector<std::string> friends) {
-    ServerInfo info;
-    info.done = true;
+// [U-587][U-771] a file already there stays (my own server wrote it); only plain names of replays and records
+std::vector<std::string> save_match_files(Reader& r) {
+    std::vector<std::string> saved;
+    const std::uint8_t n = r.get<std::uint8_t>();
+    for (int i = 0; i < n && !r.bad(); ++i) {
+        const std::string name = r.str(), bytes = r.long_str();
+        const bool safe = !name.empty() && name.size() < 80 && name.front() != '.' && (name.ends_with(".emr") || name.ends_with(".emh")) &&
+                          std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'; });
+        std::error_code ec;
+        const std::filesystem::path path = std::filesystem::path("replays") / name;
+        if (r.bad() || !safe) continue;
+        if (std::filesystem::exists(path, ec)) {
+            // Different servers can finish matches on the same map in the same second.
+            // Keep the local file and only play it if it really is the requested replay.
+            if (std::filesystem::file_size(path, ec) != bytes.size() || ec) continue;
+            std::ifstream in(path, std::ios::binary);
+            if (in && std::equal(bytes.begin(), bytes.end(), std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>())) saved.push_back(name);
+            continue;
+        }
+        std::filesystem::create_directories("replays", ec);
+        if (ec) continue;
+        auto temp = path;
+        temp += ".part";
+        std::ofstream out(temp, std::ios::binary);
+        out.write(bytes.data(), std::streamsize(bytes.size()));
+        out.close();
+        if (!out) continue;
+        std::filesystem::rename(temp, path, ec);
+        if (!ec) saved.push_back(name);
+    }
+    return saved;
+}
+
+namespace {
+// [U-212][U-771] one question to a server on a short connection of its own (no join): `ask` once connected, then every message to
+// `answer` until it returns true (done) or the time is up; false = no connection / no answer (why in `error`)
+bool ask_server(const std::string& host, std::uint16_t port, int timeout_ms, const Writer& ask, const std::function<bool(Reader&, Msg, ENetPeer*)>& answer,
+                std::string& error) {
     ENetHost* h = enet_host_create(nullptr, 1, 2, 0, 0);
     if (h) enet_host_compress_with_range_coder(h);
-    if (!h) return info.error = "no socket", info;
+    if (!h) return error = "no socket", false;
     ENetAddress addr{};
     if (enet_address_set_host(&addr, host.c_str()) != 0) {
         enet_host_destroy(h);
-        return info.error = "unknown host", info;
+        return error = "unknown host", false;
     }
     addr.port = port;
     ENetPeer* p = enet_host_connect(h, &addr, 2, 0);
@@ -1273,46 +1297,110 @@ ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_
         return std::max<long long>(0, timeout_ms - std::chrono::duration_cast<std::chrono::milliseconds>(
                                                        std::chrono::steady_clock::now() - t0).count());
     };
+    bool done = false;
     ENetEvent ev;
-    while (left() > 0 && enet_host_service(h, &ev, std::uint32_t(left())) > 0) {
+    while (!done && left() > 0 && enet_host_service(h, &ev, std::uint32_t(left())) > 0) {
         if (ev.type == ENET_EVENT_TYPE_CONNECT) {
-            Writer w;
-            w.put(Msg::StatusQuery);
-            w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(friends.size(), 255)));  // [U-182] which of them are there?
-            for (std::size_t i = 0; i < friends.size() && i < 255; ++i) w.str(friends[i]);
-            enet_peer_send(p, 0, enet_packet_create(w.buf.data(), w.buf.size(), ENET_PACKET_FLAG_RELIABLE));
+            enet_peer_send(p, 0, enet_packet_create(ask.buf.data(), ask.buf.size(), ENET_PACKET_FLAG_RELIABLE));
         } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
             Reader r({ev.packet->data, ev.packet->dataLength});
-            if (r.get<Msg>() == Msg::StatusReply) {
-                info.name = r.str();
-                info.motd = r.str();
-                info.version = r.str();
-                info.players = r.get<std::uint8_t>();
-                info.max_players = r.get<std::uint8_t>();
-                info.in_match = r.get<std::uint8_t>() != 0;
-                info.platforms = r.get<std::uint8_t>();
-                info.ok = !r.bad();
-                const int nr = r.get<std::uint8_t>();  // [U-276] ranking (older servers: none)
-                for (int i = 0; i < nr && !r.bad(); ++i) {
-                    ServerInfo::Ranked e;
-                    e.name = r.str();
-                    e.lp = r.get<std::int32_t>();
-                    e.wins = r.get<std::uint16_t>();
-                    e.losses = r.get<std::uint16_t>();
-                    if (!r.bad()) info.ranking.push_back(e);
-                }
-                for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i)  // [U-182] (older servers: none)
-                    if (std::string f = r.str(); !r.bad()) info.friends_online.push_back(std::move(f));
-                info.ping_ms = double(p->roundTripTime);
-            }
+            const Msg m = r.get<Msg>();
+            done = answer(r, m, p);
             enet_packet_destroy(ev.packet);
-            if (info.ok) break;
         }
     }
-    if (!info.ok && info.error.empty()) info.error = "no answer";
+    if (!done && error.empty()) error = "no answer";
     enet_peer_disconnect_now(p, 0);
     enet_host_destroy(h);
+    return done;
+}
+
+std::string share_refusal(ReplayShare why) {
+    switch (why) {
+        case ReplayShare::Off: return "this server does not share its replays";
+        case ReplayShare::WrongPassword: return "wrong password";
+        case ReplayShare::Missing: return "the server no longer has this match (or it is too big to send)";
+        case ReplayShare::TooOften: return "too many requests: try again in a moment";
+        default: return "refused";
+    }
+}
+}  // namespace
+
+ServerInfo ping_server(const std::string& host, std::uint16_t port, int timeout_ms, std::vector<std::string> friends) {
+    ServerInfo info;
+    info.done = true;
+    Writer w;
+    w.put(Msg::StatusQuery);
+    w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(friends.size(), 255)));  // [U-182] which of them are there?
+    for (std::size_t i = 0; i < friends.size() && i < 255; ++i) w.str(friends[i]);
+    (void)ask_server(host, port, timeout_ms, w, [&](Reader& r, Msg m, ENetPeer* p) {
+        if (m != Msg::StatusReply) return false;
+        info.name = r.str();
+        info.motd = r.str();
+        info.version = r.str();
+        info.players = r.get<std::uint8_t>();
+        info.max_players = r.get<std::uint8_t>();
+        info.in_match = r.get<std::uint8_t>() != 0;
+        info.platforms = r.get<std::uint8_t>();
+        info.ok = !r.bad();
+        const int nr = r.get<std::uint8_t>();  // [U-276] ranking (older servers: none)
+        for (int i = 0; i < nr && !r.bad(); ++i) {
+            ServerInfo::Ranked e;
+            e.name = r.str();
+            e.lp = r.get<std::int32_t>();
+            e.wins = r.get<std::uint16_t>();
+            e.losses = r.get<std::uint16_t>();
+            if (!r.bad()) info.ranking.push_back(e);
+        }
+        for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i)  // [U-182] (older servers: none)
+            if (std::string f = r.str(); !r.bad()) info.friends_online.push_back(std::move(f));
+        info.ping_ms = double(p->roundTripTime);
+        return info.ok;
+    }, info.error);
+    if (!info.ok && info.error.empty()) info.error = "no answer";
     return info;
+}
+
+ServerReplays list_server_replays(const std::string& host, std::uint16_t port, const std::string& password, int timeout_ms) {
+    ServerReplays out;
+    out.done = true;
+    Writer w;
+    w.put(Msg::ReplayList), w.str(password);
+    (void)ask_server(host, port, timeout_ms, w, [&](Reader& r, Msg m, ENetPeer*) {
+        if (m != Msg::ReplayIndex) return false;
+        if (const ReplayShare why = r.get<ReplayShare>(); why != ReplayShare::Ok) return out.error = share_refusal(why), true;
+        const std::uint16_t n = r.get<std::uint16_t>();
+        for (int i = 0; i < n && !r.bad(); ++i) {
+            ServerReplay e;
+            e.stem = r.str(), e.proto = r.get<std::uint16_t>(), e.map_id = r.str();
+            e.mode = r.get<std::uint8_t>(), e.ruleset = r.get<std::uint8_t>(), e.winner = r.get<std::uint8_t>();
+            e.ms = r.get<std::uint32_t>(), e.bytes = r.get<std::uint32_t>();
+            e.champs.resize(r.get<std::uint8_t>());
+            for (ServerReplay::Champ& c : e.champs) c.team = r.get<std::uint8_t>(), c.champ = r.str(), c.player = r.str();
+            if (!r.bad()) out.list.push_back(std::move(e));
+        }
+        out.ok = !r.bad();
+        if (!out.ok) out.error = "the server's answer was damaged";
+        return true;
+    }, out.error);
+    return out;
+}
+
+std::string fetch_server_replay(const std::string& host, std::uint16_t port, const std::string& password, const std::string& stem, std::string* error,
+                                int timeout_ms) {
+    std::string path, why;
+    Writer w;
+    w.put(Msg::ReplayGet), w.str(password), w.str(stem);
+    (void)ask_server(host, port, timeout_ms, w, [&](Reader& r, Msg m, ENetPeer*) {
+        if (m == Msg::ReplayIndex) return why = share_refusal(r.get<ReplayShare>()), true;
+        if (m != Msg::MatchFiles) return false;
+        for (const std::string& f : save_match_files(r))
+            if (f == stem + ".emr") path = (std::filesystem::path("replays") / f).string();
+        if (path.empty()) why = "Could not save this replay. Check free space and existing replay files.";
+        return true;
+    }, why);
+    if (error) *error = why;
+    return path;
 }
 
 }  // namespace em

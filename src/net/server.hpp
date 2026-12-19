@@ -42,6 +42,10 @@ struct ServerConfig {
     std::string public_ip;                // [U-537] the address others use from outside (only shown and copied: it belongs to the router)
     bool allow_spectators = true;         // [X-20] players may join to watch
     bool record_replays = true;           // [X-19] replays/<date>_<map>.emr (small: commands only)
+    // [U-771] any client may list this server's stored matches and download one to watch (Multiplayer → Server replays, the phone);
+    // a match whose files are bigger than share_replays_kb is listed but not sent
+    bool share_replays = true;
+    int share_replays_kb = 4'096;
     std::string replay_file;              // [X-19] this server plays that replay to whoever joins
     std::string version = std::string(kVersion);  // [U-95] the game version this server runs (official or versions/<name>)
     std::uint16_t port = kDefaultPort;
@@ -207,6 +211,7 @@ private:
         std::uint8_t load_pct = 0;         // [U-721] how much of the match its client has loaded (100 = ready to play)
         bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
         std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
+        std::int64_t replays_asked_ms = -10'000;  // [U-771] its last ReplayList / ReplayGet (one a second)
         bool unpause_vote = false;         // [U-722] it asked to unpause this pause
         struct DevUpload {                 // [U-735] its upload of development files now (Begin … End)
             bool open = false;
@@ -254,6 +259,18 @@ private:
     void put_timeline(Writer& w) const;  // [U-755] the graphs' points (the Timeline message and the history file)
     void send_match_files();
     bool load_replay(std::string* error);
+    // [U-771] a replay file's match: its settings, champions and commands (also its build's protocol, version and map); false = not readable
+    static bool read_replay(std::span<const std::uint8_t> data, ReplayData& out, std::uint16_t& proto, std::string& version, std::string& map_id,
+                            std::string* error);
+    // [U-771] the stored matches for any client (ReplayList / ReplayGet): each one's list entry, read once per file size
+    struct StoredMatch {
+        std::uintmax_t bytes = 0;
+        std::vector<std::uint8_t> entry;
+    };
+    std::map<std::string, StoredMatch> stored_;
+    [[nodiscard]] bool replay_share_ok(Player& p, Reader& r);  // the switch, the password, one ask a second (else the refusal is sent)
+    void on_replay_list(Player& p, Reader& r);
+    void on_replay_get(Player& p, Reader& r);
     void start_replay_match();
     void replay_step();
     void load_custom_champions();

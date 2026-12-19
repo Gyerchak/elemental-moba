@@ -71,6 +71,18 @@ constexpr ActionInfo kInfo[kActions] = {
     {"waypoint_queue", "Waypoint (hold + right click)", SDL_SCANCODE_LSHIFT},           // [U-333]
     {"talent_tree", "Talent tree: pick a talent", SDL_SCANCODE_F},                       // [U-732] (F: watching only follows with it)
     {"attack_move_champs_hold", "Attack-move: champions only (hold)", SDL_SCANCODE_GRAVE},  // [U-765] League's ` (shared with the range circle)
+    {"attack_nearest", "Attack the nearest enemy (champions first)", SDL_SCANCODE_UNKNOWN},  // [U-771] (the pad's A, the phone's attack button)
+    {"target_lock", "Target lock: the nearest enemy champion", SDL_SCANCODE_UNKNOWN},
+};
+// [U-771] the gamepad's defaults (docs/MOBILE.md): A attack, X Y B = Q W E, RB RT LT = R T Y, the D-pad items / specials / recall
+constexpr std::pair<Action, std::uint8_t> kPadDefaults[] = {
+    {Action::AttackNearest, SDL_GAMEPAD_BUTTON_SOUTH}, {Action::Q, SDL_GAMEPAD_BUTTON_WEST}, {Action::W, SDL_GAMEPAD_BUTTON_NORTH},
+    {Action::E, SDL_GAMEPAD_BUTTON_EAST}, {Action::R, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {Action::T, kPadRT}, {Action::Y, kPadLT},
+    {Action::F, SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {Action::G, SDL_GAMEPAD_BUTTON_DPAD_RIGHT}, {Action::Item1, SDL_GAMEPAD_BUTTON_DPAD_UP},
+    {Action::Recall, SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {Action::Item2, kPadWithLB | SDL_GAMEPAD_BUTTON_DPAD_UP},
+    {Action::Item3, kPadWithLB | SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {Action::Item4, kPadWithLB | SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+    {Action::Item5, kPadWithLB | SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {Action::CamLock, SDL_GAMEPAD_BUTTON_LEFT_STICK},
+    {Action::TargetLock, SDL_GAMEPAD_BUTTON_RIGHT_STICK}, {Action::Shop, SDL_GAMEPAD_BUTTON_BACK}, {Action::Score, kPadWithLB | SDL_GAMEPAD_BUTTON_BACK},
 };
 
 std::vector<std::string> split(const std::string& s, char sep) {
@@ -155,6 +167,7 @@ std::uint8_t do_next(std::uint8_t d, int step) {
 
 Settings::Settings() {
     default_keys();
+    default_pad();  // [U-771]
     // a starter setup so "pick a full setup" has something to show [U-178]
     setups.push_back({"Mage (default)", {.keystone = 0, .tree = 2, .nodes = {0, 1, 0}, .runes = {0, 0, 1}}});
     setups.push_back({"Fighter (default)", {.keystone = 4, .tree = 0, .nodes = {1, 0, 0}, .runes = {1, 1, 0}}});
@@ -164,6 +177,40 @@ Settings::Settings() {
 
 void Settings::default_keys() {
     for (int i = 0; i < kActions; ++i) keys[std::size_t(i)] = kInfo[i].key;
+}
+
+void Settings::default_pad() {  // [U-771]
+    pad.fill(kPadNone);
+    for (const auto& [a, chord] : kPadDefaults) pad[std::size_t(a)] = chord;
+}
+
+// [U-771] gamepad chords: shown with the Xbox names, saved with SDL's own names
+std::string pad_chord_label(std::uint8_t chord) {
+    if (chord == kPadNone) return "-";
+    static constexpr const char* kNames[] = {"A", "B", "X", "Y", "View", "Guide", "Menu", "L3", "R3", "LB", "RB", "D-pad up", "D-pad down", "D-pad left",
+                                            "D-pad right", "Misc", "Paddle R1", "Paddle L1", "Paddle R2", "Paddle L2", "Touchpad", "Misc 2", "Misc 3",
+                                            "Misc 4", "Misc 5", "Misc 6"};
+    const int b = chord & 0x3f;
+    const std::string name = b == kPadLT ? "LT" : b == kPadRT ? "RT" : b < int(std::size(kNames)) ? kNames[b] : "?";
+    return (chord & kPadWithLB ? "LB + " : "") + name;
+}
+std::string pad_chord_id(std::uint8_t chord) {
+    if (chord == kPadNone) return "none";
+    const int b = chord & 0x3f;
+    const char* name = b == kPadLT ? SDL_GetGamepadStringForAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) : b == kPadRT ? SDL_GetGamepadStringForAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+                                                                            : SDL_GetGamepadStringForButton(SDL_GamepadButton(b));
+    return std::string(chord & kPadWithLB ? "leftshoulder+" : "") + (name ? name : "none");
+}
+std::uint8_t pad_chord_from_id(const std::string& id, std::uint8_t fallback) {
+    if (id == "none") return kPadNone;
+    const bool lb = id.starts_with("leftshoulder+");
+    const std::string b = lb ? id.substr(13) : id;
+    std::uint8_t chord = kPadNone;
+    if (const SDL_GamepadAxis ax = SDL_GetGamepadAxisFromString(b.c_str()); ax == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || ax == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)
+        chord = ax == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? kPadLT : kPadRT;
+    else if (const SDL_GamepadButton bt = SDL_GetGamepadButtonFromString(b.c_str()); bt != SDL_GAMEPAD_BUTTON_INVALID && bt != SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
+        chord = std::uint8_t(bt);
+    return chord == kPadNone ? fallback : std::uint8_t(chord | (lb ? kPadWithLB : 0));
 }
 
 ChampPrefs& Settings::prefs(std::string_view champ) {
@@ -263,6 +310,11 @@ bool Settings::load(const std::string& path) {
         else if (k == "vsync") vsync = b;
         else if (k == "show_perf") show_perf = b;  // [U-488]
         else if (k == "fps_limit") fps_limit = std::clamp(to_int(v, 0), 0, 1'000);
+        else if (k == "ui_scale") ui_scale = to_int(v, 0) == 0 ? 0 : std::clamp(to_int(v, 0), 75, 300);  // [U-771]
+        else if (k == "pad_on") pad_on = b;
+        else if (k == "touch_controls") touch_controls = std::clamp(to_int(v, 0), 0, 2);  // [U-771]
+        else if (k == "touch_move") touch_move = std::clamp(to_int(v, 0), 0, 1);
+        else if (k == "phone_layout") phone_layout = b;
         else if (k == "dev_mode") dev_mode = b;
         else if (k == "hitbox_opacity") hitbox_opacity = std::clamp(to_int(v, 10), 0, 100);
         else if (k == "smooth_fog") smooth_fog = b;
@@ -463,6 +515,9 @@ bool Settings::load(const std::string& path) {
         } else if (k.starts_with("voice_key_")) {  // [U-705] what each sound does
             for (int i = 0; i < kSounds; ++i)
                 if (k.substr(10) == kSoundIds[i]) voice_keys_do[std::size_t(i)] = do_from_id(v, voice_keys_do[std::size_t(i)]);
+        } else if (k.starts_with("pad_") && k != "pad_on") {  // [U-771] a gamepad chord per action
+            for (int i = 0; i < kActions; ++i)
+                if (k.substr(4) == kInfo[i].id) pad[std::size_t(i)] = pad_chord_from_id(v, pad[std::size_t(i)]);
         } else if (k.starts_with("key_")) {  // ([U-674] a key of an action that is gone, e.g. key_source_form, is skipped)
             for (int i = 0; i < kActions; ++i)
                 if (k.substr(4) == kInfo[i].id) {
@@ -541,10 +596,12 @@ void Settings::save(const std::string& path) const {
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';
     for (int i = 0; i < kActions; ++i) out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName(keys[std::size_t(i)]) << '\n';
+    out << "pad_on=" << pad_on << "\ntouch_controls=" << touch_controls << "\ntouch_move=" << touch_move << "\nphone_layout=" << phone_layout << '\n';  // [U-771]
+    for (int i = 0; i < kActions; ++i) out << "pad_" << kInfo[i].id << '=' << pad_chord_id(pad[std::size_t(i)]) << '\n';
     for (int i = 0; i < kGestures; ++i) out << "gesture_" << kGestureIds[i] << '=' << do_id(gesture_do[std::size_t(i)]) << '\n';  // [U-704]
     out << "voice_keys_on=" << voice_keys_on << "\nvoice_keys_device=" << voice_keys_device << "\nvoice_keys_gate=" << voice_keys_gate << "\nvoice_keys_cal=" << voice_keys_cal << '\n';  // [U-705]
     for (int i = 0; i < kSounds; ++i) out << "voice_key_" << kSoundIds[i] << '=' << do_id(voice_keys_do[std::size_t(i)]) << '\n';
-    out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << '\n';
+    out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << "\nui_scale=" << ui_scale << '\n';
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
         << "\ndamage_numbers=" << damage_numbers << "\nmix_labels=" << mix_labels << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind

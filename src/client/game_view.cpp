@@ -452,7 +452,7 @@ void GameView::update_controls(NetClient& net, double now_s) {
     if (!ui_) return;
     const bool* ks = SDL_GetKeyboardState(nullptr);
     const float wx = view_.wx(ui_->mx), wy = view_.wy(ui_->my);
-    auto held = [&](int slot) { return slot >= 1 && slot <= 8 && ks[set_.keys[std::size_t(Action(slot - 1))]] && !wants_text(); };  // ([U-745] typing: no key is held)
+    auto held = [&](int slot) { return slot >= 1 && slot <= 8 && (ks[set_.keys[std::size_t(Action(slot - 1))]] || pad_held_ == slot || touch_held_ == slot) && !wants_text(); };  // ([U-745] typing: no key is held; [U-771] or its pad button / finger)
     if (drawing_slot_ >= 0) {
         if (held(drawing_slot_)) {
             const auto [lx, ly] = draw_path_.back();
@@ -588,6 +588,9 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
 }
 
 void GameView::handle_event(const SDL_Event& e, NetClient& net) {
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) return pad_event(e, net);  // [U-771]
+    if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_CANCELED) return touch_event(e, net);
+    if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) pad_active_ = pad_cam_set_ = false;  // [U-771] the mouse and keys again
     if (e.type == SDL_EVENT_MOUSE_MOTION && cam_captured_) {  // [U-552] the mouse looks around
         const float k = 0.0022f * float(set_.mouse_look) / 100.f;
         cam_yaw_ += e.motion.xrel * k;
@@ -1033,7 +1036,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     frame_ms_ = (now_s - last_frame_) * 1000;
     last_frame_ = now_s;
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(r_, &w, &h);
+    gfx::screen_size(r_, &w, &h);  // [U-771] (with a UI size: the logical size, all of the match drawn in it)
     view_.sw = float(w);
     view_.sh = float(h);
     if (!test_casts_.empty() && test_t0_ < 0) test_t0_ = now_s;  // [U-639] (the test's clock starts with the match, after the loading screen)
@@ -1322,6 +1325,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
+    pad_frame(net, now_s);         // [U-771] the gamepad's sticks (walk, aim, the camera)
+    touch_update(net, now_s);      // [U-771] the touch joystick, a skill aimed by a finger
     camera_input(net, now_s, ui);  // [U-550][U-552]
     classic_view_ = view_;
     cam3d_.on = false;
@@ -1412,6 +1417,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
+    touch_frame(net, now_s, ui);  // [U-771] the touch layer (over the panels; a tap on the ground may become a right click)
     flush_tips();  // [U-747] the hover info over everything drawn this frame
     if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
     else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
@@ -2124,6 +2130,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         const SkillDef* pd = skill_of(net, pending_);
         const char* how = src_x_ >= 0                     ? "source picked - left click: where it goes  right click: cancel"
                           : pd && source_first(*pd)        ? "left click: cast (on water / a rock: pick the source first)  right click: cancel"
+                          : pad_held_ >= 0                 ? "release the button: cast  LB: cancel"  // [U-771]
+                          : touch_held_ >= 0               ? "lift the finger: cast  back on the button: cancel"
                                                            : "left click: cast  right click: cancel";
         text(r_, ui.mx + 14, ui.my + 14, tr(how), {255, 255, 255});  // [U-592] (these three hints were never translated)
     }

@@ -356,7 +356,7 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
 void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     Ctx c{ren_, ui_, {}, false};
     int sw = 0, sh = 0;
-    SDL_GetRenderOutputSize(ren_, &sw, &sh);
+    gfx::screen_size(ren_, &sw, &sh);
     // ---- tabs
     static const char* kTabs[] = {"Runes", "Masteries", "Specialisation & Keystone", "Build", "Levelling", "Aspects"};  // ([U-680] [fin-aspects] 6)
     constexpr int kTabCount = int(std::size(kTabs));

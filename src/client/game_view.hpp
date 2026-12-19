@@ -61,6 +61,8 @@ public:
     std::int64_t replay_total_ms = 0;
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
+    bool menu_open = false;   // [U-771] the in-game menu is open (the app says so each frame): the sticks do nothing in the match
+    [[nodiscard]] bool touch_on() const;  // [U-771] the touch layer plays (Options → Controls → Touch; client/touch_input.cpp)
     // [U-745] I type now (the chat, or a text field of the match: the shop's search): keys type, they do not cast or move
     [[nodiscard]] bool wants_text() const { return chat_open_ || (ui_ && ui_->focus >= 0); }
     [[nodiscard]] CursorLook cursor_look(const NetClient& net) const;  // [U-727] what a click on the world would do now
@@ -654,6 +656,54 @@ private:
     void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
     void draw_mode_hud(NetClient& net, gfx::Ui& ui);                   // [U-695] the League mode blocks: scores, bouts, omens, points, my offer (modes_view.cpp)
     double smite_next_s_ = 0;                                       // the next held autoattack then
+    // ---- [U-771] gamepad play (client/pad_input.cpp; docs/MOBILE.md) — the touch controls aim and pick targets the same way
+    void pad_event(const SDL_Event& e, NetClient& net);    // a button / trigger of the pad in use (handle_event passes them)
+    void pad_frame(NetClient& net, double now_s);  // the sticks: walk, aim, the camera; the cursor follows the aim
+    void walk_way(NetClient& net, double now_s, float gx, float gy, double& next_ms);  // [U-704] a way held on the ground: a point ahead, straight
+    // the enemy nearest (x, y) within reach, champions first; a way (dx, dy) on the ground given: only inside its aim cone
+    [[nodiscard]] const DrawUnit* nearest_enemy(const NetClient& net, float x, float y, float reach, float dx, float dy, bool champs = false) const;
+    [[nodiscard]] const DrawUnit* locked_target() const;   // the target lock's champion while it is seen and alive
+    // where a skill goes: its target (locked / nearest in the aim cone), else that way as far as `push` (0 … 1) of its range; no aim (0 0):
+    // the facing (any_way: the nearest enemy champion in range wherever it is, as a phone's tap)
+    [[nodiscard]] std::pair<float, float> aim_point(const NetClient& net, int slot, float dx, float dy, float push, bool any_way) const;
+    void aim_cursor(float wx, float wy, bool system = true);  // the cursor (and the system's pointer: a pad, not a finger) on that ground point
+    void attack_nearest(NetClient& net, float dx, float dy);  // the attack button
+    void toggle_lock(NetClient& net, float dx, float dy);     // the target lock on / off
+    SDL_JoystickID pad_id_ = 0;    // the pad pressed last
+    bool pad_active_ = false;      // the pad was used last (not the mouse / keys): its aim moves the cursor
+    bool pad_lb_ = false;          // LB held: the layer
+    std::array<bool, 2> pad_trig_{};  // LT / RT pressed (as buttons)
+    int pad_held_ = -1, pad_held_btn_ = -1;  // the skill whose button is held (aimed; released = cast) and that button
+    bool pad_walking_ = false, pad_cam_set_ = false;  // (pad_cam_set_: the camera lock was set for the pad already)
+    double pad_next_ms_ = 0;
+    float pad_dx_ = 0, pad_dy_ = 0, pad_push_ = 0;  // the right stick's way on the ground (0 0 = at rest) and how far it is pushed
+    float pad_cx_ = -1, pad_cy_ = -1;  // where the pad put the cursor last
+    std::uint32_t lock_ = 0;           // the target lock (an enemy champion)
+    // ---- [U-771] touch play (client/touch_input.cpp; docs/MOBILE.md): each finger down has a role (the joystick, a skill aimed, a tap …)
+    struct Finger {
+        SDL_FingerID id = 0;
+        int role = 0, slot = -1, spot = 0;    // (a skill: its slot and its button)
+        float x0 = 0, y0 = 0, x = 0, y = 0;   // where it landed, where it is
+        bool out = false;                     // a skill's finger left its button: it aims
+    };
+    struct TouchLayout {  // (render pixels; u = the size unit, by the screen's height)
+        float u = 0, ax = 0, ay = 0, ar = 0, sr = 0;  // the attack button (middle, radius), a skill button's radius
+        std::array<SDL_FPoint, 8> skill{};
+        SDL_FRect menu{};
+    };
+    [[nodiscard]] TouchLayout touch_layout() const;
+    Finger* finger(SDL_FingerID id);
+    [[nodiscard]] std::pair<float, float> touch_aim(const NetClient& net, const Finger& f) const;
+    void touch_event(const SDL_Event& e, NetClient& net);
+    void touch_update(NetClient& net, double now_s);               // the joystick walks, a held skill aims (before the world is drawn)
+    void touch_frame(NetClient& net, double now_s, gfx::Ui& ui);  // the layer drawn (over the panels); a tap on the ground = tap to move
+    void touch_item(NetClient& net, int slot);                     // an item tapped in the panel
+    std::array<Finger, 10> fingers_{};
+    bool touch_seen_ = false, touch_tap_ = false, touch_walking_ = false, touch_cam_set_ = false;
+    int touch_held_ = -1;  // the skill a finger holds (aimed; lifted = cast)
+    double touch_next_ms_ = 0;
+    float pinch_d_ = 0;                                  // two fingers watching: their distance
+    float panel_x_ = 0, panel_w_ = 0, panel_top_ = 0;   // where the bottom panel was drawn (the joystick stays off it)
 };
 
 }  // namespace em

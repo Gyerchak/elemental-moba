@@ -205,7 +205,7 @@ std::string invite_address(const std::string& joined) {
 
 void App::champ_select() {
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     if (net_.state == NetClient::State::Connecting) {
         text(ren_, 40, 40, tr("Connecting…"), {230, 230, 230}, 3);
@@ -986,7 +986,7 @@ void App::pick_cycle_test() {
     double sum = 0;
     for (double v : t) sum += v;
     int w = 0, h = 0;
-    SDL_GetRenderOutputSize(ren_, &w, &h);
+    gfx::screen_size(ren_, &w, &h);
     std::println("[pick-cycle] {}x{}{}: {} picks, one every {} frames, {} frames: average {:.1f} ms, median {:.1f}, 95 % {:.1f}, slowest {:.1f}",
                  w, h, show_loadout_ ? " (loadout open)" : "", pick_cycle_n_, every, t.size(), sum / double(std::max<std::size_t>(1, t.size())),
                  sorted[sorted.size() / 2], sorted[sorted.size() * 95 / 100], sorted.back());
@@ -1031,7 +1031,7 @@ bool App::pick_sweep() {
     if (!s.started) {
         s.started = true;
         int w = 0, h = 0;
-        SDL_GetRenderOutputSize(ren_, &w, &h);
+        gfx::screen_size(ren_, &w, &h);
         const int step = std::max(1, std::atoi(spec));
         if (const char* f = std::strchr(spec, ',')) s.frames = std::max(2, std::atoi(f + 1));
         int x0 = 0, y0 = 0, x1 = w - 1, y1 = h - 1;
