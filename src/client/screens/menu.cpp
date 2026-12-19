@@ -1,6 +1,7 @@
 // [U-95][U-100][U-101][U-208][U-210][U-212][U-220] Main menu.
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <random>
 
 #include "game/versions.hpp"
@@ -57,7 +58,23 @@ void App::menu() {
     }
     const float cx = float(w) / 2;
     text(ren_, cx - text_w("ELEMENTAL MOBA", 5) / 2, 50, "ELEMENTAL MOBA", {255, 170, 70}, 5);
-    const std::string sub = std::format("{} — {} {} ({})", tr("placeholder build"), tr("version"), set_.version, version_id(set_.version));  // [U-375]
+    // [U-375][U-744] The installed build, network protocol and gameplay version
+    // are separate. A custom version ID requires reading every file in its folder.
+    static const std::string build = [] {
+        std::string game, title, number;
+        std::ifstream in("VERSION.txt");
+        if (!(in >> game >> title >> number)) {  // Android stores the same line in the asset stamp.
+            std::ifstream stamp("files.done");
+            if (!(stamp >> game >> title >> number)) return std::string{};
+        }
+        return game == "Elemental" && title == "MOBA" ? number : std::string{};
+    }();
+    if (menu_version_ != set_.version || menu_version_id_.empty()) {
+        menu_version_id_ = version_id(set_.version);
+        menu_version_ = set_.version;
+    }
+    const std::string build_label = build.empty() ? std::string{} : trf("Build {}", build) + "  ·  ";
+    const auto sub = fit_text(build_label + trf("Protocol {}  ·  Game version {} ({})", net::kProtocol, set_.version, menu_version_id_), float(w) - 24, 1.5f);
     text(ren_, cx - text_w(sub, 1.5f) / 2, 112, sub, {170, 170, 190}, 1.5f);
 
     // [U-530] three equal columns of five buttons, the same gaps everywhere; a row of three under them
@@ -95,18 +112,20 @@ void App::menu() {
     const float by = row(5) + gap;
     if (button(ren_, ui_, x0, by, bw, bh, tr("Options"))) back_ = Screen::Menu, go(Screen::Options);          // [U-208]
     // [U-95] version: official or an own version (versions/<name>/version.txt); a click = the next one
-    if (const auto all = list_versions();
-        button(ren_, ui_, x1, by, bw, bh, fit_text(std::format("{}: {}", tr("Version"), set_.version), bw - 16)) && all.size() > 1) {  // only official: nothing, no message
-        auto it = std::ranges::find(all, set_.version);
-        const std::string next = (it == all.end() || it + 1 == all.end()) ? all.front() : *(it + 1);
-        int n = 0;
-        if (const std::string e = apply_version(next, &n); e.empty()) {
-            set_.version = next;
-            set_.save();
-            status_ = next == kOfficialVersion ? tr("official game") : std::format("{}: {} {} — {}", next, n, tr("changes"), version_description(next));
-        } else {
-            status_ = std::format("{}: {}", next, e);
-            apply_version(set_.version);
+    if (button(ren_, ui_, x1, by, bw, bh, fit_text(std::format("{}: {}", tr("Version"), set_.version), bw - 16))) {
+        const auto all = list_versions();
+        if (all.size() > 1) {
+            auto it = std::ranges::find(all, set_.version);
+            const std::string next = (it == all.end() || it + 1 == all.end()) ? all.front() : *(it + 1);
+            int n = 0;
+            if (const std::string e = apply_version(next, &n); e.empty()) {
+                set_.version = next;
+                set_.save();
+                status_ = next == kOfficialVersion ? tr("official game") : std::format("{}: {} {} — {}", next, n, tr("changes"), version_description(next));
+            } else {
+                status_ = std::format("{}: {}", next, e);
+                apply_version(set_.version);
+            }
         }
     }
     if (button(ren_, ui_, x2, by, bw, bh, tr("Quit"))) quit_ = true;

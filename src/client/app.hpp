@@ -85,6 +85,7 @@ private:
     bool watch_next_ = false, replay_starting_ = false;
     std::string last_replay_;  // [U-549]
     std::string version_offer_, last_address_;  // [U-374]
+    std::string menu_version_, menu_version_id_;  // [U-375] current menu visit only
     float replays_scroll_ = 0;
     float options_scroll_ = 0, options_max_ = 0;
     float setup_scroll_ = 0, setup_max_ = 0;  // [fin-ui] a tall setup tab scrolls

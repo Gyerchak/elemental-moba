@@ -279,6 +279,7 @@ void App::screen_tour() {
 }
 
 void App::go(Screen s) {
+    if (s == Screen::Menu) menu_version_.clear();  // [U-744] refresh after switching or editing a version
     screen_ = s;
     ui_.focus = -1;
     bind_wait_ = pad_bind_wait_ = -1;

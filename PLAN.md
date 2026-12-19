@@ -335,7 +335,8 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Stat and loadout icons [U-626]; no light glow [glow]; sizes ×2 / ×3, picking by picture, targets followed, animations not cut, 3D buildings, hand start points, hit reaction, grass bushes [U-627 … U-634]
 - [x] Installers: Windows setup, macOS .dmg, Linux installer + AppImage, built in CI [U-593]
 - Still open, and why:
-  - [ ] Windows, macOS and AppImage installers still need checks on the target systems.
+  - [x] Linux AppImage and tar package launched locally.
+  - [ ] Windows and macOS installers still need checks on their target systems.
   - [ ] Face and hand control with a real camera; voice between two computers; real matches with people: only a person can check
   - [x] The data templates cover throws, summon behaviour, map pickups and fountain pickups [U-614]. Shrines and scepter skill changes use the Dota-like section [U-657].
   - The sprite direction limit ceased to apply when the game adopted mesh animation [U-667].
@@ -391,5 +392,5 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 
 - [x] [First Pass](docs/tutorial.md) teaches champion selection, loadouts and nine in-match tasks on a private map [U-753]. The lesson can be cleared with basic attacks.
 - [x] Vision, light, translation lookup and replay indexing review [U-744]. A direct comparison covered 80 visibility scenes. Replay browsing returned the newest 200 of 206 records. Self haste and empowered attack bleed use independent values.
-- [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,602 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
+- [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,604 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
 - [x] [Shared skills](src/game/skills/README.md), [template index](src/game/skills/templates/INDEX.md) and [champion file sections](docs/champion-file.md) [U-754]. All eight data exports were identical before and after the layout change.
