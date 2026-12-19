@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """[U-508] Fills lang/<code>.txt with everything the game can show that is not translated yet, drafted by a local model (Ollama).
 
-    python3 tools/lang_fill.py [--list] [--model qwen3:14b]
+    python3 tools/lang_fill.py [--list | --check] [--model qwen3:14b]
+
+--check is read-only and fails for missing lines or changed format arguments.
 
 Collects tr / trf / hint / refuse strings, the text tables and the content (skills, items, runes …: ./build/dump_content).
 Answers are checked: same {} placeholders, same numbers, one line, not empty. It appends (resumable). Review samples by hand.
@@ -10,6 +12,7 @@ import argparse
 import json
 import re
 import subprocess
+from string import Formatter
 import sys
 import urllib.request
 from pathlib import Path
@@ -24,7 +27,7 @@ level = poziom; rank = ranga; gold = złoto; minion = stwór; turret = wieża; j
 NOT_TEXT = re.compile(r"^(?:[A-Za-z0-9_./\\:-]+\.(?:png|bmp|wav|txt|cfg|json)|[a-z_]+|[A-Z0-9_]{1,6}|[0-9 .,:%+-]*)$")
 
 
-def strings_from_sources():
+def strings_from_sources(direct=None):
     out = set()
     pats = [r'\btrf?\("((?:[^"\\]|\\.)*)"', r'\bhint\("((?:[^"\\]|\\.)*)"', r'\brefuse\(u, "((?:[^"\\]|\\.)*)"', r'\brefuse\(u, std::format\("((?:[^"\\]|\\.)*)"',
             r'\bno\("((?:[^"\\]|\\.)*)"', r'return "((?:[^"\\]|\\.)*)";  ?//']
@@ -34,6 +37,8 @@ def strings_from_sources():
     tables = {"kPatterns"}
     for f in files:
         t = f.read_text(errors="replace")
+        if direct is not None:
+            direct.update(re.findall(pats[0], t))
         for p in pats:
             out |= set(re.findall(p, t))
         tables.update(re.findall(r'\btr\((?:\w+::)*(k\w+)\[', t))
@@ -58,7 +63,7 @@ def strings_from_sources():
                 out.add(lit)
     out |= set(re.findall(r'return "(needs [^"]*|only [^"]*)"', (ROOT / "src/game/world.cpp").read_text(errors="replace")))
     out |= {"Earth", "Water", "Mud", "Rock", "Ice", "Lava", "Tree", "Night", "Day", "Metal", "Fire"}
-    return out
+    return {s.replace(r'\"', '"') for s in out}
 
 
 def strings_from_content():
@@ -83,14 +88,43 @@ def strings_from_content():
     return out - champs
 
 
-def existing():
-    keys = set()
+def read_table():
+    table = {}
     if LANG.exists():
-        for line in LANG.read_text(errors="replace").splitlines():
-            m = re.match(r"((?:[^=\\]|\\=|\\)*)=", line)
-            if m and not line.startswith("#"):
-                keys.add(m.group(1).replace("\\=", "="))
-    return keys
+        for line in LANG.read_text().splitlines():
+            if line.startswith("#") or not line:
+                continue
+            fields = re.split(r"(?<!\\)=", line, maxsplit=1)
+            if len(fields) == 2:
+                table[fields[0].replace(r"\=", "=")] = fields[1]
+    return table
+
+
+def existing():
+    return set(read_table())
+
+
+def arguments(text):
+    # Reordering with explicit indices is valid, including a literal "{{".
+    result = []
+    for _, index, spec, _ in Formatter().parse(text):
+        if index is not None:
+            result.append((index or str(len(result)), spec))
+    return sorted(result)
+
+
+def check_table(table):
+    issues = 0
+    for key, value in table.items():
+        try:
+            if value.strip() and arguments(key) == arguments(value):
+                continue
+        except ValueError:
+            pass
+        issues += 1
+        print("Invalid format or empty translation:", key)
+    print(f"{len(table)} Polish keys, {issues} format issues")
+    return issues
 
 
 def ask(model, batch):
@@ -117,16 +151,22 @@ def good(en, pl):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--list", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--list", action="store_true")
+    mode.add_argument("--check", action="store_true")
     ap.add_argument("--model", default="qwen3:14b")
     a = ap.parse_args()
     keep = lambda s: len(s) > 1 and re.search(r"[A-Za-z]", s) and not NOT_TEXT.match(s) and "\\" not in s.replace("\\n", "")
-    translated = existing()
-    # Plain lowercase labels (e.g. "attack") are valid keys too. A single
-    # shortcut letter or a numeric format without words needs no translation.
-    todo = sorted(s for s in (strings_from_sources() | strings_from_content())
-                  if s not in translated and (keep(s) or re.fullmatch(r"[a-z]{2,}", s)))
+    translated = read_table()
+    direct = set()
+    texts = strings_from_sources(direct) | strings_from_content()
+    # Ignore source paths, internal environment variables and bare shortcuts.
+    todo = sorted(s for s in texts if s not in translated and not s.startswith(("EM_", "#"))
+                  and not s.endswith((".hpp", ".cpp")) and (keep(s) or re.fullmatch(r"[a-z]{2,}", s)
+                  or (s in direct and re.fullmatch(r"[A-Z]{2,}", s))))
     print(len(todo), "to translate", flush=True)
+    if a.check:
+        return int(bool(check_table(translated) or todo))
     if a.list:
         print("\n".join(todo))
         return

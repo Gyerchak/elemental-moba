@@ -740,7 +740,7 @@ void App::champ_select() {
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();
         for (int s = 0; s < int(set_.setups.size()); ++s) {
             const float at = wrap(ux, px0 + 60, 150);
-            if (button(ren_, ui_, at, py, 150, 22, fit_text(set_.setups[std::size_t(s)].name, 146), pick_setup_ == s))
+            if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(set_.setups[std::size_t(s)].name), 146), pick_setup_ == s))
                 use_setup(s), send_pick();
         }
         py += 30;

@@ -182,16 +182,14 @@ private:
         SDL_SetRenderClipRect(r, &clip);
         if (hover(ui, x, top, w, bottom - top)) list_scroll_ -= ui.wheel * 44;
         list_scroll_ = std::clamp(list_scroll_, 0.f, list_max_);  // [fin-ui]
-        std::string low = search_;
-        for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
+        const std::string low = loc::fold(search_);
         float ly = top - list_scroll_;
         for (const ItemDef& d : kItems) {
-            std::string nm(d.name);
-            for (char& c : nm) c = char(std::tolower(static_cast<unsigned char>(c)));
-            if (!low.empty() && nm.find(low) == std::string::npos) continue;
+            // [U-756] Match translated names and the keys used in version files.
+            if (!low.empty() && loc::fold(d.name).find(low) == std::string::npos && loc::fold(tr(d.name)).find(low) == std::string::npos) continue;
             if (ly > top - 30 && ly < bottom) {
                 const bool own = std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with("item." + std::string(d.name) + "."); });
-                if (button(r, ui, x, ly, w - 4, 26, fit_text(std::format("{}{}   {} g", own ? "* " : "", d.name, d.cost), w - 16), item_ == d.name) && hover(ui, x, top, w, bottom - top)) item_ = std::string(d.name), scroll_ = 0;
+                if (button(r, ui, x, ly, w - 4, 26, fit_text(trf("{}{}   {} g", own ? "* " : "", tr(d.name), d.cost), w - 16), item_ == d.name) && hover(ui, x, top, w, bottom - top)) item_ = std::string(d.name), scroll_ = 0;
             }
             ly += 30;
         }
@@ -232,7 +230,7 @@ private:
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float py = y + 6 - scroll_;
         const auto seen = [&](float rows = 26) { return py + rows > y - 4 && py < y + h; };
-        text(r, x, py, fit_text(std::string(d.name), w, 2), {255, 220, 150}, 2);
+        text(r, x, py, fit_text(tr(d.name), w, 2), {255, 220, 150}, 2);
         py += 28;
         const ItemTier tier = item_tier(d);
         text(r, x, py, fit_text(trf("Price {} g, recipe {} g, {}", d.cost, recipe_cost(d), tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary")), w), {190, 190, 205});
@@ -293,12 +291,12 @@ private:
                 }
                 case IKind::Item: case IKind::Skill: {  // chosen from a list
                     const std::string now(item_key_text(d, k));
-                    if (seen(28) && button(r, ui, x, py, w, 24, fit_text(std::format("{}: {}", tr(k.label), now.empty() ? tr("(none)") : now), w - 12))) {
+                    if (seen(28) && button(r, ui, x, py, w, 24, fit_text(std::format("{}: {}", tr(k.label), now.empty() ? tr("(none)") : tr(now)), w - 12))) {
                         std::vector<makers::Pick> items{{tr("(none)"), "none", ""}};
                         if (k.kind == IKind::Item)
-                            for (const ItemDef& o : kItems) items.push_back({std::string(o.name), std::string(o.name), std::format("{} g", o.cost)});
+                            for (const ItemDef& o : kItems) items.push_back({tr(o.name), std::string(o.name), trf("{} g", o.cost)});
                         else
-                            for (const SkillDef& sk : data::kItemSkills) items.push_back({std::string(sk.name), std::string(sk.name), std::string(sk.desc)});
+                            for (const SkillDef& sk : data::kItemSkills) items.push_back({tr(sk.name), std::string(sk.name), tr(sk.desc)});
                         const std::string key = k.key;
                         picker_.open(win, tr(k.label), std::move(items), [this, key](const std::string& v) { set(key, v); });
                     }
@@ -328,10 +326,10 @@ private:
         py += 18;
         for (std::size_t i = 0; i < d.from.size(); ++i) {
             const float pw = w / 3;
-            if (seen(28) && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(std::string(d.from[i]), pw - 12))) {
+            if (seen(28) && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(tr(d.from[i]), pw - 12))) {
                 std::vector<makers::Pick> items{{tr("(none)"), "", ""}};
                 for (const ItemDef& o : kItems)
-                    if (o.name != d.name) items.push_back({std::string(o.name), std::string(o.name), std::format("{} g", o.cost)});
+                    if (o.name != d.name) items.push_back({tr(o.name), std::string(o.name), trf("{} g", o.cost)});
                 picker_.open(win, tr("Made of (parts)"), std::move(items), [this, i](const std::string& v) {
                     const ItemDef* c = cur();
                     if (!c) return;

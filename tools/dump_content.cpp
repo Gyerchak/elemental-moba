@@ -13,6 +13,8 @@
 #include "core/items.hpp"
 #include "game/content.hpp"
 #include "game/skills/specials.hpp"
+#include "game/skills/awaken_skills.hpp"
+#include "game/skills/item_skills.hpp"
 #include "game/champions/custom.hpp"
 #include "game/champions/champ_names.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -222,6 +224,8 @@ int main(int argc, char** argv) {
         }
         for (const SkillDef& d : q_options()) row("(Q)", "q", d);
         for (const SkillDef& d : specials()) row("(special)", "f", d);
+        for (const SkillDef& d : data::kItemSkills) row("(item)", "active", d);
+        for (const SkillDef& d : data::kAwakenSkills) row("(awakening)", "skill", d);
         if (strings)
             for (const ItemDef& item : kItems) emit(item.info);
         return 0;

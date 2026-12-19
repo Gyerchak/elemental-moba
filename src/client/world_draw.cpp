@@ -917,7 +917,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 const ModView& m = mods[i];
                 fill_rect(r_, mx, below + 1, chip - 2, 11, mixc(m.colour, {0, 0, 0, 255}, 60));
                 rect(r_, mx, below + 1, chip - 2, 11, m.environment ? Rgba{255, 210, 90} : m.debuff ? Rgba{230, 70, 70} : Rgba{80, 220, 110});
-                text(r_, mx + 1, below + 3, m.tag, {255, 255, 255});
+                text(r_, mx + 1, below + 3, tr(m.tag), {255, 255, 255});
                 mx += chip;
             }
         }

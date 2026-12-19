@@ -121,6 +121,7 @@ bool by_pattern(std::string_view line, std::span<const std::string_view> pattern
 // [U-508] the server sends match events as finished English text with names inside. The longest patterns come first.
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
+        "{} opens a chakra: {}", "{} quenches {} enemy skills", "{} quenches {} enemy skill",
         // [cmp-lol] [U-689] the epic objectives' feed lines with names / numbers inside ("{} calls the Spirit Charger" before "{} calls the {}")
         "The {} claim the Spoils of a turret: {} gold", "The {} claim the Spoils: {} gold", "The {} slay the {} (Drake Slayer {})",
         "{} burns in the Elder's judgement", "{} lives again on borrowed life", "{}'s Spirit Charger breaks a turret", "{} takes the Spirit Eye",
@@ -161,7 +162,7 @@ const std::string& tr_feed(std::string_view line) {
 // [fin-net][U-103][U-182] the server's own chat lines and refusals (English with names / numbers inside); else as tr_numbers
 const std::string& tr_server(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
-        "Map: {} — mode: {} — systems: {} — features: {}", "Match found: {} — {} ({} players). Pick your champions!",
+        "Setup parts: {}", "Map: {} — mode: {} — systems: {} — features: {}", "Match found: {} — {} ({} players). Pick your champions!",
         "Match found: {} — {}. Accept it within {} s!", "this server does not allow {} players", "server runs version {}",
         "too many logins from your address — try again in {} min", "{} sent you a friend request", "{} is already your friend",
         "{} is not online here", "{} owns the lobby now", "friend request sent to {}", "Pick your champion: {} s", "{} registered",

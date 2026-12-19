@@ -3685,7 +3685,7 @@ void Maker::frame() {
     SDL_Renderer* r = win.ren();
     fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
     if (!error_.empty()) {
-        text(r, 14, win.h - 42, fit_text(trf("Cannot be used yet: {}", error_), win.w - 28), {255, 120, 110});
+        text(r, 14, win.h - 42, fit_text(trf("Cannot be used yet: {}", loc::tr_server(error_)), win.w - 28), {255, 120, 110});
         text(r, 14, win.h - 24, fit_text(tip_.empty() ? status_ : tip_, win.w - 28), {200, 200, 210});
     } else {
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});

@@ -221,7 +221,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
             text(r_, bx + 3, y + 16, sec1(m.left_ms), {230, 230, 230});
         }
         rect(r_, bx, y, s, s, m.environment ? Rgba{255, 210, 90} : m.debuff ? Rgba{230, 70, 70} : Rgba{80, 220, 110});
-        text(r_, bx + 3, y + 4, m.tag, m.minor ? Rgba{170, 170, 170} : Rgba{255, 255, 255});
+        text(r_, bx + 3, y + 4, tr(m.tag), m.minor ? Rgba{170, 170, 170} : Rgba{255, 255, 255});
         if (ui_ && hover(*ui_, bx, y, s, s)) hovered = &m, hx = bx, hy = y;
         bx += s + 3;
     }
@@ -764,14 +764,14 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         text(r_, x0 + 4, y0 + 46, utf8_cut(tr(cd.name), 6), hex(cd.colour));
         fill_rect(r_, x0 + 4, y0 + 59, 40, 4, {30, 30, 30, 255});
         fill_rect(r_, x0 + 4, y0 + 59, 40 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 4, {190, 120, 255});
-        if (me.skill_points > 0) text(r_, x0 + 4, y0 + 65, std::format("+{} pts", me.skill_points), {255, 220, 120});
+        if (me.skill_points > 0) text(r_, x0 + 4, y0 + 65, trf("+{} pts", me.skill_points), {255, 220, 120});
     } else {
         // [U-747] both names stay left of the stats column (a long champion name ran under the gold beside it)
         text_fit(r_, x0 + 8, y0 + 84, tr(cd.name), 78, hex(cd.colour));
         text(r_, x0 + 8, y0 + 96, fit_text(it->second.name, 78), {200, 200, 210});
         fill_rect(r_, x0 + 8, y0 + 110, 72, 5, {30, 30, 30, 255});
         fill_rect(r_, x0 + 8, y0 + 110, 72 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 5, {190, 120, 255});
-        if (me.skill_points > 0) text(r_, x0 + 8, y0 + 117, std::format("+{} pts", me.skill_points), {255, 220, 120});
+        if (me.skill_points > 0) text(r_, x0 + 8, y0 + 117, trf("+{} pts", me.skill_points), {255, 220, 120});
     }
     const float sx0 = x0 + (compact ? 50 : 90);
     // [U-238] basic stats like LoL; C = all of them; the second page = my loadout and what it did
@@ -933,7 +933,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         if (const double fl = last_frame_ - cd_ready_t_[std::size_t(i)]; fl >= 0 && fl < 0.35)
             fill_rect(r_, sx, sy, ss, ss, {255, 255, 230, std::uint8_t(160 * (1 - fl / 0.35))});
         if (me.stolen_ms > 0 && (me.stolen_slot & 0x7f) == i)  // ([avl-b2] [U-719] E2 bit 128: its bending was taken)
-            text(r_, sx + 2, sy + ss - 12, me.stolen_slot & 0x80 ? tr(compact ? "LO" : "LOST") : std::string(compact ? "ST" : "STOLEN"), {255, 80, 255});
+            text(r_, sx + 2, sy + ss - 12, me.stolen_slot & 0x80 ? tr(compact ? "LO" : "LOST") : tr(compact ? "ST" : "STOLEN"), {255, 80, 255});
         if (me.recast[i] > 0 && d && d->casts > 1) {  // [U-458] a multicast: which cast is next + how long it stays open
             const std::int64_t wl = std::max<std::int64_t>(0, me.recast_left_ms[i] - std::int64_t(since * 1000));
             for (int k = 0; k < std::min(d->casts, 6); ++k) {  // one pip per cast: done = dim, next = bright, later = outline
@@ -997,10 +997,10 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const Rgba rc = resource_colour(std::uint8_t(cd.resource), SDL_GetTicks());  // [U-268] calm flame / chaotic rage
             fill_rect(r_, bx, rsy + 1, bw * float(me.res) / float(me.res_max), rsh - 2, rc);
             const std::string rt = std::format("{} / {}{}", me.res / 100, me.res_max / 100,
-                                               unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? "  comet: unlimited" : "");
+                                               unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? tr("  comet: unlimited") : "");
             text(r_, bx + bw / 2 - text_w(rt) / 2, rsy + (compact ? 2 : 3), compact ? fit_text(rt, bw) : rt, {255, 255, 255});
         } else {
-            const std::string rt = cd.element == Element::Earth && !compact ? "no resource: slow casts, long cooldowns" : "no resource";
+            const std::string rt = cd.element == Element::Earth && !compact ? tr("no resource: slow casts, long cooldowns") : tr("no resource");
             text(r_, bx + bw / 2 - text_w(rt) / 2, rsy + (compact ? 2 : 3), rt, {150, 150, 160});
         }
     }
@@ -1470,7 +1470,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             for (const ModView& m : mods) {
                 fill_rect(r_, x + 3, y + 3, 26, 11, mixc(m.colour, {0, 0, 0, 255}, 55));
                 rect(r_, x + 3, y + 3, 26, 11, m.environment ? Rgba{255, 210, 90} : m.debuff ? Rgba{230, 70, 70} : Rgba{80, 220, 110});
-                text(r_, x + 4, y + 5, m.tag, {255, 255, 255});
+                text(r_, x + 4, y + 5, tr(m.tag), {255, 255, 255});
                 text(r_, x + 34, y + 5, fit_text(tr(m.name) + ": " + tr(m.detail), w - 40), m.environment ? Rgba{255, 225, 150} : Rgba{225, 225, 235});
                 y += 14;
             }

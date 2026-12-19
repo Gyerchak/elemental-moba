@@ -84,7 +84,7 @@ void App::setups_screen() {
     text(ren_, 20, 14, tr("Setups — runes, masteries, keystone, build, levelling"), {255, 200, 120}, 2.5f);
     float y = 60;
     for (int i = 0; i < int(set_.setups.size()); ++i, y += 30)
-        if (button(ren_, ui_, 20, y, 300, 26, set_.setups[std::size_t(i)].name, setup_selected_ == i)) setup_selected_ = i;
+        if (button(ren_, ui_, 20, y, 300, 26, tr(set_.setups[std::size_t(i)].name), setup_selected_ == i)) setup_selected_ = i;
     // [U-432] which champions this setup is for (it is then picked first for them in champion select)
     if (setup_selected_ >= 0 && setup_selected_ < int(set_.setups.size())) {
         SavedSetup& s = set_.setups[std::size_t(setup_selected_)];
