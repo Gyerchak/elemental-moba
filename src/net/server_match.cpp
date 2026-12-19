@@ -151,7 +151,8 @@ void Server::start_match() {
         ++count[team];
     }
     const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
-    const int per_team = std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
+    // [U-753] Let the learner take their time against just the waves and structures.
+    const int per_team = cfg_.map == kTutorialMap ? 0 : std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
     // [U-752] Fill gaps in the team's own picks. Ties follow the shuffled pool [U-449].
     const auto draft_bot = [&](int team, BotLevel level, std::uint8_t position) {
         if (forced[std::size_t(team)] >= 0) return forced[std::size_t(team)];
@@ -1376,6 +1377,7 @@ void Server::finish_match() {
         for (const FinalRow& r : rows) f.put(r);
         broadcast(f, true);
         end_msgs_.push_back(f);
+        if (cfg_.map == kTutorialMap) return;  // [U-753] no lesson in public histories or replay lists
         save_history(rows);  // [U-587]
         send_match_files();
         return;

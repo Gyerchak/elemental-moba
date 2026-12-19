@@ -55,6 +55,12 @@ void World::spawn_structures() {
             u.stats.health.base = std::int32_t(std::int64_t(u.stats.health.base) * mode_rules().at(ML::StructHpPct, row, 100) / 100);
             u.hp = u.stats.health.total();
         }
+        // [U-753] A short push even for a support. Friendly defences hold while the learner reads.
+        if (cfg.map == kTutorialMap && u.team == Team::EarthNation) {
+            u.stats.health.base /= 4;
+            u.hp = u.stats.health.total();
+            u.stats.attack.base /= 2;
+        }
         this->spawn_unit(std::move(u));
     };
     for (int side = 0; side < 2; ++side) {

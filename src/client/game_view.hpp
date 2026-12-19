@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -139,6 +140,13 @@ private:
     void draw_hits(NetClient& net, double now_s);
     [[nodiscard]] AnimSlot anim_of(const net::NetUnit& u) const;
     void play_sounds(NetClient& net);  // [U-201]
+    // [U-753] Keep credit for things done early, even across a respawn.
+    struct Lesson {
+        int step = 0;
+        std::optional<Bag> starting_items;
+        bool bought = false, learned = false, moved = false, attacked = false, cast = false, returned = false;
+    } lesson_;
+    void draw_lesson(NetClient& net, gfx::Ui& ui);
     void draw_hud(NetClient& net, double now_s, gfx::Ui& ui);
     void draw_scoreboard(NetClient& net, gfx::Ui& ui);  // [U-583]
     // [U-689] [sec-epic] the League-like objectives: an icon (icons/objectives/<id>.png, else a coloured disc with its letter) and the

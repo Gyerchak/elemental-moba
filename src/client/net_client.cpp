@@ -564,7 +564,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 queue_mode = r.get<std::uint8_t>() != 0;
                 mode = r.get<std::uint8_t>();  // [U-454]
                 features = r.get<std::uint16_t>();  // [U-478]
-                if (!r.bad() && state != State::Match && maps()[std::min<std::size_t>(m, maps().size() - 1)].id != map) use_map(m);
+                if (!r.bad() && state != State::Match && map_at(m).id != map) use_map(m);
             }
             {  // [U-623] a found match waiting for answers, and how the pick time ends (an older server sends none of it)
                 const std::uint16_t left = r.get<std::uint16_t>();

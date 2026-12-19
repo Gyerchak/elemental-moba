@@ -144,6 +144,10 @@ void App::stop_server() {
         server_thread_.join();
     }
     server_.reset();
+    if (lesson_page_ >= 0) {  // [U-753] restore the normal map after the local world stops
+        lesson_page_ = -1;
+        set_map(set_.map);
+    }
 }
 
 // [U-707] the champion of the maker's test file (−1: none, or it did not load)
@@ -289,6 +293,7 @@ int App::run() {
     const auto t0 = clock::now();
     audio_.play_music(res_.music("menu"));
     if (!opt_.replay.empty()) start_replay(opt_.replay);  // [X-19]
+    else if (opt_.autotest_s > 0 && SDL_getenv("EM_TUTORIAL")) start_practice(false, true);  // [U-753] guided lobby / lane screenshots
     else if (opt_.autotest_s > 0 && !opt_.join_host.empty()) {  // automated client against a running server
         connect_to(std::format("{}:{}", opt_.join_host, opt_.join_port));
     } else if (opt_.autotest_s > 0) {  // automated practice run [U-100]
@@ -530,6 +535,16 @@ int App::run() {
                     SDL_DestroySurface(s);
                     if (af == 3) quit_ = true;
                 }
+        // [U-753] Capture either lobby after the whole roster has been drawn.
+        if (opt_.autotest_s > 0 && opt_.shot_select && screen_ == Screen::ChampSelect && net_.state == NetClient::State::Lobby) {
+            if (autotest_select_t_ < 0) autotest_select_t_ = now_s_;
+            if (now_s_ - autotest_select_t_ > 1.5 && !opt_.shot.empty())
+                if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
+                    SDL_SaveBMP(s, opt_.shot.c_str());
+                    SDL_DestroySurface(s);
+                    quit_ = true;
+                }
+        }
         // autotest: screenshot + quit
         // ([cmp-lol] EM_SHOT_GAME_S=<s>: the picture when the match clock reaches s instead (with the server's EM_SKIP_MIN the real time is no guide))
         static const char* shot_game_s = SDL_getenv("EM_SHOT_GAME_S");
@@ -786,7 +801,12 @@ void App::frame(double now_s) {
         if (now_s - over_since_ > 3) {
             ingame_menu_ = false;
             history_view_ = false;  // [U-587] this match's own post-game screen
-            go(Screen::PostGame);
+            if (lesson_page_ >= 0) {  // [U-753] a solo lesson has no post-match lobby
+                status_ = net_.winner == net_.my_team ? tr("Tutorial complete!") : tr("Your shrine fell. Try the tutorial again.");
+                net_.disconnect();
+                stop_server();
+                go(Screen::Menu);
+            } else go(Screen::PostGame);
         }
     }
     update_friends();  // [U-182][U-103]

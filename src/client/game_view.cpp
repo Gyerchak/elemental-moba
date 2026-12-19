@@ -110,6 +110,7 @@ void GameView::paint_cell(int x, int y, Cell c) {
 }
 
 void GameView::reset() {
+    lesson_ = {};  // [U-753]
     leave = false;
     pending_ = -1;
     show_shop_ = show_score_ = chat_open_ = false;
@@ -1374,6 +1375,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     play_sounds(net);
     if (dir_.hud) {  // ([U-584] watching too: the spectator boards take the place of my panel)
         draw_hud(net, now_s, ui);
+        if (net.practice && &cur_map() == &map_at(kTutorialMap)) draw_lesson(net, ui);  // [U-753]
     } else {
         mouse_on_hud_ = false;
     }

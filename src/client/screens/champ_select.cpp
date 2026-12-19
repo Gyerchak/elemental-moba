@@ -130,7 +130,7 @@ void App::pick_champion(int champ) {
 void App::send_pick() {
     ++pick_sends_, pick_sent_at_ = now_s_;  // [U-636]
     net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_, pick_pos_, pick_pos2_);
-    if (pick_champ_ >= 0) {  // remember for next time [U-178]
+    if (pick_champ_ >= 0 && lesson_page_ < 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
         p.setup = pick_setup_;
         p.q = pick_q_;
@@ -212,6 +212,7 @@ void App::champ_select() {
         if (button(ren_, ui_, 40, 100, 200, 36, tr("Cancel"))) net_.disconnect(), stop_server(), go(Screen::Menu);
         return;
     }
+    if (lesson_page_ >= 0) return tutorial_lobby(W, H);  // [U-753]
     pick_cycle_test();  // [U-636] (only with EM_PICK_CYCLE)
     const bool banning = net_.bans_enabled && net_.phase == net::DraftPhase::Banning;
     const auto roster = champions();
@@ -968,13 +969,6 @@ void App::champ_select() {
             if (const char* tab = SDL_getenv("EM_PICK_LOADOUT")) setup_tab_ = std::clamp(std::atoi(tab), 0, 5);  // ([U-680] [fin-aspects] on that tab)
             if (const char* at = SDL_getenv("EM_PICK_HOVER"))  // ([U-680] [fin-aspects] the mouse rests there: its tooltip)
                 ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
-            if (autotest_select_t_ < 0) autotest_select_t_ = now_s_;
-            if (now_s_ - autotest_select_t_ > 1.5 && !opt_.shot.empty())
-                if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
-                    SDL_SaveBMP(s, opt_.shot.c_str());
-                    SDL_DestroySurface(s);
-                    quit_ = true;
-                }
             return;
         }
         // [final-net2] Start waits until every pick is in (at most 10 s): it went in the frame the second client joined, before that

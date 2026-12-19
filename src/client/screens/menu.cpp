@@ -14,18 +14,26 @@ namespace em {
 using namespace gfx;
 
 // [U-100] practice against bots on a server of my own (watch: only the bots play) ([U-771] the phone's home screen too)
-void App::start_practice(bool watch) {
+void App::start_practice(bool watch, bool tutorial) {
     net::ServerConfig c;
     c.version = set_.version;  // [U-95]
     c.port = std::uint16_t(7790 + std::random_device{}() % 200);
     c.practice = true;
     c.ruleset = std::uint8_t(set_.ruleset);  // [U-416] Options → Game
     c.map = std::clamp(set_.map, 0, int(maps().size()) - 1);  // [U-420]
+    if (tutorial) {  // [U-753] the default rules, independent of the last practice
+        c.map = kTutorialMap;
+        c.ruleset = 0;
+        c.record_replays = c.ranked = false;
+    }
     c.loopback_only = true;
     c.host_secret = secret_;
     std::string err;
     watch_next_ = watch;
-    if (start_server(c, &err)) connect_local(c.port);
+    if (start_server(c, &err)) {
+        connect_local(c.port);
+        if (tutorial) lesson_page_ = lesson_first_ = pick_team_ = 0, pick_champ_ = -1;
+    }
     else status_ = err, watch_next_ = false;
 }
 
@@ -65,7 +73,9 @@ void App::menu() {
     const float watch_w = std::round(bw * 0.4f);  // [U-584] "Watch bots": the same practice, only the bots play
     const bool watch = button(ren_, ui_, x0 + bw - watch_w, row(0), watch_w, bh, tr("Watch bots"));
     if (button(ren_, ui_, x0, row(0), bw - watch_w - gap, bh, tr("Practice")) || watch) start_practice(watch);  // [U-100]
-    if (button(ren_, ui_, x0, row(1), bw, bh, tr("Multiplayer"))) back_ = Screen::Menu, go(Screen::Multiplayer);  // [U-101][U-212]
+    const float half = (bw - gap) / 2;
+    if (button(ren_, ui_, x0, row(1), half, bh, tr("Tutorial"))) start_practice(false, true);
+    if (button(ren_, ui_, x0 + half + gap, row(1), half, bh, tr("Multiplayer"))) back_ = Screen::Menu, go(Screen::Multiplayer);  // [U-101][U-212]
     if (button(ren_, ui_, x0, row(2), bw, bh, tr("Host a match"))) back_ = Screen::Menu, go(Screen::HostMatch);   // [U-102]
     if (button(ren_, ui_, x0, row(3), bw, bh, tr("Host a server"))) back_ = Screen::Menu, go(Screen::HostServer); // [U-103]
     if (button(ren_, ui_, x0, row(4), bw, bh, tr("Match history"))) back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);  // [X-19][U-587]

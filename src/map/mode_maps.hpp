@@ -4,6 +4,8 @@
 
 namespace em {
 
+[[nodiscard]] Grid make_first_pass();  // [U-753] tutorial
+
 [[nodiscard]] Grid make_seal_ring();      // Dominion-like: a ring of five Spirit Seals
 [[nodiscard]] Grid make_howling_gorge();  // ARAM-like: one frozen lane
 [[nodiscard]] Grid make_ember_pit();      // Arena-like: four pits, eight team platforms
