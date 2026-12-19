@@ -150,4 +150,42 @@ inline constexpr std::array kItemsSmite = {
             .charges = 1, .pv = 300, .pv2 = 4, .pms = 2'000, .prange = 350},
 };
 
+// [U-693] Original equipment for old rule sets. era_kind 4 uses the section's
+// legacy_era (1 = first two seasons, 2 = third, 3 = fourth). The shop pays
+// the difference when a purchased active is upgraded through its recipe.
+inline constexpr std::array kItemsSmiteLegacy = {
+    ItemDef{.name = "Gust Knot", .cost = 250, .active = ItemActive::Use, .active_cd_ms = 140'000,
+            .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .section = kItemSecSmite,
+            .info = "Active: gain 20% movement speed for 4 s.", .use_ms = 4'000, .use_haste = 20,
+            .icon = "Windstep Anklet", .era_kind = 4, .era_min = 1, .era_max = 1},
+    ItemDef{.name = "Gale Knot", .cost = 500, .active = ItemActive::Use, .active_cd_ms = 140'000,
+            .limit = BuyLimit::One, .group = ItemGroup::Special, .from = {"Gust Knot"}, .mech = kItemMechRelics, .section = kItemSecSmite,
+            .info = "Active: gain 30% movement speed for 5 s.", .use_ms = 5'000, .use_haste = 30,
+            .icon = "Windstep Anklet", .era_kind = 4, .era_min = 1, .era_max = 1},
+    ItemDef{.name = "Tempest Knot", .cost = 750, .active = ItemActive::Use, .active_cd_ms = 140'000,
+            .limit = BuyLimit::One, .group = ItemGroup::Special, .from = {"Gale Knot"}, .mech = kItemMechRelics, .section = kItemSecSmite,
+            .info = "Active: grant nearby allies 40% movement speed for 6 s.", .use_ms = 6'000, .use_haste = 40, .use_radius = 600,
+            .icon = "Windstep Anklet (Greater)", .era_kind = 4, .era_min = 1, .era_max = 1},
+    ItemDef{.name = "Storm Verdict", .cost = 300, .active = ItemActive::BossStrike, .active_cd_ms = 90'000,
+            .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .section = kItemSecSmite,
+            .icon = "Bulwark Idol", .pv = 25, .prange = 500, .era_kind = 4, .era_min = 1, .era_max = 3},
+    ItemDef{.name = "Marching Drum", .cost = 300, .active = ItemActive::Use, .active_cd_ms = 120'000,
+            .limit = BuyLimit::One, .group = ItemGroup::Special, .mech = kItemMechRelics, .section = kItemSecSmite,
+            .info = "Active: grant nearby allies 25% attack speed for 5 s.", .use_stats = {{{StatKey::AttackSpeed, 2'500}}},
+            .use_ms = 5'000, .use_radius = 600, .icon = "Duelist's Wrap (Smite)", .era_kind = 4, .era_min = 1, .era_max = 2},
+    ItemDef{.name = "Scout Lantern", .cost = 100, .active = ItemActive::Deploy, .active_cd_ms = 1'000,
+            .consumed = true, .mech = kItemMechDeployables, .section = kItemSecSmite,
+            .info = "Use: place a lantern with true sight for 60 s.", .icon = "Veil Pearl", .charges = 1, .pv2 = 3,
+            .pms = 60'000, .prange = 600, .era_kind = 4, .era_min = 3, .era_max = 3},
+    ItemDef{.name = "Hunter's Clay Mask", .cost = 800, .health = 8'000, .attack = 800, .limit = BuyLimit::One,
+            .mech = kItemMechSmiteItems, .section = kItemSecSmite, .icon = "Reaper's Pouch (Smite)",
+            .era_kind = 4, .era_min = 1, .era_max = 2},
+    ItemDef{.name = "Hunter's Fired Mask", .cost = 500, .health = 8'000, .attack = 800, .limit = BuyLimit::One,
+            .mech = kItemMechSmiteItems, .section = kItemSecSmite, .icon = "Reaper's Pouch (Smite)",
+            .era_kind = 4, .era_min = 3, .era_max = 3},
+    ItemDef{.name = "Crimson Veil", .cost = 800, .health = 10'000, .elemental_power = 2'000, .limit = BuyLimit::One,
+            .spellvamp = 400, .mech = kItemMechSmiteItems, .section = kItemSecSmite, .icon = "Moonwell Vial (Smite)",
+            .era_kind = 4, .era_min = 3, .era_max = 3},
+};
+
 }  // namespace em

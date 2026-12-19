@@ -38,7 +38,8 @@ enum class ItemActive : std::uint8_t { None, LotusTile, SpiritFlask, Falcon, Sha
                                        Sweep,
                                        SpiritEye,  // [U-689] [sec-epic] the Spirit Eye: calls the Spirit Charger (lol_objectives.cpp)
                                        Banner,  // [sec-dota] [U-692] plants the Nation Banner (a drop of the Ancient Colossus; dota_world.cpp)
-                                       Gate };  // [cmp-lol] [U-687] the Ridge Guard's Unbound Spirit Gate (role quest slot): the Spirit Gate teleport (lol_roles.cpp)
+                                       Gate,  // [cmp-lol] [U-687] the Ridge Guard's Unbound Spirit Gate (role quest slot): the Spirit Gate teleport (lol_roles.cpp)
+                                       BossStrike };  // [U-693] legacy objective relic
 // [U-657] Dota-like item passives (mechanics/dota.cpp). Two items with the same passive: only the strongest works (Dota's rule).
 // Numbers in ItemDef pv / pv2 / pms / prange (hundredths like the stats unless said):
 enum class ItemPassive : std::uint8_t {
@@ -65,8 +66,8 @@ enum class ItemPassive : std::uint8_t {
 // [U-718] the names of ItemActive / ItemPassive as the version files write them (item.<name>.active / .passive)
 inline constexpr const char* kItemActiveNames[] = {"None", "LotusTile", "SpiritFlask", "Falcon", "Shadow", "SpellImmunity", "Ward", "SentryWard", "Cleanse", "Sprint",
                                                    "Reveal", "Stasis", "Blink", "Bulwark", "Barrier", "Use", "Skill", "Teleport", "EatTree", "CutTree", "Refresh",
-                                                   "Midas", "Bottle", "Wand", "Toggle", "Consume", "Drink", "Smoke", "Reflect", "Deploy", "Sweep", "SpiritEye", "Banner", "Gate"};
-static_assert(std::size(kItemActiveNames) == std::size_t(ItemActive::Gate) + 1);
+                                                   "Midas", "Bottle", "Wand", "Toggle", "Consume", "Drink", "Smoke", "Reflect", "Deploy", "Sweep", "SpiritEye", "Banner", "Gate", "BossStrike"};
+static_assert(std::size(kItemActiveNames) == std::size_t(ItemActive::BossStrike) + 1);
 inline constexpr const char* kItemPassiveNames[] = {"None", "Cleave", "ArmorCut", "SlowOnHit", "BurnAura", "ProcDamage", "SpellBlock", "DamageReturn", "MaxHpRegen",
                                                     "EnemyArmorAura", "MinionDamage", "WandCharges", "KillCharges", "BarrierCharges", "AutoShield", "ExtraShots",
                                                     "PoisonMaxHp", "RegenCutAura"};
@@ -228,7 +229,7 @@ struct ItemDef {
     std::int32_t glean_gold = 0, glean_kills = 0, glean_bonus = 0;  // + glean_gold per minion kill up to glean_kills kills, then glean_bonus once
     // skills deal + true damage to champions and epic monsters: crack (melee; ranged half) + crack_leth % of lethality, every crack_cd_ms
     std::int32_t crack = 0, crack_leth = 0, crack_cd_ms = 0;
-    // where the era rule of era_kind (1 support, 2 jungle items, 3 positions) has its mechanic on, sold only in eras era_min … era_max
+    // where the era rule of era_kind (1 support, 2 jungle items, 3 positions, 4 Smite legacy) has its mechanic on, sold only in eras era_min … era_max
     std::uint8_t era_kind = 0, era_min = 0, era_max = 255;
     // ---- [sec-dota] [U-692][U-693] the Dota-like map's items (core/items_dota_map.hpp): never sold, only dropped (the Colossus, the
     // Lotus Ponds); picked up = the Spirit Cloak of Rebirth (an extra life, Mech::Aegis); used up = the Avatar Shard (Unit::shard);
@@ -448,6 +449,7 @@ namespace em {
     v.insert(v.end(), kItemsVision.begin(), kItemsVision.end());  // [sec-vision]
     v.insert(v.end(), kItemsEpic.begin(), kItemsEpic.end());  // [U-689] [sec-epic]
     v.insert(v.end(), kItemsDotaMap.begin(), kItemsDotaMap.end());  // [sec-dota]
+    v.insert(v.end(), kItemsSmiteLegacy.begin(), kItemsSmiteLegacy.end());  // [U-693] append to keep earlier item IDs stable
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {
