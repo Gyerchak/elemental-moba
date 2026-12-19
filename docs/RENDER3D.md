@@ -110,6 +110,13 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   - Drivers: `world_models.py` (map things: buildings, trees, rocks, volcano, swamp trees, portal, runes,
     dropped items, courier, wards, falcon), `make_models.py` + `blender_models.py` (placeholder units,
     companions), `art_models.py` + `art_model_blender.py` (champions). `EM_GLB=1` = only the `.glb`.
+  - [U-695] `frontier_models.py` builds the Dota-like and Smite-like objects, epic monsters, jungle
+    companions and Wight. Run `blender -b --factory-startup -noaudio -t 1 --python-exit-code 1 -P tools/art/frontier_models.py -- river_crab ember_drake`
+    to rebuild just those two models. Omit the names to write all 65 to the default pack.
+    Each uses one 128 × 96 PNG palette atlas. The largest is 2,180 triangles, so the same mesh serves on phones
+    and at a distance. The 51 moving models use the common rig exporter with idle, walk, attack, cast and death
+    clips. The 14 stationary objects use the same material pipeline. The renderer looks up each slug first and
+    caches a fallback for older installs that lack its model.
 - **`em_view3d --check`** reads every `models3d/*.glb` through `glb.cpp` (no window): triangles, joints,
   texture size, box, team / glow share, each animation (and how far it moves the body), and the problems:
   not a PNG, not one texture, not metres, under the origin, origin off the middle, corners on no joint,

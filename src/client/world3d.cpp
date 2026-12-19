@@ -182,11 +182,18 @@ bool GameView::ground_hit(const r3d::Ray& ray, float reach, r3d::Vec3& at) const
     return false;
 }
 
-// [U-695] the Dota-like / Smite-like things without a model of their own yet: the nearest look the game has (an animated monster
-// borrows a monster's, a still object a map object's); their own .glb (models3d/<id>.glb) always comes first
+// [U-695] Older installs can lack the wildlife set. Prefer each object's own file.
+// Resolve the backup once per model, outside the per-unit draw loop.
 namespace {
 std::string_view look_alike(std::string_view id) {
     static constexpr std::pair<std::string_view, std::string_view> kLike[] = {
+        // [U-689] epic monsters
+        {"ember_drake", "companion_dragon"}, {"tide_drake", "companion_dragon"}, {"stone_drake", "companion_dragon"}, {"gale_drake", "companion_dragon"},
+        {"storm_drake", "companion_dragon"}, {"mire_drake", "companion_dragon"}, {"elder_sun_dragon", "sun_dragons"}, {"great_gloom", "face_stealer"},
+        {"gloom_grub", "cursed_spirit"}, {"shade_mite", "dark_spirit"}, {"spirit_herald", "knowledge_seeker"}, {"spirit_charger", "knowledge_seeker"},
+        {"hungering_spirit", "swamp_monster"}, {"ravaging_spirit", "swamp_monster"}, {"thorned_spirit", "swamp_monster"}, {"river_crab", "platypus_bear"},
+        {"web_mother", "dark_spirit"},
+        {"dune_scorpion", "sand_scorpion"},
         // Dota-like (the Face Stealer stays out of a match with the Colossus: jungle.cpp)
         {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "knowledge_seeker"},
         {"watchtower_camp", "spirit_seal"}, {"spirit_lotus_pond", "spirit_lotus"}, {"nation_banner", "spirit_altar"},
