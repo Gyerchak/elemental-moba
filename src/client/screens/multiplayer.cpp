@@ -160,7 +160,9 @@ void App::server_replays() {
     const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
     const float k = set_.phone_layout ? 1.6f : 1.f;  // [U-771] the phone layout: all of it bigger (rows, letters, buttons)
     text(ren_, x, 14, tr("Server replays"), {255, 200, 120}, 3);
-    text(ren_, x, 52, fit_text(trf("The matches {} keeps: pick one, it is downloaded and plays here. Mouse wheel = scroll.", sreplays_addr_), rw), {170, 170, 190});
+    const auto help = set_.phone_layout ? trf("Swipe to scroll. Tap Watch to play a match from {}.", sreplays_addr_)
+                                        : trf("Choose a match from {} to download and watch.", sreplays_addr_);
+    text(ren_, x, 50, fit_text(help, rw, k), {190, 195, 215}, k);
     if (sreplays_job_.valid() && sreplays_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) sreplays_ = sreplays_job_.get();
     if (sreplay_fetch_.valid() && sreplay_fetch_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto [path, why] = sreplay_fetch_.get();

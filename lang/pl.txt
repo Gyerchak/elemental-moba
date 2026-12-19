@@ -6179,7 +6179,10 @@ Foggy Swamp=Mglisty Moczar
 5 v 5, three lanes, the sea between the nations, poles with spirit portals, epic monsters on sea islands=5 na 5, trzy aleje, morze między narodami, bieguny z portalami duchów, epickie potwory na wyspach
 3 v 3, two lanes around the swamp; the great banyan's roots ring the pit of the Swamp Monster=3 na 3, dwie aleje wokół moczaru; korzenie wielkiego banianu otaczają jamę Bagiennego Potwora
 {} is a passive (always on)={} jest pasywna (zawsze działa)
-{} not learned: Ctrl+{} or the + button ({} skill points)={} nie nauczona: Ctrl+{} albo przycisk + ({} punktów umiejętności)
+{} not learned: Ctrl+{} or the + button ({} skill points)=Aby poznać umiejętność {}, naciśnij Ctrl+{} lub wybierz + (dostępne punkty: {})
+Press {} to learn {}.=Naciśnij {}, aby poznać umiejętność {}.
+Tap the + above {} to learn it.=Dotknij + nad ikoną umiejętności {}, aby ją poznać.
+Select the + above {} to learn it.=Wybierz + nad ikoną umiejętności {}, aby ją poznać.
 {} on cooldown ({:.1f} s)={} w odnowieniu ({:.1f} s)
 not enough resource for {}=za mało zasobu na: {}
 {}: hold the key and draw with the mouse, release to raise={}: przytrzymaj klawisz i rysuj myszą, puść, by wznieść
@@ -11757,7 +11760,8 @@ The master's water whip: hold the key and its head follows the line you draw wit
 The match=Mecz
 The match runs: loading the rest ({}%)=Mecz trwa. Wczytywanie reszty ({}%)
 The match was too short for a graph.=Mecz trwał zbyt krótko, aby utworzyć wykres.
-The matches {} keeps: pick one, it is downloaded and plays here. Mouse wheel \= scroll.=Mecze na serwerze {}. Wybierz mecz, aby pobrać i odtworzyć powtórkę. Listę przewiniesz kółkiem myszy.
+Swipe to scroll. Tap Watch to play a match from {}.=Przesuń listę palcem. Dotknij „Oglądaj”, aby odtworzyć mecz z serwera {}.
+Choose a match from {} to download and watch.=Wybierz mecz z serwera {}, aby pobrać i obejrzeć powtórkę.
 The mode's own items (shop.extra)=Własne przedmioty trybu gry (shop.extra)
 The monster whose kill gives the boss buff (boss.monster)=Potwór, którego zabicie daje wzmocnienie bossa (boss.monster)
 The moon pulls at the point: after 0.35 s the enemies within 320 are hit and drawn to its middle.=Księżyc przyciąga we wskazanym miejscu. Po 0,35 s wrogowie w promieniu 320 otrzymują obrażenia i zostają wciągnięci do środka.

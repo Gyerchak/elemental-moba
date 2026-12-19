@@ -392,5 +392,5 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 
 - [x] [First Pass](docs/tutorial.md) teaches champion selection, loadouts and nine in-match tasks on a private map [U-753]. The lesson can be cleared with basic attacks.
 - [x] Vision, light, translation lookup and replay indexing review [U-744]. A direct comparison covered 80 visibility scenes. Replay browsing returned the newest 200 of 206 records. Self haste and empowered attack bleed use independent values.
-- [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,604 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
+- [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,608 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
 - [x] [Shared skills](src/game/skills/README.md), [template index](src/game/skills/templates/INDEX.md) and [champion file sections](docs/champion-file.md) [U-754]. All eight data exports were identical before and after the layout change.

@@ -71,8 +71,6 @@ Rgba cell_colour(Cell c) {
     return col;
 }
 
-const char* kSlotKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // [U-289] specials F/G show as G/H
-
 std::string mmss(std::int64_t ms) {
     ms = std::max<std::int64_t>(0, ms);
     return std::format("{:02}:{:02}", ms / 60'000, ms / 1'000 % 60);
@@ -554,8 +552,23 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
     src_x_ = src_y_ = -1;
     if (d->kind == SkillKind::Passive) return hint(trf("{} is a passive (always on)", tr(d->name)));
     const auto& me = net.cur.me;
-    if (net.have_snapshot && me.rank[slot] == 0)
-        return hint(trf("{} not learned: Ctrl+{} or the + button ({} skill points)", tr(d->name), kSlotKeys[slot], me.skill_points));
+    if (net.have_snapshot && me.rank[slot] == 0) {
+        if (!me.skill_points) return hint(tr("no skill points (one per level)"));
+        if (slot < int(Slot::Q) || slot > int(Slot::G)) return;
+        const auto action = std::size_t(slot - 1);
+        if (pad_active_) {
+            const auto button = set_.pad[action];
+            // An explicitly mapped LB chord wins over the shortcut in pad_input.cpp.
+            const auto learn = std::uint8_t(button | kPadWithLB);
+            if (button != kPadNone && !std::ranges::contains(set_.pad, learn))
+                return hint(trf("Press {} to learn {}.", pad_chord_label(learn), tr(d->name)));
+        } else if (touch_on()) {
+            return hint(trf("Tap the + above {} to learn it.", tr(d->name)));
+        } else if (set_.keys[action] != SDL_SCANCODE_UNKNOWN) {
+            return hint(trf("{} not learned: Ctrl+{} or the + button ({} skill points)", tr(d->name), SDL_GetScancodeName(set_.keys[action]), me.skill_points));
+        }
+        return hint(trf("Select the + above {} to learn it.", tr(d->name)));
+    }
     if (net.have_snapshot && me.respawn_ms > 0) return hint("you are dead");
     if (net.have_snapshot && me.stolen_ms > 0 && (me.stolen_slot & 0x7f) == slot)  // ([avl-b2] [U-719] E2 bit 128: its bending was taken)
         return hint(me.stolen_slot & 0x80 ? "its bending was taken: an ally Avatar's energybending gives it back" : "the Face Stealer took this skill");
