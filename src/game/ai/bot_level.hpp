@@ -34,6 +34,7 @@ enum BotCan : std::uint32_t {
     kBotSkillData = 1u << 14,  // every skill by its data: buffs on allies, walls, traps, zones, summons, recasts, sweet spots
     kBotShapes = 1u << 15,     // dodges by the skills' shape scripts (the hitbox the sim tests), not only circles and lines
     kBotWorld = 1u << 16,      // the world of this game: its element's day / night / moon, sources before casting, no standing in fields
+    kBotCover = 1u << 18,      // rotate to an undefended wave and peel for allies before committing damage
     kBotCounter = 1u << 17,    // items per role AND per enemy (armour / resistance / healing cut), skill order by its data
 };
 
@@ -59,7 +60,7 @@ inline constexpr std::array<BotLevelDef, std::size_t(BotLevel::Count)> kBotLevel
     {600, 140, 50, 25, 55, 180, 1'500, kBotCasts | kBotLastHits | kBotRetreat},  // Beginner: single skills, some last hits, retreats when low
     {300, 60, 100, 75, 85, 125, 1'000, kBotIntermediateCan},                // Intermediate (default)
     {220, 30, 100, 85, 93, 110, 750, kBotExpertCan},                        // Expert
-    {180, 12, 100, 95, 98, 100, 500, kBotExpertCan},                        // Master (human limits: reaction >= 180 ms)
+    {180, 12, 100, 95, 98, 100, 500, kBotExpertCan | kBotCover},                        // Master (human limits: reaction >= 180 ms)
 }};
 
 [[nodiscard]] constexpr const BotLevelDef& bot_level(BotLevel l) { return kBotLevels[std::min<std::size_t>(std::size_t(l), kBotLevels.size() - 1)]; }

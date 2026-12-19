@@ -2165,6 +2165,7 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    void bot_level_up(Unit& u);     // [U-752] a bot spends its skill points (its level's order)
     bool bot_mode_plan(Unit& u);    // [U-691] [sec-modes] (ai/bot_modes.cpp) once a second: offers, ready, brawlers, pups, a mode goal
     bool bot_mode_urgent(Unit& u);  // before the rest: the Circle of Flame, the Star Well, a lotus
     bool bot_mode_goal(Unit& u);    // walking to the mode goal and holding it

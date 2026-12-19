@@ -75,10 +75,7 @@ void World::round_start_shop() {
             recompute_stats(u);
             u.hp = u.stats.health.total();
             bot_talents(u);  // [U-732] (where talents are on)
-            if (u.bot)
-                for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
-                    for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})
-                        if (s == Slot::Y || u.ab[std::size_t(s)].rank <= u.ab[std::size_t(Slot::Q)].rank) level_up(u, s);
+            if (u.bot) bot_level_up(u);  // ([U-752] bots.cpp)
         }
         earn_gold(u, m.at(ML::RoundGold, r, 0) * (r <= int(m.list(ML::RoundGold).size()) ? 1 : 1));
         if (aug >= 0 && mode_on(MB::Augments)) offer_charms(u, m.at(ML::AugRarity, aug + 1, 0));
