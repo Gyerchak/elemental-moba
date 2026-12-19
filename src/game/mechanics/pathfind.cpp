@@ -89,7 +89,7 @@ bool line_walkable(const Grid& g, int x0, int y0, int x1, int y1, const std::uin
 }
 
 bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out, int max_nodes, const std::uint8_t* clr,
-               int k, int* expanded_out, int body_r, bool dry) {
+               int k, int* expanded_out, int body_r, bool dry, bool retry) {
     thread_local Scratch s;
     out.clear();
     if (!Grid::in_bounds(sx, sy) || !Grid::in_bounds(tx, ty)) return false;
@@ -156,10 +156,13 @@ bool find_path(const Grid& grid, int sx, int sy, int tx, int ty, PathCells& out,
             if (dry && from_dry && is_water(grid.at(nx, ny).surface())) continue;  // [U-651]
             // body does not fit [X-94] — except the goal and the first 3 cells around the start (way out of a tight spot)
             int narrow_pct = 100;
-            if (clr && clr[idx(nx, ny)] <= k && !(nx == tx && ny == ty) &&
-                (clr[idx(nx, ny)] == 0 || std::max(std::abs(nx - sx), std::abs(ny - sy)) > 3)) {
-                // [U-394] one short of the clearance: a thin pass the body still fits through (exact circle test)
-                if (body_r > 0 && clr[idx(nx, ny)] == k && fits_near(nx, ny)) narrow_pct = 150;
+            if (clr && clr[idx(nx, ny)] <= k && !(nx == tx && ny == ty)) {
+                const int room = clr[idx(nx, ny)];
+                if (room && std::max(std::abs(nx - sx), std::abs(ny - sy)) <= 3) {
+                    // The tight-start exception can keep sending a blocked body along the same wall.
+                    // On retry make a detour around these three cells cheaper than another such step.
+                    if (retry && room <= clr[std::size_t(ci)]) narrow_pct = 800;
+                } else if (body_r > 0 && room == k && fits_near(nx, ny)) narrow_pct = 150;  // [U-394] exact circle test
                 else continue;
             }
             if (d >= 4 && (!straight[kDx[d] > 0 ? 0 : 1] || !straight[kDy[d] > 0 ? 2 : 3])) continue;

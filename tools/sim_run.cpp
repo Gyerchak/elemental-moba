@@ -305,12 +305,6 @@ int main(int argc, char** argv) {
                 if (u.kind == UnitKind::Champion && int(u.team) < 2) (w.now_ms == 90'000 ? obj.cs_90 : obj.cs_10)[int(u.team)] += u.cs;
         for (int t = 0; t < 2; ++t) ++(w.modes.crest_until[std::size_t(t)] > w.now_ms ? crest_ticks : plain_ticks);
         if (w.tick % 16) return;
-        {  // [U-714]
-            int now = 0;
-            for (const Unit& m : w.units)
-                if (m.kind == UnitKind::Minion && m.alive && !m.still && !m.master) ++minion_samples, now += m.stuck_ms > 2'000;
-            minion_stuck += now, minion_stuck_max = std::max(minion_stuck_max, now);
-        }
         int buffed = 0;
         for (const Unit& m : w.units) {
             if (m.kind != UnitKind::Minion || m.still || m.master) continue;
@@ -321,6 +315,17 @@ int main(int argc, char** argv) {
             it->second = f;
         }
         crest_max = std::max(crest_max, buffed);
+    };
+    // [U-758] The movement summary is printed for default games too. Keep this sampler
+    // independent of the preset-specific objective counters above.
+    const auto watch_movement = [&] {
+        if (w.tick % 16) return;
+        {  // [U-714]
+            int now = 0;
+            for (const Unit& m : w.units)
+                if (m.kind == UnitKind::Minion && m.alive && !m.still && !m.master) ++minion_samples, now += m.stuck_ms > 2'000;
+            minion_stuck += now, minion_stuck_max = std::max(minion_stuck_max, now);
+        }
         for (const Unit& u : w.units) {
             if (u.kind != UnitKind::Champion || !u.bot || u.master) continue;
             int k = 0;
@@ -341,7 +346,7 @@ int main(int argc, char** argv) {
                 k = foes ? 2 : 3;
             }
             ++bot_time[std::size_t(k)];
-            if (w.now_ms <= 10 * 60'000) ++early_time[u.id][std::size_t(k)];
+            if (cfg.preset && w.now_ms <= 10 * 60'000) ++early_time[u.id][std::size_t(k)];
         }
     };
     const auto t0 = std::chrono::steady_clock::now();
@@ -364,6 +369,7 @@ int main(int argc, char** argv) {
         count_uses();
         count_casts();  // [U-752]
         if (cfg.preset) watch();  // [tune-3v3]
+        watch_movement();
         if (const char* tr = std::getenv("EM_TRACE"); tr && w.tick % 256 == 0)  // [tune-3v3] EM_TRACE=<champion>: where it is and what it does, every 2 s
             for (const Unit& u : w.units)
                 if (u.kind == UnitKind::Champion && u.name == tr) {

@@ -326,11 +326,17 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
         // best part of the way (towards the goal) and the unit asks again later.
         int used = 0;
         const int body_r = int(move_reach(u));  // [U-394] thin passes the body fits through
-        bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
+        // [U-758] Repeating the tight-start shortcut against a wall or a tree can leave
+        // the first waypoint unreachable indefinitely. Ignore idle time and moving allies.
+        std::uint8_t blocked = 0;
+        if (u.walk_tick + 1 >= tick && no_headway(u))
+            (void)body_violations(u, u.x + u.walk_dir.x * 16 / kOne * kSub, u.y + u.walk_dir.y * 16 / kOne * kSub, 0, false, &blocked);
+        const bool retry = (blocked & (kBlockWall | kBlockTree | kBlockCliff | kBlockStructure)) != 0;
+        bool ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry, retry);
         path_budget_ -= used;
         if (!ok && !bodies.undo.empty() && path_budget_ > 2'000) {  // [U-582] no way around the bodies: as if they were not there
             bodies.put_back();
-            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry);
+            ok = find_path(grid, sx, sy, gx, gy, u.path, std::min(60'000, path_budget_), clearance.data(), k, &used, body_r, dry, retry);
             path_budget_ -= used;
         }
         // [U-758] no way for the whole body: the best part of the way (as near as it gets). (A second try one size thinner
