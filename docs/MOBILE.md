@@ -37,6 +37,13 @@ a **Back** button top-left. A finger clicks when it is lifted where it went down
 5. Everything else (Options, Match history, champion select, loading, the match, post-game): the normal screens, scaled to
    the screen (`ui_scale`).
 
+### Bot difficulty in the lobby [U-752]
+
+Tap a bot’s level to cycle through Intro, Beginner, Intermediate, Expert and Master. On a PC, right-click to go back one level.
+The lobby owner can also use **All bots** to set the whole lobby. **Mixed** means the seats have different levels.
+Practice remembers the last group choice. The server sets the initial difficulty with **Bot difficulty** or
+`bot_level = Intermediate` in `server.cfg`. Queue matches keep the server setting.
+
 ## 3. Controls
 
 ### Touch (phones; also a PC touch screen; Options → Controls → Touch: `touch_controls` 0 auto, 1 on, 2 off)
@@ -154,6 +161,6 @@ stretched).
 - The phone needs the server's UDP port reachable (the same as the PC); a phone on mobile data behind CGNAT can still join a
   public server, but cannot host.
 - Not on phones: voice chat, face / hand / voice control, the makers, hosting a server (practice against bots runs).
-- The replay browser accepts protocols 42 and 43. Older recordings lack the champion names needed to restore the match.
+- The replay browser accepts protocols 42, 43 and 44. Older recordings lack the champion names needed to restore the match.
   The viewer needs the recorded champions and map. Changes in simulation rules can affect playback.
 - To capture video on a phone, use the system screen recorder. The desktop director uses FFmpeg.

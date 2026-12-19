@@ -180,6 +180,7 @@ private:
     bool stage_mouse_on_ = false;
     std::array<double, 3> frame_parts_ms_{};  // [U-636] the last frame: network, drawing, present (ms)
     float pick_scroll_ = 0;
+    float own_team_scroll_ = 0, other_teams_scroll_ = 0;  // [U-752] long rosters and multi-team modes
     float grid_scroll_ = 0;  // [U-596] the champion grid scrolls on its own (it never runs under the pick panel)
     float pick_panel_h_ = 250;  // [U-596] how tall the pick panel's content was (last frame): the grid gets the rest
     double autotest_select_t_ = -1;

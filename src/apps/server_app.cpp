@@ -260,6 +260,9 @@ void draw_panel(tool::Window& win, Panel& p) {
         if (f != before) p.cfg.features = std::uint16_t(p.cfg.features ^ (1u << i));
     }
     head(tr("Players"));
+    choice(tr("Bot difficulty"), tr(kBotLevelNames[int(p.cfg.bot_level)]), [&] {
+        p.cfg.bot_level = BotLevel((int(p.cfg.bot_level) + 1) % int(BotLevel::Count));
+    });  // [U-752]
     toggle(tr("Ban phase (draft)"), p.cfg.bans);
     toggle(tr("Voice: the team radio"), p.cfg.voice_team);  // [U-553]
     toggle(tr("Voice: near (louder the closer, both teams)"), p.cfg.voice_near);

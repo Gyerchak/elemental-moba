@@ -7,6 +7,7 @@
 //   or push after a won fight, answer the team's pings, go home to spend gold.
 #include <algorithm>
 
+#include "game/fx_script.hpp"
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
 #include "game/mobs/rules.hpp"
@@ -24,6 +25,13 @@ constexpr std::string_view kMageBuild[] = {"Mercury Treads", "Staff of the Moon 
 constexpr std::string_view kFighterBuild[] = {"Mercury Treads", "Dragon Bone Halberd", "Earth King's Bulwark", "Mountain Warden Plate",
                                               "Tidal Bracers"};
 // ([U-745] next_buy, the next item on the way to a target: core/items.hpp, shared with the auto-buy and the shop)
+// [U-752] a level that counters builds by the champion's data and the enemy team: its damage items by what its skills scale with
+// (elemental power or attack), the rest by its class, one defence against what the enemy team deals most (attack or elemental),
+// a healing cut against a team that heals
+constexpr std::string_view kCarryEp[] = {"Staff of the Moon Spirit", "Comet Shard Crown", "Fire Lord's Mantle", "Lens of the Four Nations"};
+constexpr std::string_view kCarryAd[] = {"Dragon Bone Halberd", "Executioner Greatblade", "Skull Mace", "Hunter's Sight"};
+constexpr std::string_view kTankItems[] = {"Earth King's Bulwark", "Mountain Warden Plate", "Tidal Bracers", "Spiritual Water Flask"};
+constexpr std::string_view kSupportItems[] = {"Nomad Glider", "Moonstone Charm", "Banner of Command"};
 
 bool offensive(SkillKind k) {
     switch (k) {
@@ -37,7 +45,11 @@ bool offensive(SkillKind k) {
 
 // ---- [U-573]
 enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush, kGoalJungle };  // ([sec-roles] kGoalJungle: a camp; [merge] 6 is kGoalMode of bot_modes.cpp)
-constexpr std::int64_t kThinkMs = 125, kPlanMs = 1'000;
+// ([U-752] the beats of thinking and planning are the level's: bot_level.hpp)
+
+// [U-752] a bot's own dice, 0 … 99: the same for the same bot, thing and salt — no shared random state (replays and the server's
+// re-made bots play the same)
+int bot_roll(std::uint32_t bot, std::uint32_t thing, std::uint32_t salt) { return int(mix_hash(mix_hash(bot, salt), thing) % 100); }
 constexpr int kBotPathCells = 6'000;  // explored cells of one bot path search in its think (World::kPathCellsPerTick = all)
 
 // a skill that holds the target in place (or throws it): the start of a combo
@@ -86,9 +98,13 @@ struct Look {
     struct Shot { std::uint32_t target; std::int64_t at; std::int64_t hund; };
     std::array<Shot, 32> shots{};     // my team's autoattacks on their way to enemy minions
     int nshots = 0;
+    // [U-752] the champions near (seen): enemies within 1 300, allies within 1 200 (the power estimate, the target choice)
+    std::array<Unit*, 12> champs{}, mates{};
+    int nchamps = 0, nmates = 0;
 };
 
-Look look_around(World& w, const Unit& u) {
+Look look_around(World& w, Unit& u, int react_ms) {
+    auto& contacts = u.botm.contacts;
     Look L;
     for (Unit& o : w.units) {
         if (!o.alive) continue;
@@ -97,6 +113,7 @@ Look look_around(World& w, const Unit& u) {
         if (o.team == u.team) {
             if (o.id == u.id) continue;
             if (o.kind == UnitKind::Champion) L.allies_near += d < 1'200LL * 1'200;
+            if (o.kind == UnitKind::Champion && !o.master && d < 1'200LL * 1'200 && L.nmates < int(L.mates.size())) L.mates[std::size_t(L.nmates++)] = &o;  // [U-752]
             if (o.kind == UnitKind::Minion && !o.still && !o.master) L.ally_minions += d < 1'000LL * 1'000;  // ([final-sim] lane minions)
             if (o.order.kind == OrderKind::Attack && L.nhitters < int(L.hitters.size())) L.hitters[std::size_t(L.nhitters++)] = &o;
             continue;
@@ -104,8 +121,20 @@ Look look_around(World& w, const Unit& u) {
         switch (o.kind) {
             case UnitKind::Champion:
                 if (!w.targetable(o) || !w.visible_to(u.team, o)) break;
+                if (d >= 1'300LL * 1'300) break;
+                // [U-752] A second target must also be seen for the reaction time. Crossing
+                // paths with another champion should not reset a familiar target's timer.
+                if (auto it = std::ranges::find(contacts, o.id, &BotMem::Contact::id); it != contacts.end()) {
+                    it->last_ms = w.now_ms;
+                    if (w.now_ms - it->first_ms < react_ms) break;
+                } else {
+                    contacts.push_back({o.id, w.now_ms, w.now_ms});
+                    break;
+                }
                 L.enemies_near += d < 1'200LL * 1'200;
-                if (d < L.ed && !w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150)) L.ed = d, L.enemy = &o;  // ([U-710] none in their fountain: no diving)
+                if (w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150)) break;
+                if (!o.master && L.nchamps < int(L.champs.size())) L.champs[std::size_t(L.nchamps++)] = &o;  // [U-752]
+                if (d < L.ed) L.ed = d, L.enemy = &o;  // ([U-710] none in their fountain: no diving)
                 break;
             case UnitKind::Minion:
                 if (d < 1'000LL * 1'000 && L.nfoes < int(L.foes.size()) && w.targetable(o) && w.visible_to(u.team, o) && !w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150))
@@ -117,7 +146,7 @@ Look look_around(World& w, const Unit& u) {
                 if (o.kind == UnitKind::Nexus && d < 900LL * 900 && w.vulnerable(o)) L.structure = &o;
                 break;
             case UnitKind::Inhibitor:
-                if (d < 900LL * 900 && w.vulnerable(o)) L.structure = &o;
+                if (d < 900LL * 900 && w.vulnerable(o) && !L.structure) L.structure = &o;
                 break;
             case UnitKind::Boss:
                 if (w.visible_to(u.team, o)) L.epic = &o;
@@ -125,6 +154,7 @@ Look look_around(World& w, const Unit& u) {
             default: break;
         }
     }
+    std::erase_if(contacts, [&](const BotMem::Contact& c) { return c.last_ms != w.now_ms; });
     // autoattacks of my team flying at the enemy minions near me
     if (L.nfoes > 0)
         for (const Effect& e : w.fx) {
@@ -172,6 +202,73 @@ bool tanked(const World& w, const Unit& turret, int my_minions_near_turret) {
 bool in_turret_reach(const World& w, const Unit& turret, std::int64_t x, std::int64_t y, std::int64_t margin) {
     const std::int64_t r = turret.attack_range + body_reach(*turret.body, w.size_pct(turret)) + 15 + margin;
     return dist2(x, y, turret.ux(), turret.uy()) < r * r;
+}
+
+// ---- [U-752] the power estimate. Damage a second (hundredths of health) of a against b: its autoattacks and its learned damage
+// skills spread over their cooldowns; my own ready skills count as a burst over a 4 s fight (I know my cooldowns; a player does not
+// know the enemy's: theirs count by their cooldowns only)
+std::int64_t dps_of(const World& w, const Unit& a, const Unit& b, bool mine) {
+    std::int64_t d = w.auto_damage_preview(a, b) * 1'000 / std::max(100, w.attack_period_ms(a));
+    for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y}) {
+        const SkillDef* k = a.skill[std::size_t(s)];
+        if (!k || !offensive(k->kind) || a.ab[std::size_t(s)].rank == 0) continue;
+        const ResolvedAbility r = w.resolved(a, s);
+        const std::int64_t def = k->sub == SubElement::Physical ? b.stats.defence.total() : b.stats.elemental_defence.total();
+        const std::int64_t hund = std::int64_t(r.damage) * 100 * 10'000 / (10'000 + std::max<std::int64_t>(0, def)) * std::max<std::int32_t>(1, k->casts);
+        d += mine && w.can_cast_now(a, s) ? hund / 4 : hund * 1'000 / std::max<std::int64_t>(3'000, r.cooldown_ms);
+    }
+    return d;
+}
+// how strong my side is against theirs where `at` fights (×100; 100 = even): Lanchester's square law — Σ health × Σ damage a second
+// on each side (two of the same count four times one); a turret that reaches the fight shoots for its team; the sky's power, items and
+// levels are in the numbers already. Only what my team sees counts.
+std::int64_t power_ratio(const World& w, const Unit& me, const Look& L, const Unit& at, const Unit* turret, bool turret_unsafe) {
+    std::int64_t mh = me.hp, md = 0, th = 0, td = 0;
+    for (int i = 0; i < L.nchamps; ++i) md += dps_of(w, me, *L.champs[std::size_t(i)], true) / std::max(1, L.nchamps);
+    for (int i = 0; i < L.nmates; ++i) {
+        const Unit& a = *L.mates[std::size_t(i)];
+        if (!a.alive || dist2(a.ux(), a.uy(), at.ux(), at.uy()) > 1'300LL * 1'300) continue;
+        mh += a.hp, md += dps_of(w, a, at, false);
+    }
+    for (int i = 0; i < L.nchamps; ++i) {
+        const Unit& e = *L.champs[std::size_t(i)];
+        if (dist2(e.ux(), e.uy(), at.ux(), at.uy()) > 1'300LL * 1'300) continue;
+        th += e.hp, td += dps_of(w, e, me, false);
+    }
+    if (turret && turret_unsafe && in_turret_reach(w, *turret, at.ux(), at.uy(), 100)) td += w.auto_damage_preview(*turret, me) * 1'000 / std::max(100, w.attack_period_ms(*turret));
+    return std::clamp<std::int64_t>(mh / 100 * (md / 100) * 100 / std::max<std::int64_t>(1, th / 100 * (td / 100)), 0, 100'000);
+}
+
+// [U-752] what a champion's skills scale with: true = elemental power (else attack), from its data
+bool scales_ep(const ChampionDef& c) {
+    std::int64_t ep = 0, ad = c.role == Role::Marksman ? 150 : 0;  // (a marksman's autoattacks count as attack)
+    for (const SkillDef* k : {&c.q_own, &c.w, &c.e, &c.r, &c.t, &c.y}) ep += k->ep + k->ap, ad += k->ad + k->bonus_ad;
+    return ep >= ad;
+}
+// the build of a level that counters (an ordered list of finished items; the shop logic buys toward each in turn)
+std::array<std::string_view, 6> counter_build(const World& w, const Unit& u, const ChampionDef& c) {
+    int ep_foes = 0, ad_foes = 0, healers = 0;
+    for (const Unit& o : w.units)
+        if (o.kind == UnitKind::Champion && !o.master && o.team != u.team && o.champ >= 0) {  // (who plays is known from the loading screen)
+            const ChampionDef& e = champions()[std::size_t(o.champ)];
+            ++(scales_ep(e) ? ep_foes : ad_foes);
+            for (const SkillDef* k : {&e.q_own, &e.w, &e.e, &e.r, &e.t, &e.y}) healers += k->kind == SkillKind::Heal;
+        }
+    const auto carry = scales_ep(c) ? std::span<const std::string_view>(kCarryEp) : std::span<const std::string_view>(kCarryAd);
+    const bool tanky = c.role == Role::Tank || c.role == Role::Fighter || c.role == Role::Support;
+    std::string_view counter = ad_foes > ep_foes ? (tanky ? "Mountain Warden Plate" : "Platinum Mail") : (tanky ? "Earth King's Bulwark" : "Glacier Mantle");
+    if (healers >= 2)
+        for (std::string_view cut : {scales_ep(c) ? "Withering Charm" : "Thorned Chain"})
+            if (const int i = item_index(cut); i >= 0 && item_available(kItems[std::size_t(i)], w.cfg.features, w.cfg.ruleset)) counter = cut;
+    // A counter already present in the core build must not consume two of six slots.
+    if (tanky && counter == kTankItems[0]) counter = kTankItems[3];
+    if ((c.role == Role::Tank || c.role == Role::Fighter) && counter == kTankItems[1]) counter = "Platinum Mail";
+    switch (c.role) {
+        case Role::Tank: return {"Mercury Treads", kTankItems[0], counter, kTankItems[1], kTankItems[2], carry[0]};
+        case Role::Support: return {"Mercury Treads", kSupportItems[0], kTankItems[0], counter, kSupportItems[1], kSupportItems[2]};
+        case Role::Fighter: return {"Mercury Treads", carry[0], kTankItems[0], counter, carry[1], kTankItems[1]};
+        default: return {"Mercury Treads", carry[0], carry[1], counter, carry[2], carry[3]};
+    }
 }
 
 // [final-sim] how well a special suits a bot of this class: only what the logic below casts counts (fight: offensive kinds; low
@@ -222,15 +319,46 @@ std::pair<int, int> World::bot_special_picks(const ChampionDef& c) const {
     return best;
 }
 
-void World::step_bot(Unit& u) {
-    if (now_ms < u.botm.next_think_ms) return;
-    // [U-573] a steady beat per bot, each on its own ticks (not all bots in the same tick)
-    if (u.botm.next_think_ms == 0) {
-        u.botm.next_think_ms = now_ms + std::int64_t(u.id * 37 % kThinkMs);
-        u.botm.next_plan_ms = now_ms + std::int64_t(u.id * 173 % kPlanMs);
+// [U-752] a bot spends its skill points at once (give_xp). A level that reads every skill's data: an ultimate as soon as it may, every
+// skill once (none waits unlearned: a fifth key got no point before level ~12), then the one that gains most damage a second per rank
+// (crowd control counts); the others spread them as before: the ultimate first, then by key while that key is not ahead of Q [U-291]
+void World::bot_level_up(Unit& u) {
+    if (!(bot_level(u.botm.level).can & kBotSkillData)) {
+        for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
+            for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})
+                if (s == Slot::Y || u.ab[std::size_t(s)].rank <= u.ab[std::size_t(Slot::Q)].rank) level_up(u, s);
         return;
     }
-    u.botm.next_think_ms = now_ms + kThinkMs;
+    while (u.skill_points > 0) {
+        Slot pick = Slot::Count;
+        std::int64_t best = -1;
+        for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y}) {
+            const SkillDef* d = u.skill[std::size_t(s)];
+            const int rank = u.ab[std::size_t(s)].rank;
+            if (!d || d->kind == SkillKind::None || rank >= skill_max_rank(*d, u.level)) continue;
+            const std::int64_t gain = std::int64_t(d->dmg_rank + (d->cc != StatusKind::Count ? d->cc_ms_rank / 20 + 10 : 0) + 5) * 100'000 /
+                                      std::max<std::int64_t>(1'000, d->cd_ms + std::int64_t(d->cd_rank) * rank);
+            const std::int64_t score = d->ultimate ? 1'000'000'000 : rank == 0 ? 100'000'000 - std::int64_t(s) : gain * 8 / (8 + rank);
+            if (score > best) best = score, pick = s;
+        }
+        const std::int32_t before = u.skill_points;
+        if (pick != Slot::Count) level_up(u, pick);
+        if (u.skill_points == before) break;  // (nothing more can be learned now)
+    }
+}
+
+void World::step_bot(Unit& u) {
+    if (now_ms < u.botm.next_think_ms) return;
+    // [U-752] how well it plays: its level's numbers (one table, bot_level.hpp)
+    const BotLevelDef& lv = bot_level(u.botm.level);
+    const auto can = [&](std::uint32_t what) { return (lv.can & what) != 0; };
+    // [U-573] a steady beat per bot, each on its own ticks (not all bots in the same tick)
+    if (u.botm.next_think_ms == 0) {
+        u.botm.next_think_ms = now_ms + std::int64_t(u.id * 37 % std::uint32_t(lv.think_ms));
+        u.botm.next_plan_ms = now_ms + std::int64_t(u.id * 173 % std::uint32_t(lv.plan_ms));
+        return;
+    }
+    u.botm.next_think_ms = now_ms + lv.think_ms;
     const ChampionDef& def = champions()[std::size_t(u.champ)];
     auto send = [&](Cmd c) { command(u.id, c); };
     // a Move / AttackMove is a path search: [U-573] not again to the same place, not too often, and at most one
@@ -246,6 +374,11 @@ void World::step_bot(Unit& u) {
                 const Dir o = d > 0 ? dir_of(x - ex, y - ey) : dir_of(kMapUnits / 2 - ex, kMapUnits / 2 - ey);
                 x = std::clamp<std::int64_t>(ex + std::int64_t(o.x) * r / kOne, 0, kMapUnits - 1), y = std::clamp<std::int64_t>(ey + std::int64_t(o.y) * r / kOne, 0, kMapUnits - 1);
             }
+        // [U-752] a level that orbwalks never cancels its own swing by walking (only a dodge or a turret may): after the windup
+        if (can(kBotOrbWalk) && !urgent && u.windup_end_ms > now_ms) {
+            u.botm.next_think_ms = u.windup_end_ms;
+            return;
+        }
         const OrderKind ok = kind == CmdKind::Move ? OrderKind::Move : OrderKind::AttackMove;
         const std::int64_t near = std::max<std::int64_t>(90, isqrt(dist2(u.ux(), u.uy(), x, y)) / 4);  // (far away: roughly there is fine)
         if (u.order.kind == ok && dist2(u.order.x, u.order.y, x, y) < near * near && (u.path_i < u.path.size() || u.path_pending)) return;
@@ -279,21 +412,23 @@ void World::step_bot(Unit& u) {
     }
     // [tune-3v3] the bots' "late game" from this time on: the team pushes together, no lane support, the siege tanks turrets
     const std::int64_t group_ms = mode_on(MB::Match) ? mode_rules()[MK::GroupMs] : 20 * 60'000;
-    if (bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
-    if (bot_vision(u)) return;     // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
-    if (dota_bot(u)) return;       // [U-695] buyback, courier, glyph, runes, map objects, stacking (dota_world.cpp; [U-732] talents: give_xp)
+    // [U-752] Delay optional actions until the swing lands. Keep the emergency checks below active.
+    const bool swinging = can(kBotOrbWalk) && u.windup_end_ms > now_ms && u.windup_target;
+    if (!swinging && can(kBotSummoners) && bot_summoners(u)) return;  // [fin-sections] [U-575] the summoner spells the logic below does not use (world.cpp)
+    if (!swinging && can(kBotVision) && bot_vision(u)) return;        // [sec-vision] [U-688] wards, trinkets, sweepers, enemy wards, ally casts (lol_vision.cpp)
+    if (!swinging && dota_bot(u)) return;       // [U-695] buyback, courier, glyph, runes, map objects, stacking (dota_world.cpp; [U-732] talents: give_xp)
 
     // ---- the plan, once a second: shopping, the team, the map
     if (now_ms >= u.botm.next_plan_ms) {
-        u.botm.next_plan_ms = now_ms + kPlanMs;
+        u.botm.next_plan_ms = now_ms + lv.plan_ms;
         int count[5] = {}, enemies_alive = 0, allies_alive = 0;
         std::int64_t gx = 0, gy = 0;  // [U-573] where my team is (the middle of the living)
         for (const Unit& o : units) {
-            if (o.kind != UnitKind::Champion) continue;
+            if (o.kind != UnitKind::Champion || o.master || o.champ < 0) continue;
             if (o.team != u.team) ++count[std::size_t(champions()[std::size_t(o.champ)].element)], enemies_alive += o.alive;
             else if (o.alive) ++allies_alive, gx += o.ux(), gy += o.uy();
         }
-        if ((in_shop(u) || !u.alive) && u.position == std::uint8_t(lol::Position::Jungle) && positions_on() && !jungler(u))  // [sec-roles] [U-687]
+        if ((in_shop(u) || !u.alive) && u.position == std::uint8_t(lol::Position::Jungle) && positions_on() && !jungler(u) && can(kBotJungle))  // [sec-roles] [U-687]
             for (std::size_t i = 0; i < kItems.size(); ++i)  // the Spirit Hunter's jungle item first (a hatchling by its id, or its era's starter)
                 if (const ItemDef& d = kItems[i]; (d.pet == 1 + u.id % 3 || (d.jungle && !d.pet && !d.enchant && !has_parts(d))) && item_available(d, cfg.features, cfg.ruleset)) {
                     send({.kind = CmdKind::Buy, .item = std::int16_t(i)});
@@ -306,7 +441,9 @@ void World::step_bot(Unit& u) {
             // [U-136] one element-defensive item against the strongest enemy element
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air
-            const auto build = def.mage ? std::span<const std::string_view>(kMageBuild) : std::span<const std::string_view>(kFighterBuild);
+            const std::array<std::string_view, 6> own_build = can(kBotCounter) ? counter_build(*this, u, def) : std::array<std::string_view, 6>{};  // [U-752]
+            const auto build = can(kBotCounter) ? std::span<const std::string_view>(own_build)
+                               : def.mage    ? std::span<const std::string_view>(kMageBuild) : std::span<const std::string_view>(kFighterBuild);
             // [final-sim] what the build lists do not know: the scepter where it is sold (Dota-like: the ultimate changes), after two
             // finished items; one deployable to place in fights (Smite-like) while a bag place is free
             int scepter = -1, deploy = -1;
@@ -328,13 +465,13 @@ void World::step_bot(Unit& u) {
                 for (std::string_view t : build) {
                     if (want >= 0) break;
                     const int ti = item_index(t);
-                    if (ti < 0) continue;
+                    if (ti < 0 || !item_available(kItems[std::size_t(ti)], cfg.features, cfg.ruleset)) continue;
                     // ([tune-3v3] or what it grew into: a Heart Bender's finished trial turns the boots into their quest_up — the bot wanted
                     // the old boots again and never bought anything more: a second pair is refused)
                     const std::string_view up = kItems[std::size_t(ti)].quest_up;
                     if (std::ranges::any_of(u.items, [&](std::int16_t i) { return i == ti || (i >= 0 && !up.empty() && kItems[std::size_t(i)].name == up); })) {
                         ++done;
-                        if (done == 2 && count[top] >= 2 && std::ranges::find(u.items, kVs[top]) == u.items.end() && u.gold >= kItems[std::size_t(kVs[top])].cost) {
+                        if (done == 2 && count[top] >= 2 && !can(kBotCounter) && std::ranges::find(u.items, kVs[top]) == u.items.end() && u.gold >= kItems[std::size_t(kVs[top])].cost) {
                             want = kVs[top];
                             break;
                         }
@@ -358,13 +495,26 @@ void World::step_bot(Unit& u) {
         // the goal on the map
         u.botm.goal = kGoalLane, u.botm.goal_unit = 0;
         // ([tune-3v3] the team is on the Web Mother: it stays there, lol_objectives.cpp)
-        if (!obj_bot_commit(u) && u.alive && hp >= 45) {
+        // ([U-752] only a level that plays with its team)
+        if (can(kBotTeam) && !obj_bot_commit(u) && u.alive && hp >= 45) {
             std::int64_t best = 4'000LL * 4'000;
             // 1. defend: my structure is being hit and enemies are at it
             for (const Unit& s : units) {
                 if (!s.alive || s.team != u.team || !(s.is_structure() || s.kind == UnitKind::Inhibitor) || now_ms - s.last_hurt_ms > 3'000) continue;
                 const std::int64_t d = dist2(s.ux(), s.uy(), u.ux(), u.uy());
                 if (d >= best) continue;
+                // [U-752] A wave can take an unattended structure by itself. Send only the nearest defender.
+                if (can(kBotCover) && std::ranges::none_of(units, [&](const Unit& a) {
+                        if (!a.alive || a.team != u.team || a.kind != UnitKind::Champion || a.master || a.id == u.id) return false;
+                        const auto ad = dist2(a.ux(), a.uy(), s.ux(), s.uy());
+                        return ad < d || (ad == d && a.id < u.id);
+                    }) && std::ranges::any_of(units, [&](const Unit& m) {
+                        return m.alive && m.team != u.team && m.kind == UnitKind::Minion && m.order.kind == OrderKind::Attack &&
+                               m.order.target == s.id && visible_to(u.team, m);
+                    })) {
+                    best = d, u.botm.goal = kGoalDefend, u.botm.goal_unit = s.id, u.botm.goal_x = s.ux(), u.botm.goal_y = s.uy();
+                    continue;
+                }
                 for (const Unit& e : units)  // (minions alone hit turrets all game: only when an enemy champion is there)
                     if (e.alive && e.kind == UnitKind::Champion && e.team != u.team && visible_to(u.team, e) &&
                         dist2(e.ux(), e.uy(), s.ux(), s.uy()) < 1'000LL * 1'000) {
@@ -381,14 +531,22 @@ void World::step_bot(Unit& u) {
                         best = dist2(p.x, p.y, u.ux(), u.uy()), u.botm.goal = kGoalJoin, u.botm.goal_x = p.x, u.botm.goal_y = p.y;
             }
             if (u.botm.goal == kGoalLane) {
-                best = 2'500LL * 2'500;
+                // [U-752] Roam farther only with an advanced wave and a neighbouring fight worth joining.
+                const bool roam = can(kBotRoam) && hp >= 65 && !u.botm.recall_to_shop &&
+                                  std::ranges::any_of(units, [&](const Unit& m) {
+                                      return m.alive && m.kind == UnitKind::Minion && !m.master && !m.still &&
+                                             m.team == u.team && m.lane == u.botm.lane &&
+                                             dist2(m.ux(), m.uy(), fx_, fy_) > dist2(u.ux(), u.uy(), fx_, fy_) + 500LL * 500;
+                                  });
+                best = roam ? 3'800LL * 3'800 : 2'500LL * 2'500;
                 for (const Unit& a : units) {
                     if (!a.alive || a.team != u.team || a.kind != UnitKind::Champion || a.id == u.id || now_ms - a.last_hurt_ms > 2'000) continue;
                     const std::int64_t d = dist2(a.ux(), a.uy(), u.ux(), u.uy());
-                    if (d >= best) continue;
+                    if (d >= best || (d > 2'500LL * 2'500 && a.botm.lane == u.botm.lane)) continue;
                     for (const Unit& e : units)
                         if (e.alive && e.kind == UnitKind::Champion && e.team != u.team && visible_to(u.team, e) &&
-                            dist2(e.ux(), e.uy(), a.ux(), a.uy()) < 900LL * 900) {
+                            dist2(e.ux(), e.uy(), a.ux(), a.uy()) < 900LL * 900 &&
+                            (d <= 2'500LL * 2'500 || hp_pct(e) < 45 || hp_pct(a) < 45)) {
                             best = d, u.botm.goal = kGoalJoin, u.botm.goal_unit = a.id, u.botm.goal_x = a.ux(), u.botm.goal_y = a.uy();
                             break;
                         }
@@ -396,16 +554,20 @@ void World::step_bot(Unit& u) {
             }
             // 3. [U-573] the team plays together: after a won fight / an enemy death (more of us alive), or from 20 min on
             // (not fewer of us): an epic monster near, else all push the same structure (the one nearest to my team)
-            if (u.botm.goal == kGoalLane) (void)obj_bot(u);  // [U-689] [sec-epic] the League-like objectives' timers first (lol_objectives.cpp)
+            const bool finish = can(kBotObjectives) && std::ranges::any_of(units, [&](const Unit& o) {
+                return o.alive && o.kind == UnitKind::Nexus && o.team != u.team && vulnerable(o);
+            });
+            if (u.botm.goal == kGoalLane && !finish) (void)obj_bot(u);  // [U-689] [sec-epic] the League-like objectives' timers first (lol_objectives.cpp)
             // ([tune-3v3] a mode's time (match.group_ms: the old 3v3 mode from 12:00), and at once with the Web Mother's Crest)
-            const bool edge = allies_alive > enemies_alive,
+            // [U-752] A single pick on the other side of a full map is no reason to abandon every lane.
+            const bool edge = allies_alive >= enemies_alive + (allies_alive >= 4 ? 2 : 1),
                        late = now_ms >= group_ms && (allies_alive >= enemies_alive || now_ms >= group_ms * 3 / 2),
                        crest = team_index(u.team) >= 0 && modes.crest_until[std::size_t(team_index(u.team))] > now_ms;
-            if (u.botm.goal == kGoalLane && allies_alive >= 3 && (edge || late || crest)) {
+            if (allies_alive > 0 && u.botm.goal == kGoalLane && ((allies_alive >= 3 && (edge || late || crest)) || finish)) {
                 best = 6'000LL * 6'000;
                 for (const Unit& m : units) {
                     // ([tune-3v3] the Web Mother only when obj_bot says so)
-                    if (!m.alive || m.kind != UnitKind::Boss || m.obj == 1 + int(ObjKind::Vilemaw) || dist2(m.ux(), m.uy(), u.ux(), u.uy()) >= best) continue;
+                    if (finish || !m.alive || m.kind != UnitKind::Boss || !visible_to(u.team, m) || m.obj == 1 + int(ObjKind::Vilemaw) || dist2(m.ux(), m.uy(), u.ux(), u.uy()) >= best) continue;
                     // [U-573] only with 2+ allies on the way there too (a bot alone waited at the monster for its team for minutes)
                     int with = 0;
                     for (const Unit& a : units)
@@ -418,13 +580,14 @@ void World::step_bot(Unit& u) {
                     gx /= allies_alive, gy /= allies_alive;
                     // ([tune-3v3] match.lane_push: before the group time a won fight pushes each one's own lane — all three in one lane left
                     // the other lane's waves to die alone)
-                    const bool own_lane = mode_on(MB::Match) && mode_rules()[MK::LanePush] && !late && !crest;
+                    const bool own_lane = !finish && mode_on(MB::Match) && mode_rules()[MK::LanePush] && !late && !crest;
                     // (… and the Spirit Hunter stays on its camps: it joined a lane's push for 30 % of its first ten minutes)
                     const bool hunter = own_lane && u.position == std::uint8_t(lol::Position::Jungle) && positions_on();
                     for (const Unit& s : units) {
                         if (hunter) break;
                         if (!s.alive || s.team == u.team || !(s.is_structure() || s.kind == UnitKind::Inhibitor) || !vulnerable(s)) continue;
                         if (own_lane && s.lane != u.botm.lane) continue;
+                        if (finish && s.kind != UnitKind::Nexus) continue;
                         // near my team, and where my minions are coming (they tank the turret)
                         std::int64_t score = isqrt(dist2(s.ux(), s.uy(), gx, gy));
                         for (const Unit& m : units)
@@ -437,15 +600,31 @@ void World::step_bot(Unit& u) {
             }
         }
         // [sec-roles] [U-687] League: the Spirit Hunter clears camps when the plan has nothing else (great monsters and its own side first)
-        if (u.alive && hp >= 35 && u.botm.goal == kGoalLane && u.position == std::uint8_t(lol::Position::Jungle) && positions_on()) {
+        if (u.alive && hp >= 35 && u.botm.goal == kGoalLane && u.position == std::uint8_t(lol::Position::Jungle) && positions_on() && can(kBotJungle)) {
             const auto [ex, ey] = fountain(u.team == Team::FireNation ? Team::EarthNation : Team::FireNation);
             std::int64_t best = INT64_MAX;
             for (const Unit& m : units) {
-                if (!m.alive || m.kind != UnitKind::Monster || m.mob < 0 || !targetable(m)) continue;
+                if (!m.alive || m.kind != UnitKind::Monster || m.mob < 0 || !targetable(m) || !visible_to(u.team, m)) continue;
                 const MonsterDef& md = kMonsters[std::size_t(m.mob)];
                 std::int64_t score = isqrt(dist2(m.ux(), m.uy(), u.ux(), u.uy())) + (md.size == MonsterSize::Great ? 0 : 1'500);
                 if (dist2(m.ux(), m.uy(), fx_, fy_) > dist2(m.ux(), m.uy(), ex, ey)) score += 3'000;  // (the enemy jungle later)
                 if (score < best) best = score, u.botm.goal = kGoalJungle, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
+            }
+            // [U-752] Scout the map's fixed camp sites on a circuit. Do not query hidden spawns or respawn times.
+            if (u.botm.goal == kGoalLane && !smite_jungle() && now_ms < group_ms) {
+                const auto& map = cur_map();
+                const auto n = map.buff_camps.size() + map.aggro_camps.size() + map.camps.size();
+                if (n) {
+                    const auto i = std::size_t(now_ms / 20'000) % n;
+                    const auto buffs = map.buff_camps.size(), aggressive = buffs + map.aggro_camps.size();
+                    const auto pt = i < buffs ? map.buff_camps[i] : i < aggressive ? map.aggro_camps[i - buffs] : map.camps[i - aggressive];
+                    const auto [cx, cy] = u.team == Team::FireNation ? pt : mirror(pt);
+                    if (!vis(u.team).cell(cx, cy)) {
+                        u.botm.goal = kGoalJungle;
+                        u.botm.goal_x = cx * kCellUnits + kCellUnits / 2;
+                        u.botm.goal_y = cy * kCellUnits + kCellUnits / 2;
+                    }
+                }
             }
         }
         bot_mode_plan(u);  // [U-691] [sec-modes] offers, ready, brawlers, pups, a mode goal (lol modes: bot_modes.cpp)
@@ -453,9 +632,11 @@ void World::step_bot(Unit& u) {
         if (!in_shop(u) && (u.gold >= 1'400 || (u.gold >= 900 && hp < 55))) u.botm.recall_to_shop = true;
     }
 
-    if (!u.alive || u.channel_end_ms) return;
-    if (u.skill_points > 0)
-        for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T}) send({.kind = CmdKind::LevelUp, .slot = std::uint8_t(s)});
+    if (!u.alive || u.channel_end_ms) {
+        u.botm.contacts.clear();
+        return;
+    }
+    if (u.skill_points > 0) bot_level_up(u);
 
     const bool at_fountain = dist2(u.ux(), u.uy(), fx_, fy_) < 600LL * 600;
     if (at_fountain && hp < 95 && mode_fountain_heals()) {  // heal up ([sec-modes] a fountain that heals)
@@ -496,9 +677,35 @@ void World::step_bot(Unit& u) {
             return;
         }
     }
-    Look L = look_around(*this, u);
+    Look L = look_around(*this, u, lv.react_ms);
     Unit* enemy = L.enemy;
-    const std::int64_t ed = L.ed;
+    // [U-752] Keep a held skill on a visible target with the same cursor command as a player.
+    // Releasing the key (no refresh for 200 ms) lets a charge fire if the target disappears.
+    if (enemy && can(kBotSkillData)) {
+        const auto steer = [&](std::uint8_t slot, std::int64_t lead_ms) {
+            const auto [vx, vy] = velocity(*this, *enemy);
+            const auto aim = [&](int pos, std::int64_t v) {
+                return std::int32_t(std::clamp<std::int64_t>(pos + v * lead_ms * lv.lead_pct / 100'000, 0, kMapUnits - 1));
+            };
+            send({.kind = CmdKind::Steer, .slot = slot, .x = aim(enemy->ux(), vx), .y = aim(enemy->uy(), vy)});
+        };
+        if (u.casting && u.charge_from_ms > 0) {
+            steer(u.cast.slot, std::clamp<std::int64_t>(u.cast_end_ms - now_ms, 0, 400));
+        } else {
+            for (const Effect& e : fx) {
+                if (e.dead || e.owner != u.id || !e.def || e.def->control != 1) continue;
+                if (e.kind == FxKind::Burst && e.arm_ms <= now_ms) continue;
+                const auto it = std::ranges::find(u.skill, e.def);
+                if (it == u.skill.end() && e.def != u.combo_cast) continue;
+                const auto slot = it != u.skill.end() ? std::uint8_t(it - u.skill.begin()) : u.combo_slot;
+                const auto distance = isqrt(dist2(e.ux(), e.uy(), enemy->ux(), enemy->uy()));
+                const auto lead = e.kind == FxKind::Burst ? e.arm_ms - now_ms : e.def->speed > 0 ? distance * 1000 / e.def->speed : 0;
+                steer(slot, std::min<std::int64_t>(400, lead));
+                break;
+            }
+        }
+    }
+    std::int64_t ed = L.ed;
     // enemy turret: how safe it is (allied minions under it, what it shoots)
     Unit* turret = L.turret;
     int my_minions_at_turret = 0;
@@ -525,7 +732,8 @@ void World::step_bot(Unit& u) {
 
     // ---- [U-573] dodge: step out of telegraphs I can see (bursts not landed yet, natural lightning, twisting ground,
     // skillshots flying at me) — [U-658] my own and my allies' lava too: it burns me as well
-    if (u.st.can_move() && !u.casting) {
+    // ([U-752] a level that dodges: a threat once it saw it for its reaction time, by its dodge chance)
+    if (can(kBotDodge) && u.st.can_move() && !u.casting) {
         const std::int64_t body = body_reach(*u.body, size_pct(u));
         // the worst threat: from where (a circle's middle, or a point on the projectile's line), which way out, how far
         std::int64_t need = 0, ox = 0, oy = 0, far = 0;
@@ -537,7 +745,22 @@ void World::step_bot(Unit& u) {
                 continue;
             const std::int64_t dx = std::int64_t(u.ux()) - e.ux(), dy = std::int64_t(u.uy()) - e.uy();
             if (std::abs(dx) > 1'500 || std::abs(dy) > 1'500) continue;
+            if (now_ms - e.born_ms < lv.react_ms || bot_roll(u.id, e.id, 1) >= lv.dodge_pct) continue;  // [U-752]
             if ((e.kind == FxKind::Burst && now_ms < e.arm_ms) || (e.kind == FxKind::Field && e.def && (e.def->twist || e.damage > 0 || e.cc != StatusKind::Count))) {
+                // [U-752] A scripted field may have a hollow middle or several lobes. Evade the deepest overlap.
+                if (can(kBotShapes)) {
+                    if (!visible_to(u.team, e)) continue;
+                    const Shape shape = shape_of(e);
+                    for (int i = 0; i < shape.n; ++i) {
+                        const Circle& c = shape.c[std::size_t(i)];
+                        const auto d = isqrt(dist2(u.ux(), u.uy(), c.x, c.y));
+                        const auto r = c.r + body + 50;
+                        if (r - d <= need) continue;
+                        need = r - d, ox = c.x, oy = c.y, far = r + 40, line = false;
+                        out = d ? dir_of(u.ux() - ox, u.uy() - oy) : dir_of(fx_ - ox, fy_ - oy);
+                    }
+                    continue;
+                }
                 const std::int64_t r = e.radius + body + 50, d = isqrt(dx * dx + dy * dy);
                 if (d >= r || r - d <= need || !visible_to(u.team, e)) continue;
                 need = r - d, ox = e.ux(), oy = e.uy(), far = r + 40, line = false;
@@ -551,6 +774,13 @@ void World::step_bot(Unit& u) {
                 const std::int64_t side = (dx * vy - dy * vx) / l;  // signed distance to its line (units)
                 const std::int64_t r = std::max(e.radius, e.width / 2) + body + 40;
                 if (std::abs(side) >= r || r - std::abs(side) <= need || !visible_to(u.team, e)) continue;
+                // [U-752] Send an incoming lightning bolt back along its visible path.
+                if (can(kBotSkillData) && e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave))
+                    for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G})
+                        if (const SkillDef* d = u.skill[std::size_t(s)]; d && d->kind == SkillKind::Redirect && can_cast_now(u, s)) {
+                            send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = e.ux(), .y = e.uy()});
+                            return;
+                        }
                 need = r - std::abs(side), far = r + 40, line = true;
                 const std::int64_t sgn = side >= 0 ? 1 : -1;  // my side of its line first
                 out = dir_of(sgn * vy, -sgn * vx);
@@ -594,15 +824,42 @@ void World::step_bot(Unit& u) {
         }
     }
 
+    // [U-752] A multicast may change kind and reach on each press. Use the same stage as finish_cast.
+    auto next_stage = [&](Slot s, const SkillDef& d) {
+        const auto& mc = u.ab[std::size_t(s)].mc;
+        return cast_stage_of(d, mc.casts_used < d.casts && now_ms <= mc.window_end_ms ? mc.casts_used : 0);
+    };
     auto cast_at = [&](Slot s, const Unit& t) -> bool {
-        if (!can_cast_now(u, s)) return false;
         const SkillDef* d = u.skill[std::size_t(s)];
-        if (d->targeted && (target_side_of(*d) == 1 || target_side_of(*d) == 3)) return false;  // [sec-vision] an ally / self skill (bot_vision)
-        const ResolvedAbility r = resolved(u, s);
+        if (!d) return false;
+        int sx = -1, sy = -1;
+        if (!can_cast_now(u, s)) {
+            // [U-752] Try visible water along the aim line if carried water is insufficient.
+            const auto& a = u.ab[std::size_t(s)];
+            if (!can(kBotWorld) || d->targeted || !water_skill(*d) || !a.rank || a.cd_end_ms > now_ms || water_sourced(u, *d, -1, -1)) return false;
+            const Dir dir = dir_of(std::int64_t(t.ux()) - u.ux(), std::int64_t(t.uy()) - u.uy());
+            for (int r = kCellUnits; r <= std::min(900, std::max(300, d->range)); r += kCellUnits) {
+                const int x = u.ux() + r * dir.x / kOne, y = u.uy() + r * dir.y / kOne;
+                if (x >= 0 && y >= 0 && vis(u.team).at_units(x, y) && water_source_at(x, y) != WaterSource::None && can_cast_now(u, s, nullptr, x, y)) {
+                    sx = x, sy = y;
+                    break;
+                }
+            }
+            if (sx < 0) return false;
+        }
+        if (d->targeted && (target_side_of(*d) == 1 || target_side_of(*d) == 3 || !can_target(u, *d, t) ||
+                            (d->hits && !(d->hits & cat_bit(t.category()))))) return false;  // [sec-vision] an ally / self skill (bot_vision)
+        ResolvedAbility r = resolved(u, s);
+        SkillKind kind = d->kind;
+        if (can(kBotSkillData))
+            if (const auto* st = next_stage(s, *d)) {
+                kind = st->kind;
+                stage_sized(*d, *st, r.range, r.width, r.radius);
+            }
         const std::int64_t gap = edge_gap(u, t);
         std::int64_t reach = r.range + r.radius;
-        if (d->kind == SkillKind::Cone) reach = r.range;
-        if (d->kind == SkillKind::Burst && r.range == 0) reach = r.radius;
+        if (kind == SkillKind::Cone) reach = r.range;
+        if (kind == SkillKind::Burst && r.range == 0) reach = r.radius;
         if (gap > reach) return false;
         // [U-573] lead the target by its velocity: the cast time, the delay, then the flight (two rounds: the flight
         // depends on where it will be)
@@ -612,16 +869,33 @@ void World::step_bot(Unit& u) {
             if (vx || vy)
                 for (int k = 0; k < 2; ++k) {
                     const std::int64_t far = isqrt(dist2(u.ux(), u.uy(), ax, ay));
-                    const std::int64_t lead_ms = std::min<std::int64_t>(1'200, r.cast_time_ms + (d->kind == SkillKind::Burst ? d->delay_ms : 0) +
+                    const int arm_ms = can(kBotSkillData) && d->trap_ms ? d->trap_arm_ms : 0;
+                    const std::int64_t lead_ms = std::min<std::int64_t>(1'200, r.cast_time_ms + (kind == SkillKind::Burst ? d->delay_ms : 0) + arm_ms +
                                                                                      (r.speed > 0 ? far * 1'000 / r.speed : 0));
-                    ax = t.ux() + vx * lead_ms / 1'000, ay = t.uy() + vy * lead_ms / 1'000;
+                    ax = t.ux() + vx * lv.lead_pct / 100 * lead_ms / 1'000, ay = t.uy() + vy * lv.lead_pct / 100 * lead_ms / 1'000;  // ([U-752] the level's lead)
                 }
+            // [U-752] Put the rim of a ring or band across the predicted location, not its hollow centre.
+            if (can(kBotSkillData) && (kind == SkillKind::Burst || kind == SkillKind::Field) && r.range && r.radius &&
+                (d->sweet_zone == SweetZone::Edge || d->sweet_zone == SweetZone::Band) && (d->sweet_pct || d->cc_sweet_only)) {
+                const int width = d->sweet_size ? d->sweet_size : 25;
+                const int pct = d->sweet_zone == SweetZone::Edge ? 100 - width / 2 : d->sweet_from + width / 2;
+                const auto offset = std::min(isqrt(dist2(u.ux(), u.uy(), ax, ay)), r.radius * std::clamp(pct, 0, 100) / 100);
+                const Dir toward = dir_of(ax - u.ux(), ay - u.uy());
+                ax -= offset * toward.x / kOne, ay -= offset * toward.y / kOne;
+            }
+            // [U-752] the level's aim error: to one side of the line, growing with the distance (a new error every quarter second)
+            if (lv.aim_err > 0) {
+                const std::int64_t far = isqrt(dist2(u.ux(), u.uy(), ax, ay));
+                const std::int64_t off = std::int64_t(lv.aim_err) * far / 1'000 * (bot_roll(u.id, t.id ^ std::uint32_t(now_ms / 250), 2) - 50) / 50;
+                const Dir a = dir_of(ax - u.ux(), ay - u.uy());
+                ax -= std::int64_t(a.y) * off / kOne, ay += std::int64_t(a.x) * off / kOne;
+            }
             if (isqrt(dist2(u.ux(), u.uy(), ax, ay)) > reach + body_reach(*u.body, size_pct(u)) + body_reach(*t.body, size_pct(t))) return false;
             // a dash never ends under a turret nobody tanks
-            if (d->kind == SkillKind::Dash && turret_unsafe && in_turret_reach(*this, *turret, ax, ay, 0)) return false;
-            if (d->kind == SkillKind::Dash && in_enemy_fountain(u.team, ax, ay, 100)) return false;  // [U-710] … nor in an enemy fountain
+            if (kind == SkillKind::Dash && turret_unsafe && in_turret_reach(*this, *turret, ax, ay, 0)) return false;
+            if (kind == SkillKind::Dash && in_enemy_fountain(u.team, ax, ay, 100)) return false;  // [U-710] … nor in an enemy fountain
         }
-        send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = t.id, .x = std::int32_t(ax), .y = std::int32_t(ay)});
+        send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = t.id, .x = std::int32_t(ax), .y = std::int32_t(ay), .sx = sx, .sy = sy});
         return true;
     };
     auto escape_ready = [&](Slot not_this) {
@@ -630,9 +904,35 @@ void World::step_bot(Unit& u) {
         return false;
     };
 
+    // [U-752] A shield is useful before a burst. Aim area heals and shields at the lowest ally in reach,
+    // keeping self-only skills on the caster. A defender can cover someone under fire before the next combo.
+    if (can(kBotSkillData) && !u.casting && u.windup_end_ms <= now_ms && (enemy || hp < 65 || L.nmates)) {
+        for (Slot s : {Slot::W, Slot::T, Slot::E, Slot::Q, Slot::R, Slot::Y}) {
+            const auto* d = u.skill[std::size_t(s)];
+            if (!d || d->ward || d->summon || (d->kind != SkillKind::Heal && d->kind != SkillKind::Shield) || !can_cast_now(u, s)) continue;
+            const bool shield = d->kind == SkillKind::Shield;
+            const auto r = resolved(u, s);
+            const Unit* save = nullptr;
+            int best = d->ultimate ? 40 : shield ? 75 : 65;
+            for (int i = -1; i < L.nmates; ++i) {
+                const Unit& a = i < 0 ? u : *L.mates[std::size_t(i)];
+                if (i >= 0 && ((shield && !d->ally) || edge_gap(u, a) > r.range + (d->targeted ? 0 : r.radius))) continue;
+                if (d->targeted && (!(target_side_of(*d) == 1 || (target_side_of(*d) == 3 && i < 0)) ||
+                                    !can_target(u, *d, a) || (d->hits && !(d->hits & cat_bit(a.category()))))) continue;
+                if (shield && (a.st.has(StatusKind::Shield) || now_ms - a.last_hurt_ms > 1'500)) continue;
+                const int score = hp_pct(a) - (i >= 0 && can(kBotCover) && now_ms - a.last_hurt_ms < 800 ? 15 : 0);
+                if (score < best) best = score, save = &a;
+            }
+            if (save) {
+                send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .target = save->id, .x = save->ux(), .y = save->uy()});
+                return;
+            }
+        }
+    }
+
     // ---- retreat: low health, or home to shop
     const bool low = hp < 30;
-    if (low || u.botm.mode == 1) {
+    if (can(kBotRetreat) && (low || u.botm.mode == 1)) {  // ([U-752] a level that retreats)
         u.botm.mode = hp > 80 ? 0 : 1;
         if (u.botm.mode == 1) {
             // [final-sim] a healing shrine of my team (Dota-like) awake or ready, closer than home: heal there first
@@ -683,7 +983,10 @@ void World::step_bot(Unit& u) {
             return;
         }
     }
-    if (u.botm.recall_to_shop && !enemy && now_ms >= u.companion_ready_ms) {  // [U-573] safe: go and spend
+    // [U-752] Push before leaving. Stay for a safe siege, but never wait indefinitely with a full purse.
+    const bool clear_first = can(kBotWave) && hp >= 55 && u.gold < 2'500 &&
+                             (L.nfoes || (turret && !turret_unsafe && vulnerable(*turret)));
+    if (!swinging && u.botm.recall_to_shop && !enemy && !clear_first && now_ms >= u.companion_ready_ms) {  // [U-573] safe: go and spend
         auto coming = [&] { return std::ranges::any_of(companions, [&](const Companion& c) { return c.owner == u.id; }); };
         if (u.order.kind != OrderKind::Recall && !coming()) {
             send({.kind = CmdKind::Recall});
@@ -692,13 +995,36 @@ void World::step_bot(Unit& u) {
         return;
     }
     // [U-573] the turret shoots me and nobody tanks it: out at once
-    if (turret && turret_unsafe && turret->order.kind == OrderKind::Attack && turret->order.target == u.id) {
+    if (can(kBotRetreat) && turret && turret_unsafe && turret->order.kind == OrderKind::Attack && turret->order.target == u.id) {
         const auto [ax, ay] = away_from(turret->ux(), turret->uy(), 500);
         walk(CmdKind::Move, ax, ay, 300, true);
         return;
     }
 
     // ---- fight
+    // [U-752] Let a swing land before changing targets, casting, or clearing the next wave.
+    if (swinging) {
+        u.botm.next_think_ms = u.windup_end_ms;
+        return;
+    }
+    // [U-752] Convert a won fight into a structure. A safe wave at the shrine matters more than a chase.
+    if (can(kBotTeam) && turret && !turret_unsafe && vulnerable(*turret) && hp >= 40 &&
+        (turret->kind == UnitKind::Nexus || (!enemy && my_minions_at_turret >= 2) ||
+         (can(kBotObjectives) && L.allies_near >= L.enemies_near && hp_pct(*turret) < 30))) {
+        attack(*turret);
+        return;
+    }
+    // [U-752] Pick the shortest time to kill including travel, with a bias for continuing an attack.
+    if (enemy && can(kBotPower) && L.nchamps > 1) {
+        std::int64_t best = INT64_MAX;
+        for (int i = 0; i < L.nchamps; ++i) {
+            Unit& e = *L.champs[std::size_t(i)];
+            const std::int64_t gap = std::max<std::int64_t>(0, edge_gap(u, e) - u.attack_range);
+            const std::int64_t ms = std::int64_t(e.hp) * 1'000 / std::max<std::int64_t>(1, dps_of(*this, u, e, true)) + gap * 1'000 / std::max(1, u.stats.move_speed.total() / 100) -
+                                    (u.order.kind == OrderKind::Attack && u.order.target == e.id ? 600 : 0);
+            if (ms < best) best = ms, enemy = &e, ed = dist2(u.ux(), u.uy(), e.ux(), e.uy());
+        }
+    }
     if (enemy) {
         const int their = hp_pct(*enemy);
         // what I can do to them now: my ready skills + three autoattacks
@@ -713,9 +1039,13 @@ void World::step_bot(Unit& u) {
         // fight; no endless chases of a healthy enemy running away
         const int adv = hp - their + 15 * (L.allies_near - L.enemies_near);
         const bool attacked = enemy->order.kind == OrderKind::Attack && enemy->order.target == u.id;
-        const bool want = adv >= 0 || their < 35 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -15);
-        const bool reach = edge_gap(u, *enemy) <= u.attack_range + 250 || their < 30 || lethal;
-        const bool go = want && reach && !((enemy_under_turret || turret_helps) && !lethal);
+        // [U-752] a level with the power estimate fights, chases and dives by it (×100: my side against theirs where the enemy stands)
+        const std::int64_t power = can(kBotPower) ? power_ratio(*this, u, L, *enemy, turret, turret_unsafe) : -1;
+        const bool want = power >= 0 ? power >= 115 || (lethal && power >= 60) || (attacked && power >= 80) || (their < 25 && power >= 70)
+                                     : adv >= 0 || their < 35 || (lethal && L.enemies_near <= L.allies_near + 1) || (attacked && adv >= -15);
+        const bool reach = edge_gap(u, *enemy) <= u.attack_range + 250 || their < 30 || lethal || power >= 180;
+        const bool dive = power >= 0 && lethal && power >= 220 && hp >= 50;  // [U-752] a sure kill under their turret with a big edge
+        const bool go = want && reach && !((enemy_under_turret || turret_helps) && !lethal && can(kBotRetreat));
         if (go) {
             u.botm.mode = 2;
             // [U-573] combo: hold them first (stun, root …), then the skillshots land; ultimates for a low or grouped
@@ -725,13 +1055,23 @@ void World::step_bot(Unit& u) {
             for (const Unit& o : units)
                 grouped += o.alive && o.kind == UnitKind::Champion && o.team == enemy->team && o.id != enemy->id &&
                            dist2(o.ux(), o.uy(), enemy->ux(), enemy->uy()) < 400LL * 400 && visible_to(u.team, o);
-            for (int pass = 0; pass < 2; ++pass)
-                for (Slot s : {Slot::Y, Slot::R, Slot::T, Slot::E, Slot::W, Slot::Q, Slot::F, Slot::G}) {
+            // ([U-752] a level that casts; one without combos: one skill now and then, in key order, its escapes kept)
+            const bool combos = can(kBotCombos);
+            std::int64_t last_cast = -1;
+            for (const AbilityRt& a : u.ab) last_cast = std::max(last_cast, a.last_cast_ms);
+            static constexpr Slot kComboOrder[] = {Slot::Y, Slot::R, Slot::T, Slot::E, Slot::W, Slot::Q, Slot::F, Slot::G}, kSingleOrder[] = {Slot::Q, Slot::W, Slot::E, Slot::R};
+            for (int pass = 0; pass < (!can(kBotCasts) ? 0 : combos ? 2 : now_ms - last_cast >= 1'500 ? 1 : 0); ++pass)
+                for (Slot s : combos ? std::span<const Slot>(kComboOrder) : std::span<const Slot>(kSingleOrder)) {
                     const SkillDef* d = u.skill[std::size_t(s)];
-                    if (!d || !offensive(d->kind)) continue;
-                    if ((pass == 0) != (held ? !holds(*d) : holds(*d))) continue;  // pass 0: CC first (or damage first when held)
-                    if (d->ultimate && !(their < 45 || grouped >= 1 || hp < 30 || lethal)) continue;
-                    if (escape(*d) && !((lethal && their < 40) || escape_ready(s)) && hp < 70) continue;
+                    if (!d) continue;
+                    const auto* stage = can(kBotSkillData) ? next_stage(s, *d) : nullptr;
+                    const SkillKind kind = stage ? stage->kind : d->kind;
+                    if (!offensive(kind) && !(can(kBotSkillData) && kind == SkillKind::MoveWater && (d->dmg || holds(*d)))) continue;
+                    if (!combos && (escape(*d) || d->pin_range > 0)) continue;
+                    if (combos && (pass == 0) != (held ? !holds(*d) : holds(*d))) continue;  // pass 0: CC first (or damage first when held)
+                    if (combos && d->ultimate && !(their < 45 || grouped >= 1 || hp < 30 || lethal || (stage && u.ab[std::size_t(s)].mc.casts_used))) continue;
+                    if (combos && (escape(*d) || kind == SkillKind::Dash) && !((lethal && their < 40) || escape_ready(s)) &&
+                        (hp < 70 || (can(kBotSkillData) && !held && L.enemies_near > L.allies_near + 1))) continue;
                     if (d->pin_range > 0) {  // [U-524] a pin without a wall behind the target does nothing: keep it
                         bool wall = false;
                         for (int a = 0; a < 64 && !wall; a += 8)
@@ -744,9 +1084,45 @@ void World::step_bot(Unit& u) {
                     }
                     if (cast_at(s, *enemy)) return;
                 }
+            // [U-752] Non-damaging skills are worth a cast in a close fight, or to cut off a retreat.
+            if (can(kBotSkillData) && !u.casting)
+                for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y, Slot::F, Slot::G}) {
+                    const SkillDef* d = u.skill[std::size_t(s)];
+                    if (!d || d->ward || d->summon || d->summon_move || d->targeted || !can_cast_now(u, s)) continue;
+                    switch (d->kind) {
+                        case SkillKind::Transform: case SkillKind::AvatarState: case SkillKind::MagicStance:
+                            if (edge_gap(u, *enemy) > u.attack_range + 250 || (d->ultimate && !grouped && their < 20)) continue;
+                            break;
+                        case SkillKind::Haste: case SkillKind::Flight:
+                            if (!enemy->moving || edge_gap(u, *enemy) <= u.attack_range || enemy_under_turret) continue;
+                            break;
+                        case SkillKind::WindSense: case SkillKind::Lantern:
+                            if (vision_range_pct(sky) >= 70) continue;
+                            break;
+                        case SkillKind::Wall: {
+                            if (!enemy->moving || held || their >= 45 || edge_gap(u, *enemy) + 200 > resolved(u, s).range) continue;
+                            const auto [vx, vy] = velocity(*this, *enemy);
+                            if (vx * (enemy->ux() - u.ux()) + vy * (enemy->uy() - u.uy()) <= 0) continue;
+                            const Dir away = dir_of(vx, vy);
+                            const int x = enemy->ux() + 200 * away.x / kOne, y = enemy->uy() + 200 * away.y / kOne;
+                            if (d->control == 2) {  // draw across the escape route
+                                const auto half = resolved(u, s).width / 2;
+                                for (int sign : {-1, 1})
+                                    send({.kind = CmdKind::DrawPoint, .slot = std::uint8_t(s), .item = std::int16_t(sign < 0),
+                                          .x = std::int32_t(x - sign * half * away.y / kOne), .y = std::int32_t(y + sign * half * away.x / kOne)});
+                            }
+                            send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = x, .y = y});
+                            return;
+                        }
+                        default: continue;
+                    }
+                    send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = enemy->ux(), .y = enemy->uy()});
+                    return;
+                }
             // [final-sim] summons join the fight (spirits, soldiers, turrets, clones; not wards: they were cast only when fleeing, as
-            // the Haste kind); a skill that sends my standing summons sends them at the enemy
+            // the Haste kind); a skill that sends my standing summons sends them at the enemy ([U-752] a level that uses them)
             for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y}) {
+                if (!can(kBotSummoners)) break;
                 const SkillDef* d = u.skill[std::size_t(s)];
                 if (!d || d->ward || !(d->summon > 0 || d->summon_move) || !can_cast_now(u, s)) continue;
                 if (d->summon_move &&
@@ -760,7 +1136,7 @@ void World::step_bot(Unit& u) {
                 if (cast_at(s, *enemy)) return;
             }
             // [final-sim] a deployable (Smite-like): the slowing stone under the enemy, a healing totem at my feet when hurt, a watching one
-            for (int i = 0; i < kItemSlots; ++i) {
+            for (int i = 0; i < kItemSlots && can(kBotSummoners); ++i) {
                 const std::int16_t it = u.items[std::size_t(i)];
                 if (it < 0 || kItems[std::size_t(it)].active != ItemActive::Deploy || u.item_cd_ms[std::size_t(i)] > now_ms) continue;
                 const std::int32_t kind = kItems[std::size_t(it)].pv2;
@@ -769,17 +1145,17 @@ void World::step_bot(Unit& u) {
                 else if (kind != 2 && (kind == 3 || hp < 70))
                     send({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = u.ux(), .y = u.uy()});
             }
-            if (hp < 55)
+            if (hp < 55 && can(kBotRetreat))
                 for (Slot s : {Slot::W, Slot::E, Slot::Y, Slot::F, Slot::G})
                     if (const SkillDef* d = u.skill[std::size_t(s)]; d && (d->kind == SkillKind::Shield || d->kind == SkillKind::Heal) && can_cast_now(u, s))
                         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = u.ux(), .y = u.uy()});
             // light up the night fight [U-118]
-            if (vision_range_pct(sky) < 50)
+            if (vision_range_pct(sky) < 50 && can(kBotSummoners))
                 for (Slot s : {Slot::F, Slot::G})
                     if (const SkillDef* d = u.skill[std::size_t(s)]; d && (d->kind == SkillKind::Lantern || d->kind == SkillKind::WindSense) && can_cast_now(u, s))
                         send({.kind = CmdKind::Cast, .slot = std::uint8_t(s), .x = enemy->ux(), .y = enemy->uy()});
             // [U-573] no tower dive: autoattacks only from where the turret does not reach
-            if (enemy_under_turret) {
+            if (enemy_under_turret && can(kBotRetreat) && !dive) {
                 const Dir back = dir_of(std::int64_t(u.ux()) - enemy->ux(), std::int64_t(u.uy()) - enemy->uy());
                 const std::int64_t px = enemy->ux() + std::int64_t(back.x) * u.attack_range / kOne, py = enemy->uy() + std::int64_t(back.y) * u.attack_range / kOne;
                 if (in_turret_reach(*this, *turret, px, py, 0)) {
@@ -790,11 +1166,22 @@ void World::step_bot(Unit& u) {
                     return;
                 }
             }
+            // [U-752] orbwalking: between my hits a ranged bot steps back out of a shorter reach (never in my swing's windup, never into
+            // their turret); the next think comes when my next hit is ready
+            if (can(kBotOrbWalk) && u.windup_end_ms <= now_ms && u.attack_ready_ms > now_ms + 60 && u.st.can_move() && shoots(u) &&
+                enemy->attack_range + 80 < u.attack_range && edge_gap(u, *enemy) < u.attack_range - 40) {
+                const auto [ax, ay] = away_from(enemy->ux(), enemy->uy(), std::clamp<std::int64_t>(u.attack_range - 40 - edge_gap(u, *enemy) + 60, 60, 250));
+                if (!(turret && turret_unsafe && in_turret_reach(*this, *turret, ax, ay, 0))) {
+                    walk(CmdKind::Move, ax, ay, 100, true);
+                    u.botm.next_think_ms = std::min(u.botm.next_think_ms, std::max(now_ms + 1, u.attack_ready_ms));
+                    return;
+                }
+            }
             attack(*enemy);
             return;
         }
-        // too strong: back off a bit towards home
-        if (adv < -20 && ed < 700LL * 700) {
+        // too strong: back off a bit towards home ([U-752] by the power estimate where the level has it)
+        if ((power >= 0 ? power < 75 : adv < -20) && ed < 700LL * 700) {
             const auto [ax, ay] = away_from(enemy->ux(), enemy->uy(), 500);
             move_to(ax, ay, 400);
             return;
@@ -802,7 +1189,7 @@ void World::step_bot(Unit& u) {
     }
     u.botm.mode = 0;
     // stay out of turret range without minions
-    if (in_unsafe_reach) {
+    if (in_unsafe_reach && can(kBotRetreat)) {
         const auto [ax, ay] = away_from(turret->ux(), turret->uy(), 400);
         move_to(ax, ay, 400);
         return;
@@ -823,10 +1210,14 @@ void World::step_bot(Unit& u) {
     bool at_goal = false;
     if (u.botm.goal != kGoalLane) {
         const Unit* g = u.botm.goal_unit ? find(u.botm.goal_unit) : nullptr;
+        // [U-752] When vision ends, walk to the last known point instead of following a hidden monster.
+        if (g && (u.botm.goal == kGoalEpic || u.botm.goal == kGoalJungle) && !visible_to(u.team, *g))
+            g = nullptr, u.botm.goal_unit = 0;
         if (u.botm.goal_unit && (!g || !g->alive)) {
             u.botm.goal = kGoalLane;
         } else {
             std::int64_t gx = g ? g->ux() : u.botm.goal_x, gy = g ? g->uy() : u.botm.goal_y, arrive = 700;
+            if (u.botm.goal == kGoalJungle && !g) arrive = 120;  // [U-752] scout inside brush
             if (u.botm.goal == kGoalJungle && g) {  // [sec-roles] a camp: walk there, then hit it (Spirit Strike finishes it: bot_summoners)
                 if (dist2(gx, gy, u.ux(), u.uy()) < 900LL * 900) attack(*g);
                 else move_to(gx, gy, 800);
@@ -836,7 +1227,7 @@ void World::step_bot(Unit& u) {
                 // together, or finish it ([sec-epic] a crab / grub alone; [tune-3v3] the Web Mother once the team started on her)
                 const bool web = g->obj == 1 + int(ObjKind::Vilemaw) && g->hp < g->stats.health.total() * 97 / 100;
                 // ([tune-3v3] her damage skills too, with resource to spare: autoattacks alone took so long the team fell back at a quarter)
-                if (web && (u.res_max == 0 || u.res > u.res_max * 3 / 10))
+                if ((web || (can(kBotObjectives) && L.allies_near >= 2)) && (u.res_max == 0 || u.res > u.res_max * 3 / 10))
                     for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::T, Slot::Y})
                         if (const SkillDef* d = u.skill[std::size_t(s)]; d && !d->ultimate && !escape(*d) && offensive(d->kind) && cast_at(s, *g)) return;
                 if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss || web) attack(*g);
@@ -881,6 +1272,16 @@ void World::step_bot(Unit& u) {
             const std::int64_t left = m.hp - incoming(*this, L, u, m, land);
             if (left <= 0) continue;  // gone before my hit
             const std::int64_t value = left - (m.mtype == MinionType::Siege ? mine : 0);  // (the siege minion first)
+            // [U-752] a level without last-hit timing hits the nearest; with it, by its chance per minion (a miss: its moment comes too late)
+            const bool timed = can(kBotLastHits) && bot_roll(u.id, m.id, 3) < lv.last_hit_pct;
+            if (!can(kBotLastHits)) {
+                if (!fullest || gap < edge_gap(u, *fullest)) fullest = &m;
+                continue;
+            }
+            if (!timed) {
+                if (!fullest || m.hp > fullest->hp) fullest = &m;
+                continue;
+            }
             if (left <= mine) {
                 if (value < best) best = value, last_hit = &m;
             } else if (!soon && m.hp - incoming(*this, L, u, m, land + period) <= mine) {
@@ -891,11 +1292,15 @@ void World::step_bot(Unit& u) {
         // [U-573] two of us in a lane: the one with fewer last hits supports — it leaves the wave to the carry (while
         // the carry is there) and harasses instead
         bool support = false;
-        if (u.botm.goal == kGoalLane && now_ms < group_ms)
+        if (u.botm.goal == kGoalLane && now_ms < group_ms && can(kBotTeam))  // ([U-752] a level that plays with its team)
             for (const Unit& a : units)
                 if (a.alive && a.kind == UnitKind::Champion && a.team == u.team && a.id != u.id && a.botm.lane == u.botm.lane &&
                     (a.cs > u.cs || (a.cs == u.cs && a.id < u.id)) && dist2(a.ux(), a.uy(), u.ux(), u.uy()) < 1'000LL * 1'000)
                     support = true;
+        // [U-752] With a small enemy wave advantage and a stronger laner, hold the wave by taking only last hits.
+        const bool freeze = can(kBotWave) && u.botm.goal == kGoalLane && !u.botm.recall_to_shop && now_ms < group_ms &&
+                            enemy && hp > hp_pct(*enemy) + 15 && !turret && L.nfoes > L.ally_minions && L.nfoes <= L.ally_minions + 3;
+        if (freeze) fullest = nullptr;
         if (support) last_hit = soon = fullest = nullptr;
         if (last_hit) {
             attack(*last_hit);
@@ -908,7 +1313,7 @@ void World::step_bot(Unit& u) {
         }
         // [U-573] poke: a damage skill on their champion in reach, with resource to spare (not next to their turret)
         const bool turret_near = turret && dist2(turret->ux(), turret->uy(), u.ux(), u.uy()) < std::int64_t(turrets::kCallForHelpRange + 60) * (turrets::kCallForHelpRange + 60);
-        if (enemy && !soon && !turret_near && (u.res_max == 0 || u.res > u.res_max * 2 / 5))
+        if (enemy && !soon && !turret_near && (u.res_max == 0 || u.res > u.res_max * 2 / 5) && can(kBotCombos))  // ([U-752] a level that pokes)
             for (Slot s : {Slot::Q, Slot::W, Slot::E})
                 if (const SkillDef* d = u.skill[std::size_t(s)];
                     d && !d->ultimate && !escape(*d) && (d->kind == SkillKind::Bolt || d->kind == SkillKind::Burst || d->kind == SkillKind::Wave || d->kind == SkillKind::Cone) &&
@@ -931,7 +1336,7 @@ void World::step_bot(Unit& u) {
         if (!enemy && fullest) {
             int group = 0;
             for (int i = 0; i < L.nfoes; ++i) group += dist2(L.foes[std::size_t(i)]->ux(), L.foes[std::size_t(i)]->uy(), fullest->ux(), fullest->uy()) < 250LL * 250;
-            if (group >= 3 && (u.res_max == 0 || u.res > u.res_max / 2))
+            if (group >= 3 && (u.res_max == 0 || u.res > u.res_max / 2) && can(kBotCombos))
                 for (Slot s : {Slot::Q, Slot::W})
                     if (const SkillDef* d = u.skill[std::size_t(s)]; d && (d->kind == SkillKind::Field || d->kind == SkillKind::Cone || d->kind == SkillKind::Burst || d->kind == SkillKind::Wave))
                         if (cast_at(s, *fullest)) break;

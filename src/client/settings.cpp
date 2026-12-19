@@ -287,6 +287,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "swing_move") swing_move = std::clamp(to_int(v, 0), 0, 1);
         else if (k == "attack_timer_bar") attack_timer_bar = b;
         else if (k == "last_hit_marker") last_hit_marker = b;
+        else if (k == "bot_level") bot_level = std::clamp(to_int(v, int(kDefaultBotLevel)), 0, int(BotLevel::Count) - 1);  // [U-752]
         else if (k == "hit_stop") hit_stop = b;
         else if (k == "hit_stop_ms") hit_stop_ms = std::clamp(to_int(v, 60), 10, 300);
         else if (k == "hit_flash") hit_flash = b;
@@ -586,6 +587,7 @@ void Settings::save(const std::string& path) const {
     out << "attack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
         << "\nhit_stop=" << hit_stop << "\nhit_stop_ms=" << hit_stop_ms << "\nhit_flash=" << hit_flash << "\nhit_flash_pct=" << hit_flash_pct << "\nhit_flash_ms=" << hit_flash_ms
         << "\nhit_sound=" << hit_sound << "\nhit_sound_vol=" << hit_sound_vol << "\nhit_lean=" << hit_lean << "\nhit_lean_deg=" << hit_lean_deg << "\nhit_lean_ms=" << hit_lean_ms << '\n';
+    out << "bot_level=" << bot_level << '\n';  // [U-752]
     for (std::size_t m = 0; m < cam_tune.size(); ++m) {  // [U-706]
         const CamTune& t = cam_tune[m];
         out << "cam_tune_" << m << '=' << t.pitch << ',' << t.pitch_lo << ',' << t.pitch_hi << ',' << t.yaw << ',' << t.dist << ',' << t.zoom_near << ','

@@ -18,6 +18,7 @@
 #include "core/channel_rules.hpp"
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
+#include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
@@ -233,6 +234,13 @@ struct BotMem {
     std::int32_t goal_x = 0, goal_y = 0;
     bool recall_to_shop = false;  // going home to spend gold
     bool autos_off = false;       // the bot picks every autoattack itself (auto-acquire off: no pushing by accident)
+    BotLevel level = kDefaultBotLevel;  // [U-752]
+    // Timers belong to visible opponents, not to the current nearest target.
+    struct Contact {
+        std::uint32_t id;
+        std::int64_t first_ms, last_ms;
+    };
+    std::vector<Contact> contacts;
 };
 
 // [U-254][U-262] WHAT dealt a hit: autoattack, a skill (slot), an item, a burn (damage over time) …
@@ -2159,6 +2167,7 @@ public:
     void step_lights();
     // bots.cpp
     void step_bot(Unit& u);
+    void bot_level_up(Unit& u);     // [U-752] a bot spends its skill points (its level's order)
     bool bot_mode_plan(Unit& u);    // [U-691] [sec-modes] (ai/bot_modes.cpp) once a second: offers, ready, brawlers, pups, a mode goal
     bool bot_mode_urgent(Unit& u);  // before the rest: the Circle of Flame, the Star Well, a lotus
     bool bot_mode_goal(Unit& u);    // walking to the mode goal and holding it

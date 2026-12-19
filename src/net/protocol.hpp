@@ -21,7 +21,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
+inline constexpr std::uint16_t kProtocol = 44;  // [U-752] BotLevels, per-seat levels in Lobby and EBL1 in replays
+//inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
 //inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
 //inline constexpr std::uint16_t kProtocol = 41;  // 41: [U-765] Welcome last_hit_marker, NetMe autoattack timer + my last-hit units, Move / attack-move bits (finish the swing, cursor first)
 //inline constexpr std::uint16_t kProtocol = 40;  // 40: [U-726] NetFx key phase (keyq), NetUnit cast_range / cast_width / cast_radius / cast_ms (112 bytes)
@@ -133,10 +134,14 @@ enum class Msg : std::uint8_t {
     ReplayIndex,   // server → client: u8 ReplayShare, u16 n + n × (str stem, u16 protocol, str map id, u8 mode, u8 rule set, u8 winner team
                    //   (255 = unknown), u32 length ms, u32 bytes, u8 m + m × (u8 team, str champion, str player)), the newest first
     ReplayGet,     // client → server: str password, str stem; answered by MatchFiles (its .emr and .emh) or by a ReplayIndex with the reason
+    // [U-752] the lobby owner sets bots' levels (BotLevel): u8 team (255 = every team), u8 seat (the k-th bot of that team; 255 = all of
+    // them), u8 level. The levels go out at the end of Msg::Lobby: u8 teams, then each team: u8 seats + one BotLevel per seat
+    BotLevels,
 };
+inline constexpr int kMaxBotSeats = 16;  // [U-752] bots' level seats kept per team
 // [U-769][U-771] Replays before 42 lack the champion names needed after the roster changed.
 // 43 only adds replay browsing messages. Keep the player and Watch button in sync.
-[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == kProtocol; }
+[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == 43 || proto == kProtocol; }
 
 // [U-771] the answer to ReplayList / ReplayGet
 enum class ReplayShare : std::uint8_t { Ok, Off, WrongPassword, Missing, TooOften };

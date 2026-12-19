@@ -25,6 +25,7 @@ constexpr std::uint32_t kHistoryMagic = 0x31484d45;  // "EMH1" [U-587]
 // [U-769] after a replay's events / a record's time line: each champion by name. An index alone means another champion
 // when the roster changes (files from before had the generic champions at 0 … 72); readers of older builds skip it.
 constexpr std::uint32_t kChampionNamesMagic = 0x31434d45;  // "EMC1"
+constexpr std::uint32_t kBotLevelsMagic = 0x314c4245;  // "EBL1" [U-752] the replay's bot levels
 
 std::string champion_name(int champ) { return champ >= 0 && champ < int(champions().size()) ? std::string(champions()[std::size_t(champ)].name) : std::string(); }
 
@@ -91,6 +92,8 @@ void Server::save_replay() {
     }
     w.put<std::uint32_t>(kChampionNamesMagic);  // [U-769]
     for (const ReplayChampion& c : replay_.champions) w.str(champion_name(c.champ));
+    w.put<std::uint32_t>(kBotLevelsMagic);  // [U-752] each champion's bot level (after the names: an older build stops before)
+    for (const ReplayChampion& c : replay_.champions) w.put(c.level);
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emr"), std::ios::binary);
@@ -175,7 +178,7 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if ((proto != kProtocol && proto != 42 && proto != 41 && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if ((proto != kProtocol && proto != 43 && proto != 42 && proto != 41 && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
@@ -209,7 +212,7 @@ void Server::send_match_files() {
         if (p.connected && p.joined && (p.unit || p.spectator)) send(p.peer, w, true);
 }
 
-// [U-771] the file's match (load_replay plays it; the server's list shows it): protocol 37 and this build are read
+// [U-771] the file's match (load_replay plays it; the server's list shows it)
 bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, std::uint16_t& proto, std::string& version, std::string& map_id,
                          std::string* error) {
     Reader r(data);
@@ -240,13 +243,21 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
     // [U-769] the champions by name: a replay from before has only indices of the roster with the generic champions first
     if (r.bad() || r.done() || r.get<std::uint32_t>() != kChampionNamesMagic) return fail("this replay was recorded by an older release of the game (its champions are numbered otherwise)");
     for (ReplayChampion& c : out.champions) c.champion = r.str();
+    // [U-752] Older recordings have no level block. Keep their default of Intermediate.
+    if (proto >= 44) {
+        if (r.get<std::uint32_t>() != kBotLevelsMagic) return fail("the replay file is damaged");
+        for (ReplayChampion& c : out.champions) {
+            c.level = r.get<BotLevel>();
+            if (c.level >= BotLevel::Count) return fail("the replay file is damaged");
+        }
+    }
     // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
     bool sane = out.config.tick_hz >= 16 && out.config.tick_hz <= 256 && out.config.ruleset < std::uint8_t(RuleSet::Count) &&
                 out.config.mode < std::uint8_t(GameMode::Count);
     for (std::size_t i = 0; sane && i < out.events.size(); ++i)
         sane = out.events[i].tick < (1ull << 40) && (i == 0 || out.events[i].tick >= out.events[i - 1].tick);
-    for (const ReplayChampion& c : out.champions) sane = sane && c.team <= 1;
+    for (const ReplayChampion& c : out.champions) sane = sane && c.team < kMaxTeams;
     if (r.bad() || !sane) return fail("the replay file is damaged");
     return true;
 }
@@ -378,13 +389,14 @@ void Server::start_replay_match() {
     world_ = std::make_unique<World>(replay_.config);
     for (ReplayChampion& c : replay_.champions) {
         c.champ = champion_by_name(c.champion);  // [U-769] (by name: this roster may number them otherwise)
-        if (c.champ < 0) {
+        if (c.champ < 0 || c.team >= world_->modes.teams) {
             send_chat(Chat::System, "server", "This replay uses champions that are not here.", nullptr, nullptr);
             world_.reset();
             return;
         }
         const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, c.q, c.f, c.g, c.bot != 0, c.slot_id, c.name, c.loadout);
         if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
+        if (Unit* u = world_->find(id)) u->botm.level = c.level;  // [U-752]
     }
     world_->rng = replay_.rng;
     for (Player& p : players_) p.new_match();

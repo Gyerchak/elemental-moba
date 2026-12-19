@@ -361,15 +361,86 @@ void App::champ_select() {
             }
             y += 58;
         }
+        // [U-752] the bots that fill this team's empty places, each with its level (like League's custom lobby): the owner picks it
+        // (left click: the next level, right click: the one before); everyone sees it
+        if (!net_.queue_mode && std::size_t(team) < net_.bot_levels.size()) {
+            static constexpr Rgba kLevelColour[] = {{150, 220, 150}, {170, 220, 120}, {230, 220, 140}, {255, 170, 90}, {255, 110, 110}};
+            const auto& lv = net_.bot_levels[std::size_t(team)];
+            int humans = 0;
+            for (const auto& s : net_.lobby) humans += s.team == team && s.plays;
+            const float h = small ? 20 : 24;
+            for (int k = 0; k + humans < int(lv.size()); ++k) {
+                const int l = int(lv[std::size_t(k)]);
+                fill_rect(ren_, x, y, 250, h, {20, 22, 30, 255});
+                text(ren_, x + 6, y + (h - 12) / 2, fit_text(trf("Bot {}", k + 1), 104), {170, 170, 190});
+                const std::string name = tr(kBotLevelNames[l]);
+                if (i_own) {
+                    if (button(ren_, ui_, x + 112, y + 2, 134, h - 4, fit_text(name, 128)))
+                        net_.send_bot_level(std::uint8_t(team), std::uint8_t(k), BotLevel((l + 1) % int(BotLevel::Count)));
+                    if (hover(ui_, x + 112, y + 2, 134, h - 4) && ui_.rclicked)
+                        ui_.rclicked = false, net_.send_bot_level(std::uint8_t(team), std::uint8_t(k), BotLevel((l + int(BotLevel::Count) - 1) % int(BotLevel::Count)));
+                } else {
+                    text(ren_, x + 116, y + (h - 12) / 2, fit_text(name, 128), kLevelColour[l]);
+                }
+                y += h + 2;
+            }
+        }
         return y;
     };
-    draw_team(pick_team_, 16);
-    if (nteams == 2) draw_team(1 - pick_team_, W - 266);
-    else {
-        float y = 60;
+    // [U-752] Leave room for chat and the map controls even when a mode adds teams.
+    const float chat_y = std::min(434.f, H - (positions_allowed() && !net_.spectator ? 290.f : 180.f));
+    const bool all_button = i_own && !net_.queue_mode && !net_.bot_levels.empty() && !net_.spectator;
+    auto team_list = [&](bool mine, float x, float bottom, float& scroll) {
+        const float height = std::max(32.f, bottom - 60);
+        const bool over = hover(ui_, x, 60, 250, height);
+        if (over) scroll -= ui_.wheel * 36;
+        const auto included = [&](int t) { return mine == (t == pick_team_); };
+        const bool small = !mine && nteams > 2;
+        float content = 0;
+        for (int t = 0; t < nteams; ++t) {
+            if (!included(t)) continue;
+            content += small ? 24 : 26;
+            int players = 0;
+            for (const auto& seat : net_.lobby)
+                if (seat.team == t) content += small ? 22 : 58, players += seat.plays;
+            if (!net_.queue_mode && std::size_t(t) < net_.bot_levels.size())
+                content += float(std::max(0, int(net_.bot_levels[std::size_t(t)].size()) - players)) * (small ? 22.f : 26.f);
+        }
+        scroll = std::clamp(scroll, 0.f, std::max(0.f, content - height));
+        const SDL_Rect clip{int(x), 60, 250, int(height)};
+        SDL_SetRenderClipRect(ren_, &clip);
+        const float old_x = ui_.mx;
+        if (!over) ui_.mx = -1e6f;
+        float y = 60 - scroll;
         for (int t = 0; t < nteams; ++t)
-            if (t != pick_team_) y = draw_team(t, W - 266, y, true) + 6;
+            if (included(t)) y = draw_team(t, x, y, small) + (small ? 6.f : 0.f);
+        ui_.mx = old_x;
+        SDL_SetRenderClipRect(ren_, nullptr);
+        if (content > height) fill_rect(ren_, x + 247, 60 + scroll * height / content, 3, height * height / content, {200, 180, 120});
+        return std::min(y, 60 + height);
+    };
+    const float my_team_end = team_list(true, 16, chat_y - (all_button ? 58 : 30), own_team_scroll_);
+    // [U-752] every bot's level at once (the owner; a practice game remembers it for the next one)
+    if (all_button) {
+        // A remote server can have a different default from the last local practice.
+        int all = -1;
+        bool mixed = false;
+        for (const auto& team : net_.bot_levels)
+            for (BotLevel level : team) {
+                if (all < 0) all = int(level);
+                mixed |= all != int(level);
+            }
+        if (all < 0) all = int(kDefaultBotLevel);
+        const std::string label = trf("All bots: {}", mixed ? tr("Mixed") : tr(kBotLevelNames[all]));
+        const bool l = button(ren_, ui_, 16, my_team_end + 4, 250, 24, fit_text(label, 240)), r = hover(ui_, 16, my_team_end + 4, 250, 24) && ui_.rclicked;
+        if (l || r) {
+            if (r) ui_.rclicked = false;
+            set_.bot_level = (int(all) + (r ? int(BotLevel::Count) - 1 : 1)) % int(BotLevel::Count);
+            set_.save();
+            net_.send_bot_level(255, 255, BotLevel(set_.bot_level));
+        }
     }
+    team_list(false, W - 266, H - (net_.queue_mode ? 342 : 372), other_teams_scroll_);
     if (positions_allowed() && !net_.spectator) {  // [sec-roles] [U-687] League: my position, first (left click) and second (right click) choice
         const float py0 = H - 82 - 112;  // ([cmp-lol] two buttons a row: the names fit)
         text(ren_, 16, py0, fit_text(tr("Position (left: first, right: second):"), 250), {255, 220, 140});
@@ -695,7 +766,6 @@ void App::champ_select() {
     }
 
     // ---- chat (team = champion-select chat; lobby = server chat) [U-182]
-    const float chat_y = 86 + 58.f * 6;
     if (button(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team, chat_log_.scroll = 0;
     if (button(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby, chat_log_.scroll = 0;
     // (room for the companion button [U-429]; [cmp-lol] and for the League position picker: the chat box covered it, so nobody saw it)

@@ -378,3 +378,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Protocol 43 adds replay listing and download. The player and browser accept named rosters from protocol 42 onward through 43. The browser disables older recordings.
 - [x] Android and iOS packaging scripts. Local storage checks cover interrupted copies, updates and player files.
 - [ ] Build and test the APK and signed iOS app on devices. The desktop controller path supports TV and handheld use. Native console builds remain outside this build setup.
+
+## 2026-12-19 · Bot difficulty [U-752]
+
+- [x] The lobby owner can set the level of one bot or all bots. The server controls queue matches. Practice remembers the last group setting.
+- [x] Five levels from Intro to Master. The table in `src/game/ai/bot_level.hpp` sets reaction times, aim and decision rules. Expert and Master use role-aware draft picks, skill data, attack timing, positioning, counter-items and objectives. Master also covers undefended waves and allies under attack.
+- [x] Protocol 44 sends per-team seat levels in the lobby and records them after the champion names. Protocol 42 and 43 replays use Intermediate for missing levels.
+- [ ] Measure the full difficulty progression with paired games and the same lineups. Review seldom-used abilities across the roster and refine choices for special game modes.
+- [ ] Next in order are the tutorial [U-753], code and performance review [U-744], remaining Polish strings [U-756] and file reorganisation [U-754].

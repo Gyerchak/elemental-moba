@@ -232,6 +232,10 @@ public:
     std::uint8_t mode = 0;                  // [U-454] the lobby's game mode
     std::uint16_t features = 0;             // [U-478] the lobby's switched-on Feature bits
     void send_transfer_owner(std::uint8_t slot_id);
+    // [U-752] each team's bots' levels (BotLevel; seat k = the k-th bot that fills the team; an older server: none); the owner sets one
+    // seat, a team (seat 255) or every bot (team 255, seat 255)
+    std::vector<std::vector<BotLevel>> bot_levels;
+    void send_bot_level(std::uint8_t team, std::uint8_t seat, BotLevel level);
     void send_queue(bool on, int map_index, int rules);  // [U-423]
     void send_accept(bool yes);                          // [U-623] my answer to a found match
     int accept_left_s = 0;                               // [U-623] seconds left to accept when the lobby came (0 = no match waiting)

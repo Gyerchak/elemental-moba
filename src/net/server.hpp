@@ -109,6 +109,9 @@ struct ServerConfig {
     // [U-765] the last-hit marker (a mark on a minion / monster my next autoattack kills): off by default; while off nobody sees it
     // (a practice game of my own on this PC: the player's setting alone decides)
     bool last_hit_marker = false;
+    // [U-752] the level every bot starts with (server.cfg bot_level: a name — intro, beginner, intermediate, expert, master — or 0 … 4);
+    // the lobby owner then picks one per bot
+    BotLevel bot_level = kDefaultBotLevel;
 };
 
 // [U-587] one match of the match history (replays/<date>_<map>.emh, written by the server that ran it), read back for the list + details
@@ -157,6 +160,7 @@ public:
         std::string name;
         Loadout loadout;
         std::uint8_t position = 255;  // [sec-roles] [U-687] its League position (255 none)
+        BotLevel level = kDefaultBotLevel;  // [U-752] its bot's level (a player's: the level of the bot that takes over when it leaves)
         std::string champion;         // [U-769] the champion's name, read from a replay file (start_replay_match finds its index by it)
     };
     struct ReplayEvent {
@@ -288,6 +292,9 @@ private:
     void send_lobby();
     // [U-691] [sec-modes] champion select of the mode (pick.mode): random champions with a team bench and redraws
     std::array<std::vector<ChampId>, kMaxTeams> bench_;  // one per team (the slot's team index; [roster16] was int8)
+    // [U-752] each team's bots' levels: seat k = the k-th bot that fills the team (kept for the lobby's life: every match uses them)
+    std::array<std::array<BotLevel, kMaxBotSeats>, kMaxTeams> bot_levels_{};
+    void on_bot_levels(Player& p, Reader& r);
     [[nodiscard]] bool on_any_bench(ChampId c) const;    // some team's bench holds it
     void deal_bench();
     [[nodiscard]] int pick_mode() const;

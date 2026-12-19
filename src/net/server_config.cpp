@@ -68,9 +68,12 @@ void each_field(ServerConfig& c, F&& f) {
     f("dev_share_upload_mb", c.dev_share_upload_mb);
     f("dev_share_total_mb", c.dev_share_total_mb);
     f("last_hit_marker", c.last_hit_marker);  // [U-765] the last-hit marker may be shown (each player's own setting too)
+    f("bot_level", c.bot_level);  // [U-752] the bots' starting level (a name or 0 … 4)
 }
 void read_into(std::string& dst, const std::string& v) { dst = v; }
 void read_into(bool& dst, const std::string& v) { dst = v == "1" || v == "yes" || v == "true"; }
+void read_into(BotLevel& dst, const std::string& v) { dst = bot_level_index(v) >= 0 ? BotLevel(bot_level_index(v)) : kDefaultBotLevel; }  // [U-752]
+std::string written(BotLevel v) { return kBotLevelNames[std::size_t(bot_level_clamped(int(v)))]; }
 template <class N>
 void read_into(N& dst, const std::string& v) { dst = static_cast<N>(std::atoll(v.c_str())); }
 std::string written(const std::string& v) { return v; }
