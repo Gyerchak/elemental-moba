@@ -3,6 +3,7 @@
 // champion's casts per skill and the skills it never cast)
 // (env: EM_RULESET, EM_FEATURES, EM_MAP, EM_CUSTOM, EM_VERSION, [U-719] EM_PACKS + EM_PACK_FIRST, [final-sim] EM_SWAP = the teams change sides)
 // [U-769] no champion is built in: the packs are EM_PACKS (none set: the default lobby packs, as a server; "none" = no packs)
+#include "core/progression.hpp"
 #include "game/versions.hpp"
 #include <chrono>
 #include <ctime>
@@ -50,12 +51,20 @@ int main(int argc, char** argv) {
     const char* pk_env = std::getenv("EM_PACKS");
     const std::string packs = !pk_env ? default_lobby_packs() : std::string_view(pk_env) == "none" ? std::string() : std::string(pk_env);
     set_pack_data(pack_data_text(split_pack_list(packs)));  // [U-719] the packs' data (rules)
-    World w(cfg);
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
     std::vector<BotLevel> team_level;  // [U-752] --bots: per team (the last one for the teams after it)
+    std::string_view drill;  // [U-752] --drill mid|pond|retreat|close|assist (tools/bot_coverage.py)
     bool skills_report = false;        // [U-752] --skills
     for (int a = 3; a < argc; ++a) {
+        if (std::string_view(argv[a]) == "--drill") {
+            if (++a == argc) return std::println("expected mid, pond, retreat, close or assist"), 1;
+            drill = argv[a];
+            if (drill != "mid" && drill != "pond" && drill != "retreat" && drill != "close" && drill != "assist") return std::println("unknown drill {}", drill), 1;
+            if (cfg.map || cfg.preset) return std::println("drills use the default map"), 1;
+            cfg.start_ms = drill == "pond" ? 510'000 : 56 * 60'000;  // dim night at the pond, full moon otherwise
+            skills_report = true;
+        }
         if (std::string_view(argv[a]) == "--profile") profile = true;
         if (std::string_view(argv[a]) == "--hash" && a + 1 < argc) hash_every = std::max(1, std::atoi(argv[++a]));
         if (std::string_view(argv[a]) == "--skills") skills_report = true;
@@ -68,6 +77,7 @@ int main(int argc, char** argv) {
                 list.remove_prefix(std::min(list.size(), cut + 1));
             }
     }
+    World w(cfg);
     w.profile = profile;
     w.stuck_watch = true;  // [U-758]
     struct Slow {
@@ -120,14 +130,28 @@ int main(int argc, char** argv) {
         std::println("pack champions in this match: {}", carried.size());
     }
     if (champions().empty()) return std::println("no champions: no pack carries one (EM_PACKS) and no own one (EM_CUSTOM)"), 1;  // [U-769]
+    if (!drill.empty() && (nt != 2 || ts != 5)) return std::println("drills require 5v5"), 1;
     for (int i = 0; i < nt * ts; ++i) {
         const int champ = i < int(own.size()) ? own[std::size_t(i)] : i % int(champions().size());  // [final-sim] every own champion plays (both teams: up to 2 × team size)
         // [final-sim] EM_SWAP=1: the two teams' champions change sides (does a side win, or a team of champions?)
         const int ti = nt == 2 && std::getenv("EM_SWAP") ? 1 - i / ts : i / ts;
         const std::uint32_t id = w.add_champion(team_of_index(ti), champ, int(i % 2), -1, -1, true, -1, "", bot_loadout(champ));  // [final-sim] the server's bot loadout
         if (Unit* u = w.find(id); u && !team_level.empty()) u->botm.level = team_level[std::size_t(std::min(ti, int(team_level.size()) - 1))];  // [U-752]
+        // [U-752] Exercise real AI in a short high-level skirmish. No scripted orders or cooldown resets.
+        if (Unit* u = w.find(id); u && !drill.empty()) {
+            w.give_xp(*u, total_xp_to(18));
+            const int side = ti ? 1 : -1;
+            const bool back = drill == "assist" && i % ts < 2;
+            const int offset = drill == "close" ? (i % ts - 2) * 260 : (i % ts - 2) * 135;
+            const int gap = back ? 1'600 : drill == "close" ? 65 : drill == "retreat" ? 205 : 125;
+            u->x = u->prev_x = ((drill == "pond" ? 100 * kCellUnits : kMapUnits / 2) + offset + side * gap) * kSub;
+            u->y = u->prev_y = ((drill == "pond" ? 262 * kCellUnits : kMapUnits / 2) + offset - side * gap) * kSub;
+            const int health = drill == "retreat" && ti == 0 ? 24 : drill == "close" && ti == 1 ? 50 : 90;
+            u->hp = u->stats.health.total() * health / 100;
+            u->res = u->res_max;
+        }
     }
-    // [U-752] every champion's casts per key (a cast = the key's last cast time or its cooldown moved on)
+    // [U-752] Some ally and summoner spells skip last_cast_ms. Only count cooldowns on the cast key (others can be locked).
     struct Casts { std::array<int, kSkillSlots> n{}; std::array<std::int64_t, kSkillSlots> last{}, cd{}; };
     std::map<std::uint32_t, Casts> casts;
     auto count_casts = [&] {
@@ -136,7 +160,7 @@ int main(int argc, char** argv) {
             Casts& c = casts[u.id];
             for (std::size_t s = 0; s < std::size_t(kSkillSlots); ++s) {
                 const std::int64_t last = u.ab[s].last_cast_ms, cd = u.ab[s].cd_end_ms;
-                if (u.skill[s] && ((last != c.last[s] && last >= 0) || (cd > c.cd[s] && cd > w.now_ms && c.last[s] == last))) ++c.n[s];
+                if (u.skill[s] && ((last != c.last[s] && last >= 0) || (u.cast.slot == s && cd > c.cd[s] && cd > w.now_ms && c.last[s] == last))) ++c.n[s];
                 c.last[s] = last, c.cd[s] = cd;
             }
         }
@@ -332,7 +356,8 @@ int main(int argc, char** argv) {
     std::vector<std::int32_t> spirit_size;
     double bots_max = 0;
     double minute_ms = 0;  // [U-572] the tick time of each minute: does the match get slower as it goes on?
-    while (!w.over && w.now_ms < std::int64_t(minutes) * 60'000) {
+    const auto duration = drill.empty() ? std::int64_t(minutes) * 60'000 : 18'000;
+    while (!w.over && w.now_ms < duration) {
         const auto s0 = std::chrono::steady_clock::now();
         const std::clock_t c0 = std::clock();
         w.step();
@@ -519,6 +544,9 @@ int main(int argc, char** argv) {
                 const SkillDef* d = u.skill[s];
                 if (!d || d->kind == SkillKind::None) continue;
                 static constexpr const char* kKeys = "PQWERTYFG";
+                if (!drill.empty() && s < std::size_t(Slot::F) && d->kind != SkillKind::Passive)
+                    std::println("drill\t{}\t{}\t{}\t{}\t{}\t{}\t{}", u.name, kKeys[s], d->name, kSkillKindNames[std::size_t(d->kind)],
+                                 u.level, u.ab[s].rank, c.n[s]);
                 row += std::format(" {}:{}", kKeys[s], c.n[s]);
                 if (c.n[s] == 0 && d->kind != SkillKind::Passive) never += std::format(" {}={}({})", kKeys[s], d->name, kSkillKindNames[std::size_t(d->kind)]);
             }
