@@ -29,10 +29,21 @@ def strings_from_sources():
     pats = [r'\btrf?\("((?:[^"\\]|\\.)*)"', r'\bhint\("((?:[^"\\]|\\.)*)"', r'\brefuse\(u, "((?:[^"\\]|\\.)*)"', r'\brefuse\(u, std::format\("((?:[^"\\]|\\.)*)"',
             r'\bno\("((?:[^"\\]|\\.)*)"', r'return "((?:[^"\\]|\\.)*)";  ?//']
     files = [*ROOT.glob("src/client/**/*.cpp"), *ROOT.glob("src/client/**/*.hpp"), *ROOT.glob("src/game/**/*.cpp"), *ROOT.glob("src/apps/*.cpp"), ROOT / "src/main.cpp", *ROOT.glob("src/net/*.cpp")]
+    # [U-756] Include both branches of a translated conditional and named label
+    # tables that actually reach tr(), including ones outside the UI directory.
+    tables = {"kPatterns"}
     for f in files:
         t = f.read_text(errors="replace")
         for p in pats:
             out |= set(re.findall(p, t))
+        tables.update(re.findall(r'\btr\((?:\w+::)*(k\w+)\[', t))
+        for expr in re.findall(r'\btr\(([^;"\n]*?\?[^;\n]*?)\)(?=[,;) }]|$)', t):
+            out.update(re.findall(r'"((?:[^"\\]|\\.)*)"', expr))
+    table = re.compile(r'(?:const char\s*\*|std::string_view)\s+(k\w+)\s*\[[^]]*\]\s*=\s*\{(.*?)\};', re.S)
+    for f in [*ROOT.glob("src/**/*.hpp"), *ROOT.glob("src/**/*.cpp")]:
+        for name, body in table.findall(f.read_text(errors="replace")):
+            if name in tables:
+                out.update(re.findall(r'"((?:[^"\\]|\\.)*)"', body))
     # text tables: const char* lists shown through tr(), status / modifier tables, setup names
     for f, pat in ((ROOT / "src/client/modifiers.cpp", r'"((?:[^"\\]|\\.)*)"'), (ROOT / "src/game/loadout/loadout.hpp", r'"((?:[^"\\]|\\.)*)"')):
         out |= set(re.findall(pat, f.read_text(errors="replace")))
@@ -111,7 +122,10 @@ def main():
     a = ap.parse_args()
     keep = lambda s: len(s) > 1 and re.search(r"[A-Za-z]", s) and not NOT_TEXT.match(s) and "\\" not in s.replace("\\n", "")
     translated = existing()
-    todo = sorted(s for s in (strings_from_sources() | strings_from_content()) if keep(s) and s not in translated)
+    # Plain lowercase labels (e.g. "attack") are valid keys too. A single
+    # shortcut letter or a numeric format without words needs no translation.
+    todo = sorted(s for s in (strings_from_sources() | strings_from_content())
+                  if s not in translated and (keep(s) or re.fullmatch(r"[a-z]{2,}", s)))
     print(len(todo), "to translate", flush=True)
     if a.list:
         print("\n".join(todo))

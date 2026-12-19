@@ -7,18 +7,27 @@
 #include <fstream>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace em::loc {
 
 namespace {
 std::string g_code = "en";
-std::unordered_map<std::string, std::string> g_table;
-std::unordered_map<std::string, std::string> g_misses;  // keeps English strings alive for the returned refs
+// [U-744] Most lookups repeat every frame. Probe with the caller's view and
+// allocate only when a new message or untranslated string needs storage.
+struct TextHash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view text) const noexcept { return std::hash<std::string_view>{}(text); }
+};
+using Table = std::unordered_map<std::string, std::string, TextHash, std::equal_to<>>;
+Table g_table, g_feed, g_server, g_rules;
+std::unordered_set<std::string, TextHash, std::equal_to<>> g_misses;  // keeps English refs alive
 }  // namespace
 
 void load(const std::string& code) {
     g_code = code.empty() ? "en" : code;
     g_table.clear();
+    g_feed.clear(), g_server.clear(), g_rules.clear();  // also when reloading the same language
     std::ifstream in(std::filesystem::path("lang") / (g_code + ".txt"));
     std::string line;
     while (std::getline(in, line)) {
@@ -34,18 +43,17 @@ void load(const std::string& code) {
 }
 
 const std::string& tr(std::string_view english) {
-    const std::string key(english);
-    if (auto it = g_table.find(key); it != g_table.end()) return it->second;
-    auto [it, fresh] = g_misses.try_emplace(key, key);
-    // [fin-lang] (a test: EM_TR_MISSES=<file> lists every text a non-English run asked for and had no line for)
-    if (fresh && g_code != "en")
-        if (const char* log = std::getenv("EM_TR_MISSES")) std::ofstream(log, std::ios::app) << key << '\n';
-    return it->second;
+    if (auto it = g_table.find(english); it != g_table.end()) return it->second;
+    if (auto it = g_misses.find(english); it != g_misses.end()) return *it;
+    const auto it = g_misses.emplace(english).first;
+    if (g_code != "en")
+        if (const char* log = std::getenv("EM_TR_MISSES")) std::ofstream(log, std::ios::app) << *it << '\n';
+    return *it;
 }
 
 std::string tr_numbers(std::string_view english) {
-    const std::string whole(english);
-    if (auto it = g_table.find(whole); it != g_table.end()) return it->second;
+    if (auto it = g_table.find(english); it != g_table.end()) return it->second;
+    if (g_table.empty() || english.find_first_of("0123456789") == std::string_view::npos) return std::string(english);
     std::string key;
     std::vector<std::string> nums;
     for (std::size_t i = 0; i < english.size();) {
@@ -60,7 +68,7 @@ std::string tr_numbers(std::string_view english) {
         }
     }
     auto it = g_table.find(key);
-    if (it == g_table.end() || nums.empty()) return whole;
+    if (it == g_table.end()) return std::string(english);
     std::string out;
     std::size_t n = 0;
     const std::string& t = it->second;
@@ -76,7 +84,7 @@ namespace {
 // piece translated on its own: names stay, map / mode names change). false = no pattern fits
 bool by_pattern(std::string_view line, std::span<const std::string_view> patterns, std::string& out) {
     for (std::string_view pat : patterns) {
-        const auto key = g_table.find(std::string(pat));
+        const auto key = g_table.find(pat);
         if (key == g_table.end()) continue;
         std::vector<std::string> args;
         std::size_t at = 0, from = 0;
@@ -107,13 +115,6 @@ bool by_pattern(std::string_view line, std::span<const std::string_view> pattern
         return true;
     }
     return false;
-}
-// the translated lines met so far (per language): a line is matched once, then read from here every frame
-std::unordered_map<std::string, std::string>& cache_of(int which) {
-    static std::unordered_map<std::string, std::string> caches[2];
-    static std::string cached_for;
-    if (cached_for != g_code) caches[0].clear(), caches[1].clear(), cached_for = g_code;
-    return caches[which];
 }
 }  // namespace
 
@@ -148,9 +149,9 @@ const std::string& tr_feed(std::string_view line) {
         "{} takes {}'s bending of {}!", "{} gives {} back the bending of {}",  // [avl-b2] [U-719] E2 bending loss
         "A turret plate broke: {} gold",  // [U-742] the turret part's plates
     };
-    auto& cache = cache_of(0);
+    auto& cache = g_feed;
+    if (auto it = cache.find(line); it != cache.end()) return it->second;
     const std::string whole(line);
-    if (auto it = cache.find(whole); it != cache.end()) return it->second;
     std::string out = whole;
     if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
     else if (!g_table.empty()) by_pattern(line, kPatterns, out);
@@ -172,9 +173,9 @@ const std::string& tr_server(std::string_view line) {
         "Champion {} did not join: {}",  // [roster16] (game/content.hpp champion_refused)
         "{} shared {} development files",  // [U-735]
     };
-    auto& cache = cache_of(1);
+    auto& cache = g_server;
+    if (auto it = cache.find(line); it != cache.end()) return it->second;
     const std::string whole(line);
-    if (auto it = cache.find(whole); it != cache.end()) return it->second;
     std::string out;
     if (auto it = g_table.find(whole); it != g_table.end()) out = it->second;
     else if (g_table.empty() || !by_pattern(line, kPatterns, out)) {
@@ -234,9 +235,9 @@ std::vector<std::string> tr_rule_cells(std::string_view line) {
 
 // [fin-lang] see locale.hpp
 const std::string& tr_rule(std::string_view line) {
-    auto& cache = cache_of(1);
+    auto& cache = g_rules;
+    if (auto it = cache.find(line); it != cache.end()) return it->second;
     const std::string whole(line);
-    if (auto it = cache.find("\x01" + whole); it != cache.end()) return it->second;
     std::string squeezed;  // one space between words: a key does not depend on the padding of a table
     for (char c : whole)
         if (c != ' ' || squeezed.empty() || squeezed.back() != ' ') squeezed += c;
@@ -256,7 +257,7 @@ const std::string& tr_rule(std::string_view line) {
             i = j;
         }
     }
-    return cache.try_emplace("\x01" + whole, std::move(out)).first->second;
+    return cache.try_emplace(whole, std::move(out)).first->second;
 }
 
 std::vector<std::string> languages() {
