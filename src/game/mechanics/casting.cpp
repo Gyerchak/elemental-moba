@@ -908,7 +908,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             }
             break;
         }
-        case SkillKind::Haste: haste(); break;
+        case SkillKind::Haste:
+            // [U-744] An explicit self haste was applied above. Its speed and
+            // duration are independent of the status on empowered attacks.
+            if (d.self_cc != StatusKind::Haste || d.self_cc_ms <= 0) haste();
+            break;
         case SkillKind::Blink: {
             if (!d.teleport) {  // [U-229] no dash teleports for now: a very fast dash instead
                 e.kind = FxKind::Bolt;
