@@ -1048,3 +1048,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-773] Overhaul the look of maps, including the terrain, water and lighting. Keep existing maps, resource packs, surface rules, vision and gameplay compatible.
 - [U-774] Deliver a desktop picture of every champion's skill hitboxes for review. Keep all current abilities until the player chooses which to keep and replace. Future replacements should assign the most common basic technique to autoattacks, frequent techniques to basic skills, powerful iconic techniques to longer cooldowns and the greatest feats to ultimates.
 - [U-775] Make the creator tools easier to learn and faster to use. Improve the map maker, keep advanced customization accessible and align controls with the game's actual data.
+
+## 20 December 2026 · Game-wide presentation and usability
+
+- [U-776] Give the game a consistent visual identity, reduce clutter, repair rough interactions and improve readability throughout play, menus and creation. Keep the existing systems. Leave skill designs, skill art, animations and hitboxes unchanged until the player reviews them.

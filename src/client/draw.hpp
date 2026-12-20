@@ -41,9 +41,10 @@ void line(SDL_Renderer* r, float x0, float y0, float x1, float y1, Rgba c);
 // [U-611] a filled triangle in screen space
 void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba col);
 
-// [U-250] UTF-8 text in DejaVu Sans Mono (resourcepacks/default/fonts) with a thin dark outline, so Polish letters
-// and symbols (− × → …) show and text stays readable on the map. `scale` 1 ≈ the old 8 px debug font.
-// Falls back to the SDL debug font when the font file is missing. Strings are cached between frames.
+// [U-776] Measured UTF-8 text with a symbol fallback. The game and standalone tools
+// use the same type metrics. Display type is reserved for titles.
+float display_text(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba color, float height);
+void release_text();
 void text(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c = {}, float scale = 1);
 // [U-502] while on, text() only remembers: names and damage numbers are drawn after the world image is scaled, so they stay
 // readable at every quality level
@@ -152,6 +153,8 @@ bool pad_focus(Ui& ui, int dx, int dy);
 // it), else the output's
 void screen_size(SDL_Renderer* r, int* w, int* h);
 inline constexpr int kNumFocus = 100'000;  // [U-577] ui.focus of a typed slider number (>= 0, so text input stays on)
+// Register custom-drawn controls for keyboard, gamepad, touch and mouse input.
+bool control(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, bool enabled = true);
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active = false,
             bool enabled = true);
 // Drag a value between lo and hi; returns true while it changes. [U-577] The number on the right can be clicked and typed

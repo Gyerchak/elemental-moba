@@ -103,6 +103,8 @@ App::~App() {
     net_.disconnect();
     stop_server();
     view_.reset();
+    res_.release_images();
+    gfx::release_text();
     SDL_DestroyRenderer(ren_);
     SDL_DestroyWindow(win_);
 }
@@ -279,7 +281,7 @@ void App::screen_tour() {
 }
 
 void App::go(Screen s) {
-    if (s == Screen::Menu) menu_version_.clear();  // [U-744] refresh after switching or editing a version
+    if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
     screen_ = s;
     ui_.focus = -1;
     bind_wait_ = pad_bind_wait_ = -1;
@@ -468,6 +470,18 @@ int App::run() {
                 view_->handle_event(e, net_);
                 continue;
             }
+            if (e.type == SDL_EVENT_KEY_DOWN && screen_ != Screen::Game && ui_.focus < 0 && !e.key.repeat) {
+                if (e.key.key == SDLK_UP) pad_focus_to(0, -1);
+                if (e.key.key == SDLK_DOWN) pad_focus_to(0, 1);
+                if (e.key.key == SDLK_LEFT) pad_focus_to(-1, 0);
+                if (e.key.key == SDLK_RIGHT) pad_focus_to(1, 0);
+                if (e.key.key == SDLK_TAB && screen_ == Screen::Menu && version_offer_.empty() && !choosing_version_ && !set_.phone_layout)
+                    home_group_ = (home_group_ + (e.key.mod & SDL_KMOD_SHIFT ? 2 : 1)) % 3;
+                if ((e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) && ui_.pad_ring) {
+                    ui_.clicked = true;
+                    continue;
+                }
+            }
             if (e.type == SDL_EVENT_TEXT_INPUT) ui_.typed += e.text.text;
             if (e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_CTRL) && SDL_TextInputActive(win_)) {  // [U-506] copy / paste in text fields
                 if (e.key.key == SDLK_C) ui_.copy = true;
@@ -481,7 +495,7 @@ int App::run() {
             if (e.type == SDL_EVENT_KEY_DOWN) {
                 if (e.key.key == SDLK_BACKSPACE) ui_.backspace = true;
                 if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) ui_.enter = true;
-                if (e.key.key == SDLK_ESCAPE) back_key(ui_typing);
+                if (e.key.key == SDLK_ESCAPE) back_key(ui_typing || ui_.focus >= 0);
             }
         }
         if (screen_ != Screen::Game || ingame_menu_) pad_menu_frame();  // [U-771]
@@ -598,6 +612,10 @@ int App::run() {
             }
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
+        if (const char* page = SDL_getenv("EM_HOME_GROUP"); page && screen_ == Screen::Menu && menu_frames_ == 0) {
+            home_group_ = std::clamp(std::atoi(page), 0, 2);
+            if (*page == 'v') home_versions();
+        }
         if (const char* pg = SDL_getenv("EM_OPTIONS_PAGE"); pg && screen_ == Screen::Menu && menu_frames_ == 0)  // (a picture of one Options page)
             screen_ = Screen::Options, options_page_ = std::atoi(pg), controls_tab_ = std::strchr(pg, 'p') ? 1 : std::strchr(pg, 't') ? 2 : 0;  // [U-771] ("4p": Controls → Gamepad, "4t": Touch)
         if (const char* ic = SDL_getenv("EM_INFO_CHAMP"); ic && screen_ == Screen::Menu && menu_frames_ == 0)  // [fin-ui] (a test: the champion list on champion <n>, tab EM_INFO_TAB)
@@ -761,9 +779,12 @@ void App::frame(double now_s) {
             SDL_GetTextureSize(bg, &tw, &th);
             const float sc = std::max(float(w) / tw, float(h) / th);
             const SDL_FRect d{(float(w) - tw * sc) / 2, (float(h) - th * sc) / 2, tw * sc, th * sc};
-            SDL_SetTextureColorMod(bg, 110, 110, 120);
+            const bool home = screen_ == Screen::Menu;
+            if (home) SDL_SetTextureColorMod(bg, 255, 255, 255);
+            else SDL_SetTextureColorMod(bg, 60, 76, 86);
             SDL_RenderTexture(ren_, bg, nullptr, &d);
             SDL_SetTextureColorMod(bg, 255, 255, 255);
+            if (!home) fill_rect(ren_, 0, 0, float(w), float(h), {9, 18, 27, 128});
         }
     }
     // ---- connection state → screens
@@ -928,6 +949,9 @@ void App::frame(double now_s) {
 
 void App::back_key(bool typing) {
     if (typing) ui_.focus = -1;  // [U-745] (the field lets go; the next Esc closes the shop)
+    else if (screen_ == Screen::Menu && choosing_version_) choosing_version_ = false;
+    else if (screen_ == Screen::Menu && !version_offer_.empty()) version_offer_.clear();
+    else if (screen_ == Screen::Menu) home_group_ = 0;
     else if (ingame_menu_) ingame_menu_ = false;  // back into the match
     else if (screen_ != Screen::Menu && screen_ != Screen::ChampSelect && screen_ != Screen::Game) go(back_);
 }

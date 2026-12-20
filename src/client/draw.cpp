@@ -191,16 +191,26 @@ struct TextState {
     bool ok = false;
 } g_text;
 
-int px_of(float scale) { return std::max(6, int(std::lround(11.f * scale))); }
+int px_of(float scale) { return std::max(8, int(std::lround(11.25f * scale + 1.65f))); }
+
+// Negative keys select display type. Symbol fallback has a separate cache entry.
 TTF_Font* font_px(int px) {
     if (auto it = g_text.fonts.find(px); it != g_text.fonts.end()) return it->second;
-    TTF_Font* f = TTF_OpenFont("resourcepacks/default/fonts/DejaVuSansMono.ttf", float(px));
+    const auto size = float(std::abs(px));
+    const auto* path = px < 0 ? "resourcepacks/default/fonts/DejaVuSerif.ttf" : "resourcepacks/default/fonts/AdwaitaSans-Regular.ttf";
+    auto* f = TTF_OpenFont(path, size);
+    if (!f) f = TTF_OpenFont("resourcepacks/default/fonts/DejaVuSansMono.ttf", size);
+    else if (px > 0) {
+        if (auto* symbols = TTF_OpenFont("resourcepacks/default/fonts/DejaVuSansMono.ttf", size)) {
+            TTF_AddFallbackFont(f, symbols);
+            g_text.fonts[10000 + px] = symbols;
+        }
+    }
     if (f) TTF_SetFontHinting(f, TTF_HINTING_LIGHT);
     g_text.fonts[px] = f;
     return f;
 }
-TTF_Text* cached(std::string_view s, float scale) {
-    const int px = px_of(scale);
+TTF_Text* cached_px(std::string_view s, int px) {
     std::string key = std::to_string(px);
     key += '\x1f';
     key += s;
@@ -312,7 +322,7 @@ void draw_inline_icon(SDL_Renderer* r, int id, float x, float y, float scale, Rg
     const SDL_FRect d{std::round(x + (icon_cell(scale) - float(px)) / 2), std::round(y + 4.f * scale - float(px) / 2), float(px), float(px)};
     const SDL_FRect sh{d.x + 1, d.y + 1, d.w, d.h};
     SDL_SetTextureColorMod(t, 0, 0, 0);  // the same dark outline as the letters
-    SDL_SetTextureAlphaMod(t, std::uint8_t(c.a * 3 / 4));
+    SDL_SetTextureAlphaMod(t, std::uint8_t(c.a * 9 / 16));
     SDL_RenderTexture(r, t, nullptr, &sh);
     const std::uint8_t dim = std::max({c.r, c.g, c.b}) < 140 ? 150 : 255;  // greyed-out text: a greyed-out icon
     SDL_SetTextureColorMod(t, dim, dim, dim);
@@ -363,17 +373,54 @@ void init_text(SDL_Renderer* r) {
     for (float sc : {1.f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f, 2.f, 2.5f, 3.f, 3.9f, 5.f}) (void)font_px(px_of(sc));
 }
 
+void release_text() {
+    for (auto& [key, entry] : g_text.cache)
+        if (entry.t) TTF_DestroyText(entry.t);
+    if (g_text.engine) TTF_DestroyRendererTextEngine(g_text.engine);
+    for (auto& [px, f] : g_text.fonts)
+        if (f && px < 10000) TTF_CloseFont(f);
+    for (auto& [px, f] : g_text.fonts)
+        if (f && px >= 10000) TTF_CloseFont(f);
+    g_text = {};
+    for (auto& [key, t] : g_icon_tex)
+        if (t) SDL_DestroyTexture(t);
+    g_icon_tex.clear();
+    g_icon_find = {};
+}
+
+float display_text(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba color, float height) {
+    if (s.empty() || max_w <= 0) return 0;
+    int px = std::max(10, int(std::lround(height)));
+    if (g_text.ok) {
+        for (int pass = 0; pass < 3; ++pass) {
+            TTF_Text* t = cached_px(s, -px);
+            int w = 0, h = 0;
+            if (!t || !TTF_GetTextSize(t, &w, &h)) break;
+            if (float(w) > max_w) {
+                px = std::max(10, int(float(px) * max_w / float(w)));
+                continue;
+            }
+            TTF_SetTextColor(t, color.r, color.g, color.b, color.a);
+            TTF_DrawRendererText(t, std::round(x), std::round(y + (height - float(h)) * .5f));
+            return float(w);
+        }
+    }
+    return text_fit(r, x, y, s, max_w, color, height / 12.f);
+}
+
 void end_frame_text() {
     ++g_text.frame;
-    if (g_text.frame % 300 != 0) return;
-    std::erase_if(g_text.cache, [](auto& kv) {
-        if (g_text.frame - kv.second.used < 300) return false;
+    if (g_text.frame % 120 != 0 && g_text.cache.size() < 8192) return;
+    const unsigned keep = g_text.cache.size() >= 8192 ? 3 : 180;
+    std::erase_if(g_text.cache, [keep](auto& kv) {
+        if (g_text.frame - kv.second.used < keep) return false;
         if (kv.second.t) TTF_DestroyText(kv.second.t);
         return true;
     });
 }
 
 float text_w(std::string_view s, float scale) {
+    if (s.empty()) return 0;
     if (std::vector<Piece> pieces; split_icons(s, pieces)) {  // [U-626] text and icons
         float w = 0;
         for (const Piece& p : pieces) w += p.icon >= 0 ? icon_cell(scale) : text_w(p.text, scale);
@@ -381,19 +428,37 @@ float text_w(std::string_view s, float scale) {
     }
     if (!g_text.ok) return float(s.size()) * 8 * scale;
     int w = 0, h = 0;
-    if (TTF_Text* t = cached(s, scale)) TTF_GetTextSize(t, &w, &h);
+    if (TTF_Text* t = cached_px(s, px_of(scale))) TTF_GetTextSize(t, &w, &h);
     return float(w);
 }
 
 std::string fit_text(std::string s, float max_w, float scale) {
+    if (s.empty() || max_w <= 0) return {};
     if (text_w(s, scale) <= max_w) return s;
+    const float room = max_w - text_w("…", scale);
+    if (room < 0) return {};
+    // Avoid creating and caching every progressively shorter prefix. A private-use
+    // icon is an indivisible pair of UTF-8 code points.
+    if (g_text.ok && s.find('\xEE') == s.npos && s.find('\xEF') == s.npos) {
+        std::size_t n = 0;
+        int width = 0;
+        auto* font = font_px(px_of(scale));
+        if (room < 1.f) return "…";
+        if (font && TTF_MeasureString(font, s.data(), s.size(), int(room), &width, &n)) {
+            n = std::min(n, s.size());
+            while (n && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+            s.resize(n);
+            if (text_w(s + "…", scale) <= max_w) return s + "…";
+        }
+    }
     while (!s.empty()) {
-        // drop one whole UTF-8 character: its continuation bytes, then its first byte
-        while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
-        if (!s.empty()) s.pop_back();
+        auto n = s.size() - 1;
+        while (n && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
+        if (n >= 3 && tag_char(s,n) >= kTagBase && tag_char(s,n-3) == kTagLead) n -= 3;
+        s.resize(n);
         if (text_w(s + "…", scale) <= max_w) return s + "…";
     }
-    return s;
+    return "…";
 }
 
 float text_fit(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba c, float scale, float min_scale) {
@@ -514,11 +579,12 @@ void text(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, float s
         SDL_SetRenderScale(r, sx, sy);
         return;
     }
-    TTF_Text* t = cached(s, scale);
+    TTF_Text* t = cached_px(s, px_of(scale));
     if (!t) return;
-    // the old debug font drew 8 px glyphs from y; this font's caps start ~3 px below its top → lift it
-    const float ty = std::round(y - 3.f * scale), tx = std::round(x);
-    TTF_SetTextColor(t, 0, 0, 0, std::uint8_t(c.a * 3 / 4));  // outline for contrast on the map
+    // Place the cap centre on the legacy logical line, consistently at all scales.
+    const auto px = px_of(scale);
+    const float ty = std::round(y + 4.f * scale + .36f * float(px) - float(TTF_GetFontAscent(font_px(px)))), tx = std::round(x);
+    TTF_SetTextColor(t, 0, 0, 0, std::uint8_t(c.a * 9 / 16));  // outline for contrast on the map
     TTF_DrawRendererText(t, tx + 1, ty + 1);
     TTF_SetTextColor(t, c.r, c.g, c.b, c.a);
     TTF_DrawRendererText(t, tx, ty);
@@ -661,31 +727,33 @@ static bool pointer_in_clip(SDL_Renderer* r, const Ui& ui) {
     return !SDL_RenderClipEnabled(r) || (SDL_GetRenderClipRect(r, &clip) && hover(ui, float(clip.x), float(clip.y), float(clip.w), float(clip.h)));
 }
 
+bool control(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, bool enabled) {
+    if (!enabled || w <= 0 || h <= 0) return false;
+    add_target(r, ui, {x, y, w, h});
+    if (!hover(ui, x, y, w, h) || !pointer_in_clip(r, ui)) return false;
+    if (ui.pad_ring) rect(r, x - 2, y - 2, w + 4, h + 4, {255, 227, 151});
+    if (!ui.clicked) return false;
+    ui.clicked = false;
+    return true;
+}
+
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active, bool enabled) {
+    if (w <= 0 || h <= 0) return false;
     const bool hv = enabled && hover(ui, x, y, w, h) && pointer_in_clip(r, ui);
-    if (enabled) add_target(r, ui, {x, y, w, h});  // [U-771]
-    if (ui.editor) {
-        const Rgba base = !enabled ? Rgba{26, 34, 43} : active ? Rgba{28, 87, 87} : hv ? Rgba{47, 76, 91} : Rgba{30, 46, 60};
-        const Rgba edge = !enabled ? Rgba{47, 57, 68} : active ? Rgba{93, 204, 175} : hv ? Rgba{126, 179, 197} : Rgba{60, 84, 101};
-        fill_rect(r, x, y, w, h, base);
-        rect(r, x, y, w, h, edge);
-        if (active && w > 14) fill_rect(r, x + 1, y + 2, 2, h - 4, {126, 232, 199});
-    } else {
-        fill_rect(r, x, y, w, h, active ? Rgba{120, 70, 30, 235} : hv ? Rgba{70, 70, 90, 235} : Rgba{38, 38, 50, 225});
-        rect(r, x, y, w, h, active ? Rgba{255, 170, 80} : Rgba{110, 110, 140});
-    }
-    if (hv && ui.pad_ring) rect(r, x - 2, y - 2, w + 4, h + 4, {255, 225, 120}), rect(r, x - 3, y - 3, w + 6, h + 6, {255, 225, 120});  // [U-771]
+    const Rgba base = !enabled ? hex(0x15212b, 239) : active ? hex(hv ? 0x23615d : 0x1d4b4d) : hv ? hex(0x264452) : hex(0x162a36, 245);
+    const Rgba rim = !enabled ? hex(0x2a3a43) : active ? hex(0x5ca992) : hv ? hex(0x78a4ad) : hex(0x354f60);
+    fill_rect(r, x, y, w, h, base);
+    rect(r, x, y, w, h, rim);
+    if (active && w > 16 && h > 10) fill_rect(r, x + 1, y + 1, 2, h - 2, hex(0x8cdfc4));
+    if (hv && ui.down) fill_rect(r, x+1, y+1, w-2, h-2, {3, 10, 17, 74});
     // [U-250] the label always fits: big text if there is room, else normal size, else cut with "…"
-    float sc = h >= 34 ? 2.f : ui.editor && h >= 23 ? 1.45f : 1.f;
+    float sc = h >= 40 ? 1.85f : h >= 32 ? 1.60f : h >= 24 ? 1.29f : h >= 20 ? 1.13f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
     while (sc <= 1.f && sc > 0.7f && text_w(label, sc) > w - 8) sc = std::max(0.7f, sc - 0.07f);  // [fin-lang] smaller before cutting
     const std::string fitted = fit_text(std::string(label), w - 8, sc);
-    text(r, x + (w - text_w(fitted, sc)) / 2, y + (h - 8 * sc) / 2, fitted, enabled ? Rgba{235, 235, 240} : Rgba{120, 120, 120}, sc);
-    if (hv && ui.clicked) {
-        ui.clicked = false;
-        return true;
-    }
-    return false;
+    text(r, x + (w - text_w(fitted, sc)) / 2, y + (h - 8 * sc) / 2, fitted,
+         !enabled ? hex(0x8398a4) : active ? hex(0xc8f3e5) : hv ? hex(0xffefd2) : hex(0xe4e9e9), sc);
+    return control(r, ui, x, y, w, h, enabled);
 }
 
 void screen_size(SDL_Renderer* r, int* w, int* h) {  // [U-771]
@@ -725,9 +793,9 @@ bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& val
 bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi, int type_lo, int type_hi) {
     const float h = 22;
     if (sw <= 0.f) return false;
-    fill_rect(r, sx, y + 9, sw, 4, {60, 60, 80, 255});
+    fill_rect(r, sx, y + 9, sw, 4, {51, 74, 87, 255});
     const float f = std::clamp(float(value - lo) / float(std::max(1, hi - lo)), 0.f, 1.f);  // ([U-718] a typed number may lie beyond the bar)
-    fill_rect(r, sx, y + 9, sw * f, 4, {255, 190, 90, 255});
+    fill_rect(r, sx, y + 9, sw * f, 4, {102, 195, 171, 255});
     fill_rect(r, sx + sw * f - 5, y + 3, 10, 16, {240, 240, 240, 255});
     // [U-577] the typed-number box
     const float nx = sx + sw + 6;
@@ -788,8 +856,8 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
         ui.clicked = false;
     }
     const bool f = ui.focus == id;
-    fill_rect(r, x, y, w, h, f ? Rgba{30, 30, 45, 240} : Rgba{20, 20, 28, 220});
-    rect(r, x, y, w, h, f ? Rgba{255, 200, 120} : Rgba{100, 100, 120});
+    fill_rect(r, x, y, w, h, f ? hex(0x182f3a) : hex(0x0b1923, 238));
+    rect(r, x, y, w, h, f ? hex(0x74d5bc) : hex(0x435f70));
     bool enter = false;
     if (f) {
         value += ui.typed;

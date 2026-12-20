@@ -36,6 +36,7 @@ struct Sound {
 class Resources {
 public:
     ~Resources();
+    void release_images();  // [U-776] before the renderer is destroyed
     // [U-478] packs in ORDER, comma-separated ("my_pack,autumn_realm"): like Minecraft, a file in an earlier pack wins;
     // then the game version's own pack, then the map's pack, then "default".
     void init(SDL_Renderer* r, std::string packs);

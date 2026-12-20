@@ -93,6 +93,13 @@ private:
     void go(Screen s);
     // ---- screens/menu.cpp
     void menu();
+    void home_dialog(float width, float height);
+    void home_versions();
+    int home_group_ = 0;
+    float version_scroll_ = 0;
+    std::vector<std::pair<std::string, std::string>> home_versions_;
+    bool choosing_version_ = false;
+
     void start_practice(bool watch, bool tutorial = false);
     void tutorial_lobby(float w, float h);  // [U-753]
     int lesson_page_ = -1, lesson_first_ = 0;

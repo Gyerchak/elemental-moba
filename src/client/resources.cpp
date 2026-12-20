@@ -18,11 +18,15 @@ namespace em {
 
 namespace fs = std::filesystem;
 
-Resources::~Resources() {
+Resources::~Resources() { release_images(); }
+
+void Resources::release_images() {
     for (auto& [path, f] : decoding_)  // [U-721] (pictures still being decoded)
         if (SDL_Surface* s = f.get()) SDL_DestroySurface(s);
     for (auto& [k, t] : textures_)
         if (t) SDL_DestroyTexture(t);
+    decoding_.clear();
+    textures_.clear();
 }
 
 void Resources::init(SDL_Renderer* r, std::string packs) {

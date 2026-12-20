@@ -25,7 +25,7 @@ THIS PACK HAS:
   champions/                    288 files
   cursors/                      25 files
   emotes/                       12 files
-  fonts/                        2 files
+  fonts/                        5 files
   fx/                           1 files
   icons/                        1430 files
   models3d/                     383 files

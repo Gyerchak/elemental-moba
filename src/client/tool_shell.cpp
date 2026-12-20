@@ -198,7 +198,7 @@ Window::~Window() {
         SDL_StopTextInput(win_);
         return;
     }
-    if (ren_) SDL_DestroyRenderer(ren_);
+    if (ren_) gfx::release_text(), SDL_DestroyRenderer(ren_);
     if (win_) SDL_DestroyWindow(win_);
 }
 
