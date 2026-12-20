@@ -141,7 +141,10 @@ def build(front, prof, height, joints, torso):
         # Preserve arm volume for diagonal sleeves: horizontal cuts are
         # wider than their normal section. Flatten the palm beyond the cuff.
         depth = radius * np.clip((shoulder - h[0]) / length, .58, 1)
-        depth *= np.interp(h, [wrist - .035, wrist, shoulder], [.6, .9, 1.08])
+        depth *= np.interp(h, [wrist - .035, wrist, shoulder], [.74, 1., 1.08])
+        # A narrow front outline can be an edge-on palm. Keep enough
+        # volume at the wrist, while still rounding off the fingertips.
+        depth = np.maximum(depth, taper * np.interp(h, [wrist, elbow, shoulder], [.017, .024, .027]))
         y = np.full_like(h, np.interp(shoulder, z, cy))
         mesh.section(part, 20, h, sign * centre - radius, sign * centre + radius, y, depth, .94)
         points = [np.array([sign * np.interp(q, h, centre), q]) * height for q in (shoulder, elbow, wrist, h[0])]
@@ -233,3 +236,55 @@ def paint_coordinates(vertices, parts, joints, height):
         limit = .81 if part else .73 + .18 * (upper[inside] + lower[inside])
         points[inside, 0] = centre + np.clip(x - centre, -limit * radius, limit * radius)
     return points, visible
+
+
+def fit_projection(uv, parts, picture):
+    """Keep texture lookups inside each view's ink line, at source resolution.
+
+    The low-res grid conservatively includes a whole cell even if just one
+    pixel is dark. This matters on a narrow sleeve, where a cell can span
+    half its width. A mirrored back may also have slightly different seams.
+    """
+    px = picture["px"]
+    h, w = px.shape[:2]
+    grid = picture["mask"].shape[0]
+    scale = h / grid
+    top = picture["top"] * scale
+    bottom = (picture["bottom"] + 1) * scale
+    pad = min((bottom - top) * .1, max(2, (bottom - top) * .009))
+    y = np.clip((1 - uv[:, 1]) * h, top + pad, bottom - pad)
+    for part in (1, 2):
+        sleeve = parts == part
+        if sleeve.any():
+            y[sleeve] = np.minimum(y[sleeve], y[sleeve].max() - pad)
+    uv[:, 1] = 1 - y / h
+    alpha = px.shape[2] == 4 and px[..., 3].min() < .5
+    border = np.concatenate((px[0], px[-1], px[:, 0], px[:, -1]))
+    bg = np.median(border[:, :3], axis=0)
+    # Group by piece and projected row. The three views need independent
+    # limits, particularly where a glove lies close to the waist.
+    key = parts * h + y.astype(int)
+    order = np.argsort(key)
+    for indices in np.split(order, np.flatnonzero(np.diff(key[order])) + 1):
+        row = px[int(y[indices[0]])]
+        ink = row[:, 3] > .7 if alpha else np.abs(row[:, :3] - bg).max(axis=1) > .065
+        edges = np.flatnonzero(np.diff(np.r_[False, ink, False]))
+        if not len(edges):
+            continue
+        left, right = edges[::2], edges[1::2]
+        x = uv[indices, 0] * w
+        overlap = np.minimum(x.max(), right) - np.maximum(x.min(), left)
+        k = overlap.argmax()
+        lo, hi = left[k], right[k]
+        if overlap[k] < -4 * scale:
+            continue
+        # White clothing, teeth and the gap under a hem can split one
+        # ring into multiple runs. Keep the full interior between them.
+        if parts[indices[0]] == 0 and y[indices[0]] > top + .04 * (bottom - top):
+            keep = overlap > 0
+            if keep.any():
+                lo, hi = left[keep].min(), right[keep].max()
+        width = hi - lo
+        margin = min(.32 * width, max(.84 * scale, .075 * width))
+        uv[indices, 0] = np.clip(x, lo + margin, hi - margin) / w
+    return uv

@@ -1182,7 +1182,8 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
     projected = v
     if loft:
         import loft_body
-        projected, visibility = loft_body.paint_coordinates(v, pc, *loft)
+        joints, height, references = loft
+        projected, visibility = loft_body.paint_coordinates(v, pc, joints, height)
     v_side = v.copy()
     v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
     loops = np.empty(len(me.loops), np.int64)
@@ -1246,7 +1247,10 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
         nt.links.new(wts.outputs["Color"], sep.inputs[0])
         for ch, (name, (img, fn)) in enumerate(pics.items()):
             pos = v_side if name == "side" else projected
-            me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
+            uv = fn(pos)
+            if loft and name in references:
+                uv = loft_body.fit_projection(uv, pc, references[name])
+            me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", uv[loops].astype(np.float32).ravel())
             uvn = nt.nodes.new("ShaderNodeUVMap")
             uvn.uv_map = f"{name}{li}"
             tex = nt.nodes.new("ShaderNodeTexImage")
@@ -1357,7 +1361,7 @@ def glb_main(job):
         weigh = lambda vv, pc: rigid_weights(skin_weights(vv, pc, J, arms, tw, robe, H))  # noqa: E731
         clips.update({anim: (secs, lambda t, a=anim: narrowed(mech_pose(a, t))) for anim, secs in GLB_SECONDS.items() if anim in MECH_CLIPS})
     rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS, see_through=rigid,
-               loft=(J, H) if method != "relief" else None)
+               loft=(J, H, {"front": front, "side": side, "back": back}) if method != "relief" else None)
 
 
 # [avl-art6] THE RIGID-PARTS RIG (job "rigid": a machine, a statue, a golem — model.rig = rigid): the body is made from its pictures
