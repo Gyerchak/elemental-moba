@@ -57,7 +57,7 @@ std::vector<Pick> pick_list(std::initializer_list<const char*> names) {
 }
 // what a new unit line starts as (a value its key accepts)
 const char* line_default(const std::string& key) {
-    if (key == "body" || key == "same_source" || key == "other_source" || key == "source_is" || key == "values") return key == "body" ? "Usual" : "Usual";
+    if (key == "body" || key == "same_source" || key == "other_source" || key == "source_is" || key == "values") return "Usual";
     if (key == "aggressive") return "1";
     if (key == "max_stacks" || key.starts_with("post_mitigation_")) return "0";
     if (key.starts_with("skill")) return "";
@@ -83,7 +83,7 @@ bool RulesUi::text_row(const std::string& id, const std::string& label, const st
     bool done = false;
     std::string& buf = typed_.try_emplace(id, now).first->second;
     if (c_.seen(46)) {
-        const bool enter = text_field(c_.win->ren(), c_.win->ui, 7000 + int(std::hash<std::string>{}(id) % 20000), c_.x, *c_.y + 14, c_.w - 70, buf, tr(label), false, max_len);
+        const bool enter = text_field(c_.win->ren(), c_.win->ui, field_id(id), c_.x, *c_.y + 14, c_.w - 70, buf, tr(label), false, max_len);
         if ((button(c_.win->ren(), c_.win->ui, c_.x + c_.w - 64, *c_.y + 14, 64, 28, tr("Set")) || enter) && buf != now) out = buf, done = true;
     }
     *c_.y += 50;
@@ -93,7 +93,7 @@ bool RulesUi::text_row(const std::string& id, const std::string& label, const st
 
 bool RulesUi::bar_row(const std::string& id, const std::string& label, int& v, int lo, int hi, int tlo, int thi) {
     bool changed = false;
-    if (c_.seen()) changed = slider(c_.win->ren(), c_.win->ui, 30000 + int(std::hash<std::string>{}(id) % 20000), c_.x, *c_.y, c_.w, v, lo, hi, tr(label), tlo, thi);
+    if (c_.seen()) changed = slider(c_.win->ren(), c_.win->ui, field_id(id), c_.x, *c_.y, c_.w, v, lo, hi, tr(label), tlo, thi);
     *c_.y += 26;
     return changed;
 }
@@ -270,7 +270,7 @@ void RulesUi::mode_lists() {
         for (std::size_t i = 0; i < list.size(); ++i) {
             int v = list[i];
             if (c_.seen()) {
-                if (slider(r, ui, 30000 + int(l * 100 + i), c_.x, *c_.y, c_.w - 30, v, 0, 1'000, std::format("{} {}", tr("Entry"), i + 1), -2'000'000'000, 2'000'000'000)) list[i] = v;
+                if (slider(r, ui, field_id(std::format("list.{}.{}", l, i)), c_.x, *c_.y, c_.w - 30, v, 0, 1'000, std::format("{} {}", tr("Entry"), i + 1), -2'000'000'000, 2'000'000'000)) list[i] = v;
                 if (button(r, ui, c_.x + c_.w - 24, *c_.y, 22, 22, "x")) {
                     list.erase(list.begin() + std::ptrdiff_t(i));
                     break;
@@ -289,7 +289,7 @@ void RulesUi::shop_and_boss() {
     const int set = !ru->mode.shop_deny.empty() + !ru->mode.shop_allow.empty() + !ru->mode.shop_extra.empty() + !ru->mode.shop_start.empty() + !ru->mode.boss.empty();
     if (!bar("r.shop", "Mode shop and boss", set)) return;
     std::vector<Pick> items;
-    for (const ItemDef& d : kItems) items.push_back({std::string(d.name), std::string(d.name), std::format("{} g", d.cost)});
+    for (const ItemDef& d : kItems) items.push_back({tr(d.name), std::string(d.name), trf("{} g", d.cost)});
     struct Row { const char* title; std::string ModeRules::*field; };
     for (const Row& row : {Row{"Items not sold (shop.deny)", &ModeRules::shop_deny}, Row{"Only these items are sold (shop.allow)", &ModeRules::shop_allow},
                            Row{"The mode's own items (shop.extra)", &ModeRules::shop_extra}, Row{"Everyone starts with (shop.start)", &ModeRules::shop_start}}) {
@@ -297,7 +297,7 @@ void RulesUi::shop_and_boss() {
         tokens(row.title, split_commas(ru->mode.*field), items, [ru, field](std::vector<std::string> v) { ru->mode.*field = join_commas(v); });
     }
     std::vector<Pick> monsters{{tr("(not set)"), "", ""}};
-    for (const MonsterDef& m : kMonsters) monsters.push_back({std::string(m.name), std::string(m.name), m.boss ? tr("epic") : ""});
+    for (const MonsterDef& m : kMonsters) monsters.push_back({tr(m.name), std::string(m.name), m.boss ? tr("epic") : ""});
     choose("The monster whose kill gives the boss buff (boss.monster)", ru->mode.boss.empty() ? tr("(not set)") : ru->mode.boss, std::move(monsters), [ru](const std::string& v) { ru->mode.boss = v; });
 }
 
@@ -314,9 +314,16 @@ void RulesUi::mode_objects() {
             if (button(r, ui, c_.x, *c_.y, c_.w - 140, 24, fit_text(std::format("{} {}: {}", tr("Object"), i + 1, kObjKindKeys[std::size_t(o.kind)]), c_.w - 150))) {
                 std::vector<Pick> kinds;
                 for (std::size_t k = 0; k < std::size(kObjKindKeys); ++k) kinds.push_back({kObjKindKeys[k], kObjKindKeys[k], kObjUnitNames[k] ? kObjUnitNames[k] : ""});
-                (*c_.pick)(tr("Which kind of object"), std::move(kinds), [ru, i](const std::string& v) {
+                (*c_.pick)(tr("Which kind of object"), std::move(kinds), [this, ru, i](const std::string& v) {
                     for (std::size_t k = 0; k < std::size(kObjKindKeys); ++k)
-                        if (v == kObjKindKeys[k] && i < ru->mode.objects.size()) ru->mode.objects[i].kind = ModeObjKind(k);
+                        if (v == kObjKindKeys[k] && i < ru->mode.objects.size()) {
+                            auto& target = ru->mode.objects[i];
+                            target.kind = ModeObjKind(k);
+                            if (target.kind == ModeObjKind::Spawn && (target.name.size() != 1 || target.name.front() < '1' || target.name.front() > '8')) {
+                                target.name = "1";
+                                typed_.erase(std::format("o{}n", i));
+                            }
+                        }
                 });
             }
             if (button(r, ui, c_.x + c_.w - 134, *c_.y, 70, 24, o.mirrored ? tr("Mirrored") : tr("Single"), o.mirrored)) o.mirrored = !o.mirrored;
@@ -331,7 +338,11 @@ void RulesUi::mode_objects() {
         if (bar_row(std::format("o{}x", i), "x", x, 0, kGridSize - 1, 0, kGridSize - 1)) o.cell.first = x;
         if (bar_row(std::format("o{}y", i), "y", y, 0, kGridSize - 1, 0, kGridSize - 1)) o.cell.second = y;
         std::string text_out;
-        if (text_row(std::format("o{}n", i), "Name (a capture point's name, a spawn's team number, a claim's monster)", o.name, text_out, 60)) o.name = text_out;
+        if (text_row(std::format("o{}n", i), "Name (a capture point's name, a spawn's team number, a claim's monster)", o.name, text_out, 60)) {
+            if (o.kind == ModeObjKind::Spawn && (text_out.size() != 1 || text_out.front() < '1' || text_out.front() > '8'))
+                *c_.status = tr("Use a team number from 1 to 8.");
+            else o.name = text_out;
+        }
     }
     if (objs.size() < 256 && c_.seen(28) && button(r, ui, c_.x, *c_.y, 200, 24, tr("Add an object"))) objs.push_back({ModeObjKind::Point, {256, 256}, true, {}});
     *c_.y += 32;
@@ -348,12 +359,15 @@ void RulesUi::unit_lines() {
         UnitLine& l = lines[i];
         const float half = c_.w / 2;
         if (c_.seen(28)) {
-            if (button(r, ui, c_.x, *c_.y, half - 4, 24, fit_text(l.name, half - 12))) {
+            if (button(r, ui, c_.x, *c_.y, half - 4, 24, fit_text(tr(l.name), half - 12))) {
                 std::vector<Pick> names;
-                for (const std::string& n : tweakable_units()) names.push_back({n, n, ""});
-                (*c_.pick)(tr("Which unit"), std::move(names), [ru, i](const std::string& v) {
+                for (const std::string& n : tweakable_units()) names.push_back({tr(n), n, ""});
+                (*c_.pick)(tr("Which unit"), std::move(names), [this, ru, i](const std::string& v) {
                     if (i >= ru->units.size()) return;
                     UnitLine moved = ru->units[i];
+                    if (moved.name == v) return;
+                    typed_.clear();
+                    ru->units.erase(ru->units.begin() + std::ptrdiff_t(i));
                     moved.name = v;
                     std::erase_if(ru->units, [&](const UnitLine& o) { return o.name == v && o.key == moved.key; });
                     ru->units.push_back(std::move(moved));
@@ -362,9 +376,12 @@ void RulesUi::unit_lines() {
             if (button(r, ui, c_.x + half, *c_.y, half - 64, 24, fit_text(l.key, half - 72))) {
                 std::vector<Pick> keys;
                 for (const char* k : kUnitKeys) keys.push_back({k, k, ""});
-                (*c_.pick)(tr("Which key"), std::move(keys), [ru, i](const std::string& v) {
+                (*c_.pick)(tr("Which key"), std::move(keys), [this, ru, i](const std::string& v) {
                     if (i >= ru->units.size()) return;
                     UnitLine moved = ru->units[i];
+                    if (moved.key == v) return;
+                    typed_.clear();
+                    ru->units.erase(ru->units.begin() + std::ptrdiff_t(i));
                     moved.key = v, moved.value = line_default(v);
                     std::erase_if(ru->units, [&](const UnitLine& o) { return o.name == moved.name && o.key == v; });
                     ru->units.push_back(std::move(moved));
@@ -386,12 +403,13 @@ void RulesUi::unit_lines() {
     }
     if (c_.seen(28) && button(r, ui, c_.x, *c_.y, 200, 24, tr("Add a unit line"))) {
         std::vector<Pick> names;
-        for (const std::string& n : tweakable_units()) names.push_back({n, n, ""});
-        (*c_.pick)(tr("Which unit"), std::move(names), [ru, pick = c_.pick](const std::string& unit) {
+        for (const std::string& n : tweakable_units()) names.push_back({tr(n), n, ""});
+        // [U-775] The next picker opens after draw() returns. Keep its callable alive.
+        (*c_.pick)(tr("Which unit"), std::move(names), [ru, pick = *c_.pick](const std::string& unit) {
             std::vector<Pick> keys;
-            for (const char* k : kUnitKeys) keys.push_back({k, k, ""});
-            (*pick)(trf("Which key of {}", unit), std::move(keys), [ru, unit](const std::string& key) {
-                std::erase_if(ru->units, [&](const UnitLine& o) { return o.name == unit && o.key == key; });
+            for (const char* k : kUnitKeys)
+                if (std::ranges::none_of(ru->units, [&](const UnitLine& o) { return o.name == unit && o.key == k; })) keys.push_back({k, k, ""});
+            pick(trf("Which key of {}", unit), std::move(keys), [ru, unit](const std::string& key) {
                 ru->units.push_back({unit, key, line_default(key)});
             });
         });
@@ -468,11 +486,12 @@ void RulesUi::objectives() {
         }
         const std::string line = std::format("epic.{}.{}", ek.obj, ek.key);
         const auto it = std::ranges::find_if(ru->epic, [&](const auto& kv) { return kv.first == line; });
-        int v = it == ru->epic.end() ? int(ek.def) : std::atoi(it->second.c_str());
+        const bool present = it != ru->epic.end();
+        int v = !present ? int(ek.def) : std::atoi(it->second.c_str());
         if (c_.seen()) {
             if (hover(ui, c_.x, *c_.y, c_.w, 24)) *c_.tip = line + " (" + tr("the game's value") + ": " + std::to_string(ek.def) + ")";
-            if (slider(r, ui, 30000 + int(k), c_.x, *c_.y, c_.w - 60, v, int(ek.lo), int(ek.hi), line)) set_map_rule(*ru, line, std::to_string(v));
-            if (it != ru->epic.end() && button(r, ui, c_.x + c_.w - 56, *c_.y, 54, 22, tr("Unset"))) std::erase_if(ru->epic, [&](const auto& kv) { return kv.first == line; });
+            if (slider(r, ui, 40000 + int(k), c_.x, *c_.y, c_.w - 60, v, int(ek.lo), int(ek.hi), line)) set_map_rule(*ru, line, std::to_string(v));
+            if (present && button(r, ui, c_.x + c_.w - 56, *c_.y, 54, 22, tr("Unset"))) std::erase_if(ru->epic, [&](const auto& kv) { return kv.first == line; });
         }
         *c_.y += 26;
     }

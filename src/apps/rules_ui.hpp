@@ -37,6 +37,12 @@ private:
     };
     Ctx c_;
     Fold fold_;
+    // [U-775] Address widgets by key. A hash collision could operate two
+    // unrelated fields when several blocks were expanded.
+    std::map<std::string, int> fields_;
+    int field_id(const std::string& id) {
+        return fields_.try_emplace(id, 50000 + int(fields_.size())).first->second;
+    }
     std::map<std::string, std::string> typed_;  // the texts being typed, per row
 
     // widgets
