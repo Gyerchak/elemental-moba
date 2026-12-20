@@ -132,7 +132,7 @@ void RulesUi::tokens(const std::string& title, const std::vector<std::string>& l
 }
 
 // ---------------------------------------------------------------- the blocks
-void RulesUi::draw(tool::Window& win, const OpenPick& pick, MapRules& rules, float x, float& y, float w, float top, float bottom, std::string& tip, std::string& status) {
+void RulesUi::draw(tool::Window& win, const OpenPick& pick, MapRuleDoc& rules, float x, float& y, float w, float top, float bottom, std::string& tip, std::string& status) {
     sections.clear();
     c_ = {&win, &pick, &rules, x, w, top, bottom, &y, &tip, &status};
     game_keys();
@@ -229,23 +229,26 @@ void RulesUi::game_keys() {
 
 // modes.hpp MK: the numbers of the mode blocks, a block by block
 void RulesUi::mode_numbers() {
-    MapRules* ru = c_.ru;
+    MapRuleDoc* ru = c_.ru;
     SDL_Renderer* r = c_.win->ren();
     Ui& ui = c_.win->ui;
     for (int b = 0; b < int(MB::Count); ++b) {
         int changed = 0;
         for (std::size_t k = 0; k < std::size(kModeKeys); ++k)
-            if (kModeKeys[k].block == MB(b) && ru->mode.v[k] != kModeKeys[k].def) ++changed;
+            if (kModeKeys[k].block == MB(b) && ru->has_number(k)) ++changed;
         if (!bar(std::format("r.mode.{}", b), std::string("Mode numbers: ") + kBlockTitles[b], changed)) continue;
         for (std::size_t k = 0; k < std::size(kModeKeys); ++k) {
             const ModeKeyInfo& mk = kModeKeys[k];
             if (mk.block != MB(b)) continue;
             int v = ru->mode.v[k];
             if (c_.seen() && hover(ui, c_.x, *c_.y, c_.w, 24)) *c_.tip = std::string(mk.key) + " (" + tr("the game's value") + ": " + std::to_string(mk.def) + ")";
-            const bool differs = v != mk.def;
             if (c_.seen()) {
-                if (slider(r, ui, 30000 + int(k), c_.x, *c_.y, c_.w - 60, v, mk.lo, mk.hi, tr(mk.title))) ru->mode.v[k] = v;
-                if (differs && button(r, ui, c_.x + c_.w - 56, *c_.y, 54, 22, tr("Reset"))) ru->mode.v[k] = mk.def;
+                const bool set = ru->has_number(k);
+                if (slider(r, ui, 30000 + int(k), c_.x, *c_.y, c_.w - 60, v, mk.lo, mk.hi, tr(mk.title))) ru->set_number(k, v);
+                if (hover(ui, c_.x + c_.w - 56, *c_.y, 54, 22))
+                    *c_.tip = set ? tr("Remove this override and inherit the lower level's value.") : tr("Use the game's default at this level, overriding earlier values.");
+                if (button(r, ui, c_.x + c_.w - 56, *c_.y, 54, 22, set ? tr("Unset") : tr("Set"), set))
+                    ru->set_number(k, set ? std::nullopt : std::optional{mk.def});
             }
             *c_.y += 26;
         }

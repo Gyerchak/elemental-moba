@@ -12964,3 +12964,5 @@ Unavailable=Niedostępne
 {} players · {} teams=Gracze · {}    Drużyny · {}
 {} steps · {} g=Kroki · {}    Złoto · {}
 {} wins=Wygrane · {}
+Remove this override and inherit the lower level's value.=Usuń to ustawienie i przejmij wartość z niższego poziomu.
+Use the game's default at this level, overriding earlier values.=Ustaw na tym poziomie domyślną wartość gry zamiast wartości z niższych poziomów.

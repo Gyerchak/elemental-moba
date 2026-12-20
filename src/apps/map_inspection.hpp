@@ -69,6 +69,10 @@ public:
             sites_.push_back({p, std::string(name) + "_fire"});
             sites_.push_back({mirror(p), std::string(name) + "_earth"});
         };
+        for (const auto& [p, model] : d.decor) {  // [U-775] Neutral buildings share a model on both sides.
+            sites_.emplace_back(p, model);
+            sites_.emplace_back(mirror(p), model);
+        }
         landmark(d.nexus, "nexus");
         for (auto p : d.nexus_turrets) landmark(p, "turret");
         for (auto lane : d.lane_structs) {

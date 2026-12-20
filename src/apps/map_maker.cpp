@@ -340,7 +340,7 @@ private:
     void set_version_line(const std::string& key, const std::string& value);  // "" = remove the line
     int level_ = 0;
     std::string level_version_;
-    MapRules level_rules_;          // what the chosen version level sets (every rule line of it)
+    MapRuleDoc level_rules_;          // what the chosen version level sets (every rule line of it)
     makers::RulesUi rules_ui_;      // [U-718] the keys the Settings page has no row of its own for
     std::vector<std::pair<std::string, std::string>> shown_lines_;  // … the lines of the rules as they were last frame: what differs is written
     bool shown_valid_ = false;
@@ -563,6 +563,11 @@ void transform_positions(MapDoc& d, auto update) {
     for (ObjSlotAt& o : d.objective_slots) update(o.cell);  // [U-718]
     for (auto& [p, name] : d.epics) update(p);
     for (MapDoc::Spot& sp : d.spots) update(sp.cell);
+    for (auto& [p, model] : d.decor) update(p);
+    for (auto& sp : d.smite_spots) update(sp.cell);
+    for (auto& [p, kind] : d.props) update(p);
+    for (auto& p : d.smite_sites) update(p);
+    for (auto& p : d.teleporters) update(p);
     for (auto& obj : d.rules.mode.objects) update(obj.cell);
 }
 
@@ -1095,16 +1100,8 @@ void MapMaker::check_map() {
         const int lo = play_lo();
         checked_border_ = lo;
         auto outside = [&](CellPt c) { return c != kNoCell && (c.first < lo || c.second < lo || c.first >= N - lo || c.second >= N - lo); };
-        bool out = outside(d_.base) || outside(d_.fountain) || outside(d_.nexus);
-        for (const auto& l : d_.lanes) for (const CellPt& c : l) out |= outside(c);
-        for (const LaneStructs& s : d_.lane_structs) out |= outside(s.t1) || outside(s.t2) || outside(s.t3) || outside(s.inhib);
-        for (const Obj k : kListObjs)
-            for (const CellPt& c : *list_of(d_, k)) out |= outside(c);
-        for (const auto& c : {d_.pole, d_.portal, d_.spirit_island}) out |= outside(c);
-        for (const auto& o : d_.rules.mode.objects) out |= outside(o.cell);
-        for (const auto& o : d_.objective_slots) out |= outside(o.cell);
-        for (const auto& o : d_.spots) out |= outside(o.cell);
-        for (const auto& o : d_.epics) out |= outside(o.first);
+        bool out = false;
+        transform_positions(d_, [&](CellPt c) { out |= outside(c); });
         if (out) warn(tr("Something stands outside the playable square of the map"));
     }
     int gates = 0;
@@ -1239,7 +1236,7 @@ void MapMaker::open_picker(std::string title, std::vector<Pick> items, std::func
         // Rule choices commit after the settings panel has already rendered.
         auto before = std::make_unique<MapDoc>(d_);
         done(value);
-        if (shown_valid_ && map_rule_lines(before->rules) != map_rule_lines(d_.rules)) {
+        if (shown_valid_ && before->rules.lines() != d_.rules.lines()) {
             remember(std::move(*before));
             sync_rules();
         }
@@ -1629,8 +1626,8 @@ void MapMaker::load_version_level() {
     doc.load(level_version_);
     const std::string per_map = std::format("map.{}.", level_ == 1 ? "*" : d_.id);
     for (const auto& l : doc.lines) {
-        if (level_ == 1 && is_top_level_rule(l.key)) set_map_rule(level_rules_, l.key, l.value);
-        else if (l.key.starts_with(per_map)) set_map_rule(level_rules_, l.key.substr(per_map.size()), l.value);
+        if (level_ == 1 && is_top_level_rule(l.key)) level_rules_.read_rule(l.key, l.value);
+        else if (l.key.starts_with(per_map)) level_rules_.read_rule(l.key.substr(per_map.size()), l.value);
     }
 }
 // [U-718] the line of a rule at the chosen version level: every map: the top-level lines of version.txt (rule. allow. game keys variant. epic.)
@@ -1658,7 +1655,7 @@ void MapMaker::set_version_line(const std::string& key, const std::string& value
 // [U-718] the keys that have no row of their own on this page: game keys, mode blocks, shop, objects, unit lines, variants, objectives
 void MapMaker::more_rules(float x, float& y, float w) {
     if (level_ > 0 && level_version_.empty()) return;
-    MapRules& ru = level_ == 0 ? d_.rules : level_rules_;
+    MapRuleDoc& ru = level_ == 0 ? d_.rules : level_rules_;
     anchor(tr("More rules, key by key"), y);
     text(win.ren(), x, y, tr("More rules, key by key"), {255, 220, 150}, 2);
     y += 26;
@@ -1670,7 +1667,7 @@ void MapMaker::more_rules(float x, float& y, float w) {
 
 void MapMaker::sync_rules() {
     const auto& ru = level_ == 0 ? d_.rules : level_rules_;
-    auto now = map_rule_lines(ru);
+    auto now = ru.lines();
     if (!shown_valid_) {
         shown_lines_ = std::move(now);
         shown_valid_ = true;
