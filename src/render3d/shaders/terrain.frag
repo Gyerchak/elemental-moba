@@ -1,5 +1,5 @@
 #version 450
-// [U-667] The ground's colour: each cell's surface picks a layer of the ground textures; the four cells around a pixel are mixed with
+// [U-667] The ground uses four nearby cells, with
 // wavy borders (no square cells); open water and lava move; the light map lays the fog of war and the night over it.
 #include "common.glsl"
 layout(location = 0) in vec3 v_world;
@@ -7,7 +7,7 @@ layout(location = 1) in vec3 v_nrm;
 layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2DArray u_ground;  // the surfaces' textures (sRGB)
-layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky, 32 snow)
+layout(set = 2, binding = 1) uniform sampler2D u_cells;        // per cell: r = layer, g = flags (1 water, 2 lava, 4 shade, 8 dent, 16 murky, 32 snow, 64 outcrop, 128 bank)
 layout(set = 2, binding = 2) uniform sampler2D u_light;        // the fog of war / night per cell
 layout(set = 2, binding = 3) uniform sampler2D u_overlay;      // [U-667] the ground layer (skill shapes, rings, the aim …), premultiplied
 layout(set = 2, binding = 4) uniform sampler2D u_mappic;      // [U-326] one picture for the whole map (sRGB)
@@ -34,53 +34,86 @@ void main() {
     float footprint = max(length(dFdx(cell)),length(dFdy(cell)));
     float t = f.eye.w;
     float paint = f.landscape.x * (1.0-f.mappic.x);
-    vec2 wob = vec2(paintNoise(cell*0.62), paintNoise(cell*0.59+17.0))-0.5;
-    vec2 c = cell-0.5 + wob*0.92;
+    // [U-776] Keep the brush grain and the material tiles on different axes.
+    mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+    vec2 field = turn * cell;
+    vec2 wob = vec2(paintNoise(mix(cell*0.62,field*0.43,paint)),
+                    paintNoise(mix(cell*0.59,field*0.41,paint)+17.0))-0.5;
+    vec2 c = cell-0.5 + wob*mix(0.92,0.54,paint);
     vec2 i0 = floor(c), q = c-i0;
     vec2 uv = v_world.xz / f.map.w;
+    // Texture gradients must not include a change of scale at the next cell's
+    // material. An implicit derivative there chose the coarsest mip at the join.
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec2 grainUV = mix(uv*8.0, turn*uv*4.85, paint);
+    vec2 gx = dFdx(grainUV), gy = dFdy(grainUV);
     vec3 col = vec3(0.0);
     float wsum=0.0, water=0.0, lava=0.0, shade_k=0.0, dent=0.0, murky=0.0, snow=0.0;
-    float stone=0.0, wood=0.0, grass=0.0, road=0.0, sand=0.0, earth=0.0, deep=0.0, coast=0.0, occlusion=0.0;
-    // The layer IDs are the texture array order in terrain.cpp.
+    float stone=0.0, wood=0.0, grass=0.0, road=0.0, sand=0.0, earth=0.0, deep=0.0, shore=0.0, occlusion=0.0, outcrop=0.0;
+    // Reuse the anchor sample across a field of one material. Only boundaries
+    // need additional texture lookups. The layer order is in terrain.cpp.
+    int firstLayer = -1;
+    vec3 firstTex = vec3(0);
     for (int k = 0; k < 4; ++k) {
         ivec2 o = ivec2(k & 1, k >> 1);
         ivec2 ic = clamp(ivec2(i0) + o, ivec2(0), ivec2(int(f.map.z) - 1));
         vec4 cl = texelFetch(u_cells, ic, 0);
         float w = (o.x == 1 ? q.x : 1.0 - q.x) * (o.y == 1 ? q.y : 1.0 - q.y);
         float edge = w;
-        w = w*w + 1e-5;
+        w = mix(w*w, w*cl.b, paint);
         int flags = int(cl.g*255.0+0.5);
         int layer = int(cl.r*255.0+0.5);
-        float tileScale = layer == 0 ? 2.45 : 1.45;
-        vec2 tile = uv*mix(1.0,tileScale,paint);
-        vec3 tex = mix(texture(u_ground, vec3(tile,layer)).rgb, texture(u_ground,vec3(uv*8.0,layer)).rgb,0.30);
+        vec3 tex = firstTex;
+        if (layer != firstLayer) {
+            float tileScale = mix(1.0, layer == 0 ? 2.45 : layer == 5 ? 4.0/2.6 : 1.45, paint);
+            tex = textureGrad(u_ground, vec3(uv*tileScale,layer), dx*tileScale, dy*tileScale).rgb;
+            // Keep the pack's joints aligned on dressed stone and planks.
+            float fine = 0.30 * (1.0 - paint*float(layer == 5 || layer == 6 || layer == 9));
+            if (fine > 0.0) tex = mix(tex, textureGrad(u_ground,vec3(grainUV,layer),gx,gy).rgb, fine);
+            if (k == 0) { firstTex = tex; firstLayer = layer; }
+        }
         col += w*tex;
         water += w*float(flags&1), lava += w*float((flags>>1)&1);
         shade_k += w*float((flags>>2)&1), dent += w*float((flags>>3)&1);
         murky += w*float((flags>>4)&1), snow += w*float((flags>>5)&1);
         grass += w*float(layer==0 || layer==13);
         road += w*float(layer==9);
-        stone += w*float(layer==5);
+        float ridge = float((flags>>6)&1);
+        stone += w*(float(layer==5)-ridge);
+        outcrop += w*ridge;
         wood += w*float(layer==6);
         sand += w*float(layer==4);
         earth += w*float(layer==1 || layer==10 || layer==11 || layer==14);
         deep += w*float(layer==7);
         occlusion += cl.a*edge;
-        coast += cl.b*edge;
+        shore += edge * ((flags&1)!=0 ? cl.b : (flags&128)!=0 ? -cl.b : -1.0);
         wsum += w;
     }
     col /= wsum; water/=wsum; lava/=wsum; shade_k/=wsum; dent/=wsum; murky/=wsum;
     snow/=wsum; deep/=wsum; grass/=wsum; road/=wsum; sand/=wsum; earth/=wsum;
-    vec3 dye = vec3(paintNoise(cell*0.071+wob*0.21), noise(cell*0.233+wob*0.57),noise(cell*0.76+wob));
-    float grain = noise(cell*2.15);
+    stone/=wsum; wood/=wsum; outcrop/=wsum;
+    vec3 dye = vec3(paintNoise(field*0.063+wob*0.21), noise(cell*0.197+wob*0.57),noise(field*0.69+wob));
+    float grain = noise(field*2.15);
+    float aa = min(0.23, footprint*0.32);
+    float bank = smoothstep(-0.16-aa,0.16+aa,shore);
+    bank = mix(bank*smoothstep(0.0,0.10,water),1.0,smoothstep(0.90,1.0,water));
+    water = mix(water,bank,paint);
     vec3 art = col;
     if (grass>0.001) art = mix(art,meadow(cell,col,dye,occlusion,grain,footprint),grass);
-    if (stone>0.001) art = mix(art,court(cell,col,dye,footprint),stone/wsum);
-    if (wood>0.001) art = mix(art,timber(cell,col,footprint),wood/wsum);
-    if (road>0.001) art = mix(art,paving(cell,col,dye.x,footprint),road);
+    if (outcrop>0.001) art = mix(art,scree(col,dye,grain,occlusion),outcrop);
+    if (stone>0.001) art = mix(art,court(cell,col,dye,footprint),smoothstep(0.06,0.94,stone));
+    if (wood>0.001) art = mix(art,timber(cell,col,footprint),smoothstep(0.12,0.88,wood));
+    if (road>0.001) {
+        float cover = smoothstep(0.09,0.91,road+(grain-0.5)*0.15);
+        art = mix(art,paving(cell,col,dye.x,footprint),cover);
+        art *= 1.0 - 0.39*cover*(1.0-cover);
+    }
     art *= 1.0 - 0.19*earth + earth*(dye.y-0.42)*0.4;
     art = mix(art,vec3(0.47,0.315,0.154)*(0.72+0.48*dye.y),0.34*earth);
     art *= 1.0 + 0.085*sand*sin(cell.y*4.2 + dye.y*11.0 + cell.x*0.83);
+    // Damp sand follows the same waterline as the foam on the opposite side.
+    float damp = smoothstep(-0.60,-0.04,shore) * (1.0-water) * (sand + 0.55*earth);
+    art *= mix(vec3(1),vec3(0.54,0.66,0.73),damp);
     art = mix(art,vec3(0.46,0.69,0.84)*(0.72+0.34*dye.z),0.43*snow);
     // Warm grassy openings, cool shadow pools beneath the canopy.
     art *= 0.90+0.14*dye.x+0.06*dye.z;
@@ -91,7 +124,7 @@ void main() {
     vec3 n=normalize(v_nrm);
     vec3 lit=shade(f,col,n);
     if (water>0.001) {
-        vec3 wet = river(cell,col,water,deep,coast,murky,t,dye);
+        vec3 wet = river(cell,col,deep,shore,murky,t,dye,footprint);
         lit = mix(lit,shade(f,wet,vec3(0,1,0)),water*paint);
     }
     if (lava > 0.01) {  // lava: a slow crust, glowing cracks that pulse; it shines by itself

@@ -57,8 +57,17 @@ vec3 paving(vec2 pos, vec3 base, float age, float footprint) {
     return mix(stone*vec3(0.46,0.48,0.50),stone,mix(1.0,face,1.0-smoothstep(0.16,0.4,footprint)));
 }
 
-vec3 river(vec2 p, vec3 base, float water, float deep, float coast, float swamp, float t, vec3 dye) {
-    float shoal = 1.0-smoothstep(0.18,0.85,coast);
+// [U-776] Weathered rock skirts use the same stone texture as courtyards.
+// Broken edges and moss soften the base of a ridge without hiding the stone.
+vec3 scree(vec3 base, vec3 dye, float grain, float shade) {
+    vec3 shale = mix(vec3(0.112,0.121,0.115),vec3(0.258,0.247,0.207),dye.y);
+    float lichen = smoothstep(0.55,0.74,0.61*dye.z+0.29*grain+0.18*shade);
+    vec3 rock = mix(shale,base,0.31) * (0.86+0.29*grain);
+    return mix(rock,vec3(0.095,0.149,0.067),lichen*0.68);
+}
+
+vec3 river(vec2 p, vec3 base, float deep, float shore, float swamp, float t, vec3 dye, float footprint) {
+    float shoal = 1.0-smoothstep(0.12,0.93,shore);
     float speed = f.landscape.z;
     vec2 q = mat2(0.82,0.572,-0.572,0.82)*p;
     q += vec2(speed*t*0.34,0.0);
@@ -69,39 +78,52 @@ vec3 river(vec2 p, vec3 base, float water, float deep, float coast, float swamp,
     wash = mix(wash,vec3(0.039,0.311,0.287),0.58*shoal);
     wash = mix(wash,vec3(0.039,0.098,0.066),swamp*0.93);
     wash = mix(wash,base,0.19);
-    wash *= 0.81 + 0.23*smoothstep(0.28,0.39,wave) + 0.22*smoothstep(0.58,0.66,wave);
+    wash *= 0.82 + 0.19*smoothstep(0.28,0.39,wave) + 0.19*smoothstep(0.58,0.66,wave);
     vec3 view = normalize(f.eye.xyz-v_world);
     float fresnel = pow(1.0-abs(view.y),3.0);
     wash = mix(wash,f.haze_col.rgb,(0.028+0.36*fresnel)*(1.0-0.76*swamp));
+    // [U-776] Flecks break along the moving crest. Both lines of the shore
+    // follow the filtered bank, independent of the deep/shallow boundary.
+    float close = 1.0-smoothstep(0.19,0.53,footprint);
     float strand = noise(q*vec2(0.39,3.8) + ripple*0.6);
-    float crest = smoothstep(0.63,0.78,wave)*smoothstep(0.55,0.80,strand)*speed;
-    float rim = (1.0-smoothstep(0.005,0.12,abs(water-0.61 + 0.16*(flow-0.5)))) * smoothstep(0.24,0.65,ripple);
-    float plume = 1.0-smoothstep(0.018,0.063,abs(coast-0.415-0.10*(wave-0.5)-0.055*sin(speed*t*1.17+dye.z*5.0)));
-    float foam = 0.78*rim + plume*smoothstep(0.48,0.70,flow)*0.44 + 0.37*crest;
-    return mix(wash,vec3(0.55,0.87,0.89),clamp(foam*(1.0-0.84*swamp),0.0,1.0));
+    float crest = smoothstep(0.64,0.79,wave)*smoothstep(0.57,0.82,strand)*speed;
+    float aa = min(0.095,footprint*0.27);
+    float run = 0.09 + 0.12*(flow-0.5) + 0.041*sin(speed*t*1.17+dye.z*5.0);
+    float rim = 1.0-smoothstep(0.012,0.054+aa,abs(shore-run));
+    float spray = 1.0-smoothstep(0.030,0.086+aa,abs(shore-0.39-run-0.14*(wave-0.5)));
+    float foam = rim*(0.14+0.48*smoothstep(0.31,0.68,ripple)) + 0.25*spray*smoothstep(0.45,0.73,flow);
+    foam = (foam*(0.43+0.57*close) + 0.25*crest*close) * (1.0-0.84*swamp);
+    return mix(wash,vec3(0.55,0.87,0.89),clamp(foam,0.0,1.0));
 }
 
-// The courtyard is arranged in alternating strips of pale stone and slate.
-// Thin brass inlays articulate the intersections without outlining a gameplay area.
+// [U-776] Stone courts. A few dark bands with brass inlays join larger
+// groups of slabs. Raised lips catch the sun at close range. At distance the
+// small cuts fade before the pattern can break up into isolated bright pixels.
 vec3 court(vec2 p, vec3 base, vec3 dye, float footprint) {
     vec2 grid = p/2.6;
-    vec2 d = abs(fract(grid)-0.5);
-    float aa = clamp(footprint/2.6,0.004,0.085);
-    float mortar = smoothstep(0.484-aa,0.489+aa,max(d.x,d.y));
+    vec2 q = fract(grid), edge = min(q,1.0-q);
+    float aa = clamp(footprint/2.6,0.003,0.085);
+    float close = 1.0-smoothstep(0.025,0.094,aa);
+    float mortar = 1.0-smoothstep(0.006-aa,0.014+aa,min(edge.x,edge.y));
     float warm = hash(floor(grid));
-    vec3 slabs = mix(vec3(0.239,0.246,0.233),vec3(0.394,0.363,0.280),0.2+0.58*warm);
-    slabs = mix(slabs,base,0.32)*(0.77+0.24*dye.y+0.12*dye.z);
-    vec2 gap = abs(fract(grid/4.0+0.5)-0.5)*4.0;
+    vec3 slabs = mix(vec3(0.213,0.229,0.235),vec3(0.406,0.356,0.262),0.22+0.52*warm);
+    slabs = mix(slabs,base,0.36)*(0.80+0.20*dye.y+0.12*dye.z);
+    vec2 sun = mix(q,1.0-q,step(vec2(0),f.sun_dir.xz));
+    float lip = 1.0-smoothstep(0.012,0.032+aa,min(sun.x,sun.y));
+    slabs *= 1.0 + (0.13*lip-0.31*mortar)*close;
+
+    vec2 gap = abs(fract(grid/6.0+0.5)-0.5)*6.0;
     float seam = min(gap.x,gap.y);
     float corner = gap.x+gap.y;
-    float frame = 1.0-smoothstep(0.104-aa,0.104+aa,seam);
-    float medallion = 1.0-smoothstep(0.46-aa,0.46+aa,corner);
-    float diamond = abs(corner-0.31);
-    float linework = mix(abs(seam-0.064),diamond,medallion);
-    float trim = (1.0-smoothstep(0.009,0.014+aa,linework))*(1.0-smoothstep(0.025,0.097,aa));
-    vec3 tile = mix(slabs,slabs*vec3(0.46,0.56,0.61),max(frame,medallion));
-    tile = mix(tile,vec3(0.55,0.336,0.115)*(0.73+dye.y*0.42),trim*0.70);
-    return tile * (1.0 - mortar*0.30);
+    float band = 1.0-smoothstep(0.106-aa,0.114+aa,seam);
+    float medallion = 1.0-smoothstep(0.50-aa,0.51+aa,corner);
+    float brass = mix(abs(seam-0.059),abs(corner-0.39),medallion);
+    float trim = 1.0-smoothstep(0.008,0.018+aa,brass);
+    float pin = 1.0-smoothstep(0.060,0.078+aa,length(gap));
+    float outline = 1.0-smoothstep(0.010,0.023+aa,abs(length(gap)-0.18));
+    vec3 tile = mix(slabs,slabs*vec3(0.39,0.52,0.61),max(band,medallion));
+    float accent = max(max(trim,outline)*close,pin);
+    return mix(tile,vec3(0.53,0.33,0.114)*(0.74+dye.y*0.42),accent*0.78);
 }
 
 vec3 timber(vec2 cell, vec3 base, float footprint) {

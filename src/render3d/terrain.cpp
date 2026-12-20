@@ -11,7 +11,7 @@ namespace {
 constexpr const char* kLayers[] = {"grass", "dirt", "glacier", "shallow_water", "sand", "structure_stone", "wood", "deep_water", "lava",
                                    "stone_road", "forest_path", "mud", "burned", "bush", "ash", "ice", "swamp_water", "basalt"};
 enum Layer : std::uint8_t { Grass, Dirt, GlacierL, Shallow, SandL, StoneL, WoodL, Deep, Lava, Road, Path, MudL, Burned, BushL, Ash, Ice, SwampW, Basalt };
-enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8, FMurky = 16, FSnow = 32 };  // ([U-760] FSnow: snow / ice, a little darker)
+enum Flag : std::uint8_t { FWater = 1, FLava = 2, FShade = 4, FDent = 8, FMurky = 16, FSnow = 32, FOutcrop = 64, FBank = 128 };
 
 // a cell's look: its texture layer and flags (the same order of checks as the classic view's cell colour); [U-667][U-638] in a swamp the
 // water is murky (its own texture, barely a glint), on a volcano the rock is cooled black basalt and the dry land ash
@@ -74,25 +74,39 @@ void Terrain::chunk_range(int chunk, float& lo, float& hi) const {
         for (int i = cx * kChunkCells; i <= (cx + 1) * kChunkCells; ++i) lo = std::min(lo, corner(i, j)), hi = std::max(hi, corner(i, j));
 }
 
-// [U-773] In the two spare channels store shore distance (up to three cells)
-// and ambient occlusion from trees, ridges and walls. A local change affects a
-// 7 by 7 square, including the opposite side of a chunk boundary.
+// [U-776] A 7×7 tent filter estimates how far a cell lies inside its material.
+// On the diagonal, the first two samples are 44 and 124, compared with 64 and
+// 160 on a straight bank. Interpolating these distances rounds the cell steps.
+// The minimum keeps narrow paths, single-cell pools and islands visible.
 void Terrain::border_pixels(const Grid& g, int x, int y) {
     auto* out = cell_px_.data() + (std::size_t(y) * kGridSize + std::size_t(x)) * 4;
     const bool wet = (out[1] & FWater) != 0;
     const int h = g.at(x, y).effective_elevation();
-    int distance2 = 16, shade = 0;
-    for (int j = std::max(y - 3, 0); j <= std::min(y + 3, kGridSize - 1); ++j)
+    int support = 256, shade = 0;
+    bool border = false, rock = false, bank = false;
+    for (int j = std::max(y - 3, 0); j <= std::min(y + 3, kGridSize - 1); ++j) {
+        const int dy = std::abs(j - y);
         for (int i = std::max(x - 3, 0); i <= std::min(x + 3, kGridSize - 1); ++i) {
-            const int d2 = (i - x) * (i - x) + (j - y) * (j - y);
-            if (!d2 || d2 > 10) continue;
-            const auto flags = cell_px_[(std::size_t(j) * kGridSize + std::size_t(i)) * 4 + 1];
-            if (wet != ((flags & FWater) != 0)) distance2 = std::min(distance2, d2);
-            const Cell c = g.at(i,j);
-            if (c.tree_stands() || c.wall() != Wall::None || c.effective_elevation() > h)
+            const int dx = std::abs(i - x), d2 = dx * dx + dy * dy;
+            const auto* other = cell_px_.data() + (std::size_t(j) * kGridSize + std::size_t(i)) * 4;
+            if (wet ? !(other[1] & FWater) : other[0] != out[0]) {
+                support -= 2 * (4 - dx) * (4 - dy);
+                border |= d2 == 1;
+            }
+            if (d2 > 10) continue;
+            bank |= (other[1] & FWater) != 0;
+            const Cell c = g.at(i, j);
+            if (c.wall() == Wall::Stone && c.surface() == Surface::Stone && c.elevation() > 0) rock = true;
+            if (d2 && (c.tree_stands() || c.wall() != Wall::None || c.effective_elevation() > h))
                 shade += (11 - d2) * (d2 < 3 ? 3 : 1);
         }
-    out[2] = std::uint8_t(std::sqrt(float(distance2)) * 63.f);
+    }
+    // Both the impassable core and its raised, walkable stone apron. A separate
+    // flag preserves the pack texture and minimap colour shared with courtyards.
+    out[1] &= std::uint8_t(~(FOutcrop | FBank));
+    if (bank && !wet) out[1] |= FBank;
+    if (rock && out[0] == StoneL && g.at(x, y).elevation() > 0) out[1] |= FOutcrop;
+    out[2] = std::uint8_t(std::clamp(support, 42, border ? 88 : 255));
     out[3] = std::uint8_t(std::min(shade, 255));
 }
 
@@ -117,6 +131,11 @@ void Terrain::build(const Grid& g) {
 bool Terrain::update(const Grid& g) {
     if (raw_.empty()) return build(g), true;
     bool any = false;
+    // [U-776] Finish writing all layer IDs before filtering. Merge overlapping
+    // updates per row and recalculate each affected chunk's bounds just once.
+    std::array<int, kGridSize> first, last{};
+    first.fill(kGridSize);
+    std::array<bool, kChunks * kChunks> changed{};
     for (int y = 0; y < kGridSize; ++y)
         for (int x = 0; x < kGridSize; ++x) {
             const std::size_t i = std::size_t(y) * kGridSize + std::size_t(x);
@@ -125,22 +144,31 @@ bool Terrain::update(const Grid& g) {
             any = true;
             raw_[i] = now.raw();
             auto* px = &cell_px_[i * 4];
-            const unsigned old_flags = px[1];
+            const unsigned old_flags = px[1], old_layer = px[0];
             cell_look(now, place_of(i), px);
-            if (((old_flags ^ px[1]) & FWater) || now.tree_stands() != was.tree_stands() ||
-                now.wall() != was.wall() || now.effective_elevation() != was.effective_elevation()) {
-                for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j)
-                    for (int k = std::max(0, x - 3); k <= std::min(kGridSize - 1, x + 3); ++k) border_pixels(g, k, j);
-            }
+            if (old_layer != px[0] || ((old_flags ^ px[1]) & FWater) || now.tree_stands() != was.tree_stands() ||
+                now.wall() != was.wall() || now.surface() != was.surface() || now.elevation() != was.elevation() ||
+                now.effective_elevation() != was.effective_elevation()) {
+                for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j) {
+                    first[j] = std::min(first[j], std::max(0, x - 3));
+                    last[j] = std::max(last[j], std::min(kGridSize - 1, x + 3));
+                }
+            } else px[1] |= old_flags & (FOutcrop | FBank);
             cells_dirty = true;
             if (now.effective_elevation() == was.effective_elevation()) continue;
             corner_heights(g, x, y, x + 1, y + 1);
-            // the corners' normals reach one corner further: every chunk touching x - 1 … x + 2
-            for (int cy = std::max(0, (y - 1) / kChunkCells); cy <= std::min(kChunks - 1, (y + 2) / kChunkCells); ++cy)
-                for (int cx = std::max(0, (x - 1) / kChunkCells); cx <= std::min(kChunks - 1, (x + 2) / kChunkCells); ++cx) {
-                    dirty[std::size_t(chunk_of(cx, cy))] = true;
-                    chunk_range(chunk_of(cx, cy), lo_[std::size_t(chunk_of(cx, cy))], hi_[std::size_t(chunk_of(cx, cy))]);
-                }
+            // The normals reach one corner past the cell, including the shared
+            // last row and column of the preceding chunk.
+            for (int cy = std::max(0, (y - 2) / kChunkCells); cy <= std::min(kChunks - 1, (y + 2) / kChunkCells); ++cy)
+                for (int cx = std::max(0, (x - 2) / kChunkCells); cx <= std::min(kChunks - 1, (x + 2) / kChunkCells); ++cx)
+                    changed[std::size_t(chunk_of(cx, cy))] = true;
+        }
+    for (int y = 0; y < kGridSize; ++y)
+        for (int x = first[y]; x <= last[y]; ++x) border_pixels(g, x, y);
+    for (std::size_t i = 0; i < changed.size(); ++i)
+        if (changed[i]) {
+            dirty[i] = true;
+            chunk_range(int(i), lo_[i], hi_[i]);
         }
     return any;
 }
