@@ -258,6 +258,47 @@ def cutout(path, gw, centre="feet", ground=False):
     return {"img": img, "px": px, "mask": mask, "top": top, "bottom": bottom, "mid": mid}
 
 
+def open_underarm_gaps(front):
+    """Recover narrow, background-connected gaps sealed by the front grid."""
+    mask, px = front["mask"], front["px"]
+    if px.shape[2] == 4 and px[..., 3].min() < 0.5:
+        return front  # the silhouette already uses the alpha channel
+    h, w = px.shape[:2]
+    gh, gw = mask.shape
+    rgb = px[..., :3]
+    border = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]], axis=0)
+    bg = np.median(border, axis=0)
+    near = np.abs(rgb - bg).max(axis=2) < 0.045
+    r0, c0 = (np.arange(gh) * h / gh).astype(int), (np.arange(gw) * w / gw).astype(int)
+    pixels = np.outer(np.diff(np.r_[r0, h]), np.diff(np.r_[c0, w]))
+    count = np.add.reduceat(np.add.reduceat(near.astype(np.int32), r0, axis=0), c0, axis=1)
+    matching = count >= 0.60 * pixels
+
+    linked, _ = labels(matching)
+    outside = np.unique(linked[matching & ~mask])
+    groups, sizes = labels(mask & np.isin(linked, outside))
+    top, bottom, mid = front["top"], front["bottom"], front["mid"]
+    tall = bottom - top + 1
+    result = mask.copy()
+    opened = set()
+    for i in np.flatnonzero(sizes >= tall * 0.10):
+        rows, cols = np.nonzero(groups == i)
+        gap_height = rows[-1] - rows[0] + 1
+        gap_width = cols.max() - cols.min() + 1
+        on_side = cols.max() < mid - 0.04 * tall or cols.min() > mid + 0.04 * tall
+        if not on_side or gap_height < 0.10 * tall or gap_width > 0.65 * gap_height:
+            continue
+        if rows[0] < top + 0.29 * tall or rows[-1] > top + 0.68 * tall:
+            continue
+        result[rows, cols] = False
+        opened.add("R" if cols.max() < mid else "L")
+
+    # Erasing a gap must not sever a sleeve or erase a pale garment.
+    if not opened or not np.array_equal(result, silhouette_piece(result)):
+        return front
+    return {**front, "mask": result, "open_underarms": opened}
+
+
 def _box(mask):
     """the figure's top / bottom rows and the middle column of its feet"""
     rows = np.where(mask.any(axis=1))[0]
@@ -370,18 +411,29 @@ def arm_pieces(front, prof, arms, tw):
         near = np.hypot(*(q0 - (sh + np.outer(np.clip(t, 0, reach), ab))).T)
         on = (near < 1.2 * rad) & (t > ARM_CUT) & ((t < 1.0) | ((t < reach + 0.03) & free)) & ((sg * q0[:, 0] > 0.9 * tw) | (t > 0.35))
         on &= free | ((near < 0.75 * rad) & (t > 0.35))  # (over the torso only the forearm's core: the less of the body the cut takes)
+        # Once the hand has its own outline, the central run beside it is
+        # continuous cloth. The tube around the wrist must not cut into it.
+        loose_hand = free & (near < 1.2 * rad) & (t > 0.80) & (t < 1.0)
+        if s in front.get("open_underarms", ()) and loose_hand.any() and np.ptp(t[loose_hand]) > 0.09:
+            on &= free | (t < 0.80)
         on &= piece[ys, xs] == 0
         piece[ys[on], xs[on]] = k
     label, sizes = labels(m & (piece == 0))  # (a hand or flame cut off from the body by the arm's line goes with that arm)
+    largest = int(np.argmax(sizes))
     for i in range(1, len(sizes)):
-        if i != int(np.argmax(sizes)):
-            cells = label == i
-            if sizes[i] < 25:  # (a crumb: dropped)
-                piece[cells] = -1
-                continue
-            ring = (np.roll(cells, 1, 0) | np.roll(cells, -1, 0) | np.roll(cells, 1, 1) | np.roll(cells, -1, 1)) & ~cells
-            near = piece[ring & m]
-            piece[cells] = np.bincount(near[near > 0], minlength=3)[1:].argmax() + 1 if (near > 0).any() else 0
+        if i == largest:
+            continue
+        cells = label == i
+        ring = (np.roll(cells, 1, 0) | np.roll(cells, -1, 0) | np.roll(cells, 1, 1) | np.roll(cells, -1, 1)) & ~cells
+        near = piece[ring & m]
+        neighbors = np.bincount(near[near > 0], minlength=3)[1:]
+        owner = int(neighbors.argmax()) + 1 if neighbors.any() else 0
+        # The tube can graze an outline and leave a sliver of sleeve outside
+        # it. Retain the sliver when it only touches the recovered arm.
+        recovered = owner > 0 and "RL"[owner - 1] in front.get("open_underarms", ())
+        if sizes[i] < 25 and not (recovered and np.count_nonzero(neighbors) == 1):
+            owner = -1
+        piece[cells] = owner
     return piece
 
 
@@ -1119,6 +1171,8 @@ def glb_main(job):
     front = cutout(job["picture"], gw)
     back = cutout(job["back"], gw) if os.path.exists(job.get("back", "")) else None
     side = cutout(job["side"], gw, "torso") if os.path.exists(job.get("side", "")) else None
+    if not rigid:
+        front = open_underarm_gaps(front)
     if back:
         front = trimmed(front, back)
     prof = profile(front, H, side)

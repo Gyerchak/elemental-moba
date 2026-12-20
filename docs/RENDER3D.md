@@ -79,6 +79,9 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   dance / joke; an attack's blow lands at **42 %** of its clip (the [U-558] element styles time their release to it). Animals
   (companions, `quad_main`): `root`, `hips`, `spine`, `chest`, `neck`, `head`, `tail1/2`, `front_upper_R/L`, `front_lower_R/L`,
   `hind_upper_R/L`, `hind_lower_R/L`; clips idle, walk, run, attack, death. (The League-skeleton importer `lol_skin.py` and the local Aatrox were removed [U-711].)
+  For humanoid front pictures, leave a visible gap between the sleeve and a long coat where they separate. On opaque
+  pictures, the generator can recover a narrow underarm gap closed by grid sampling when the gap still connects to the
+  background. Transparent pictures use their alpha channel to define the silhouette.
 - **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture. The game
   draws a unit (or a companion) by its far model when it is small on the screen: under 260 / 170 / 100 px tall at Low / Medium /
   High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). A skin's far model is its
