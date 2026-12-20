@@ -632,7 +632,8 @@ void World::step_bot(Unit& u) {
         }
         bot_mode_plan(u);  // [U-691] [sec-modes] offers, ready, brawlers, pups, a mode goal (lol modes: bot_modes.cpp)
         // spend the gold: home when there is much of it (or some and I am hurt)
-        if (!in_shop(u) && (u.gold >= 1'400 || (u.gold >= 900 && hp < 55))) u.botm.recall_to_shop = true;
+        if (recall_refusal()) u.botm.recall_to_shop = false;
+        else if (!in_shop(u) && (u.gold >= 1'400 || (u.gold >= 900 && hp < 55))) u.botm.recall_to_shop = true;
     }
 
     if (!u.alive || u.channel_end_ms) {
@@ -1018,13 +1019,18 @@ void World::step_bot(Unit& u) {
             } else if (shrine) {  // [final-sim] into its circle, then wait there while it heals
                 if (dist2(shrine->ux(), shrine->uy(), u.ux(), u.uy()) > 300LL * 300) move_to(shrine->ux(), shrine->uy(), 800);
                 else if (u.order.kind != OrderKind::None) send({.kind = CmdKind::Stop});
+            } else if (recall_refusal()) {
+                // [U-573][U-752] A forbidden recall used to block every later decision, including walking to a Life Bloom.
+                if (bot_mode_goal(u)) return;
+                if (mode_fountain_heals()) move_to(fx_, fy_, 800);
+                else u.botm.mode = 0;  // no healing at home either: resume the usual plan
             } else if (u.order.kind != OrderKind::Recall &&
                        std::ranges::none_of(companions, [&](const Companion& c) { return c.owner == u.id; })) {  // [U-383]
                 // [U-508] the companion on its 3 min cooldown: walk home instead of standing in the lane
                 if (now_ms >= u.companion_ready_ms) send({.kind = CmdKind::Recall});
                 else move_to(fx_, fy_, 800);
             }
-            return;
+            if (u.botm.mode == 1) return;
         }
     }
     // [U-752] Push before leaving. Stay for a safe siege, but never wait indefinitely with a full purse.

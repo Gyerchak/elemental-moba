@@ -119,6 +119,13 @@ void World::set_cell(int cx, int cy, Cell c) {
 
 void World::dry(Unit& u) { u.st.remove(StatusKind::Wet); }  // [U-241]
 
+// [U-752] Players and bots share the same mode restrictions for both forms of recall.
+const char* World::recall_refusal() const {
+    if (rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes)) return "no going home in this mode";  // [U-690]
+    if (mode_recall_off()) return "no recall in this mode";  // [U-691] shop.recall 0
+    return nullptr;
+}
+
 void World::refuse(Unit& u, std::string why) {
     u.fail = std::move(why);
     u.fail_ms = now_ms;
@@ -1416,8 +1423,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
             u.companion = CompanionKind(std::min<int>(c.slot, int(CompanionKind::Count) - 1));
             break;
         case CmdKind::Recall:  // [X-87] 6 s channel home — [U-407] by default the companion comes instead
-            if (rule_value(RuleKey::FountainShop) > 0 && allows(Mech::SmiteModes)) return refuse(u, "no going home in this mode");  // [U-690] (sec-smite)
-            if (mode_recall_off()) return refuse(u, "no recall in this mode");  // [U-691] [sec-modes] shop.recall 0
+            if (const char* why = recall_refusal()) return refuse(u, why);
             if (!classic_recall()) {
                 call_companion(u);
                 lol_recalled(u);  // [sec-roles] [U-687]
