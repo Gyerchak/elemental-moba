@@ -544,7 +544,11 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     if (!dir_.fog) {  // [U-549] the director's fog switch
         if (light_sent_.second != -3) r3d_->set_light_map({}), light_sent_ = {-1, -3};
     } else if (const std::pair<double, int> at{fog_fade_from_, fog_fade_t_}; at != light_sent_) {
-        r3d_->set_light_map(fog_shown_px_.size() == fog_px_.size() ? fog_shown_px_ : fog_px_);
+        // [U-778] A new map or a switch back from the director's clear
+        // lighting needs the complete image. Subsequent fades have a delta.
+        if (fog_shown_px_.size() != fog_px_.size()) r3d_->set_light_map(fog_px_);
+        else if (light_sent_.second < 0) r3d_->set_light_map(fog_shown_px_);
+        else r3d_->update_light_map(fog_shown_px_, fog_changed_);
         light_sent_ = at;
     }
     r3d_->set_ground_overlay(layer_rt_, su, sv, ou, ov);
@@ -563,7 +567,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
     layer_target(top_rt_, top_w_, top_h_, int(W), int(H));
     hands3d_.clear();
-    if (terrain_dirty3d) cells3d_update(net);  // [U-667] D3
+    if (terrain_dirty3d || cells3d_trees_ != set_.tree_models) cells3d_update(net);  // [U-667] D3
     statics3d(net, now_s);
     draw_units(net, now_s);
     view_ = keep;
@@ -1089,25 +1093,15 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
 
 void GameView::cells3d_update(NetClient& net) {
     constexpr int kN = r3d::kChunks, kC = r3d::kChunkCells;
-    const bool all = cells3d_raw_.size() != std::size_t(kGridSize) * kGridSize || cells3d_trees_ != set_.tree_models;
-    if (all) cells3d_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu), cells3d_.assign(kN * kN, {}), walls3d_.assign(kN * kN, {});
+    const bool all = cells3d_.size() != kN * kN || cells3d_trees_ != set_.tree_models;
+    cells3d_.resize(kN * kN);
+    walls3d_.resize(kN * kN);
     cells3d_trees_ = set_.tree_models;
-    std::vector<char> dirty(std::size_t(kN * kN), all ? 1 : 0);
-    for (int y = 0; y < kGridSize; ++y)
-        for (int x = 0; x < kGridSize; ++x) {
-            const std::uint32_t raw = net.seen.at(x, y).raw();
-            std::uint32_t& was = cells3d_raw_[std::size_t(y) * kGridSize + std::size_t(x)];
-            if (raw == was) continue;
-            was = raw;
-            // [U-776] A shared corner affects the ground contact and the
-            // isolated-tree test on both sides, including the diagonal chunk.
-            if (all) continue;
-            for (int j = std::max(y - 1, 0) / kC; j <= std::min(y + 1, kGridSize - 1) / kC; ++j)
-                for (int i = std::max(x - 1, 0) / kC; i <= std::min(x + 1, kGridSize - 1) / kC; ++i)
-                    dirty[std::size_t(j * kN + i)] = 1;
-        }
+    // [U-778] Terrain::update already compared every visible cell with
+    // the last rendered grid and included neighbours across chunk corners.
+    const auto& dirty = r3d_->terrain().scenery_changed;
     for (int ch = 0; ch < kN * kN; ++ch) {
-        if (!dirty[std::size_t(ch)]) continue;
+        if (!all && !dirty[std::size_t(ch)]) continue;
         cells3d_[std::size_t(ch)].clear(), walls3d_[std::size_t(ch)].clear();
         for (int y = ch / kN * kC; y < (ch / kN + 1) * kC; ++y)
             for (int x = ch % kN * kC; x < (ch % kN + 1) * kC; ++x) cell3d(net, x, y, cells3d_[std::size_t(ch)], walls3d_[std::size_t(ch)]);

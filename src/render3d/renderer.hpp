@@ -108,6 +108,8 @@ public:
     // [U-637] the fog of war and the night per cell (kGridSize² RGBA as packed by the 2D view: rgb = the layer's tint, a = how much);
     // empty = everything seen
     void set_light_map(std::span<const std::uint32_t> px);
+    // [U-778] After set_light_map, only these cells can have changed in the current fog fade.
+    void update_light_map(std::span<const std::uint32_t> px, std::span<const std::uint32_t> changed);
     // [U-667] the ground layer: a target texture of the SDL renderer the 2D code drew on (skill shapes, rings, the aim …; over a clear
     // picture, so premultiplied), laid on the terrain where uv = (x * su + ou, z * sv + ov) is inside 0 … 1; nullptr = none
     void set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, float ov);
@@ -139,6 +141,7 @@ private:
         SDL_GPUBuffer* vb = nullptr, *ib = nullptr;
         std::vector<SDL_GPUTexture*> tex;  // [U-670] nullptr: not made (no GPU memory then): drawn white, made again later (retry_textures)
         Vec3 centre;
+        int batch[2] = {-1, -1};  // [U-778] stable order for still and skinned submissions
         float radius = 0;
         std::int64_t tris = 0;
     };
@@ -205,8 +208,14 @@ private:
     int w_ = 0, h_ = 0, samples_ = 1, target_samples_ = 0;
     std::vector<GpuModel> models_;
     Terrain terrain_;
+    std::vector<TerrainVertex> chunk_vertices_;
     std::vector<std::uint32_t> light_px_;
-    bool light_dirty_ = false;
+    GridUpload light_dirty_;
+    struct UploadStats {  // [U-778] EM_R3D_UPLOAD_STATS, one summary at shutdown
+        std::uint64_t frames = 0, light_updates = 0, terrain_updates = 0;
+        std::uint64_t light_bytes = 0, terrain_bytes = 0, geometry_bytes = 0, copies = 0;
+        bool enabled = false;
+    } uploads_;
     // this frame
     Camera cam_;
     Light light_;
@@ -214,7 +223,7 @@ private:
     double time_ = 0;
     struct Batch { int model; bool skinned; std::vector<GpuInstance> inst; };
     std::vector<Batch> batches_;     // per model and kind, reused frame to frame
-    std::vector<float> joints_;      // 12 floats per joint
+    std::vector<JointRows> joints_;  // 12 floats per joint
     Stats stats_;
 };
 

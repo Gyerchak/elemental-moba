@@ -200,15 +200,18 @@ void GameView::update_fog_fade(double now_s) {
     const int t = std::clamp(int((now_s - fog_fade_from_) / 0.1 * 256), 0, 256);
     if (t == fog_fade_t_) return;
     fog_fade_t_ = t;
+    bool changed = false;
     for (const std::uint32_t i : fog_changed_) {  // [U-592] (the others are equal: nothing to fade)
         const std::uint32_t a = fog_from_px_[i], b = fog_px_[i];
         // [U-389] only the alpha fades; the colour is the visible side's (a fade from "clear" 0,0,0,0 used to pass
         // through a dark wrong colour → a faint dark halo at the fog edge)
         const int aa = int(a >> 24), ab = int(b >> 24);
         const std::uint32_t rgb = (ab > 0 ? b : a) & 0x00ffffffu;
-        fog_shown_px_[i] = rgb | std::uint32_t(aa + (ab - aa) * t / 256) << 24;
+        const std::uint32_t next = rgb | std::uint32_t(aa + (ab - aa) * t / 256) << 24;
+        changed |= fog_shown_px_[i] != next;
+        fog_shown_px_[i] = next;
     }
-    if (fog_rect_.w > 0)
+    if (changed && fog_rect_.w > 0)  // [U-778] Skip a second full upload after start, and identical rounded fades.
         SDL_UpdateTexture(fog_tex_, &fog_rect_, fog_shown_px_.data() + std::size_t(fog_rect_.y) * kGridSize + std::size_t(fog_rect_.x), kGridSize * 4);
 }
 
@@ -486,17 +489,20 @@ float GameView::unit_height(const net::NetUnit& u) {
 
 void GameView::draw_units(NetClient& net, double now_s) {
     float z = view_.zoom;  // ([U-552] the turning camera gives each unit its own)
-    std::vector<const DrawUnit*> order;
-    for (const DrawUnit& du : draw_)
-        if (dir_.shows(UnitKind(du.u.kind))) order.push_back(&du);  // [U-549]
-    // their cues back to front (the near ones' over the far ones'); equal places keep a FIXED order (by id) — an unstable sort swapped them
-    // every frame (flicker) [U-338]
-    std::unordered_map<std::uint32_t, float> near_s;
-    if (cam3d_.on)
-        for (const DrawUnit* d : order) near_s[d->u.id] = cam3d_.project(d->x, d->y, 0).s;
-    std::ranges::sort(order, [&](const DrawUnit* a, const DrawUnit* b) {
-        const float ya = cam3d_.on ? near_s[a->u.id] : view_.sy(a->y), yb = cam3d_.on ? near_s[b->u.id] : view_.sy(b->y);
-        return ya != yb ? ya < yb : a->u.id < b->u.id;
+    // [U-778] Store the sort key with its unit. The turning camera used to
+    // allocate a hash node per unit, look it up on every comparison and then
+    // project the same foot again for the actual drawing.
+    struct Ordered { const DrawUnit* unit; float depth; WorldPt foot; };
+    std::vector<Ordered> order;
+    order.reserve(draw_.size());
+    for (const DrawUnit& du : draw_) {
+        if (!dir_.shows(UnitKind(du.u.kind))) continue;  // [U-549]
+        const WorldPt foot = cam3d_.on ? cam3d_.project(du.x, du.y, 0) : WorldPt{};
+        order.push_back({&du, cam3d_.on ? foot.s : view_.sy(du.y), foot});
+    }
+    // [U-338] Keep equal-depth cues in fixed id order to prevent flicker.
+    std::ranges::sort(order, [](const Ordered& a, const Ordered& b) {
+        return a.depth != b.depth ? a.depth < b.depth : a.unit->u.id < b.unit->u.id;
     });
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear(), stealth_seen_.clear(), shimmer_heard_.clear();  // old minions / monsters (ids are never reused) ([sec-vision])
@@ -528,12 +534,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (CondIf(c.what) == CondIf::Isolated && !c.negate) iso_range = std::max<std::int32_t>(iso_range, c.value > 0 ? c.value : 400);
     const DrawUnit* me_du = me_unit();
     pic_box_.clear(), shop_box_.clear();  // [U-627][U-659] (drawn again below)
-    for (const DrawUnit* dp : order) {
-        const DrawUnit& du = *dp;
+    for (const Ordered& entry : order) {
+        const DrawUnit& du = *entry.unit;
         bool bars_far = false;  // [U-637] too far for its bars and name in the turning camera (they piled up along the horizon)
         if (cam3d_.on) {  // [U-552] its cues in their own small view, placed by the camera
             if (camera_hides(net, du)) continue;
-            const WorldPt fp = cam3d_.project(du.x, du.y, 0);
+            const WorldPt& fp = entry.foot;
             if (!fp.ok) continue;
             bars_far = cam3d_.f / fp.s > kBarsFar;  // [U-637]
             view_.cx = du.x, view_.cy = du.y, view_.zoom = fp.s, view_.sw = fp.x * 2, view_.sh = fp.y * 2;

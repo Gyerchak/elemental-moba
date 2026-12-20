@@ -550,7 +550,6 @@ private:
     struct Static3D { int model; r3d::Instance in; float fade = 0; bool fire = false; };  // fade: [U-667] where it starts to fade out behind the champion / in first person (0: never); fire: [fin-world] [U-679] a burning tree (flames: effects3d)
     std::vector<std::vector<Static3D>> cells3d_;
     std::vector<std::vector<std::pair<int, int>>> walls3d_;
-    std::vector<std::uint32_t> cells3d_raw_;
     bool cells3d_trees_ = true;
     void cells3d_update(NetClient& net);
     void cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls);
