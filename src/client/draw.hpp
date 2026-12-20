@@ -143,6 +143,7 @@ struct Ui {
     // swaps them at the start of a frame); pad_ring: the pad moved the focus (a ring shows it, until the mouse moves)
     std::vector<SDL_FRect> targets, last_targets;
     bool pad_ring = false;
+    bool editor = false;  // [U-775] creator controls
 };
 // [U-771] the gamepad's focus: the pointer goes to the middle of the button / field (of last frame) nearest it in that way (dx, dy:
 // −1 / 0 / 1); false = nothing that way

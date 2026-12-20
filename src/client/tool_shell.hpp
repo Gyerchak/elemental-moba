@@ -42,6 +42,7 @@ public:
     [[nodiscard]] float bar_end() const { return w - (embedded_ ? 290.f : 130.f); }
     void leave() { closing_ = true; }
     ToolExit exit;
+    bool escape = false;  // [U-775] one press, for the innermost open editor panel
     bool dirty = false;                  // unsaved work: Back asks a second click
     ~Window();
     // One frame: reads the input; `extra` sees every event first. Returns false when the window is closed.

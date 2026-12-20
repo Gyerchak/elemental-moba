@@ -203,6 +203,8 @@ Window::~Window() {
 }
 
 bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
+    escape = false;
+    ui.targets.clear();  // Editors do not use the game menu’s focus history.
     ui.clicked = ui.rclicked = ui.backspace = ui.enter = ui.copy = false;
     ui.wheel = 0;
     ui.typed.clear();
@@ -214,6 +216,10 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
         switch (e.type) {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED: open_ = false, exit.quit = true; break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                ui.down = ui.clicked = ui.rclicked = false;
+                ui.drag = -1;
+                break;
             case SDL_EVENT_MOUSE_WHEEL: ui.wheel += e.wheel.y; break;
             case SDL_EVENT_MOUSE_MOTION: ui.mx = e.motion.x, ui.my = e.motion.y; break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -226,6 +232,11 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
                 break;
             case SDL_EVENT_TEXT_INPUT: ui.typed += e.text.text; break;
             case SDL_EVENT_KEY_DOWN:
+                if (e.key.key == SDLK_ESCAPE && !e.key.repeat) {
+                    escape = true;
+                    ui.focus = ui.drag = ui.num_id = -1;
+                    ui.num_buf.clear();
+                }
                 if (e.key.key == SDLK_BACKSPACE) ui.backspace = true;
                 if (e.key.key == SDLK_RETURN || e.key.key == SDLK_KP_ENTER) ui.enter = true;
                 if ((e.key.mod & SDL_KMOD_CTRL) && e.key.key == SDLK_C) ui.copy = true;
@@ -249,7 +260,8 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
     gfx::screen_size(ren_, &pw, &ph);
     w = float(pw), h = float(ph);
     now_s = double(SDL_GetTicks() - t0_) / 1000.0;
-    gfx::set_color(ren_, {20, 22, 30, 255});
+    ui.editor = true;
+    gfx::set_color(ren_, {15, 23, 32, 255});
     SDL_RenderClear(ren_);
     return open_;
 }
@@ -270,6 +282,7 @@ void Window::end() {
             SDL_DestroySurface(s);
         }
         closing_ = true;
+        exit.quit = true;  // [U-775] Finish an embedded screenshot run as well.
     }
     gfx::end_frame_text();
     SDL_RenderPresent(ren_);

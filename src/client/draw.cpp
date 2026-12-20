@@ -655,14 +655,28 @@ static void add_target(SDL_Renderer* r, Ui& ui, SDL_FRect t) {
     ui.targets.push_back(t);
 }
 
+// [U-775] Scrolled-off controls must not take clicks from the header or footer.
+static bool pointer_in_clip(SDL_Renderer* r, const Ui& ui) {
+    SDL_Rect clip;
+    return !SDL_RenderClipEnabled(r) || (SDL_GetRenderClipRect(r, &clip) && hover(ui, float(clip.x), float(clip.y), float(clip.w), float(clip.h)));
+}
+
 bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view label, bool active, bool enabled) {
-    const bool hv = enabled && hover(ui, x, y, w, h);
+    const bool hv = enabled && hover(ui, x, y, w, h) && pointer_in_clip(r, ui);
     if (enabled) add_target(r, ui, {x, y, w, h});  // [U-771]
-    fill_rect(r, x, y, w, h, active ? Rgba{120, 70, 30, 235} : hv ? Rgba{70, 70, 90, 235} : Rgba{38, 38, 50, 225});
-    rect(r, x, y, w, h, active ? Rgba{255, 170, 80} : Rgba{110, 110, 140});
+    if (ui.editor) {
+        const Rgba base = !enabled ? Rgba{26, 34, 43} : active ? Rgba{28, 87, 87} : hv ? Rgba{47, 76, 91} : Rgba{30, 46, 60};
+        const Rgba edge = !enabled ? Rgba{47, 57, 68} : active ? Rgba{93, 204, 175} : hv ? Rgba{126, 179, 197} : Rgba{60, 84, 101};
+        fill_rect(r, x, y, w, h, base);
+        rect(r, x, y, w, h, edge);
+        if (active && w > 14) fill_rect(r, x + 1, y + 2, 2, h - 4, {126, 232, 199});
+    } else {
+        fill_rect(r, x, y, w, h, active ? Rgba{120, 70, 30, 235} : hv ? Rgba{70, 70, 90, 235} : Rgba{38, 38, 50, 225});
+        rect(r, x, y, w, h, active ? Rgba{255, 170, 80} : Rgba{110, 110, 140});
+    }
     if (hv && ui.pad_ring) rect(r, x - 2, y - 2, w + 4, h + 4, {255, 225, 120}), rect(r, x - 3, y - 3, w + 6, h + 6, {255, 225, 120});  // [U-771]
     // [U-250] the label always fits: big text if there is room, else normal size, else cut with "…"
-    float sc = h >= 34 ? 2.f : 1.f;
+    float sc = h >= 34 ? 2.f : ui.editor && h >= 23 ? 1.45f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
     while (sc <= 1.f && sc > 0.7f && text_w(label, sc) > w - 8) sc = std::max(0.7f, sc - 0.07f);  // [fin-lang] smaller before cutting
     const std::string fitted = fit_text(std::string(label), w - 8, sc);
@@ -729,7 +743,7 @@ bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, fl
         value = v;
         return ch;
     }();
-    if (ui.clicked && hover(ui, nx, y, nw, h)) {
+    if (ui.clicked && hover(ui, nx, y, nw, h) && pointer_in_clip(r, ui)) {
         ui.focus = kNumFocus + id, ui.num_id = id, ui.num_buf = std::to_string(value);
         ui.clicked = false;
     }
@@ -738,7 +752,7 @@ bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, fl
     rect(r, nx, y + 2, nw, 18, now_editing ? Rgba{255, 200, 120} : Rgba{90, 90, 110});
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
     text(r, nx + 4, y + 7, now_editing ? ui.num_buf + (blink ? "_" : "") : std::to_string(value), {255, 255, 255});
-    if (ui.clicked && hover(ui, sx - 6, y, sw + 12, h)) {
+    if (ui.clicked && hover(ui, sx - 6, y, sw + 12, h) && pointer_in_clip(r, ui)) {
         ui.drag = id;
         ui.clicked = false;
     }
@@ -763,7 +777,7 @@ void fill_tri(SDL_Renderer* r, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, Rgba co
 bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std::string& value, std::string_view label, bool masked, std::size_t max_len, float scale) {
     const float h = 28 * scale;
     text(r, x, y - 12 * scale, label, {200, 200, 210}, scale);
-    const bool hv = hover(ui, x, y, w, h);
+    const bool hv = hover(ui, x, y, w, h) && pointer_in_clip(r, ui);
     add_target(r, ui, {x, y, w, h});  // [U-771]
     if (ui.clicked && hv) {
         ui.focus = id;
@@ -776,8 +790,13 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
     if (f) {
         value += ui.typed;
         if (ui.copy && !value.empty() && !masked) SDL_SetClipboardText(value.c_str());  // [U-506] Ctrl+C (Ctrl+V arrives in ui.typed)
-        if (ui.backspace && !value.empty()) value.pop_back();
-        if (value.size() > max_len) value.resize(max_len);
+        // The serialized limits are bytes, but a deletion must consume a complete UTF-8 character.
+        const auto boundary = [&](std::size_t end) {
+            while (end && (static_cast<unsigned char>(value[end]) & 0xC0) == 0x80) --end;
+            return end;
+        };
+        if (ui.backspace && !value.empty()) value.resize(boundary(value.size() - 1));
+        if (value.size() > max_len) value.resize(boundary(max_len));
         enter = ui.enter;
     }
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
