@@ -350,13 +350,12 @@ private:
         const ItemTier tier = item_tier(d);
         const auto title = tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary");
         const auto parts = parts_cost(d), remaining = recipe_cost(d);
-        const Rgba mint{123, 224, 203}, gold{255, 215, 149}, pale{183, 201, 218}, warning{255, 166, 119};
+        constexpr auto mint = chrome::jade, gold = chrome::brass, pale = chrome::soft, warning = chrome::vermilion;
         const float divider = x + w * .62f;
-        fill_rect(r, x, y, w, 90, {25, 45, 59});
-        fill_rect(r, x, y, 3, 90, mint);
+        chrome::sheet(r, x, y, w, 90, chrome::panel);
         icon(d, x + 12, y + 12, 66);
         const float left = x + 92, avail = divider - left - 12;
-        text_fit(r, left, y + 13, tr(d.name), avail, gold, 1.8f);
+        display_text(r, left, y + 8, tr(d.name), avail, chrome::paper, 23);
         const std::string stats = bonuses(d);
         text_fit(r, left, y + 42, stats.empty() ? title : stats, avail, mint, 1.22f);
         if (!stats.empty() && hover(ui, left, y + 35, avail, 23)) tip_ = stats;
@@ -670,16 +669,12 @@ private:
         edit_panel(14 + list_w + 16, 48, win.w - list_w - 44, win.h - 48 - 56);
         makers::scroll_mark(r, 14 + list_w, 124, win.h - 180, list_scroll_, list_max_);
         makers::scroll_mark(r, win.w - 8, 48, win.h - 104, scroll_, scroll_max_);
-        fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
-        text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save items in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
+        makers::editor_footer(win, tip_, status_.empty() ? tr("Save items in a custom version. Players receive the changes when they join.") : status_,
+                              dirty_ ? tr("Unsaved changes") : doc_.name, !doc_.invalid.empty());
         if (naming_) {
             input.restore(ui);
             const float dw = std::min(630.f, win.w - 48), dx = (win.w - dw) / 2, dy = win.h / 2 - 120;
-            fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-            fill_rect(r, dx, dy, dw, 240, {30, 32, 44, 255});
-            rect(r, dx, dy, dw, 240, {255, 190, 110, 255});
-            text(r, dx + 16, dy + 12, new_item_ ? tr("Name of the new item") : tr("Name of the new game version"), {255, 220, 150}, 2);
+            makers::dialog(win, dx, dy, dw, 240, new_item_ ? tr("Name of the new item") : tr("Name of the new game version"));
             text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, naming_text_, tr("Name"));
             const bool available = !new_item_ || (!naming_text_.empty() && naming_text_.find_first_of(".#,=/\\:") == std::string::npos &&
                                    naming_text_.front() != ' ' && naming_text_.back() != ' ' && item_index(naming_text_) < 0);

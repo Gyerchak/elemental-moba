@@ -124,15 +124,14 @@ private:
         const auto* effect = effect_of(e);
         const std::string_view kind = kKinds[kind_];
         const int copies = kind == "rune" ? kClassicSlots : kind == "quint" ? kQuintSlots : std::max(1, e.max_rank);
-        const Rgba mint{126, 223, 206}, gold{255, 213, 144};
+        constexpr auto mint = chrome::jade, gold = chrome::brass;
         const bool changed = name_edit_ != e.name || desc_edit_ != e.desc || impact_edit_ != e.impact || (e.has_stat && exact_ != amount(e.mod.value));
         const bool empty = e.has_stat && !effect && (e.mod.key == StatKey::Count || !e.mod.value);
         const std::string badge = changed ? tr("Text not applied") : dirty_ ? tr("Unsaved changes") : doc_.name.empty() ? tr("Official") : doc_.name;
         const float badge_w = std::min(w * .3f, text_w(badge) + 24);
-        fill_rect(r, x, y, w, 94, {25, 45, 59});
-        fill_rect(r, x, y, 3, 94, mint);
+        chrome::sheet(r, x, y, w, 94, chrome::panel);
         icon(e.name, e.mod.key, x + 14, y + 13, 68, effect);
-        text_fit(r, x + 96, y + 14, tr(e.name), w - badge_w - 120, gold, 1.85f);
+        display_text(r, x + 96, y + 10, tr(e.name), w - badge_w - 120, chrome::paper, 23);
         fill_rect(r, x + w - badge_w - 10, y + 10, badge_w, 24, {18, 31, 44});
         text_fit(r, x + w - badge_w, y + 17, badge, badge_w - 16, changed || dirty_ ? gold : mint);
         const auto group = e.group.empty() ? tr(kKindNames[kind_]) : tr(e.group);
@@ -147,7 +146,7 @@ private:
         if (e.keystone || copies > 1) {
             const float cw = (w - 6) / 2;
             auto tile = [&](float left, const std::string& heading, const std::string& value) {
-                fill_rect(r, left, y, cw, 52, {23, 36, 51});
+                fill_rect(r, left, y, cw, 52, chrome::indigo);
                 text_fit(r, left + 12, y + 8, heading, cw - 24, {160, 186, 206});
                 text_fit(r, left + 12, y + 28, value, cw - 24, mint, 1.25f);
             };
@@ -382,7 +381,7 @@ private:
         float tx = 14;
         const float tw = (win.w - 28) / float(std::size(kKinds));
         for (std::size_t i = 0; i < std::size(kKinds); ++i) {
-            if (button(r, ui, tx, 44, tw - 4, 32, tr(kKindNames[i]), kind_ == int(i)) && kind_ != int(i)) {
+            if (chrome::tab(r, ui, tx, 44, tw - 4, 32, tr(kKindNames[i]), kind_ == int(i)) && kind_ != int(i)) {
                 kind_ = int(i), chosen_.clear(), search_.clear(), scroll_ = 0;
                 ui.focus = ui.num_id = -1;
             }
@@ -403,7 +402,7 @@ private:
         const float lw = std::min(460.f, win.w * 0.36f), top = 84, bottom = win.h - 56;
         makers::list_background(win, 80, lw);
         // ---- the list
-        if (button(r, ui, 14, top, lw - 4, 28, tr("Add a new one"))) {
+        if (button(r, ui, 14, top, lw - 4, 28, tr("New entry"))) {
             naming_ = true, naming_new_ = true;
             naming_text_ = tr("New");
             ui.focus = 98;
@@ -537,16 +536,12 @@ private:
         SDL_SetRenderClipRect(r, nullptr);
         makers::scroll_mark(r, x + w + 4, top, bottom - top, edit_scroll_, edit_limit_);
         makers::scroll_mark(r, 14 + lw, lt, bottom - lt, scroll_, scroll_max_);
-        fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
-        text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save loadout options in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
+        makers::editor_footer(win, tip_, status_.empty() ? tr("Save loadout options in a custom version. Players receive the changes when they join.") : status_,
+                              dirty_ ? tr("Unsaved changes") : doc_.name, !doc_.invalid.empty());
         if (naming_) {
             input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
-            fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-            fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
-            rect(r, dx, dy, dw, 170, {255, 190, 110, 255});
-            text(r, dx + 16, dy + 12, naming_new_ ? tr("Name of the new one") : tr("Name of the new game version"), {255, 220, 150}, 2);
+            makers::dialog(win, dx, dy, dw, 170, naming_new_ ? tr("New loadout entry") : tr("Name of the new game version"));
             text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, naming_text_, tr("Name"));
             if (button(r, ui, dx + 16, dy + 110, 200, 36, tr("OK")) || ui.enter) {
                 naming_ = false;

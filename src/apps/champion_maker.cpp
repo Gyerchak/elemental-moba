@@ -3678,9 +3678,8 @@ void Maker::preview(float x, float y, float w, float h) {
 void Maker::gallery(float x, float y, float w, float h) {
     auto* r = win.ren();
     Ui& ui = win.ui;
-    fill_rect(r, x, y, w, h, {17, 29, 41});
-    fill_rect(r, x, y, w, 3, {91, 196, 176});
-    text_fit(r, x + 17, y + 18, tr("Choose a starting kit"), w - 164, {255, 222, 164}, 2.2f);
+    chrome::sheet(r, x, y, w, h);
+    display_text(r, x + 17, y + 11, tr("Choose a starting kit"), w - 164, chrome::brass, 25);
     if (button(r, ui, x + w - 139, y + 11, 124, 28, tr("Preview"))) {
         gallery_ = false;
         ui.focus = -1;
@@ -3790,9 +3789,8 @@ void Maker::find_field() {
 void Maker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    text(r, 14, 12, tr("Champion maker"), {255, 200, 120}, 2);
-    float x = std::max(240.f, 14 + text_w(tr("Champion maker"), 2) + 16);
-    const float k = tool::fit_row(x, win.bar_end(), {90, 90, 156, 162, 162, 75, 75});  // [U-596] never under the language / Back buttons
+    float x = makers::editor_header(win, tr("Champion maker"));
+    const float k = std::clamp((win.bar_end() - x - 28) / 810, .2f, 1.f);
     if (button(r, ui, x, 8, 90 * k, 28, tr("New"))) {
         if (dirty_) discard_ = 1;
         else new_champion();
@@ -3855,7 +3853,7 @@ void Maker::toolbar() {
     // Combined abilities, so they could not be clicked
     const float panel = std::min(760.f, win.w * 0.5f), tw = (panel - 14 - 6) / 5 - 4;
     for (int i = 0; i < 5; ++i) {
-        if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
+        if (chrome::tab(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
             if (i != tab_ && (i == 0 || i == 2)) fit_model_ = true;
             tab_ = i, scroll_ = 0;
             if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
@@ -3893,21 +3891,15 @@ void Maker::frame() {
     else preview(panel, 44, win.w - panel - 6, win.h - 44 - 50);
     // ---- the bottom line: what you are pointing at, what happened, what is wrong
     SDL_Renderer* r = win.ren();
-    fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
-    if (!error_.empty()) {
-        text(r, 14, win.h - 42, fit_text(trf("Cannot be used yet: {}", loc::tr_server(error_)), win.w - 28), {255, 120, 110});
-        text(r, 14, win.h - 24, fit_text(tip_.empty() ? status_ : tip_, win.w - 28), {200, 200, 210});
-    } else {
-        text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("The game checks each edit. Use Preview to inspect the model before saving.") : status_, win.w - 28), {170, 220, 170});
-    }
+    if (!error_.empty())
+        makers::editor_footer(win, trf("Cannot be used yet: {}", loc::tr_server(error_)), tip_.empty() ? status_ : tip_, {}, true);
+    else makers::editor_footer(win, tip_, status_.empty() ? tr("The game checks each edit. Use Preview to inspect the model before saving.") : status_,
+                               dirty_ ? tr("Unsaved changes") : file_);
     poll_model_build();
     if (modal) input.restore(ui);
     if (discard_ == 1 || discard_ == 2) {
         const float width = std::min(480.f, win.w - 30), x0 = (win.w-width)/2, y0 = (win.h-140)/2;
-        fill_rect(r, 0, 0, win.w, win.h, {4,9,17,200});
-        fill_rect(r, x0, y0, width, 140, {22,32,45});
-        text_fit(r, x0+18, y0+20, tr("Discard unsaved changes?"), width-36, {255,216,150}, 1.8f);
+        makers::dialog(win, x0, y0, width, 140, tr("Discard unsaved changes?"));
         if (button(r, ui, x0+18, y0+78, width/2-22, 38, tr("Keep editing"), true) || win.escape) discard_ = 0;
         if (button(r, ui, x0+width/2+4, y0+78, width/2-22, 38, tr("Discard changes"))) {
             if (discard_ == 1) new_champion(), discard_ = 0;
@@ -3915,10 +3907,7 @@ void Maker::frame() {
         }
     } else if (saving_) {
         const float dw = 520, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
-        fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-        fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
-        rect(r, dx, dy, dw, 170, {255, 190, 110, 255});
-        text(r, dx + 16, dy + 12, tr("Save as a new champion"), {255, 220, 150}, 2);
+        makers::dialog(win, dx, dy, dw, 170, tr("Save as a new champion"));
         text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, save_name_, tr("Name of the new champion"));
         if (button(r, ui, dx + 16, dy + 110, 200, 36, tr("Save")) || ui.enter) {
             saving_ = false;

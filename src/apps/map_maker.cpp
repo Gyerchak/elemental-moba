@@ -2302,9 +2302,9 @@ bool MapMaker::inspect() {
     const makers::ModalInput input(ui, modal);
     const float panel = std::min(win.w * .34f, 392.f), w = panel - 28;
     const SDL_FRect view{panel, 46, std::max(1.f, win.w - panel - 6), std::max(1.f, win.h - 102)};
-    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
-    fill_rect(r, 0, 42, panel - 5, win.h - 94, {24, 34, 47});
-    fill_rect(r, 0, 42, panel - 5, 2, {88, 174, 170});
+    fill_rect(r, 0, 0, win.w, 40, chrome::indigo);
+    fill_rect(r, 0, 42, panel - 5, win.h - 94, chrome::indigo);
+    chrome::rule(r, 12, 41, win.w - 24);
     const float cmd = std::min(190.f, win.bar_end() * .32f);
     const bool back = button(r, ui, 10, 7, cmd, 29, tr("Back to editor"));
     const bool paint = button(r, ui, 15 + cmd, 7, cmd, 29, tr("Edit here"), true);
@@ -2469,11 +2469,9 @@ bool MapMaker::inspect() {
     text_fit(r, 12, y, trf("Cell {}, {} · height {}", int(cx), int(cy), scene.elevation()), w, {230, 235, 228}, 1.3f);
     const std::string material = scene.material();
     text_fit(r, 12, y + 22, material.empty() ? tr("Missing ground texture") : material, w, {120, 213, 203}, 1.12f);
-    fill_rect(r, 0, win.h - 50, win.w, 50, {16, 20, 29});
-    text_fit(r, 12, win.h - 42, tr("Drag to turn and tilt · Space + drag to move · Wheel to zoom · Esc to return"), win.w - 24, {230, 230, 208}, 1.25f);
     const std::string note = scene.picture_missing ? tr("Map picture missing or unreadable. Showing ground materials.") :
         scene.pending ? tr("Loading scenery…") : tr("Preview only · nearby scenery and buildings · no units or match effects");
-    text_fit(r, 12, win.h - 21, note, win.w - 24, {131, 215, 205});
+    makers::editor_footer(win, tr("Drag to turn and tilt · Space + drag to move · Wheel to zoom · Esc to return"), note);
     if (picker_.active()) {
         input.restore(ui);
         picker_.draw(win);
@@ -2538,8 +2536,7 @@ void MapMaker::add_point(CellPt at) {
 void MapMaker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    float x = std::min(std::max(170.f, 14 + text_w(tr("Map maker"), 2) + 16), win.bar_end() * 0.26f);
-    text_fit(r, 14, 12, tr("Map maker"), x - 22, {255, 200, 120}, 2);
+    float x = makers::editor_header(win, tr("Map maker"));
     const float k = std::clamp((win.bar_end() - x - 20) / 670, 0.2f, 1.f);  // [U-596] never under the language / Back buttons
     if (button(r, ui, x, 8, 80 * k, 28, tr("New"))) choose_map(true);
     x += 80 * k + 4;
@@ -2585,7 +2582,7 @@ void MapMaker::toolbar() {
     for (int i = 0; i < 5; ++i) {
         std::string lab = tr(tabs[i]);
         if (i == 4 && !problems_.empty()) lab += std::format(" ({})", problems_.size());
-        if (button(r, ui, tx, 44, tw, 32, lab, tab_ == i)) {
+        if (chrome::tab(r, ui, tx, 44, tw, 32, lab, tab_ == i)) {
             tab_ = i, scroll_ = scroll_max_ = 0;
             ui.focus = ui.drag = ui.num_id = -1;
             if (i == 4) check_map();
@@ -2623,9 +2620,7 @@ void MapMaker::frame() {
     const makers::ModalInput input(ui, modal);
     const float panel = panel_w();
     SDL_Renderer* r = win.ren();
-    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
-    fill_rect(r, 0, 40, panel - 5, win.h - 90, {24, 34, 47});
-    fill_rect(r, 0, 40, panel - 5, 2, {88, 174, 170});
+    fill_rect(r, 0, 42, panel - 5, win.h - 92, chrome::indigo);
     const float previous_fit = std::min(vw_, vh_) / float(N) * 0.96f;
     vx_ = panel, vy_ = 82, vw_ = std::max(1.f, win.w - panel - 6), vh_ = std::max(1.f, win.h - vy_ - 56);
     if (zoom_ == previous_fit) zoom_ = std::min(vw_, vh_) / float(N) * 0.96f;
@@ -2639,19 +2634,13 @@ void MapMaker::frame() {
     map_view();
     this->panel(14, 84, panel - 28);
     if (tip_.empty()) tip_ = tr("Wheel = zoom. Middle button or Space + drag = move.");
-    fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
     const std::string summary = trf("{} × {}   ·   {}v{}   ·   {} lanes", N - 2 * play_lo_, N - 2 * play_lo_, d_.team_size, d_.team_size, d_.lanes.size());
-    const float sw = std::min(win.w * 0.35f, text_w(summary) + 10);
-    text_fit(r, 14, win.h - 42, tip_, win.w - 36 - sw, {230, 230, 200});
-    text_fit(r, win.w - sw - 14, win.h - 42, summary, sw, {122, 214, 200});
-    text(r, 14, win.h - 24, fit_text(status_.empty() ? trf("Map: {}   Saved as: {}", d_.name, file_id_.empty() ? tr("not saved yet") : file_id_) : status_, win.w - 28), {170, 220, 170});
+    const auto identity = trf("Map: {}   Saved as: {}", d_.name, file_id_.empty() ? tr("not saved yet") : file_id_);
+    makers::editor_footer(win, tip_, status_.empty() ? identity : status_, summary);
     if (saving_) {
         input.restore(ui);
         const float dw = 520, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
-        fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-        fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
-        rect(r, dx, dy, dw, 170, {255, 190, 110, 255});
-        text(r, dx + 16, dy + 12, tr("Save as a new map"), {255, 220, 150}, 2);
+        makers::dialog(win, dx, dy, dw, 170, tr("Save as a new map"));
         text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, save_name_, tr("Name of the new map"));
         if (button(r, ui, dx + 16, dy + 110, 200, 36, tr("Save")) || ui.enter) {
             saving_ = false;
