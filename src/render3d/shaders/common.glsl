@@ -10,6 +10,8 @@ struct Frame {
     vec4 haze_col;  // rgb = the far haze, w = its density per unit
     vec4 map;       // x = 1 / map units, y = cell units, z = cells per side, w = units per ground-texture repeat
     vec4 overlay;   // [U-667] the ground layer's place: uv = world.xz * xy + zw (terrain.frag)
+    vec4 shadow;    // [U-773] projected XZ centre, inverse span, world units per texel
+    vec4 landscape; // paint mix, foliage, waves, shadow strength
     vec4 mappic;    // [U-326] x = how much of the map's one picture covers the ground (0 … 1; terrain.frag)
 };
 vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
@@ -33,4 +35,36 @@ vec3 place_light(Frame f, vec3 col, vec3 world, sampler2D light_map) {
     col *= mix(vec3(1.0), to_linear(l.rgb), l.a);
     float d = length(world - f.eye.xyz);
     return mix(col, f.haze_col.rgb, 1.0 - exp(-d * f.haze_col.w));
+}
+
+// [U-773] Shear in the direction of sunlight. Height is reversed depth, so the top
+// of the canopy wins and receivers on a higher terrace remain lit.
+vec3 lightSpace(Frame f, vec3 world) {
+    vec2 foot = world.xz - world.y * f.sun_dir.xz / max(f.sun_dir.y, 0.53);
+    return vec3((foot - f.shadow.xy) * f.shadow.z + 0.5, (world.y + 1024.0) / 4096.0);
+}
+vec4 vertexPosition(Frame f, vec3 world) {
+    if (f.mappic.y >= 0.0) return f.view_proj * vec4(world, 1.0);
+    vec3 q = lightSpace(f, world);
+    return vec4((q.xy - 0.5) * vec2(2.0, -2.0), q.z, 1.0);
+}
+float castShade(Frame f, vec3 world, sampler2D casters, float bias) {
+    if (f.mappic.y <= 0.0) return 0.0;
+    vec3 q = lightSpace(f, world);
+    vec2 edge = abs(q.xy - 0.5);
+    float fade = 1.0 - smoothstep(0.405, 0.497, max(edge.x, edge.y));
+    if (fade <= 0.0) return 0.0;
+    // Bilinear comparison, with a second wider set of taps to soften hard stair steps.
+    float unit = f.mappic.y;
+    float z = q.z + (bias + 0.65 * f.shadow.w) / 4096.0;
+    vec2 pixel = q.xy / unit - 0.5;
+    vec2 a = (floor(pixel) + 0.5) * unit, u = fract(pixel);
+    vec4 nearZ = vec4(textureLod(casters,a,0.0).r, textureLod(casters,a+vec2(unit,0),0.0).r,
+                      textureLod(casters,a+vec2(0,unit),0.0).r,textureLod(casters,a+unit,0.0).r);
+    vec4 mask = step(vec4(z), nearZ);
+    float s = mix(mix(mask.x,mask.y,u.x),mix(mask.z,mask.w,u.x),u.y);
+    vec2 e = vec2(1.35,0.5)*unit;
+    vec4 outside = vec4(textureLod(casters,q.xy+e,0.0).r,textureLod(casters,q.xy-e,0.0).r,
+        textureLod(casters,q.xy+vec2(-e.y,e.x),0.0).r,textureLod(casters,q.xy+vec2(e.y,-e.x),0.0).r);
+    return fade * f.landscape.w * mix(s, dot(step(vec4(z), outside), vec4(0.25)), 0.32);
 }

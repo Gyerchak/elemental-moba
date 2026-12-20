@@ -40,7 +40,7 @@ void cell_look(Cell c, std::uint8_t place, std::uint8_t* px) {
     if (c.wall() == Wall::Ice) layer = Ice, flags &= std::uint8_t(~FWater);  // frozen
     else if (c.wall() != Wall::None) layer = StoneL, flags &= std::uint8_t(~(FWater | FLava));
     if (layer == GlacierL || layer == Ice) flags |= FSnow;
-    px[0] = layer, px[1] = flags, px[2] = 0, px[3] = 255;
+    px[0] = layer, px[1] = flags;
 }
 
 int chunk_of(int cx, int cy) { return cy * kChunks + cx; }
@@ -74,6 +74,28 @@ void Terrain::chunk_range(int chunk, float& lo, float& hi) const {
         for (int i = cx * kChunkCells; i <= (cx + 1) * kChunkCells; ++i) lo = std::min(lo, corner(i, j)), hi = std::max(hi, corner(i, j));
 }
 
+// [U-773] In the two spare channels store shore distance (up to three cells)
+// and ambient occlusion from trees, ridges and walls. A local change affects a
+// 7 by 7 square, including the opposite side of a chunk boundary.
+void Terrain::border_pixels(const Grid& g, int x, int y) {
+    auto* out = cell_px_.data() + (std::size_t(y) * kGridSize + std::size_t(x)) * 4;
+    const bool wet = (out[1] & FWater) != 0;
+    const int h = g.at(x, y).effective_elevation();
+    int distance2 = 16, shade = 0;
+    for (int j = std::max(y - 3, 0); j <= std::min(y + 3, kGridSize - 1); ++j)
+        for (int i = std::max(x - 3, 0); i <= std::min(x + 3, kGridSize - 1); ++i) {
+            const int d2 = (i - x) * (i - x) + (j - y) * (j - y);
+            if (!d2 || d2 > 10) continue;
+            const auto flags = cell_px_[(std::size_t(j) * kGridSize + std::size_t(i)) * 4 + 1];
+            if (wet != ((flags & FWater) != 0)) distance2 = std::min(distance2, d2);
+            const Cell c = g.at(i,j);
+            if (c.tree_stands() || c.wall() != Wall::None || c.effective_elevation() > h)
+                shade += (11 - d2) * (d2 < 3 ? 3 : 1);
+        }
+    out[2] = std::uint8_t(std::sqrt(float(distance2)) * 63.f);
+    out[3] = std::uint8_t(std::min(shade, 255));
+}
+
 void Terrain::build(const Grid& g) {
     h_.assign(std::size_t(kGridSize + 1) * (kGridSize + 1), 0.f);
     raw_.resize(std::size_t(kGridSize) * kGridSize);
@@ -84,6 +106,8 @@ void Terrain::build(const Grid& g) {
             raw_[i] = g.at(x, y).raw();
             cell_look(g.at(x, y), place_of(i), &cell_px_[i * 4]);
         }
+    for (int y = 0; y < kGridSize; ++y)
+        for (int x = 0; x < kGridSize; ++x) border_pixels(g, x, y);
     corner_heights(g, 0, 0, kGridSize, kGridSize);
     for (int c = 0; c < kChunks * kChunks; ++c) chunk_range(c, lo_[std::size_t(c)], hi_[std::size_t(c)]);
     dirty.fill(true);
@@ -100,7 +124,14 @@ bool Terrain::update(const Grid& g) {
             if (now == was) continue;
             any = true;
             raw_[i] = now.raw();
-            cell_look(now, place_of(i), &cell_px_[i * 4]);
+            auto* px = &cell_px_[i * 4];
+            const unsigned old_flags = px[1];
+            cell_look(now, place_of(i), px);
+            if (((old_flags ^ px[1]) & FWater) || now.tree_stands() != was.tree_stands() ||
+                now.wall() != was.wall() || now.effective_elevation() != was.effective_elevation()) {
+                for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j)
+                    for (int k = std::max(0, x - 3); k <= std::min(kGridSize - 1, x + 3); ++k) border_pixels(g, k, j);
+            }
             cells_dirty = true;
             if (now.effective_elevation() == was.effective_elevation()) continue;
             corner_heights(g, x, y, x + 1, y + 1);

@@ -39,5 +39,5 @@ void main() {
     v_world = vec3(dot(i_m0, sp), dot(i_m1, sp), dot(i_m2, sp));
     v_nrm = vec3(dot(i_m0, sn), dot(i_m1, sn), dot(i_m2, sn));
     v_uv = a_uv, v_col = a_col, v_extra = a_extra, v_tint = i_tint, v_team = i_team;
-    gl_Position = f.view_proj * vec4(v_world, 1.0);
+    gl_Position = vertexPosition(f, v_world);
 }

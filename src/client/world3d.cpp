@@ -148,6 +148,7 @@ bool GameView::world3d_ready() {
     if (r3d_ && !r3d_ground_ && now >= ground_retry_at_) {  // the surfaces' textures of this match's packs ([U-670] again every 3 s until made)
         ground_retry_at_ = now + 3.0;
         // [U-698] each layer from the first pack that has it (its variant too): a pack with only some of them keeps the others
+        r3d_->set_landscape(res_.file("textures/landscape.txt"));  // [U-773]
         r3d_ground_ = r3d_->set_ground([&](std::string_view layer) { return res_.file(std::format("textures/{}.png", layer)); });
         const int pic_pct = SDL_getenv("EM_MAP_PICTURE") ? std::atoi(SDL_getenv("EM_MAP_PICTURE")) : cur_map().ground_picture;  // (EM_MAP_PICTURE=<%>: a test without a map file)
         r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct);  // [U-326] the map's one picture
@@ -535,6 +536,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
         view_ = keep;
     }
     // ---- 2. the renderer: this frame's camera (at the picture's own size), the light, the ground, the fog of war / night
+    r3d_->set_scene_shadows(set_.fx_shadows);
     if (r3d_quality_ != set_.render_quality) r3d_quality_ = set_.render_quality, r3d_->set_quality(set_.render_quality);
     const bool terrain_dirty3d = terrain_dirty_;
     if (terrain_dirty_) terrain_dirty_ = false, r3d_->set_terrain(net.seen);

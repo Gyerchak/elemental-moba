@@ -13,6 +13,7 @@ layout(location = 0) out vec4 o_color;
 layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for the effects after the opaque pass (soft particles, decals)
 layout(set = 2, binding = 0) uniform sampler2D u_tex;    // the model's base colour (sRGB)
 layout(set = 2, binding = 1) uniform sampler2D u_light;  // the fog of war / night per cell
+layout(set = 2, binding = 2) uniform sampler2D u_shadow;
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
 layout(set = 3, binding = 1, std140) uniform Part { vec4 p; } part;  // x = alpha cut-out (0 = none), y = 1: see-through by a pattern (no MSAA)
 // [U-644][U-667] a see-through unit (in a bush 75 %, invisible, a ghost): its alpha becomes covered samples (alpha to coverage with
@@ -30,7 +31,24 @@ void main() {
     float lum = dot(albedo, vec3(0.3, 0.5, 0.2));
     albedo = mix(albedo, to_linear(v_team.rgb) * (0.35 + 1.3 * lum), v_extra.x * v_team.a);  // the team colour, keeping the shading
     vec3 n = normalize(gl_FrontFacing ? v_nrm : -v_nrm);  // (a two-sided part's back is lit as its own side)
-    vec3 col = shade(f, albedo, n) + albedo * v_extra.y * 2.5;
+    // [U-772] Soft cel bands, cool fill, warm edge light. Preserve painted faces,
+    // the team mask, and emissive materials. AO is optional on older meshes.
+    vec3 view = normalize(f.eye.xyz - v_world);
+    float facing = max(dot(n,view),0.0);
+    float nl = dot(n,f.sun_dir.xyz);
+    float penumbra = max(0.075, min(0.22, fwidth(nl)));
+    float light = mix(0.02,0.47,smoothstep(0.02-penumbra,0.02+penumbra,nl))
+                + 0.37*smoothstep(0.56-penumbra,0.56+penumbra,nl) + 0.14*max(nl,0.0);
+    float ao = clamp(v_extra.z,0.0,1.0);
+    float cover = castShade(f, v_world, u_shadow, 2.8 + (1.0-abs(nl))*f.shadow.w*1.7);
+    vec3 bounce = mix(f.ground_col.rgb*vec3(1.14,1.09,1.16),f.sky_col.rgb*vec3(1.16,1.12,1.13),0.5+n.y*0.5);
+    vec3 diffuse = bounce*(1.0-0.60*ao) + f.sun_col.rgb*light*f.sun_dir.w*(1.0-0.70*cover);
+    vec3 lit = albedo*diffuse;
+    float rim = (1.0 - smoothstep(0.06,0.39,facing))*smoothstep(-0.15,0.8,nl);
+    lit += (0.055+albedo*0.28)*vec3(1.0,0.87,0.67)*rim*f.sun_col.rgb*(1.0-cover);
+    // Keep fine ink edges legible where a rounded surface turns away.
+    lit *= mix(vec3(0.58,0.62,0.69),vec3(1.0),smoothstep(0.01,0.17,facing));
+    vec3 col = shoulder(lit) + albedo * v_extra.y * 2.5;
     col *= v_tint.rgb;
     o_color = vec4(to_srgb(place_light(f, col, v_world, u_light)), clamp(v_tint.a, 0.0, 1.0));
     o_depth = vec4(gl_FragCoord.z);

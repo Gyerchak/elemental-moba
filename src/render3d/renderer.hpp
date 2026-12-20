@@ -73,6 +73,8 @@ public:
                                      // [U-647] stage: models alone (no sky, a clear background, the models' alpha kept: premultiplied)
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
     void set_models_hidden(bool hidden) { models_hidden_ = hidden; }  // [U-685] draw() / draw_skinned() draw nothing (the developer view)
+    void set_scene_shadows(bool on) { scene_shadows_ = on; }
+    void set_landscape(const std::string& path);  // [U-773] optional resource pack art settings
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2
     [[nodiscard]] int samples() const { return samples_; }
     int load_model(const std::string& path);  // the model's id, read now (the tools; -1 = it could not be read; SDL_GetError says why)
@@ -135,7 +137,14 @@ private:
         std::int64_t tris = 0;
     };
     enum class Pipe : int { Sky, Terrain, Mesh, Skin };
-    SDL_GPUGraphicsPipeline* pipeline(Pipe p, bool cull);
+    SDL_GPUGraphicsPipeline* pipeline(Pipe p, bool cull, bool shadow = false);
+    bool shadow_targets(int side);
+    void draw_batches(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, bool shadow);
+    SDL_GPUTexture* shadow_ = nullptr, *shadow_depth_ = nullptr;
+    int shadow_side_ = 0, quality_ = 2;
+    bool scene_shadows_ = true;
+    double shadow_retry_at_ = 0;
+    float landscape_[4] = {1, 1, 1, 1};  // paint, foliage, waves, shadow opacity
     SDL_GPUTexture* texture(const SDL_Surface* s, bool srgb, bool mips);
     bool upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset = 0);
     bool targets(int w, int h);  // [U-670] false: they could not be made (no picture this frame)
@@ -168,7 +177,7 @@ private:
     SDL_Renderer* ren_ = nullptr;
     SDL_GPUDevice* dev_ = nullptr;
     bool stage_ = false;             // [U-647]
-    SDL_GPUShader* sh_[7] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
+    SDL_GPUShader* sh_[8] = {};      // sky v/f, terrain v/f, mesh v, skin v, mesh f
     std::map<int, SDL_GPUGraphicsPipeline*> pipes_;
     std::map<int, double> pipe_retry_;  // [U-670] a pipeline that could not be made: when to try again
     SDL_GPUSampler* s_repeat_ = nullptr, *s_nearest_ = nullptr, *s_clamp_ = nullptr;

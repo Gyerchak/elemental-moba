@@ -45,6 +45,7 @@ public:
 
 private:
     [[nodiscard]] float corner(int i, int j) const { return h_[std::size_t(j) * (kGridSize + 1) + std::size_t(i)]; }
+    void border_pixels(const Grid& g, int x, int y);
     void corner_heights(const Grid& g, int x0, int y0, int x1, int y1);
     void chunk_range(int chunk, float& lo, float& hi) const;
     std::vector<float> h_;                // (kGridSize + 1)² corner heights
