@@ -320,6 +320,8 @@ def shrub(kind):
         z = .17+i*.118
         branch(mesh, [(0, 0, 0), (x, y, z+.36)], [.056, .013], 3)
         leaf_pad(mesh, (x, y, z), (.68, .54, .52+i*.096), a, -.25, 1+i%3, .64+.105*i, 6, True, rng)
+    # The tilted outer leaves and the stem bases end at the soil plane.
+    mesh.v = [(x, y, max(0, z)) for x, y, z in mesh.v]
     return mesh
 
 
