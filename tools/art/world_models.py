@@ -268,8 +268,39 @@ def turret(k, nation):
     for i in range(4):
         a = i * math.pi / 2 + math.pi / 4
         k.box(f"window{i}", (0.34, 0.1, 0.5), (math.sin(a) * 0.74, -math.cos(a) * 0.74, 6.0), M["dark"], bevel=0.01, rot=(0, 0, a))
-    k.cyl("roof", 1.45, 0.06, 1.55, (0, 0, 6.85), M["tiles"], v=8, smooth=False, bevel=0.02)
-    k.ring("roof_rim", 1.42, 0.05, (0, 0, 6.88), M["trim"], seg=8)
+    # [U-773] Swept hips, ridge caps and lanterns. The support and top of the
+    # brazier stay at the original heights so projectiles still leave the heart.
+    wood = k.mat("lacquer", (0.075, 0.032, 0.021) if nation == "fire" else (0.088, 0.070, 0.040), vary=0.16)
+    ceramic = k.mat("glazed_caps", (0.30, 0.036, 0.016) if nation == "fire" else (0.034, 0.192, 0.124), rough=0.4, vary=0.18)
+    paper = k.mat("window_light", (0.93, 0.34, 0.05) if nation == "fire" else (0.84, 0.69, 0.20), emit=0.22, vary=0.16)
+    for i in range(8):
+        a = (i + 0.5) * math.pi / 4
+        def at(r, z, offset=0):
+            return (math.sin(a)*r + math.cos(a)*offset, -math.cos(a)*r + math.sin(a)*offset, z)
+        k.tube(f"buttress{i}", [at(1.13, 0.39), at(0.90, 1.5), at(0.72, 4.87), at(1.12, 5.42)],
+               [0.147, 0.115, 0.077, 0.108], wood, v=6, smooth=False)
+        k.box(f"corbel{i}", (0.27, 0.30, 0.18), at(1.04, 5.27), M["trim"], rot=(0, 0, a), bevel=0.02)
+        k.cyl(f"gallery_post{i}", 0.054, 0.052, 1.2, at(0.94, 5.61), wood, v=6, bevel=0)
+        if i % 2:
+            k.lantern(f"wick{i}", at(1.04, 5.17), paper, wood, size=0.145, cord=0.19)
+        k.box(f"light{i}", (0.24, 0.08, 0.38), at(0.745, 6.34), paper, bevel=0.01, rot=(0, 0, a))
+        k.box(f"lattice{i}", (0.033, 0.075, 0.48), at(0.80, 6.34), wood, bevel=0.002, rot=(0, 0, a))
+    for j, (z0, side, height, lift) in enumerate(((6.84, 1.19, 1.18, 0.32), (7.66, 0.80, 0.72, 0.20))):
+        k.roof(f"eaves{j}", 1.24*side, 1.24*side, height, 0.38*side, (0,0,z0), M["tiles"],
+               curve=lift, under=wood, edge=M["trim"], thick=0.077)
+        for i in range(4):
+            a = i*math.pi/2
+            def hip(u, v, z):
+                return (side*(u*math.cos(a)-v*math.sin(a)), side*(u*math.sin(a)+v*math.cos(a)), z0+z)
+            k.tube(f"finial{j}_{i}", [hip(0.02,0.02,height), hip(0.50,0.50,0.42*height+0.25*lift),
+                   hip(1,1,lift), hip(1.10,1.10,lift+0.11)], [0.053, 0.049, 0.063, 0.016], M["trim"], v=7)
+            k.tube(f"fascia{j}_{i}", [hip(1,-1,lift), hip(1,0,0), hip(1,1,lift)],
+                   [0.054,0.044,0.054], wood, v=5)
+            for n in range(-3,4):
+                t = n/4
+                k.tube(f"tile{j}_{i}_{n}", [hip(0.05,0.05*t,height*0.98), hip(0.52,t*0.52,0.42*height+0.25*lift*abs(t)),
+                       hip(1.012,t,lift*abs(t))], [0.012,0.025,0.036], ceramic, v=5)
+    k.cyl("spire", 0.24, 0.115, 0.36, (0,0,8.11), M["trim"], v=8, bevel=0.012)
     heart(k, M, nation, 8.35, 0.9)
 
 
