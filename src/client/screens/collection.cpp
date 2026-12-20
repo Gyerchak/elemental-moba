@@ -62,7 +62,7 @@ void App::items_screen() {
     const float side = std::clamp(.24f * W, 236.f, 342.f), bx = W - side - 20;
     static float builds_scroll = 0, roster_scroll = 0;
     static std::string query;
-    text_fit(ren_, 20, 16, tr("Items and builds"), bx - 40, kGoldText, 2.45f);
+    display_text(ren_, 20, 11, tr("Items and builds"), bx - 40, kGoldText, 29);
     fill_rect(ren_, bx - 10, 54, side + 20, H - 116, {18, 31, 43, 245});
     text_fit(ren_, bx, 67, tr("My builds"), side * .5f - 6, kGoldText, 1.53f);
     const float list_h = std::clamp(H * .16f, 60.f, 148.f);
@@ -147,7 +147,7 @@ void App::setups_screen() {
     screen_size(ren_, &w, &h);
     const float H = float(h), side = std::clamp(w * .21f, 196.f, 292.f), main_x = side + 52;
     static float setups_scroll = 0, roster_scroll = 0;
-    text_fit(ren_, 20, 13, tr("Setups"), side, kGoldText, 2.3f);
+    display_text(ren_, 20, 12, tr("Setups"), side, kGoldText, 29);
     fill_rect(ren_, 12, 56, side + 16, H - 120, {18, 31, 43, 245});
     auto choose = [&](int i) {
         setup_selected_ = i;
@@ -216,7 +216,7 @@ void App::champion_info() {
     const float W = float(w), H = float(h);
     // [U-776] A searchable roster, with the same portraits as the draft.
     static std::string query;
-    text_fit(ren_, 20, 14, tr("Champions"), 200, kGoldText, 2.3f);
+    display_text(ren_, 20, 11, tr("Champions"), 200, kGoldText, 26);
     fill_rect(ren_, 12, 58, 216, H - 122, {18, 31, 43, 245});
     const auto before = query;
     text_field(ren_, ui_, 84, 20, 78, 198, query, tr("Search"));
@@ -253,7 +253,7 @@ void App::champion_info() {
     const float col2 = 240 + (W - 256) * .52f;
     fill_rect(ren_, 236, 54, col2 - 246, H - 68, {16, 29, 40, 236});
     fill_rect(ren_, col2 - 4, 54, W - col2 - 8, H - 68, {16, 29, 40, 236});
-    text_fit(ren_, 246, 13, tr(c.name), col2 - 260, kPaper, 2.4f);
+    display_text(ren_, 246, 11, tr(c.name), col2 - 260, kPaper, 26);
     const auto pref = std::ranges::find(set_.champs, c.name, &ChampPrefs::champ);
     const bool favourite = pref != set_.champs.end() && pref->favourite;
     if (button(ren_, ui_, W - 185, 12, 166, 31, tr("Favourite"), favourite))
@@ -393,7 +393,7 @@ void App::custom_champions() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
-    text(ren_, 20, 14, tr("Own champions"), {255, 200, 120}, 3);
+    display_text(ren_, 20, 11, tr("Own champions"), w - 40, kGoldText, 29);
     text_fit(ren_, 20, 55, tr("Select champions to include in practice. Invalid files stay out of the roster."), w - 40, kSoftText, 1.15f);
     static float scroll = 0;
     // [U-353] the files are read once a second (not every frame); a change applies AT ONCE (no restart)
@@ -448,7 +448,7 @@ void App::replays_screen() {
         }
         std::ranges::sort(history_, std::greater<>{}, &HistoryEntry::stem);
     }
-    text(ren_, 20, 14, tr("Match history"), {255, 200, 120}, 3);
+    display_text(ren_, 20, 11, tr("Match history"), w - 40, kGoldText, 29);
     text(ren_, 20, 52, fit_text(tr("Every match on this computer and on the servers you played on. A replay plays only on the same build of the game."), W - 40), {170, 170, 190});
     const float top = 84, bottom = H - 88, row = 62;
     // [U-592] not past the last match (the wheel scrolled the list away into an empty screen)

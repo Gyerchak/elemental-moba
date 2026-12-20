@@ -84,7 +84,7 @@ void App::multiplayer() {
     static double confirm_until = 0;
     if (now_s_ >= confirm_until || deleting != selected_server_) deleting = -1;
     const float action = std::min(145.f, width * .16f);
-    text_fit(ren_, x, 20, tr("Multiplayer"), width - action * 3 - 28, kAmber, 2.7f);
+    display_text(ren_, x, 14, tr("Multiplayer"), width - action * 3 - 28, kAmber, 31);
     text_fit(ren_, x, 58, trf("{} servers online", std::ranges::count_if(infos_, &ServerInfo::ok)), width - action * 3 - 20, kMuted, 1.15f);
     if (button(ren_, ui_, x + width - 3 * action - 12, 26, action, 34, tr("Refresh"))) poll_servers(true);
     if (button(ren_, ui_, x + width - 2 * action - 6, 26, action, 34, tr("Add server"))) return open_server_edit(-1);
@@ -126,8 +126,7 @@ void App::multiplayer() {
             SDL_SetClipboardText(s.address.c_str());
             status_ = std::format("{} {}", tr("copied:"), s.address);
         }
-        if (hot && ui_.clicked) {
-            ui_.clicked = false;
+        if (control(ren_, ui_, x, y, lw - 8, step - 6) && over) {
             if (sel) {
                 SDL_SetRenderClipRect(ren_, nullptr);
                 net_.password = s.password;
@@ -221,7 +220,7 @@ void App::server_replays() {
     gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
     const float k = set_.phone_layout ? 1.6f : 1.f;  // [U-771] the phone layout: all of it bigger (rows, letters, buttons)
-    text(ren_, x, 14, tr("Server replays"), {255, 200, 120}, 3);
+    display_text(ren_, x, 10, tr("Server replays"), rw, kAmber, 29);
     const auto help = set_.phone_layout ? trf("Swipe to scroll. Tap Watch to play a match from {}.", sreplays_addr_)
                                         : trf("Choose a match from {} to download and watch.", sreplays_addr_);
     text(ren_, x, 50, fit_text(help, rw, k), {190, 195, 215}, k);
@@ -317,7 +316,7 @@ void App::server_edit() {  // add / edit / direct connect
     const float top = std::max(8.f, (h - (direct ? 450.f : 360.f)) / 2);
     fill_rect(ren_, x - 24, top, 568, direct ? 450 : 360, kPanel);
     fill_rect(ren_, x - 24, top, 568, 3, kMint);
-    text(ren_, x, top + 22, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), {255, 200, 120}, 3);
+    display_text(ren_, x, top + 20, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), 520, kAmber, 31);
     float y = top + 98;
     if (!direct) {
         text_field(ren_, ui_, 31, x, y, 520, edit_name_, tr("Server name"));
@@ -372,7 +371,7 @@ void App::host(bool dedicated) {
     const float width = std::min(970.f, float(w) - 56), x = (w - width) / 2;
     const float top = 72, bottom = float(h) - 101;
     float y = 20;
-    text(ren_, x, y, dedicated ? tr("Host a server") : tr("Host a match"), {255, 200, 120}, 3);
+    display_text(ren_, x, y, dedicated ? tr("Host a server") : tr("Host a match"), width, kAmber, 31);
     static float scroll = 0, limit = 0;
     if (hover(ui_, x, top, width, bottom - top)) scroll -= ui_.wheel * 46;
     scroll = std::clamp(scroll, 0.f, limit);
