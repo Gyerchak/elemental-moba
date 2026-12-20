@@ -1,3 +1,3 @@
-name=Default (placeholder)
-description=Generated placeholder art, sounds and music. Replace any file.
+name=River and Sky
+description=Painted valleys, inked equipment and an original chamber score for Elemental MOBA.
 kind=full

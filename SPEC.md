@@ -1052,3 +1052,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 ## 20 December 2026 · Game-wide presentation and usability
 
 - [U-776] Give the game a consistent visual identity, reduce clutter, repair rough interactions and improve readability throughout play, menus and creation. Keep the existing systems. Leave skill designs, skill art, animations and hitboxes unchanged until the player reviews them.
+
+## 20 December 2026 · Shared art direction and sound
+
+- [U-777] Bring the base game, including music, sound, scenery, equipment, menus and creators, into one illustrated world. Draw on the visual language of the three eras the player named. Compose original music. Keep U-776's hold on individual skill replacements and their art and animation.

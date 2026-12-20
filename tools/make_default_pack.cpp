@@ -1,7 +1,7 @@
-// [U-197][U-198][U-199][U-201][U-226] Generates the placeholder DEFAULT resource pack:
-//   resourcepacks/default/{pack.txt, champions/<id>/base/{icon,splash}.bmp, champions/<id>/skins/shadow/…,
+// [U-197][U-198][U-199][U-201][U-226] Generates a small example pack:
+//   resourcepacks/example-draft/{pack.txt, champions/<id>/base/{icon,splash}.bmp, champions/<id>/skins/shadow/…,
 //   sounds/*.wav (casts, hits, autos, deaths, pings, emotes), music/{menu,match}.wav}
-// Usage: make_default_pack [output root]   (default: resourcepacks/default). Real art replaces these files later.
+// Usage: make_default_pack [output root]   (default: resourcepacks/example-draft).
 #include <SDL3/SDL.h>
 
 #include <algorithm>
@@ -125,7 +125,12 @@ std::vector<float> music(float seconds, std::initializer_list<int> chords, float
 }  // namespace
 
 int main(int argc, char** argv) {
-    const fs::path root = argc > 1 ? argv[1] : "resourcepacks/default";
+    // Do not overwrite the shipped paintings and recorded score with test tones.
+    const fs::path root = argc > 1 ? argv[1] : "resourcepacks/example-draft";
+    if (fs::exists(root / "music/menu.wav") && fs::exists(root / "screens/menu.png")) {
+        SDL_Log("Choose an empty output folder for the placeholder pack.");
+        return 1;
+    }
     SDL_Init(0);
     fs::create_directories(root);
     std::ofstream(root / "pack.txt") << "name=Default (placeholder)\ndescription=Generated placeholder art, sounds and music. Replace any file.\nkind=full\n";  // ([U-698] keys)

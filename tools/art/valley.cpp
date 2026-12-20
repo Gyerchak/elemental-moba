@@ -1,6 +1,6 @@
 // [U-776] Hand-composed menu landscape. Coordinates are on a 1600 by 900 artboard.
 // c++ -O2 -std=c++23 tools/art/valley.cpp $(pkg-config --cflags --libs cairo) -o valley
-// ./valley menu.png [dusk|moon]
+// ./valley menu.png [dusk|moon|1..8]
 #include <cairo.h>
 #include <algorithm>
 #include <array>
@@ -410,18 +410,330 @@ void frame(bool night, bool dusk) {
     stop(p, 1, 0x06121d, .85);
     gradient(p);
 }
+// [U-777] Views along the same river. The order follows the five loading
+// slots, then the portrait stage and the two end-of-match paintings.
+struct Light {
+    Ink zenith, horizon, cloud, sun, far, stone, ink, timber, light;
+    double x, y;
+};
+constexpr Light seasons[] = {
+    {0x09213f, 0x68bace, 0x97e2e8, 0xf5ffff, 0x477f9e, 0x214569, 0x0c2138, 0x477ba1, 0xffd484, 1056, 185},
+    {0x446e86, 0xffe6af, 0xfff1d8, 0xfff5c2, 0x759d9d, 0x386565, 0x152c38, 0xc96633, 0xffc674, 658, 203},
+    {0x342137, 0xe87b50, 0xffab68, 0xffedb7, 0x8e4f50, 0x4b2a38, 0x1b182b, 0xbe4023, 0xffa646, 1052, 324},
+    {0x182b48, 0xb57772, 0xf4af7e, 0xffefbf, 0x625772, 0x353950, 0x131d32, 0x99533d, 0xffce88, 452, 259},
+    {0x0b243c, 0x3c9294, 0xb3ded0, 0xefffed, 0x407580, 0x184256, 0x081d2e, 0x476468, 0xf8c278, 807, 232},
+    {0x254967, 0xd7b481, 0xfce7b0, 0xffedb0, 0x728a8a, 0x34505d, 0x101f31, 0xb84932, 0xf7b65e, 1010, 202},
+    {0x365568, 0xfaca7e, 0xffedbc, 0xfffad6, 0xb28462, 0x613337, 0x132036, 0xcb4726, 0xffcb70, 799, 255},
+    {0x111930, 0x596c86, 0x95afb6, 0xd4e8e4, 0x425973, 0x2d3f5b, 0x0a162b, 0x5d4150, 0xe99566, 703, 193},
+};
+
+void birds(double x, double y, double size, int count, Ink col) {
+    for (int i = 0; i < count; ++i) {
+        double u = x + i * 19, v = y - 7 * i + rnd(-14, 14), w = rnd(.35, 1.3) * size;
+        stroke(col, w * .16, {{u - w, v - w * .51}, {u - w * .36, v - w * .45}, {u, v}, {u + w * .26, v - w * .47}, {u + w * .93, v - w * .77}}, .81);
+    }
+}
+void lantern(double x, double y, double w, const Light &a) {
+    glow(x, y, 6 * w, 5 * w, a.light, .24);
+    oval(x, y, w, 1.24 * w, a.timber);
+    oval(x, y, w * .71, 1.15 * w, a.light, .82);
+    oval(x, y, w * .35, w * .94, a.sun, .68);
+    for (double d : {-1., 1.})
+        rect(x - .64 * w, y + d * w * 1.10, 1.28 * w, .18 * w, a.ink);
+    stroke(a.timber, .17 * w, {{x, y + 1.26 * w}, {x, y + 2.35 * w}});
+}
+void sail(double x, double y, double s, const Light &a) {
+    cairo_save(c);
+    cairo_translate(c, x, y);
+    cairo_scale(c, s, s);
+    for (int i = 0; i < 38; ++i) {
+        double dx = rnd(-68, 48), yy = rnd(1, 63);
+        stroke(a.ink, rnd(.7, 3.8), {{dx, yy}, {dx + rnd(2, 27), yy}}, .26);
+    }
+    poly(a.ink, {{-87, -26}, {-35, -15}, {74, -18}, {96, -37}, {83, -4}, {-65, 1}});
+    stroke(a.light, 1.7, {{-79, -19}, {-31, -10}, {83, -14}});
+    for (int j = 0; j < 2; ++j) {
+        double k = j ? .58 : 1, px = j ? 49 : -5;
+        stroke(a.ink, 3.7, {{px, -12}, {px, -155 * k - 13}});
+        for (int i = 0; i < 8; i++) {
+            double top = -153 + 15 * i, wid = std::min(57., 30 + i * 7.);
+            poly(mix(a.timber, a.light, .15 + .04 * i),
+                 {{px + 9 * k, top * k}, {px + 9 * k, (top + 17) * k}, {px - (wid + 3) * k, (top + 17) * k}, {px - wid * k, top * k}});
+            stroke(a.ink, 1.7 * k, {{px - (wid + 2) * k, (top + 16) * k}, {px + 11 * k, (top + 16) * k}});
+        }
+        stroke(a.ink, 1.2, {{px, -154 * k - 8}, {px - 75 * k, -23}});
+    }
+    lantern(74, -27, 4, a);
+    cairo_restore(c);
+}
+void city(const Light &a) {
+    for (int layer = 0; layer < 3; layer++) {
+        double x = -75;
+        while (x < 1670) {
+            double w = rnd(15, 77), h = rnd(73, 362) * (1 - .14 * layer) * (.45 + .93 * std::exp(-std::pow((x - 995) / 435., 2)));
+            if (layer == 1 && x > 935 && x < 1006)
+                h = 486;
+            double y = 620 - h;
+            Ink tone = mix(a.far, a.ink, .16 + layer * .34);
+            rect(x, y, w, h, tone);
+            rect(x, y, w * .26, h, mix(tone, a.cloud, .12));
+            if (h > 203) {
+                for (int j = 1; j <= 3; ++j)
+                    rect(x + w * j * .11, y - j * 13, w * (1 - .22 * j), 14, tone);
+                stroke(tone, 2, {{x + w * .48, y}, {x + w * .48, y - 78}});
+                oval(x + w * .48, y - 78, 2, 2, a.light);
+            }
+            for (double u = x + 3; u < x + w - 3; u += 8)
+                for (double v = y + 6; v < 602; v += 11)
+                    if (rnd(0, 1) < .38)
+                        rect(u, v, 3, 5, a.light, rnd(.22, .96));
+            x += w + rnd(-5, 7);
+        }
+        bank(910, 529, 820, 60, a.cloud, .029);
+    }
+    for (double x = -80; x < 1660; x += 214) {
+        stroke(a.ink, 12, {{x, 617}, {x + 12, 528}, {x + 200, 528}, {x + 214, 616}});
+        poly(a.ink, {{x + 4, 616}, {x + 25, 527}, {x + 58, 529}, {x + 17, 561}});
+        poly(a.ink, {{x + 174, 529}, {x + 203, 527}, {x + 212, 616}, {x + 199, 558}});
+        rect(x, 517, 218, 14, a.ink);
+        for (double u = x; u < x + 211; u += 29)
+            rect(u, 518, 19, 3, a.light, .76);
+    }
+    // A ribbed mail dirigible crossing the sun.
+    cairo_save(c);
+    cairo_translate(c, 457, 209);
+    cairo_rotate(c, -.13);
+    poly(a.stone, {{-82, 0}, {-135, -39}, {-126, 7}, {-122, 38}});
+    oval(0, 0, 124, 33, a.stone);
+    oval(5, -9, 109, 20, mix(a.horizon, a.stone, .24));
+    for (int i = -4; i <= 4; ++i) {
+        const double x = 24 * i, h = 32 * std::sqrt(1 - x * x / (123. * 123));
+        stroke(a.ink, 1.15, {{x, -h}, {x - 3, 0}, {x, h}}, .64);
+    }
+    stroke(a.ink, 1.8, {{-54, 24}, {-26, 47}, {22, 47}, {51, 23}});
+    rect(-35, 41, 69, 11, a.ink);
+    for (int j = -4; j <= 4; j++)
+        rect(j * 7 - 1, 44, 4, 3, a.light, .85);
+    cairo_restore(c);
+}
+void panorama(int n) {
+    const auto &a = seasons[n - 1];
+    rng.seed(6657 + n);
+    auto wash = [](double y, double end, Ink one, Ink two, Ink three) {
+        cairo_rectangle(c, 0, y, 1600, end - y);
+        auto *p = cairo_pattern_create_linear(0, y, 0, end);
+        stop(p, 0, one);
+        stop(p, .58, two);
+        stop(p, 1, three);
+        gradient(p);
+    };
+    wash(0, 659, a.zenith, a.horizon, a.cloud);
+    const bool night = n == 1 || n == 5 || n == 8;
+    if (night || n == 4)
+        for (int j = 0; j < 760; j++)
+            oval(rnd(0, 1600), rnd(0, 400), .74, .81, a.sun, rnd(.04, .65));
+    if (n == 1)
+        for (int ribbon = 0; ribbon < 3; ++ribbon) {
+            for (int x = 0; x < 1600; x += 2) {
+                const double y = 48 + ribbon * 49 + 63 * std::sin(x * .0041 + .53 * ribbon) + 32 * std::cos(x * .007);
+                const double q = .05 + .08 * std::pow(std::cos(x * .004), 2);
+                stroke(0x61ffdc, 2, {{double(x), y + 98}, {x - 35., y + 36}, {x - 44., y - rnd(21, 119)}}, rnd(.01, q));
+                stroke(0xa6ffe4, 2, {{double(x), y + 98}, {x - 6., y + 87}}, q);
+            }
+        }
+    const double r = n == 5 ? 152 : n == 3 ? 164 : n == 7 ? 134 : 102;
+    glow(a.x, a.y, r * 3.7, r * 3.7, a.sun, .57);
+    oval(a.x, a.y, r, r, a.sun, .94);
+    if (n == 8)
+        oval(a.x - 26, a.y - 19, r * .92, r * .92, mix(a.horizon, a.zenith, .52));
+    for (int j = 0; j < 34; ++j) {
+        double y = rnd(29, 415);
+        bank(rnd(0, 1600), y, rnd(45, 268), rnd(8, 53), j % 3 ? a.cloud : a.zenith, rnd(.035, .18));
+    }
+    ridge(-4, 445, 1610, 108, a.far, a.horizon, 18);
+    for (int j = 0; j < 8; ++j) {
+        double x = j * 223 + rnd(-74, 82);
+        if (std::abs(x - a.x) < 226)
+            continue;
+        double h = rnd(237, 435);
+        peak(x, 523 - h, rnd(229, 453), h, a.far, mix(a.far, a.horizon, .53), mix(a.far, a.sun, night ? .77 : .63));
+    }
+    ridge(-6, 535, 1612, 123, a.stone, mix(a.cloud, a.far, .51), 12);
+    bank(797, 455, 816, 87, a.cloud, .118);
+    if (n == 4)
+        city(a);
+    else if (n == 1) {
+        // Frosted ramparts, with steps spreading out from the central hall.
+        for (int i = -8; i <= 8; i++) {
+            double x = 594 + i * 77, h = 97 + std::exp(-.15 * i * i) * 210 + rnd(-17, 21), w = 48 + std::abs(i % 3) * 7;
+            Ink dark = mix(a.stone, a.cloud, rnd(.11, .29));
+            poly(dark, {{x - w, 625}, {x - .6 * w, 616 - h}, {x, 571 - h}, {x + w * .68, 616 - h}, {x + w, 625}});
+            poly(mix(a.sun, a.far, .39), {{x, 571 - h}, {x + w * .68, 616 - h}, {x + w, 625}, {x + 15, 625}});
+            for (int j = 0; j < 3; j++)
+                rect(x - w * .37 + j * 11, 630 - h, 6, 14, a.light, .91);
+            for (int j = 1; j < 5; j++)
+                stroke(a.cloud, 2, {{x - w + (j % 3) * 7, 617 - h + j * 19}, {x + w * .76, 611 - h + j * 19}}, .49);
+        }
+        for (int j = 0; j < 7; j++) {
+            rect(38, 603 - j * 15, 1124, 15, mix(a.stone, a.far, .09 * j));
+            rect(38, 601 - j * 15, 1124, 3, a.cloud);
+        }
+        poly(a.ink, {{497, 630}, {521, 517}, {607, 447}, {684, 515}, {701, 630}});
+        poly(a.far, {{528, 629}, {542, 534}, {607, 475}, {657, 532}, {681, 629}});
+        poly(a.ink, {{539, 629}, {553, 542}, {607, 491}, {647, 539}, {672, 628}});
+        for (double x : {511., 705.})
+            lantern(x, 546, 9, a);
+    } else {
+        for (int j = 0; j < 14; j++) {
+            const double x = -15 + j * 128 + rnd(-30, 13), h = rnd(98, 239);
+            const auto ink = mix(a.far, a.stone, rnd(.16, .88));
+            cliff(x, 660 - h, rnd(112, 201), h, ink, mix(a.far, a.horizon, .32), a.stone);
+            for (int k = 0; k < 8; ++k)
+                pine(x + rnd(-48, 42), 663 - h, rnd(16, 54), ink);
+            if (j % 4 == 1 && n != 5)
+                temple(x, 661 - h, rnd(.34, .59), ink, mix(a.timber, ink, .47), a.light);
+        }
+        bank(667, 556, 1050, 126, a.cloud, .087);
+        if (n == 5 || n == 8) {
+            for (int j = 0; j < 2; ++j) {
+                const double x = j ? 1300 : 244;
+                for (int b = 0; b < 14; ++b) {
+                    const double v = x + rnd(-280, 257), h = rnd(150, 428);
+                    stroke(a.ink, 12, {{x, 627}, {x - 11, 443}, {v + (x - v) * .68, h + 38}, {v, h}});
+                    bank(v, h, 183, 92, a.stone, .62);
+                    bank(v, h - 24, 112, 54, mix(a.far, a.cloud, .36), .16);
+                    for (int t = 0; t < 27; t++) {
+                        const double u = v + rnd(-112, 112);
+                        stroke(a.ink, rnd(.5, 2), {{u, h}, {u + 7, h + rnd(38, 216)}}, .5);
+                    }
+                }
+            }
+        } else {
+            const double x = n == 6 ? 618 : n == 3 ? 458 : n == 7 ? 764 : 1110;
+            const double y = n == 7 ? 424 : 359;
+            cliff(x, y, 421, 394, a.ink, a.stone, mix(a.stone, a.timber, .25));
+            cliff(x + 389, y + 81, 245, 323, a.ink, a.far, a.stone);
+            temple(x, y, 1.17, a.ink, a.timber, a.light);
+            temple(x + 389, y + 81, .69, a.ink, a.timber, a.light);
+            bridge(x + 107, y + 17, 226, a.ink, a.light);
+            if (n != 3)
+                cascade(x + 143, y + 61, 43, 679, mix(a.sun, 0xa0e6dc, .45), a.far);
+            if (n == 3) {
+                for (int j = 0; j < 9; j++) {
+                    double m = 802 + 83 * j;
+                    rect(m, 486, 19, 168, a.ink);
+                    rect(m - 4, 478, 28, 12, a.timber);
+                    bank(m + 64, 432 - rnd(0, 78), 136, 33, a.stone, .17);
+                }
+            }
+        }
+        birds(n == 6 ? 611 : a.x - 155, a.y + 87, 10, 10, a.ink);
+    }
+    // Reflections use the actual silhouette at the water's edge.
+    auto *reflected = cairo_surface_create_similar(cairo_get_target(c), CAIRO_CONTENT_COLOR, 1600, 620);
+    auto *rc = cairo_create(reflected);
+    double sx = 1, sy = 1;
+    cairo_user_to_device_distance(c, &sx, &sy);
+    cairo_scale(rc, 1 / sx, 1 / sy);
+    cairo_set_source_surface(rc, cairo_get_target(c), 0, 0);
+    cairo_paint(rc);
+    cairo_destroy(rc);
+    wash(619, 901, mix(a.horizon, a.stone, .15), a.stone, a.ink);
+    for (int j = 0; j < 280; j += 2) {
+        cairo_save(c);
+        cairo_rectangle(c, 0, 620 + j, 1600, 2.1);
+        cairo_clip(c);
+        cairo_set_source_surface(c, reflected, rnd(-1, 1) * (4 + j * .071), 620 + j - (618 - 2 * j));
+        cairo_paint_with_alpha(c, .39 * (1 - j / 300.));
+        cairo_restore(c);
+    }
+    cairo_surface_destroy(reflected);
+    for (int j = 0; j < 2020; ++j) {
+        double x = rnd(0, 1600), y = rnd(620, 903), w = rnd(2, 46);
+        const bool bright = std::abs(x - a.x) < (y - 605) * .61 && n != 7;
+        stroke(bright ? a.sun : j % 2 ? a.ink : a.cloud, rnd(.4, 2.0), {{x, y}, {x + w, y}}, rnd(.04, bright ? .65 : .27));
+    }
+    if (n == 1 || n == 4 || n == 8)
+        sail(n == 1 ? 944 : 1095, 727, n == 4 ? 1.02 : .68, a);
+    if (n == 5)
+        for (int i = 0; i < 85; i++) {
+            double x = rnd(34, 1580), y = rnd(376, 855);
+            glow(x, y, 26, 30, 0x96ffd0, .37);
+            oval(x, y, 1.8, 1.9, 0xc3ffda);
+        }
+    if (n == 6) {
+        for (int j = 0; j < 20; j++) {
+            const double y = 737 + 8 * j;
+            rect(0, y, 1600, 8, mix(a.stone, a.ink, std::min(.99, j * .082)));
+            rect(0, y, 1600, 1, a.light, .12);
+        }
+        for (int j = 0; j < 10; j++)
+            stroke(a.ink, 2, {{1000 + (j - 5) * 42., 737}, {1000 + (j - 5) * 61., 900}}, .37);
+    }
+    for (int sign : {-1, 1}) {
+        cairo_save(c);
+        if (sign > 0) {
+            cairo_translate(c, 1600, 0);
+            cairo_scale(c, -1, 1);
+        }
+        const double x = n == 6 ? (sign < 0 ? 698 : 280) : n == 4 ? 165 : 284;
+        cliff(x * .15, 704, x * 1.47, 310, a.ink, a.stone, a.ink);
+        if (n == 1)
+            peak(35, 516, 212, 350, a.ink, a.stone, a.cloud);
+        else
+            for (int j = 0; j < 25; j++)
+                pine(rnd(-22, x), rnd(687, 777), rnd(75, 312), a.ink);
+        if (n == 7 || n == 8) {
+            stroke(a.ink, 11, {{x - 67, 794}, {x - 67, 162}});
+            poly(a.timber, {{x - 63, 180}, {x + 29, 181}, {x + 19, 417}, {x - 20, 362}, {x - 63, 431}});
+            for (double d : {3., 62.})
+                stroke(a.light, 2.5, {{x - 59 + d, 182}, {x - 59 + d, 399}}, .78);
+            stroke(a.ink, 8, {{x - 86, 176}, {x + 46, 176}});
+            lantern(x + 28, 211, 12, a);
+        }
+        if (n == 6 || n == 3 || n == 4) {
+            stroke(a.ink, 6, {{0, 45}, {x - 92, 122}, {x + 66, 149}});
+            for (int j = 0; j < 4; j++) {
+                double u = x + 42 - 56 * j, v = 148 - j * 11;
+                stroke(a.ink, 2, {{u, v}, {u, v + 26}});
+                lantern(u, v + 44, 14 - j, a);
+            }
+        }
+        cairo_restore(c);
+    }
+    if (n == 7)
+        for (int j = 0; j < 178; ++j) {
+            double x = rnd(0, 1600), y = rnd(0, 849), s = rnd(2, 10);
+            poly(j % 3 ? a.light : a.timber, {{x, y}, {x + 1.6 * s, y - s}, {x + 1.42 * s, y}, {x + .4 * s, y + 1.1 * s}}, .85);
+        }
+    if (n == 8)
+        for (int j = 0; j < 1600; ++j) {
+            double x = rnd(0, 1600), y = rnd(0, 900);
+            stroke(a.cloud, .83, {{x, y}, {x - 7, y + 16}}, rnd(.07, .24));
+        }
+    auto *shade = cairo_pattern_create_linear(0, 697, 0, 900);
+    stop(shade, 0, a.ink, 0);
+    stop(shade, 1, a.ink, .8);
+    cairo_rectangle(c, 0, 697, 1600, 203);
+    gradient(shade);
+}
+
 } // namespace
 int main(int argc, char **argv) {
     if (argc < 2)
         return 1;
     const std::string_view look = argc > 2 ? argv[2] : "sunrise";
-    constexpr int w = 2560, h = 1440;
+    const bool scene = look.size() == 1 && look[0] >= '1' && look[0] <= '8';
+    const int w = scene ? 1920 : 2560, h = scene ? 1080 : 1440;
     auto *surface = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
     c = cairo_create(surface);
     cairo_scale(c, w / 1600., h / 900.);
     cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND);
     cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
-    frame(look == "moon", look == "dusk");
+    if (scene)
+        panorama(look[0] - '0');
+    else
+        frame(look == "moon", look == "dusk");
     cairo_surface_flush(surface);
     for (int j = 0; j < h; ++j) {
         auto *scan = cairo_image_surface_get_data(surface) + j * cairo_image_surface_get_stride(surface);

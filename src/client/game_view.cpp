@@ -6,6 +6,7 @@
 #include "client/auto_play.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cstdio>
 #include <filesystem>
 #include <cstdlib>
@@ -143,6 +144,11 @@ void GameView::reset() {
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
+    last_contact_audio_ = -1;
+    last_landscape_ms_ = last_step_ms_ = -1000;
+    last_stride_ = -1;
+    step_take_ = 0;
+    soundscape_.clear();
     announce_next_ = 0;
     announce_t_ = -100;
     sky_prev_.clear();
@@ -2155,17 +2161,33 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     draw_pause(net, now_s);          // [U-722]
     if (net.winner >= 0) {
         const bool won = net.winner == net.my_team || net.spectator;  // ([U-584] watching: the winner's picture, no "defeat")
-        if (SDL_Texture* bg = res_.texture(won ? "screens/victory.png" : "screens/defeat.png")) {  // [U-257]
-            const SDL_FRect d{W / 2 - 300, H / 2 - 260, 600, 410};
-            SDL_RenderTexture(r_, bg, nullptr, &d);
+        const float width = std::min({W-44, (H-44)*16.f/9.f, 1060.f});
+        const float height = width * 9.f/16.f, x = (W-width)*.5f, y = (H-height)*.5f;
+        const auto accent = hex(won ? 0xf6d193 : 0xb6d5e4);
+        fill_rect(r_,0,0,W,H,hex(0x05121d,200));
+        fill_rect(r_,x,y,width,height,hex(0x102332));
+        if (SDL_Texture* bg = res_.texture(won ? "screens/victory.png" : "screens/defeat.png")) {
+            float tw=0,th=0;
+            if (SDL_GetTextureSize(bg,&tw,&th) && tw>0 && th>0) {
+                const float k=std::min(tw/width,th/height);
+                const SDL_FRect src{(tw-width*k)*.5f,(th-height*k)*.5f,width*k,height*k};
+                const SDL_FRect dst{x,y,width,height};
+                SDL_RenderTexture(r_,bg,&src,&dst);
+            }
         }
-        fill_rect(r_, 0, H / 2 - 50, W, 100, {0, 0, 0, 200});
+        const float band = std::clamp(height*.25f,80.f,127.f), at = y+height-band;
+        fill_rect(r_,x,at,width,band,hex(0x081824,234));
+        fill_rect(r_,x,at,width,1,with_alpha(accent,168));
+        rect(r_,x,y,width,height,with_alpha(accent,205));
+        rect(r_,x-5,y-5,width+10,height+10,with_alpha(accent,87));
         // ([U-695] a team after the second: "Team N")
         const int wi = team_index(Team(net.winner));
         const std::string big = net.spectator ? (wi == 0 ? tr("FIRE NATION") : wi == 1 ? tr("EARTH NATION") : trf("TEAM {}", wi + 1)) : won ? tr("VICTORY") : tr("DEFEAT");
         const std::string line = std::format("{} {}. {}", wi == 0 ? tr("Fire Nation") : wi == 1 ? tr("Earth Nation") : trf("Team {}", wi + 1), tr("wins"), tr("Esc = back to menu"));
-        text(r_, (W - text_w(big, 5)) / 2, H / 2 - 30, big, won ? Rgba{255, 220, 100} : Rgba{255, 90, 90}, 5);
-        text(r_, (W - text_w(line, 2)) / 2, H / 2 + 20, line, {255, 255, 255}, 2);
+        const float scale = band / 28.f;
+        text_fit(r_,x+25,at+.2f*band,big,width-50,accent,scale);
+        text_fit(r_,x+26,at+.665f*band,line,width-52,hex(0xe4eeed),std::max(1.25f,scale*.43f));
+        return;
     }
     if (pending_ >= 0) {
         const SkillDef* pd = skill_of(net, pending_);
@@ -2430,12 +2452,53 @@ static std::string own_sound_letters(const ChampionDef& cd, int vslot) {
     return {};
 }
 
+// [U-777] Only public scenery around the listener is audible. Never use
+// other units to choose an ambient bed or to trigger a footfall.
+void GameView::landscape_audio(NetClient& net, const DrawUnit* me, float x, float y) {
+    if (!net.have_snapshot || net.paused() || net.winner >= 0) return;
+    const int cx = int(x)/kCellUnits, cy = int(y)/kCellUnits;
+    if (!Grid::in_bounds(cx,cy)) return;
+    const auto ground = net.seen.at(cx, cy).surface();
+    const auto water = [](Surface s) { return s == Surface::Water || s == Surface::DeepWater || s == Surface::Mud; };
+    const auto now = net.cur.now_ms;
+    if (now < last_landscape_ms_ || now-last_landscape_ms_ >= 380) {
+        last_landscape_ms_ = now;
+        int wet = 0;
+        for (int j = cy-3; j <= cy+3; ++j)
+            for (int i = cx-3; i <= cx+3; ++i)
+                if (Grid::in_bounds(i,j) && water(net.seen.at(i,j).surface())) ++wet;
+        const bool shore = water(ground) || wet >= (soundscape_ == "stream" ? 4 : 9);
+        const bool exposed = ground == Surface::Glacier || ground == Surface::Dryland || ground == Surface::Magma;
+        const char* bed = shore ? "stream" : exposed ? "highland" : map_sky(net.start_ms+now).is_day ? "leaves" : "dusk";
+        if (bed != soundscape_) {
+            soundscape_ = bed;
+            audio_.ambience(res_.sound("ambience/" + soundscape_));
+        }
+    }
+    const auto off_ground = (1ULL << int(StatusKind::Airborne)) | (1ULL << int(StatusKind::Flying));
+    if (!me || !me->u.alive || me->u.riding || (net::status_mask(me->u) & off_ground)) {
+        last_stride_ = -1;
+        return;
+    }
+    // Use the replicated gait, not render frames or camera motion.
+    const int stride = me->u.walk / 512;
+    const int old = std::exchange(last_stride_,stride);
+    if (old < 0 || old == stride || (now >= last_step_ms_ && now-last_step_ms_ < 186)) return;
+    last_step_ms_ = now;
+    const bool paved = ground == Surface::StoneRoad || ground == Surface::Stone || ground == Surface::Metal || ground == Surface::Platinum;
+    const char* kind = water(ground) ? "water" : ground == Surface::Glacier ? "snow" : ground == Surface::Wood ? "wood" : paved ? "stone" : "earth";
+    const auto* step = res_.sound(std::format("world/step_{}_{}",kind,step_take_%3));
+    audio_.play(step, SoundCat::Effects, .22f, step_take_ % 2 ? .11f : -.11f);
+    step_take_ = (step_take_+1)%6;
+}
+
 void GameView::play_sounds(NetClient& net) {
     me_id_ = net.my_unit;
     const DrawUnit* me = nullptr;
     for (const DrawUnit& d : draw_)
         if (d.u.id == net.my_unit) me = &d;
     const float lx = me ? me->x : view_.cx, ly = me ? me->y : view_.cy;
+    landscape_audio(net, me, lx, ly);
     auto at = [&](const std::string& name, float x, float y, float range) {
         const float dx = (x - lx) * (view_.flip ? -1.f : 1.f), dy = y - ly;
         audio_.play_at(res_.sound(name), dx, dy, range);
@@ -2492,22 +2555,30 @@ void GameView::play_sounds(NetClient& net) {
         }
         if (net.winner >= 0 && !snd_end_) {  // … and calls the end
             snd_end_ = true;
-            play_voice(net.winner == net.my_team ? "victory" : "defeat");
+            const auto outcome = net.winner == net.my_team || net.spectator ? "victory" : "defeat";
+            if (const auto* coda = res_.music(outcome)) audio_.play_music(coda, false);
+            play_voice(outcome);
         }
     }
     if (fx_seen_.size() > 4'000) fx_seen_.clear();
-    for (const LocalHit& h : net.hits)
-        if (h.born == net.cur.arrived)
-            for (const DrawUnit& d : draw_)
-                if (d.u.id == h.h.dst) at(h.h.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(h.h.sub)))), d.x, d.y, float(kHearLoud));
-    for (const LocalHit& h : net.hits)  // [U-765] the hit feel: my autoattack's hit sounds stronger (Options)
-        if (set_.hit_sound && h.born == net.cur.arrived && h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0)
-            audio_.play(res_.sound("hit_auto"), SoundCat::Effects, float(set_.hit_sound_vol) / 100.f);
-    for (const LocalHit& h : net.hits)  // [U-541] who struck: a monster or minion has its own voice (minions quieter: there are many)
-        if (h.born == net.cur.arrived && h.h.is_auto)
-            for (const DrawUnit& d : draw_)
-                if (d.u.id == h.h.src && (d.u.kind == std::uint8_t(UnitKind::Minion) || d.u.kind == std::uint8_t(UnitKind::Monster) || d.u.kind == std::uint8_t(UnitKind::Boss)))
-                    at("mobs/" + model_id(d.u) + "_attack", d.x, d.y, float(kHearLoud) * (d.u.kind == std::uint8_t(UnitKind::Minion) ? 0.45f : 1.f));
+    // A snapshot can span many frames on a fast screen. Start its sounds once.
+    if (last_contact_audio_ != net.cur.arrived) {
+        last_contact_audio_ = net.cur.arrived;
+        for (const LocalHit& event : net.hits) {
+            if (event.born != net.cur.arrived) continue;
+            const auto& hit = event.h;
+            const bool boosted = set_.hit_sound && hit.is_auto && hit.src == net.my_unit && hit.amount > 0;
+            if (boosted) audio_.play(res_.sound("hit_auto"), SoundCat::Effects, float(set_.hit_sound_vol)/100.f);
+            for (const DrawUnit& d : draw_) {
+                if (d.u.id == hit.dst)
+                    at(hit.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(hit.sub)))), d.x, d.y, float(kHearLoud));
+                if (!hit.is_auto || d.u.id != hit.src) continue;
+                const auto kind = UnitKind(d.u.kind);
+                if (kind == UnitKind::Minion || kind == UnitKind::Monster || kind == UnitKind::Boss)
+                    at("mobs/" + model_id(d.u) + "_attack", d.x, d.y, float(kHearLoud) * (kind == UnitKind::Minion ? .45f : 1.f));
+            }
+        }
+    }
     for (const DrawUnit& d : draw_) {  // deaths
         auto [it, fresh] = alive_seen_.try_emplace(d.u.id, d.u.alive != 0);
         const bool structure = d.u.kind >= std::uint8_t(UnitKind::Turret) && d.u.kind <= std::uint8_t(UnitKind::Nexus);

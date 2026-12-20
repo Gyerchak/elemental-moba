@@ -1,16 +1,21 @@
-Sounds of the default pack (placeholders made by tools/art/make_sounds.py). [U-259][U-295]
+River and Sky · Sound library
 
-Replace any file with your own (e.g. exported from FL Studio): WAV, mono or stereo, any sample rate.
-Best: put your files in your OWN pack (resourcepacks/<name>/sounds/... same names) and pick it in
-Options → Graphics; anything you did not make comes from this default pack.
+Place a WAV with the same relative path in your own resource pack to change one sound.
+Select your pack in Options → Graphics. Other sounds follow the normal pack order.
 
-fx/<shape>_<element>.wav   skill sounds
-    shape:   bolt wave burst field cone tornado lantern auto towershot boulder heal steam
-    element: Water Earth Fire Air Lightning Non-bender
-hit_<element>.wav          a skill hits (Water Earth Fire Air Non-bender, Lightning)
-hit_auto.wav auto_ranged.wav death.wav death_champion.wav
-ui/  buy sell level_up error
-world/  structure_down recall mud grapple shimmer stealth_in sweep ward_place ward_break
-en/announce/<id>.wav pl/announce/<id>.wav   announcer (ids: see tools/art/make_sounds.py ANNOUNCE; pl made with Chatterbox: tools/art/pl_voices.py;
-   the game plays <voice language>/announce/<id> and falls back to en/)
-music/menu.wav music/match.wav
+ui/          click, back, page, lock, buy, sell, level_up and error
+world/       movement, ward and structure sounds, recall, grapple and stealth
+             step_<surface>_<take> uses stone, earth, snow, wood or water and takes 0–2
+ambience/    stream, leaves, highland and dusk loops that follow the listener
+mobs/        attack and death by unit
+status/      crowd control cues
+en/announce/ and pl/announce/  spoken lines, with English fallback
+fx/          existing cast sounds by shape and element
+champions/   optional overrides for one kit in a roster pack
+hit_<element>, hit_auto, auto_ranged, death, death_champion
+ping_0 … ping_5, emote_<name>, companion_0 … companion_8
+
+The music folder sits beside sounds. Menu and match loop. Victory and defeat play once.
+Long loops overlap the beginning by one second. Append an exact copy of the first
+second of a seamless loop to retain tempo. Store loop masters at 44,100 Hz.
+The volume controls for music, ambient sound, voices, interface and effects are independent.

@@ -632,6 +632,11 @@ private:
     void light_column(float x, float y, float half, Rgba outer, Rgba core);  // [U-663][U-667] a standing column of light (portals): the 3D effects'
     // [U-259] my events → sounds
     int snd_level_ = 0, snd_items_ = -1, snd_gold_ = 0, snd_notice_ = -1;
+    double last_contact_audio_ = -1;
+    std::int64_t last_landscape_ms_ = -1000, last_step_ms_ = -1000;
+    int last_stride_ = -1, step_take_ = 0;
+    std::string soundscape_;
+    void landscape_audio(NetClient& net, const DrawUnit* me, float x, float y);
     bool snd_recall_ = false, snd_welcome_ = false, snd_end_ = false;
     [[nodiscard]] const DrawUnit* me_unit() const;
     std::uint32_t me_id_ = 0;

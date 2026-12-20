@@ -297,12 +297,15 @@ const Sound* Resources::load_sound(const std::string& path) {
     Uint8* buf = nullptr;
     Uint32 len = 0;
     if (SDL_LoadWAV(path.c_str(), &spec, &buf, &len)) {
-        const SDL_AudioSpec want{SDL_AUDIO_F32, 1, 44'100};
+        const int channels = spec.channels > 1 ? 2 : 1;
+        const SDL_AudioSpec want{SDL_AUDIO_S16, channels, 44'100};
         Uint8* out = nullptr;
         int out_len = 0;
         if (SDL_ConvertAudioSamples(&spec, buf, int(len), &want, &out, &out_len)) {
             snd = std::make_unique<Sound>();
-            snd->samples.assign(reinterpret_cast<float*>(out), reinterpret_cast<float*>(out) + out_len / 4);
+            snd->channels = channels;
+            const auto* pcm = reinterpret_cast<const std::int16_t*>(out);
+            snd->samples.assign(pcm, pcm + out_len / 2);
             SDL_free(out);
         }
         SDL_free(buf);
@@ -326,12 +329,13 @@ const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std:
     Uint8* buf = nullptr;
     Uint32 len = 0;
     if (SDL_IOStream* io = SDL_IOFromConstMem(bytes.data(), bytes.size()); io && SDL_LoadWAV_IO(io, true, &spec, &buf, &len)) {
-        const SDL_AudioSpec want{SDL_AUDIO_F32, 1, 44'100};
+        const SDL_AudioSpec want{SDL_AUDIO_S16, 1, 44'100};
         Uint8* out = nullptr;
         int out_len = 0;
         if (SDL_ConvertAudioSamples(&spec, buf, int(len), &want, &out, &out_len)) {
             snd = std::make_unique<Sound>();
-            snd->samples.assign(reinterpret_cast<float*>(out), reinterpret_cast<float*>(out) + std::min(out_len / 4, 44'100 * 4));  // ≤ 4 s
+            const auto* pcm = reinterpret_cast<const std::int16_t*>(out);
+            snd->samples.assign(pcm, pcm + std::min(out_len / 2, 44'100 * 4));  // ≤ 4 s
             SDL_free(out);
         }
         SDL_free(buf);
@@ -342,7 +346,7 @@ const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std:
 }
 
 int Resources::preload_sounds(const std::vector<std::string>& champions) {  // [U-721]
-    std::vector<std::string> rel{"music/match.wav"};
+    std::vector<std::string> rel{"music/match.wav", "music/victory.wav", "music/defeat.wav"};
     const auto take = [&](const std::string& r) {
         if (!r.starts_with("sounds/") || !r.ends_with(".wav")) return;
         if (r.starts_with("sounds/champions/") && std::ranges::find(champions, r.substr(17, r.find('/', 17) - 17)) == champions.end()) return;

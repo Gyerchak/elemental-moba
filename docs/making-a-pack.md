@@ -28,10 +28,12 @@ writes it):
 | `models3d/<id>.glb` | 3D models (`<champion>__<skin>.glb` a skin's, `<id>_lod.glb` far away) — docs/RENDER3D.md |
 | `textures/` | the ground: one picture per surface (grass, sand, lava, bush …) |
 | `icons/skills/`, `icons/items/`, `icons/stats/` … | icons (`"Fire Lord's Mantle"` → `fire_lords_mantle.png`) |
-| `screens/` | menu, loading, victory, defeat pictures |
+| `screens/` | menu, stage, loading, victory and defeat pictures |
 | `cursors/` | [U-727] the mouse cursor: `<look>_<px>.png` (normal, attack, ally, aim, unavailable; 32, 48, 64, 96 px), `click_0` … `click_3.png` (a click's spark), `cursors.txt` (each look's hotspot: `<look> <x> <y>` as fractions of the picture) |
-| `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (`.wav`, `.ogg`) |
-| `music/` | `menu.wav`, `match.wav` |
+| `sounds/fx`, `sounds/ui`, `sounds/world` … | sound effects (PCM WAV) |
+| `music/` | `menu.wav`, `match.wav` loop with a one-second overlap. `victory.wav` and `defeat.wav` play once. |
+| `sounds/ambience/` | `leaves.wav`, `stream.wav`, `highland.wav`, `dusk.wav` crossfade near terrain boundaries. |
+| `sounds/world/` | `step_<earth, stone, water, wood or snow>_<0, 1 or 2>.wav` for the local player. |
 | `data/` | rules and numbers (section 5) |
 | `champions_data/<id>.champ` | [U-719] champions the pack CARRIES (section 6b) |
 

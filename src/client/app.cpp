@@ -283,6 +283,7 @@ void App::screen_tour() {
 }
 
 void App::go(Screen s) {
+    const auto previous = screen_;
     reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
     screen_ = s;
@@ -291,7 +292,10 @@ void App::go(Screen s) {
     apply_window();
     // music: menu / match [U-197]
     if (s == Screen::Game) audio_.play_music(res_.music("match"));
-    else if (s == Screen::Menu) audio_.play_music(res_.music("menu"));
+    else if (s != Screen::PostGame && s != Screen::Loading &&
+             (previous == Screen::PostGame || previous == Screen::Game || s == Screen::Menu))
+        audio_.play_music(res_.music("menu"));
+    if (s != Screen::Game) audio_.ambience(nullptr);
 }
 
 int App::run() {
@@ -517,7 +521,21 @@ int App::run() {
         const auto w0 = clock::now();
         if (!sim_frames) net_.poll(now_s_);
         const auto w1 = clock::now();
+        const bool nav_press = ui_.clicked && (screen_ != Screen::Game || ingame_menu_);
+        const Screen from = screen_;
+        const auto group = home_group_;
+        const auto version_open = choosing_version_;
+        const auto tab = options_page_;
+        const bool picked = ready_;
         frame(now_s_);
+        // Only a consumed press makes a sound. Dragging, hover and network
+        // changes do not retrigger navigation cues.
+        if (nav_press && !ui_.clicked && screen_ != Screen::Loading && !quit_) {
+            const bool back = from != screen_ && screen_ == Screen::Menu;
+            const bool page = screen_ != from || home_group_ != group || version_open != choosing_version_ || tab != options_page_;
+            const bool locked = screen_ == Screen::ChampSelect && ready_ && !picked;
+            audio_.play(res_.sound(locked ? "ui/lock" : back ? "ui/back" : page ? "ui/page" : "ui/click"), SoundCat::Ui, .48f);
+        }
         // [U-727] the mouse cursor: its look (in a match: what a click there would do), the clicks' sparks over everything
         cursors_.show(res_, win_, screen_ == Screen::Game && view_ && !ingame_menu_ ? view_->cursor_look(net_) : CursorLook::Normal, !set_.system_cursor);
         cursors_.draw(ren_, res_, now_s_);
@@ -983,7 +1001,7 @@ void App::apply_ui_scale() {  // (not in a maker: its pictures go through its ow
     // The same logical viewport drives SDL drawing and input. Preserve the user's
     // preferred zoom, fitting wide, multi-column screens only while they are open.
     const bool compact = screen_ == Screen::Menu || screen_ == Screen::Game || screen_ == Screen::Loading ||
-                         screen_ == Screen::PostGame || screen_ == Screen::Items ||
+                         screen_ == Screen::PostGame ||
                          (set_.phone_layout && (screen_ == Screen::Multiplayer || screen_ == Screen::ServerEdit));
     const bool options = screen_ == Screen::Options || (ingame_menu_ && screen_ == Screen::Game);
     const int min_w = options ? 680 : compact ? 640 : 1060;

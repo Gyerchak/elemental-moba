@@ -9,6 +9,7 @@ elemental-moba is a free, noncommercial fan project. Nobody may sell it or use i
 | Third-party files | **their own licences**, which are kept unchanged (list below) |
 
 ## Third-party files (their own licences)
+- The original River and Sky music and sound cues use CC0 instrument recordings from [Versilian Studios, VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/). The source list is in `tools/art/audio/recordings.tsv`.
 - `hand_models/`: MediaPipe models (Apache 2.0; `hand_models/MediaPipe-LICENSE.txt`, `MediaPipe-NOTICE.txt`).
 - `face_models/`: OpenSeeFace models (`face_models/OpenSeeFace-LICENSE.txt`).
 - `resourcepacks/default/fonts/`: DejaVu Serif and Sans Mono (`resourcepacks/default/fonts/LICENSE`), Adwaita Sans (`resourcepacks/default/fonts/Adwaita-LICENSE.txt`).
