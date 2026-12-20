@@ -258,8 +258,8 @@ def cutout(path, gw, centre="feet", ground=False):
     return {"img": img, "px": px, "mask": mask, "top": top, "bottom": bottom, "mid": mid}
 
 
-def open_underarm_gaps(front):
-    """Recover narrow, background-connected gaps sealed by the front grid."""
+def open_underarm_gaps(front, enclosed=False):
+    """Recover narrow gaps sealed by the front grid. Loft also checks enclosed seams."""
     mask, px = front["mask"], front["px"]
     if px.shape[2] == 4 and px[..., 3].min() < 0.5:
         return front  # the silhouette already uses the alpha channel
@@ -274,9 +274,11 @@ def open_underarm_gaps(front):
     count = np.add.reduceat(np.add.reduceat(near.astype(np.int32), r0, axis=0), c0, axis=1)
     matching = count >= 0.60 * pixels
 
-    linked, _ = labels(matching)
-    outside = np.unique(linked[matching & ~mask])
-    groups, sizes = labels(mask & np.isin(linked, outside))
+    if not enclosed:
+        linked, _ = labels(matching)
+        outside = np.unique(linked[matching & ~mask])
+        matching = np.isin(linked, outside)
+    groups, sizes = labels(mask & matching)
     top, bottom, mid = front["top"], front["bottom"], front["mid"]
     tall = bottom - top + 1
     result = mask.copy()
@@ -380,16 +382,18 @@ def profile(front, height, side=None):
     tmax = _soft(thick.max(axis=1), thick.max(axis=1) > 0)
     infl = 0.85 * tmax * scale  # (half the depth of an inflated row)
     yc, half = np.zeros(gh), infl.copy()
+    side_half = None
     if side is not None:
         yf, yb = side_depth(side, height, z_rows)
         body = (z_rows > 0.45 * height) & (z_rows < 0.8 * height) & (tmax > 0)
         ratio = float(np.median(((yb - yf) / 2)[body] / np.maximum(infl[body], 1e-6))) if body.any() else 0.0
         if 0.3 < ratio < 2.6:
+            side_half = _soft((yb - yf) / 2, tmax > 0)
             half = _soft(np.clip((yb - yf) / 2, 0.45 * infl, 3.5 * infl), tmax > 0)
             yc = _soft((yb + yf) / 2, tmax > 0)
         else:  # (the side picture is not this figure from the side)
             print(f"side picture ignored (depth ratio {ratio:.2f})", flush=True)
-    return {"scale": scale, "z": z_rows, "tmax": tmax, "yc": yc, "half": half}
+    return {"scale": scale, "z": z_rows, "tmax": tmax, "yc": yc, "half": half, "side_half": side_half}
 
 
 ARM_CUT = 0.15  # (along the arm from the shoulder: below it the arm is a piece of its own)
@@ -647,7 +651,7 @@ def skeleton(front, height, prof, machine=False):
     return J, arms, tw, robe
 
 
-def skin_weights(v, piece, J, arms, tw, robe, height):
+def skin_weights(v, piece, J, arms, tw, robe, height, loft=False):
     """bone → weight per vertex (they add up to 1): an arm's own piece (arm_pieces) wholly on its arm, split into upper arm / forearm
     / hand along the line shoulder → hand; on the body only the shoulder's cap follows the upper arm; then the head and neck; the
     legs (left / right of the middle, softly under a robe) split at the knee and the ankle; the rest is the torso's chain hips /
@@ -659,13 +663,20 @@ def skin_weights(v, piece, J, arms, tw, robe, height):
     arm_sum = np.zeros(len(v))
     for k, (s, sg) in enumerate((("R", -1), ("L", 1)), start=1):
         sh, el, wr, tip, rad, reach = arms[s]
-        ab = tip - sh
-        L = float(np.hypot(*ab))
-        p = np.clip(((xz - sh) @ ab) / (L * L), -0.2, reach + 0.2)
-        near = np.hypot(*(xz - (sh + np.outer(np.clip(p, 0, reach), ab))).T)
-        cap = (1 - smooth(rad, 1.45 * rad, near)) * smooth(-0.12, 0.02, p) * (1 - smooth(ARM_CUT - 0.02, ARM_CUT + 0.06, p))
-        w = np.where(piece == k, 1.0, np.where(piece == 0, cap * smooth(tw * 0.75, tw * 1.1, sg * x), 0.0))
-        le, lw = float(np.hypot(*(el - sh))) / L, float(np.hypot(*(wr - sh))) / L
+        if loft:
+            # Sleeves have their own shoulder caps. Give each horizontal
+            # loop one blend so bent cuffs rotate around the fitted wrist.
+            w = (piece == k).astype(float)
+            span = sh[1] - tip[1]
+            p, le, lw = ((sh[1] - h) / span for h in (z, el[1], wr[1]))
+        else:
+            ab = tip - sh
+            L = float(np.hypot(*ab))
+            p = np.clip(((xz - sh) @ ab) / (L * L), -0.2, reach + 0.2)
+            near = np.hypot(*(xz - (sh + np.outer(np.clip(p, 0, reach), ab))).T)
+            cap = (1 - smooth(rad, 1.45 * rad, near)) * smooth(-0.12, 0.02, p) * (1 - smooth(ARM_CUT - 0.02, ARM_CUT + 0.06, p))
+            w = np.where(piece == k, 1.0, np.where(piece == 0, cap * smooth(tw * 0.75, tw * 1.1, sg * x), 0.0))
+            le, lw = float(np.hypot(*(el - sh))) / L, float(np.hypot(*(wr - sh))) / L
         W[f"upperarm_{s}"] = w * (1 - smooth(le - 0.06, le + 0.06, p))
         W[f"hand_{s}"] = w * smooth(lw - 0.04, lw + 0.03, p)
         W[f"forearm_{s}"] = w - W[f"upperarm_{s}"] - W[f"hand_{s}"]
@@ -685,6 +696,9 @@ def skin_weights(v, piece, J, arms, tw, robe, height):
     soft = 0.07 * H if robe else 0.025 * H
     for s, sg in (("R", -1), ("L", 1)):
         lg = leg * smooth(-soft, soft, sg * x)
+        # [U-667] Closed leg pieces stay on their own chain through the hem.
+        if loft:
+            lg = np.where(piece == (3 if s == "R" else 4), leg, np.where(piece >= 3, 0., lg))
         kz, az = J["shin_" + s][0][2], J["foot_" + s][0][2]
         shin = 1 - smooth(kz - 0.05 * H, kz + 0.04 * H, z)
         foot = 1 - smooth(az - 0.015 * H, az + 0.02 * H, z)
@@ -1136,7 +1150,7 @@ def inferred_back(front, head_bottom):
     return img
 
 
-def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None, see_through=False):
+def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None, see_through=False, loft=None):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
     pictures: name ("front", "back", "inferred_back", "side") → (image, projection from corner points to UV).
@@ -1165,6 +1179,11 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
     if "piece" in me.attributes:
         me.attributes["piece"].data.foreach_get("value", pc)
     leg = np.isin(pc, side_only) if side_only and "piece" in me.attributes else np.zeros(len(v), bool)
+    projected = v
+    if loft:
+        import loft_body
+        joints, height, references = loft
+        projected, visibility = loft_body.paint_coordinates(v, pc, joints, height)
     v_side = v.copy()
     v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
     loops = np.empty(len(me.loops), np.int64)
@@ -1180,6 +1199,8 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
         wf, wb, ws = np.maximum(-n[:, 1], 0) ** 3, np.maximum(n[:, 1], 0) ** 3, np.abs(n[:, 0]) ** 3
         if "side" not in pics:
             ws[:] = 0.0
+        elif loft:
+            ws *= visibility
         elif not side_only and not see_through:  # [avl-art] (an animal: its legs beside the body hid its flank, and the front picture stretched along it was a dark band)
             for i in np.nonzero(np.abs(n[:, 0]) > 0.15)[0]:  # (an arm beside the body hides its flank from the side picture)
                 d = Vector((float(np.sign(n[i, 0])), 0.0, 0.0))
@@ -1209,6 +1230,11 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
             # pixels of the front, and keep the real side photo where it sees.
             frontward = smooth(0.08, 0.58, -n[:, 1])
             wf, wb = (1.0 - ws) * frontward, (1.0 - ws) * (1.0 - frontward)
+        elif loft:
+            # At a pure tangent there may be no side picture of this
+            # piece. Crossfade between the two padded garment interiors.
+            frontward = smooth(-.24, .24, -n[:, 1])
+            wf, wb = (1 - ws) * frontward, (1 - ws) * (1 - frontward)
         sel = [{"front": wf, "back": wb, "inferred_back": wb, "side": ws}[name] for name in pics]
         tot = sum(sel) + 1e-6
         sel = [np.ones(len(v)) for _ in sel] if len(sel) == 1 else [s / tot for s in sel]
@@ -1220,8 +1246,11 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         nt.links.new(wts.outputs["Color"], sep.inputs[0])
         for ch, (name, (img, fn)) in enumerate(pics.items()):
-            pos = v_side if name == "side" else v
-            me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
+            pos = v_side if name == "side" else projected
+            uv = fn(pos)
+            if loft and name in references:
+                uv = loft_body.fit_projection(uv, pc, references[name])
+            me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", uv[loops].astype(np.float32).ravel())
             uvn = nt.nodes.new("ShaderNodeUVMap")
             uvn.uv_map = f"{name}{li}"
             tex = nt.nodes.new("ShaderNodeTexImage")
@@ -1255,6 +1284,14 @@ def glb_main(job):
     """[U-667] the front picture (+ its back and side pictures) → the body, its skeleton, skin and animations → <id>.glb, and the far
     model <id>_lod.glb (job "kind" quad: an animal from its side picture, quad_main)"""
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    method = job.get("method", "relief")
+    if method not in ("auto", "relief", "loft"):
+        raise ValueError(f"Unknown picture method: {method}")
+    if method != "relief" and (job.get("kind") in ("quad", "long") or job.get("rigid")):
+        if method == "loft":
+            raise ValueError("Loft requires an upright humanoid")
+        print("Loft skipped: using the existing non-human rig", flush=True)
+        method = "relief"
     if job.get("kind") == "quad":
         return quad_main(job)
     if job.get("kind") == "long":  # [avl-art6]
@@ -1275,15 +1312,31 @@ def glb_main(job):
     if rigid:
         prof["exp"] = RIGID_EXP
     J, arms, tw, robe = skeleton(front, H, prof, rigid)
+    if method != "relief":
+        import loft_body
+        try:
+            opened = open_underarm_gaps(front, enclosed=True)
+            v, faces, piece, J, arms, robe = loft_body.build(opened, prof, H, J, TORSO)
+            front = opened
+        except loft_body.Unsupported as error:
+            if method == "loft":
+                raise
+            print(f"Loft skipped: {error}. Using relief.", flush=True)
+            method = "relief"
+        else:
+            print(f"Loft: {len(v)} vertices, {len(faces)} faces", flush=True)
+    if method == "relief":
+        v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
     for s in "RL":  # [avl-art] the turn that brings each drawn arm straight down (hanging())
         (sx, _, sz), (tx, _, tz) = J[f"upperarm_{s}"][0], J[f"arm{s}"][0]
         ARM_REST[s] = math.degrees(math.atan((tx - sx) / max(1e-6, sz - tz)))
-    v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
     lo, hi = float(v[:, 1].min()), float(v[:, 1].max())  # (a tail, a cape, long hair behind: the origin moves just as far toward the
     shift = (lo + hi) / 2 - np.clip((lo + hi) / 2, -0.15 * (hi - lo), 0.15 * (hi - lo))  # middle as the asset rule wants)
     if shift:
         v[:, 1] -= shift
         J = {k: tuple((p[0], p[1] - shift, p[2]) for p in hj) for k, hj in J.items()}
+    if method != "relief" and back:
+        back = open_underarm_gaps(back, enclosed=True)
     for pic in (front, back, side):  # (the white background must never reach the paint)
         if pic:
             bleed(pic["img"], pic["px"], pic["mask"])
@@ -1303,11 +1356,12 @@ def glb_main(job):
         if name in ("idle", "attack", "attack2", "crit"):
             secs = GLB_SECONDS[name]  # (the game times these: a loop, a blow at STRIKE)
         clips[name] = (secs, lambda t, n=name, sp=spec: narrowed(clip_pose(n, sp, t, robe)))
-    weigh = lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H)  # noqa: E731
+    weigh = lambda vv, pc: skin_weights(vv, pc, J, arms, tw, robe, H, loft=method != "relief")  # noqa: E731
     if rigid:  # [avl-art6] every corner wholly on its strongest bone; a machine's own walk, blows and fall
         weigh = lambda vv, pc: rigid_weights(skin_weights(vv, pc, J, arms, tw, robe, H))  # noqa: E731
         clips.update({anim: (secs, lambda t, a=anim: narrowed(mech_pose(a, t))) for anim, secs in GLB_SECONDS.items() if anim in MECH_CLIPS})
-    rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS, see_through=rigid)
+    rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS, see_through=rigid,
+               loft=(J, H, {"front": front, "side": side, "back": back}) if method != "relief" else None)
 
 
 # [avl-art6] THE RIGID-PARTS RIG (job "rigid": a machine, a statue, a golem — model.rig = rigid): the body is made from its pictures
@@ -1415,7 +1469,7 @@ def outward(me):
 
 
 def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0, seen=None, looks=None,
-               look=None, see_through=False):
+               look=None, see_through=False, loft=None):
     """[U-667] the shared rest of every body made from pictures: the mesh (each vertex's piece), thinned to `tris`, painted from the
     pictures into one atlas, an armature (bones: name → parent; J: name → (head, tail)), skin weights (weigh(vertices, pieces) → bone →
     weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles; side_only, inset,
@@ -1445,7 +1499,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     ob = glb_export.thinned(ob, tris)  # (thinned where the surface is flat: the outline and the folds keep their detail)
     for p in ob.data.polygons:
         p.use_smooth = True
-    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset, seen, looks, see_through)
+    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset, seen, looks, see_through, loft)
     if "look" in ob.data.attributes:
         ob.data.attributes.remove(ob.data.attributes["look"])
 
