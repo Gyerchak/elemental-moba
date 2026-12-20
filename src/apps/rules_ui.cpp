@@ -67,6 +67,7 @@ const char* line_default(const std::string& key) {
 
 // ---------------------------------------------------------------- widgets
 bool RulesUi::bar(const std::string& id, const std::string& title, int set) {
+    sections.emplace_back(tr(title), *c_.y);
     return fold_.bar(*c_.win, id, tr(title), c_.x, *c_.y, c_.w, c_.top, c_.bottom, set);
 }
 
@@ -132,6 +133,7 @@ void RulesUi::tokens(const std::string& title, const std::vector<std::string>& l
 
 // ---------------------------------------------------------------- the blocks
 void RulesUi::draw(tool::Window& win, const OpenPick& pick, MapRules& rules, float x, float& y, float w, float top, float bottom, std::string& tip, std::string& status) {
+    sections.clear();
     c_ = {&win, &pick, &rules, x, w, top, bottom, &y, &tip, &status};
     game_keys();
     mode_numbers();

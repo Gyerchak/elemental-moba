@@ -99,7 +99,7 @@ const Preset kPresets[] = {
     {"Clear objects", "Removes trees, bushes and walls, keeps the ground", {40, 40, 50}, [](Cell& c) { c.set_tree(Tree::None), c.set_bush(Bush::None), c.set_wall(Wall::None), c.set_vision_fog(SenseBlock::None), c.set_skill_fog(SenseBlock::None); }},
 };
 
-enum class Tool : std::uint8_t { Brush, Rect, Line, Fill, Scatter, Picker };
+enum class Tool : std::uint8_t { Brush, Rect, Line, Fill, Scatter, Picker, Copy, Stamp };
 constexpr const char* kToolNames[] = {"Brush", "Rectangle", "Line", "Fill", "Scatter", "Pick from map"};
 constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "Drag a line (brush size = width)", "Fills the connected area of the same kind", "Paints only some cells: for forests and bushes", "Click a cell: its value becomes the current one"};
 
@@ -189,12 +189,14 @@ void fit_structs(MapDoc& d) { d.lane_structs.resize(d.lanes.size(), LaneStructs{
 
 class MapMaker {
 public:
+    ~MapMaker() { if (tex_) SDL_DestroyTexture(tex_); }
     bool init(const std::string& open);
     void frame();
     void run() {
         std::string drop;
         while (win.begin([&](const SDL_Event& e) {
-            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) drop = e.drop.data;
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !picker_.active() && !saving_) drop = e.drop.data;
+            if (e.type == SDL_EVENT_KEY_DOWN) hotkey(e.key);
         })) {
             if (!drop.empty()) {
                 take_drop(drop);
@@ -212,7 +214,7 @@ public:
         t.run(win, 7, [&](std::size_t i) { tab_ = i < 4 ? int(i) : i != 5 ? 3 : 4, scroll_ = i == 4 ? 1e6f : i == 6 ? rules_at_ : 0.f; if (i == 5) check_map(); },
               [&](std::size_t i) { return std::format("map{}", i); });
     }
-    void take_drop(const std::string& path);
+    void take_drop(const std::string& path, bool confirmed = false);
     void start_at(int tab) { tab_ = std::clamp(tab, 0, 4); }
     tool::Window win;
 
@@ -220,8 +222,17 @@ private:
     MapDoc d_;
     std::string file_id_;          // the file it came from ("" = not saved yet)
     bool from_builtin_ = false, dirty_ = false;
-    std::vector<std::vector<std::uint32_t>> undo_;
-    std::vector<MapDoc> undo_doc_;
+    struct Edit { MapDoc doc; int turn; };
+    std::vector<Edit> undo_, redo_;
+    int last_setting_ = -1;
+    bool insert_point_ = true, markers_ = true;
+    std::vector<Pick> anchors_;
+    void anchor(const std::string& title, float y, const std::string& note = {}) {
+        anchors_.push_back({title, std::to_string(std::max(0.f, y + scroll_ - 124)), note});
+    }
+    void add_point(CellPt at);
+    void view_bar();
+    void panel(float x, float y, float w);
     int tab_ = 0;
     std::string tip_, status_;
     float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the Settings page's height measured last frame: it never scrolls past its end)
@@ -241,13 +252,17 @@ private:
     Tool tool_ = Tool::Brush;
     int size_ = 6;
     bool round_ = true;
+    std::vector<std::uint32_t> stamp_;
+    int stamp_w_ = 0, stamp_h_ = 0;
+    void copy_area(int x, int y);
+    void paste_area(int cx, int cy);
+    void rotate_stamp();
     // [U-528] symmetry of what is painted: more than the mirror of the two teams
     int sym_mode_ = 1, sym_angle_ = 45, sym_copies_ = 6, sym_cx2_ = N - 1, sym_cy2_ = N - 1;  // the centre in half cells
     void sym_images(int x, int y, std::vector<CellPt>& out) const;
     void draw_sym_axes();
     // [U-532] the view can be turned by quarters; the map's own orientation only changes with "make it the default"
     int view_turn_ = 0;
-    std::vector<int> undo_turn_;
     void turn_view(int quarters);
     static void rotate_doc(MapDoc& d, int quarters);
     int scatter_ = 25;
@@ -260,30 +275,34 @@ private:
     bool place_mirrored_ = true;
     Obj drag_ = Obj::None;
     int drag_i_ = 0, drag_j_ = 0;
-    int lane_ = 0;
+    int lane_ = 0, road_width_ = 17;
     // check
     struct Problem { bool error; std::string text; CellPt at; };
     std::vector<Problem> problems_;
     // dialogs
-    std::string pick_title_, pick_search_;
-    std::vector<Pick> pick_items_;
-    std::function<void(const std::string&)> pick_done_;
-    float pick_scroll_ = 0;
+    makers::Picker picker_;
     void open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done);
-    void draw_picker();
     bool saving_ = false;
     std::string save_name_;
     int overwrite_armed_ = 0;
     static void SDLCALL on_files(void* self, const char* const* list, int);
-    std::mutex dlg_mu_;
-    std::string dlg_result_, dlg_what_;
+    struct FileChoice {
+        std::mutex lock;
+        std::string path, target;
+    };
+    std::shared_ptr<FileChoice> file_choice_;
     void ask_file(const std::string& what, bool picture);
     void got_file(const std::string& what, const std::string& path);
     // work
-    void new_map(int lanes);
+    void choose_map(bool create, bool confirmed = false);
+    void reset_editor();
+    void landscape(int lanes);
+    void new_map(int lanes, bool terrain);
     void open_map(const std::string& value);
+    void remember(MapDoc before);
     void push_undo();
-    void do_undo();
+    void history(bool redo);
+    void hotkey(const SDL_KeyboardEvent& key);
     void paint_cell(int x, int y, std::uint32_t seed_hit = 0);
     void paint_op(Cell& c);
     // [U-577] map size: the playable square sits in the middle of the 512 grid; everything around it is blocked deep water
@@ -340,10 +359,94 @@ private:
 };
 
 // ---------------------------------------------------------------- start
-void MapMaker::new_map(int lanes) {
+// [U-775] Use actual editable cells throughout. A base, a camp or a road
+// always wins over scenery, and each bank has an exact team mirror.
+void MapMaker::landscape(int lanes) {
+    const bool frost = lanes == 2, coast = lanes == 1;
+    d_.name = coast ? tr("Tidal pass") : frost ? tr("Frostwater") : tr("River grove");
+    d_.team_size = coast ? 2 : frost ? 3 : 5;
+    d_.camps = coast ? std::vector<CellPt>{{134, 300}} : std::vector<CellPt>{{124, 234}, {277, 387}};
+    if (!coast) d_.buff_camps = {{172, 283}, {228, 339}};
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N / 2; ++x) {
+            const int a = std::min(x, N - 1 - y), b = std::max(x, N - 1 - y);
+            const double diagonal = std::abs(a - b) * 0.707107;
+            const double road = std::min(lanes == 2 ? 1000. : diagonal, coast ? 1000. : std::min(std::abs(double(a - 62)), std::abs(double(b - 449))));
+            const double base = std::min(std::hypot(a - 40., b - 40.), std::hypot(a - 471., b - 471.));
+            const double river = std::abs(x - y + 13 * std::sin((x + y - 511) * 0.037)) * 0.707107;
+            const double ripple = std::sin(0.17 * x + 0.11 * y) + std::cos(y * 0.23) + std::cos((x - y) * 0.096);
+            const double trees = std::sin(x * 0.053) + std::cos(y * 0.065) + 0.6 * std::sin((x + y) * 0.107) + ripple * 0.16;
+            const double shore = diagonal + 11 * std::sin(0.04 * (x - y)) + ripple;
+            auto near = [&](const std::vector<CellPt>& sites) {
+                for (auto [u, v] : sites)
+                    if (std::min(std::hypot(x - u, y - v), std::hypot(x + u - 511, y + v - 511)) < 18) return true;
+                return false;
+            };
+            Cell c;
+            if (base < 53) ground(c, base < 43 && base > 35 ? Surface::StoneRoad : Surface::Stone);
+            else if (road < 13) ground(c, river < 25 ? Surface::Wood : road < 10 ? Surface::StoneRoad : Surface::Dryland);
+            else if (near(d_.camps) || near(d_.buff_camps)) ground(c, Surface::ForestPath);
+            else if (coast && shore > 101) ground(c, Surface::DeepWater);
+            else if (coast && shore > 80) ground(c, Surface::Water);
+            else if (river < 14 + ripple) ground(c, Surface::Water);
+            else if (river < 21 + ripple || (coast && shore > 62)) ground(c, Surface::Sand);
+            else {
+                ground(c, frost ? Surface::Glacier : coast ? Surface::Sand : trees < -1.3 ? Surface::Dryland : Surface::Land);
+                if (road > 24 && trees > 0.95) {
+                    if (frost) c.set_wall(Wall::Ice);
+                    else c.set_tree(Tree::Alive);
+                    c.set_vision_fog(SenseBlock::Full), c.set_skill_fog(SenseBlock::Full);
+                } else if (trees > 0.58 && road > 16) {
+                    c.set_bush(Bush::Alive);
+                    c.set_vision_fog(SenseBlock::Brush);
+                }
+            }
+            d_.cells[idx(x, y)] = d_.cells[idx(N - 1 - x, N - 1 - y)] = c.raw();
+        }
+}
+
+// [U-775] Opening, dropping and creating a map must all clear the same
+// state, including stale lane indices and the previous map's rules.
+void MapMaker::reset_editor() {
+    fit_structs(d_);
+    undo_.clear(), redo_.clear();
+    dirty_ = false, stroke_ = false, sizing_ = false, panning_ = false;
+    place_ = drag_ = Obj::None;
+    view_turn_ = lane_ = overwrite_armed_ = 0;
+    scroll_ = scroll_max_ = 0;
+    level_ = 0;
+    file_choice_.reset();
+    shown_valid_ = false;
+    last_setting_ = -1;
+    rules_ui_.reset();
+    play_lo_ = play_lo();
+    win.ui.focus = win.ui.drag = win.ui.num_id = -1;
+    tex_dirty_ = true, fitted_ = false;
+    cam_x_ = cam_y_ = float(N) / 2;
+    check_map();
+}
+
+void MapMaker::choose_map(bool create, bool confirmed) {
+    if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this, create] { choose_map(create, true); })) return;
+    if (create) {
+        open_picker(tr("New map"), {{tr("River grove"), "3", tr("5v5 · Three lanes, woodland camps and bridges")},
+                                    {tr("Frostwater"), "2", tr("3v3 · Two lanes, ice walls and river crossings")},
+                                    {tr("Tidal pass"), "1", tr("2v2 · One lane with beaches and deep water")},
+                                    {tr("Three lanes"), "-3", tr("Empty land, ready to paint")},
+                                    {tr("Two lanes"), "-2", tr("Empty land, ready to paint")},
+                                    {tr("One lane"), "-1", tr("Empty land, ready to paint")}},
+                    [this](const std::string& v) { const int n = std::atoi(v.c_str()); new_map(std::abs(n), n > 0); });
+        return;
+    }
+    std::vector<Pick> items;
+    for (const MapDef& m : maps()) items.push_back({std::string(m.name), std::string(m.id), std::format("{}{}", is_builtin_map_id(m.id) ? tr("built in") + " - " : "", tr(m.desc))});
+    open_picker(tr("Open a map (you can change it and save it as new)"), std::move(items), [this](const std::string& v) { open_map(v); });
+}
+
+void MapMaker::new_map(int lanes, bool terrain) {
     MapDoc d;
     d.cells.assign(std::size_t(N) * N, Cell().raw());
-    d.name = "New map", d.id = "new_map";
+    d.name = tr("New map"), d.id = "new_map";
     d.desc = "";
     d.exact_terrain = true;
     const CellPt from{62, 449}, to{449, 62};
@@ -360,28 +463,22 @@ void MapMaker::new_map(int lanes) {
     d_ = std::move(d);
     for (int i = 0; i < int(d_.lanes.size()); ++i) auto_structures(i);
     d_.nexus_turrets = {{60, 458}, {53, 451}};
+    if (terrain) landscape(lanes);
     file_id_.clear();
-    from_builtin_ = false, dirty_ = false;
-    undo_.clear(), undo_doc_.clear(), undo_turn_.clear(), view_turn_ = 0;
-    lane_ = 0;
-    tex_dirty_ = true;
-    check_map();
+    from_builtin_ = false;
+    status_.clear();
+    reset_editor();
 }
 
 void MapMaker::open_map(const std::string& value) {
     for (const MapDef& m : maps())
         if (m.id == value) {
             d_ = doc_of(m);
-            fit_structs(d_);
             from_builtin_ = is_builtin_map_id(m.id);
             std::error_code ec;
             file_id_ = fs::exists(fs::path("custom_maps") / (d_.id + ".emap"), ec) || from_builtin_ ? d_.id : "";
-            dirty_ = false;
-            undo_.clear(), undo_doc_.clear(), undo_turn_.clear(), view_turn_ = 0;
-            lane_ = 0;
-            tex_dirty_ = true;
+            reset_editor();
             status_ = trf("opened {}", d_.name);
-            check_map();
             return;
         }
 }
@@ -391,8 +488,9 @@ bool MapMaker::init(const std::string& open) {
     load_custom_maps();
     px_.resize(std::size_t(N) * N);
     tex_ = SDL_CreateTexture(win.ren(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, N, N);
+    if (!tex_) return false;
     SDL_SetTextureScaleMode(tex_, SDL_SCALEMODE_NEAREST);
-    new_map(3);
+    new_map(3, true);
     if (!open.empty()) open_map(open);
     return true;
 }
@@ -454,7 +552,7 @@ void MapMaker::set_play_size(int size) {
         for (int x = 0; x < N; ++x) {
             std::uint32_t& c = d_.cells[idx(x, y)];
             if (x < lo || x >= hi || y < lo || y >= hi) c = b;
-            else if (c == b) c = Cell().raw();  // newly opened ground: plain land
+            else if (x < play_lo_ || y < play_lo_ || x >= N - play_lo_ || y >= N - play_lo_) c = Cell().raw();  // newly opened ground: plain land
         }
     play_lo_ = lo;
     tex_dirty_ = true;
@@ -474,7 +572,12 @@ void MapMaker::paint_cell(int x, int y, std::uint32_t) {
     static thread_local std::vector<CellPt> images;
     sym_images(x, y, images);
     for (const auto& [ix, iy] : images)
-        if (Grid::in_bounds(ix, iy)) d_.cells[idx(ix, iy)] = c.raw();
+        if (ix >= play_lo_ && iy >= play_lo_ && ix < N - play_lo_ && iy < N - play_lo_) {
+            // [U-775] Mirroring a single layer must leave all other layers intact.
+            Cell other = cell(ix, iy);
+            paint_op(other);
+            d_.cells[idx(ix, iy)] = other.raw();
+        }
 }
 
 // [U-528] where else a painted cell appears. Turning and free axes round to whole cells.
@@ -574,11 +677,49 @@ void MapMaker::turn_view(int quarters) {
     check_map();
 }
 
+// [U-775] The clipboard holds every terrain layer, including the fog
+// channels. Nothing on the clipboard refers back to the source map.
+void MapMaker::copy_area(int x, int y) {
+    const int left = std::min(x, sx_), top = std::min(y, sy_);
+    stamp_w_ = std::abs(x - sx_) + 1, stamp_h_ = std::abs(y - sy_) + 1;
+    stamp_.clear();
+    for (int j = 0; j < stamp_h_; ++j)
+        for (int i = 0; i < stamp_w_; ++i) stamp_.push_back(d_.cells[idx(left + i, top + j)]);
+    tool_ = Tool::Stamp;
+}
+
+void MapMaker::rotate_stamp() {
+    auto original = stamp_;
+    for (int y = 0; y < stamp_h_; ++y)
+        for (int x = 0; x < stamp_w_; ++x)
+            stamp_[std::size_t(x * stamp_h_ + stamp_h_ - 1 - y)] = original[std::size_t(y * stamp_w_ + x)];
+    std::swap(stamp_w_, stamp_h_);
+}
+
+void MapMaker::paste_area(int cx, int cy) {
+    push_undo();
+    std::vector<CellPt> copies;
+    auto put = [&](int x, int y, std::uint32_t raw) {
+        if (x >= play_lo_ && y >= play_lo_ && x < N - play_lo_ && y < N - play_lo_) d_.cells[idx(x, y)] = raw;
+    };
+    for (int j = 0; j < stamp_h_; ++j)
+        for (int i = 0; i < stamp_w_; ++i) {
+            const int x = cx + i - stamp_w_ / 2, y = cy + j - stamp_h_ / 2;
+            const auto raw = stamp_[std::size_t(j * stamp_w_ + i)];
+            put(x, y, raw);
+            sym_images(x, y, copies);
+            for (const auto& [ix, iy] : copies) put(ix, iy, raw);
+        }
+    tex_dirty_ = true;
+    check_map();
+}
+
 void MapMaker::brush(int x, int y) {
     const int r = size_ / 2;
-    for (int yy = y - r; yy <= y + (size_ - 1) / 2 + (size_ <= 1 ? 0 : 0); ++yy)
+    for (int yy = y - r; yy <= y + (size_ - 1) / 2; ++yy)
         for (int xx = x - r; xx <= x + (size_ - 1) / 2; ++xx) {
-            if (round_ && size_ > 2 && (xx - x) * (xx - x) + (yy - y) * (yy - y) > r * r) continue;
+            const int dx = 2 * (xx - x) + (size_ % 2 == 0), dy = 2 * (yy - y) + (size_ % 2 == 0);
+            if (round_ && size_ > 2 && dx * dx + dy * dy > size_ * size_) continue;
             paint_cell(xx, yy);
         }
     tex_dirty_ = true;
@@ -606,7 +747,7 @@ void MapMaker::fill_op(int x, int y) {
         st.pop_back();
         for (auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             const int nx = cx + dx, ny = cy + dy;
-            if (!Grid::in_bounds(nx, ny) || seen[idx(nx, ny)] || value_of(cell(nx, ny)) != was) continue;
+            if (nx < play_lo_ || ny < play_lo_ || nx >= N - play_lo_ || ny >= N - play_lo_ || seen[idx(nx, ny)] || value_of(cell(nx, ny)) != was) continue;
             seen[idx(nx, ny)] = 1;
             st.push_back({nx, ny});
         }
@@ -620,25 +761,58 @@ void MapMaker::fill_op(int x, int y) {
     tex_dirty_ = true;
 }
 
+// [U-775] One snapshot per operation. Keep the saved file identity across
+// history traversal, even when a view rotation intervenes.
 void MapMaker::push_undo() {
-    undo_.push_back(d_.cells);
-    undo_doc_.push_back(d_);
-    undo_doc_.back().cells.clear();  // (the cells are in undo_)
-    undo_turn_.push_back(view_turn_);
-    if (undo_.size() > 30) undo_.erase(undo_.begin()), undo_doc_.erase(undo_doc_.begin()), undo_turn_.erase(undo_turn_.begin());
-    dirty_ = true;
+    remember(d_);
 }
 
-void MapMaker::do_undo() {
-    if (undo_.empty()) return;
-    d_ = std::move(undo_doc_.back());
-    d_.cells = std::move(undo_.back());
-    undo_.pop_back(), undo_doc_.pop_back();
-    rotate_doc(d_, view_turn_ - undo_turn_.back());  // [U-532] it was kept as it was seen then
-    undo_turn_.pop_back();
-    tex_dirty_ = true;
+void MapMaker::remember(MapDoc before) {
+    undo_.push_back({std::move(before), view_turn_});
+    if (undo_.size() > 30) undo_.erase(undo_.begin());
+    redo_.clear();
+    dirty_ = true;
+    status_.clear();
+    last_setting_ = -1;
+}
+
+void MapMaker::history(bool redo) {
+    auto& from = redo ? redo_ : undo_;
+    auto& to = redo ? undo_ : redo_;
+    if (from.empty() || stroke_ || drag_ != Obj::None || sizing_) return;
+    to.push_back({std::move(d_), view_turn_});
+    d_ = std::move(from.back().doc);
+    rotate_doc(d_, view_turn_ - from.back().turn);
+    from.pop_back();
+    d_.id = to.back().doc.id;
+    tex_dirty_ = dirty_ = true;
     lane_ = std::clamp(lane_, 0, std::max(0, int(d_.lanes.size()) - 1));
+    rules_ui_.reset();
+    shown_valid_ = false;
+    win.ui.focus = win.ui.num_id = win.ui.drag = -1;
+    last_setting_ = -1;
+    status_ = redo ? tr("Redo") : tr("Undo");
     check_map();
+}
+
+void MapMaker::hotkey(const SDL_KeyboardEvent& key) {
+    if (picker_.active() || saving_ || stroke_ || drag_ != Obj::None || win.ui.focus >= 0) return;
+    if (key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) {
+        if (key.key == SDLK_Z) history((key.mod & SDL_KMOD_SHIFT) != 0);
+        if (key.key == SDLK_Y) history(true);
+        if (tab_ == 0 && key.key == SDLK_C) tool_ = Tool::Copy;
+        if (tab_ == 0 && key.key == SDLK_V && !stamp_.empty()) tool_ = Tool::Stamp;
+        return;
+    }
+    if (key.key == SDLK_HOME) fitted_ = false;
+    if (tab_ != 0) return;
+    if (key.key == SDLK_LEFTBRACKET) size_ = std::max(1, size_ - 1);
+    if (key.key == SDLK_RIGHTBRACKET) size_ = std::min(80, size_ + 1);
+    if (key.repeat) return;
+    if (key.key == SDLK_ESCAPE) tool_ = Tool::Brush;
+    if (key.key == SDLK_R && tool_ == Tool::Stamp) rotate_stamp();
+    if (key.key == SDLK_G) grid_lines_ = !grid_lines_;
+    if (key.key >= SDLK_1 && key.key <= SDLK_6) tool_ = Tool(key.key - SDLK_1);
 }
 
 void MapMaker::rebuild_texture() {
@@ -656,6 +830,15 @@ void MapMaker::rebuild_texture() {
             if (c.wall() == Wall::Stone) col = {92, 84, 76, 255};
             if (c.wall() == Wall::Ice) col = {190, 230, 250, 255};
             if (c.wall() == Wall::Metal) col = {170, 176, 190, 255};
+            // [U-775] Relief separates the walkable paths from cliffs,
+            // canopies and walls even when both use a similar colour.
+            if (layer_ == Layer::Preset || layer_ == Layer::Surface) {
+                const auto relief = [](Cell v) { return v.elevation() + 2 * (v.tree() == Tree::Alive || v.wall() != Wall::None); };
+                const int edge = relief(cell(std::min(x + 1, N - 1), std::min(y + 1, N - 1))) - relief(cell(std::max(x - 1, 0), std::max(y - 1, 0)));
+                const unsigned grain = unsigned(x) * 73856093u ^ unsigned(y) * 19349663u;
+                const int light = std::clamp(edge * 14, -32, 32) + int((grain ^ (grain >> 9)) % 13) - 6;
+                col = {add(col.r, light), add(col.g, light), add(col.b, light)};
+            }
             if (layer_ == Layer::Walk) {
                 const Walk w = c.walk();
                 col = mixc(col, w == Walk::Walk ? Rgba{0, 200, 0, 255} : w == Walk::Blocked ? Rgba{220, 0, 0, 255} : w == Walk::FlyOnly ? Rgba{0, 120, 255, 255} : Rgba{240, 200, 0, 255}, 40);
@@ -676,7 +859,7 @@ void MapMaker::rebuild_texture() {
 
 // ---------------------------------------------------------------- objects
 bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
-    const float r = std::max(8.f, 4 * zoom_);
+    const float r = std::max(8.f, 0.75f * zoom_);
     auto near = [&](CellPt c) { return c != kNoCell && std::hypot(sxf(float(c.first)) - mx, syf(float(c.second)) - my) <= r; };
     if (tab_ == 2 && lane_ < int(d_.lanes.size())) {
         const LaneStructs& s = d_.lane_structs[std::size_t(lane_)];
@@ -756,6 +939,11 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
 }
 
 void MapMaker::place_object(CellPt at) {
+    const auto* list = list_of(d_, place_);
+    if ((list && list->size() >= list_cap(place_)) || (place_ == Obj::Epic && d_.epics.size() >= 32) || (place_ == Obj::Spot && d_.spots.size() >= 256)) {
+        status_ = tr("The map file cannot hold more of this object.");
+        return;
+    }
     push_undo();
     switch (place_) {
         case Obj::Base: d_.base = at; break;
@@ -865,7 +1053,12 @@ void MapMaker::check_map() {
         bool out = outside(d_.base) || outside(d_.fountain) || outside(d_.nexus);
         for (const auto& l : d_.lanes) for (const CellPt& c : l) out |= outside(c);
         for (const LaneStructs& s : d_.lane_structs) out |= outside(s.t1) || outside(s.t2) || outside(s.t3) || outside(s.inhib);
-        for (const CellPt& c : d_.camps) out |= outside(c);
+        for (const Obj k : kListObjs)
+            for (const CellPt& c : *list_of(d_, k)) out |= outside(c);
+        for (const auto& c : {d_.pole, d_.portal, d_.spirit_island}) out |= outside(c);
+        for (const auto& o : d_.objective_slots) out |= outside(o.cell);
+        for (const auto& o : d_.spots) out |= outside(o.cell);
+        for (const auto& o : d_.epics) out |= outside(o.first);
         if (out) warn(tr("Something stands outside the playable square of the map"));
     }
     if (d_.fountain != kNoCell && d_.nexus != kNoCell && std::hypot(double(d_.fountain.first - d_.nexus.first), double(d_.fountain.second - d_.nexus.second)) > 120)
@@ -874,9 +1067,9 @@ void MapMaker::check_map() {
 
 // ---------------------------------------------------------------- files
 void MapMaker::write_file(const std::string& id) {
-    d_.id = id;
-    if (d_.pack.empty() || (d_.pack.starts_with("map_") && !is_builtin_map_id(id) && !fs::exists(fs::path("resourcepacks") / d_.pack))) d_.pack = "map_" + id;
     MapDoc to_save = d_;
+    to_save.id = id;
+    if (to_save.pack.empty()) to_save.pack = "map_" + id;
     rotate_doc(to_save, -view_turn_);  // [U-532] only "make it the default" changes the map's own orientation
     const std::string blob = doc_to_blob(to_save);
     MapDoc test;
@@ -890,13 +1083,20 @@ void MapMaker::write_file(const std::string& id) {
     {
         std::ofstream out(file.string() + ".tmp", std::ios::binary);
         out << blob;
+        out.close();
         if (!out) {
             status_ = trf("could not write {}", file.string());
             return;
         }
     }
     fs::rename(file.string() + ".tmp", file, ec);
-    file_id_ = id;
+    if (ec) {
+        status_ = trf("could not write {}", file.string());
+        return;
+    }
+    file_id_ = d_.id = id;
+    d_.pack = to_save.pack;
+    if (level_ == 2) load_version_level();
     dirty_ = false;
     load_custom_maps();
     from_builtin_ = false;
@@ -904,12 +1104,20 @@ void MapMaker::write_file(const std::string& id) {
 }
 
 void MapMaker::save_new(const std::string& name) {
+    const std::string old_name = d_.name;
     d_.name = name.empty() ? d_.name : name;
     std::string id = map_id_of(d_.name), base = id;
     std::error_code ec;
-    for (int n = 2; is_builtin_map_id(id) || fs::exists(fs::path("custom_maps") / (id + ".emap"), ec); ++n) id = std::format("{}_{}", base, n);  // never over another map
-    d_.pack.clear();
-    write_file(id);
+    for (int n = 2; is_builtin_map_id(id) || fs::exists(fs::path("custom_maps") / (id + ".emap"), ec); ++n) {
+        const std::string suffix = "_" + std::to_string(n);
+        id = base.substr(0, 40 - suffix.size());
+        while (id.ends_with('_')) id.pop_back();
+        id += suffix;
+    }
+    const std::string old_id = file_id_;
+    if (!ec) write_file(id);
+    else status_ = ec.message();
+    if (file_id_ == old_id) d_.name = old_name;
 }
 
 void MapMaker::overwrite() {
@@ -918,21 +1126,19 @@ void MapMaker::overwrite() {
 }
 
 void SDLCALL MapMaker::on_files(void* self, const char* const* list, int) {
-    auto* m = static_cast<MapMaker*>(self);
+    // SDL can deliver this result after the editor or its map was closed.
+    std::unique_ptr<std::shared_ptr<FileChoice>> ticket(static_cast<std::shared_ptr<FileChoice>*>(self));
     if (!list || !*list) return;
-    const std::scoped_lock lock(m->dlg_mu_);
-    m->dlg_result_ = *list;
+    const std::scoped_lock lock((*ticket)->lock);
+    (*ticket)->path = *list;
 }
 
 void MapMaker::ask_file(const std::string& what, bool picture) {
-    {
-        const std::scoped_lock lock(dlg_mu_);
-        dlg_what_ = what;
-        dlg_result_.clear();
-    }
+    file_choice_ = std::make_shared<FileChoice>();
+    file_choice_->target = what;
     static const SDL_DialogFileFilter kPic[] = {{"PNG", "png"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
-    SDL_ShowOpenFileDialog(on_files, this, win.win(), picture ? kPic : kWav, 1, nullptr, false);
+    SDL_ShowOpenFileDialog(on_files, new std::shared_ptr<FileChoice>(file_choice_), win.win(), picture ? kPic : kWav, 1, nullptr, false);
 }
 
 // A texture or music file goes into the map's own resource pack (tried first while the map is played).
@@ -943,6 +1149,10 @@ void MapMaker::got_file(const std::string& what, const std::string& path) {
         return;
     }
     if (d_.pack.empty()) d_.pack = "map_" + map_id_of(d_.name);
+    if (d_.pack == "." || d_.pack == ".." || d_.pack.find_first_of("/\\:") != std::string::npos) {
+        status_ = tr("Use a folder name without a path.");
+        return;
+    }
     const fs::path root = fs::path("resourcepacks") / d_.pack;
     const fs::path to = root / what;
     fs::create_directories(to.parent_path(), ec);
@@ -951,10 +1161,11 @@ void MapMaker::got_file(const std::string& what, const std::string& path) {
     dirty_ = true;
 }
 
-void MapMaker::take_drop(const std::string& path) {
+void MapMaker::take_drop(const std::string& path, bool confirmed) {
     std::string ext = fs::path(path).extension().string();
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
     if (ext == ".emap") {
+        if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this, path] { take_drop(path, true); })) return;
         std::ifstream in(path, std::ios::binary);
         const std::string blob((std::istreambuf_iterator<char>(in)), {});
         MapDoc m;
@@ -964,74 +1175,46 @@ void MapMaker::take_drop(const std::string& path) {
             return;
         }
         d_ = std::move(m);
-        fit_structs(d_);
         file_id_.clear();
-        tex_dirty_ = true;
-        check_map();
+        from_builtin_ = false;
+        reset_editor();
+        dirty_ = true;
+        status_ = trf("opened {}", d_.name);
     }
 }
 
 void MapMaker::open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done) {
-    pick_title_ = std::move(title), pick_items_ = std::move(items), pick_done_ = std::move(done);
-    pick_search_.clear();
-    pick_scroll_ = 0;
-    win.ui.focus = 99;
-}
-
-void MapMaker::draw_picker() {
-    SDL_Renderer* r = win.ren();
-    Ui& ui = win.ui;
-    const float pw = std::min(760.f, win.w - 80), ph = win.h - 120, x = (win.w - pw) / 2, y = 60;
-    fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-    fill_rect(r, x, y, pw, ph, {30, 32, 44, 255});
-    rect(r, x, y, pw, ph, {255, 190, 110, 255});
-    text(r, x + 14, y + 10, fit_text(pick_title_, pw - 28, 2), {255, 220, 150}, 2);
-    text_field(r, ui, 99, x + 14, y + 52, pw - 140, pick_search_, tr("Search"));
-    if (button(r, ui, x + pw - 110, y + 50, 96, 30, tr("Close"))) {
-        pick_done_ = {};
-        ui.focus = -1;
-        return;
-    }
-    std::string low = pick_search_;
-    for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
-    const float top = y + 92, bottom = y + ph - 10;
-    const SDL_Rect clip{int(x), int(top), int(pw), int(bottom - top)};
-    SDL_SetRenderClipRect(r, &clip);
-    pick_scroll_ = std::max(0.f, pick_scroll_ - ui.wheel * 40);
-    float ry = top - pick_scroll_;
-    std::function<void(const std::string&)> chosen;
-    std::string value;
-    for (const Pick& p : pick_items_) {
-        std::string l = p.label + " " + p.note;
-        for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (!low.empty() && l.find(low) == std::string::npos) continue;
-        if (ry > top - 30 && ry < bottom) {
-            if (button(r, ui, x + 14, ry, 300, 26, p.label) && hover(ui, x, top, pw, bottom - top)) chosen = pick_done_, value = p.value;
-            text(r, x + 324, ry + 8, fit_text(p.note, pw - 340), {180, 180, 195});
-        }
-        ry += 30;
-    }
-    SDL_SetRenderClipRect(r, nullptr);
-    if (chosen) {
-        pick_done_ = {};
-        ui.focus = -1;
-        chosen(value);
-    }
+    picker_.open(win, std::move(title), std::move(items), [this, done = std::move(done)](const std::string& value) {
+        if (tab_ != 3 || level_ != 0) return done(value);
+        // Rule choices commit after the settings panel has already rendered.
+        auto before = std::make_unique<MapDoc>(d_);
+        done(value);
+        if (shown_valid_ && map_rule_lines(before->rules) != map_rule_lines(d_.rules)) remember(std::move(*before));
+    });
 }
 
 // ---------------------------------------------------------------- tab: terrain
 void MapMaker::tab_paint(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    float y = y0;
+    float y = y0 - scroll_;
+    text_fit(r, x, y + 3, tr("1–6 tools   [ ] size   G grid   Home fit"), w, {123, 212, 200}, 1.15f);
+    y += 24;
     const float tw = (w - 8) / 3;
     for (int i = 0; i < 6; ++i) {
         const float bx = x + tw * float(i % 3), by = y + 28 * float(i / 3);
         if (hover(ui, bx, by, tw, 26)) tip_ = tr(kToolTips[i]);
         if (button(r, ui, bx, by, tw - 4, 24, tr(kToolNames[i]), tool_ == Tool(i))) tool_ = Tool(i);
     }
-    y += 62;
-    if (slider(r, ui, 40, x, y, w, size_, 1, 80, tr("Brush size"))) {}
+    y += 56;
+    if (button(r, ui, x, y, tw - 4, 24, tr("Copy terrain"), tool_ == Tool::Copy)) tool_ = Tool::Copy;
+    const auto stamp = stamp_.empty() ? tr("Paste terrain") : trf("Stamp {} × {}", stamp_w_, stamp_h_);
+    if (button(r, ui, x + tw, y, tw - 4, 24, stamp, tool_ == Tool::Stamp, !stamp_.empty())) tool_ = Tool::Stamp;
+    if (button(r, ui, x + tw * 2, y, tw - 4, 24, tr("Rotate stamp"), false, !stamp_.empty())) rotate_stamp(), tool_ = Tool::Stamp;
+    if (hover(ui, x, y, w, 24) || tool_ == Tool::Copy || tool_ == Tool::Stamp)
+        tip_ = tr("Ctrl+C then drag to copy all terrain layers. Ctrl+V to stamp, R to rotate, Esc to paint.");
+    y += 32;
+    slider(r, ui, 40, x, y, w, size_, 1, 80, tr("Brush size"));
     y += 26;
     if (button(r, ui, x, y, w / 2 - 4, 24, round_ ? tr("Round brush") : tr("Square brush"))) round_ = !round_;
     if (hover(ui, x + w / 2, y, w / 2, 26)) tip_ = tr("Whatever you paint also appears at the other places of this symmetry. Objects always use the mirror of the two teams");
@@ -1059,13 +1242,18 @@ void MapMaker::tab_paint(float x, float y0, float w) {
         y += 26;
     }
     y += 4;
-    text(r, x, y, tr("What it paints"), {255, 220, 150}, 2);
+    text_fit(r, x, y, tr("What it paints"), w * 0.54f, {255, 220, 150}, 1.55f);
+    if (layer_ == Layer::Preset) {
+        fill_rect(r, x + w * 0.56f, y, 16, 16, kPresets[preset_].col);
+        text_fit(r, x + w * 0.56f + 22, y + 2, tr(kPresets[preset_].name), w * 0.44f - 28, {205, 231, 228}, 1.22f);
+    }
     y += 26;
     const float lw = (w - 8) / 4;
     for (int i = 0; i < int(Layer::Count); ++i) {
         const float bx = x + lw * float(i % 4), by = y + 26 * float(i / 4);
         if (button(r, ui, bx, by, lw - 3, 24, tr(kLayerNames[i]), layer_ == Layer(i))) {
             layer_ = Layer(i);
+            if (tool_ == Tool::Copy || tool_ == Tool::Stamp) tool_ = Tool::Brush;
             value_ = layer_ == Layer::Elevation ? 0 : layer_ == Layer::Walk ? 1 : 1;
             tex_dirty_ = true;
         }
@@ -1085,7 +1273,10 @@ void MapMaker::tab_paint(float x, float y0, float w) {
             for (std::size_t i = 0; i < std::size(kPresets); ++i) {
                 const float bx = x + pw * float(i % 3), by = y + 34 * float(i / 3);
                 if (hover(ui, bx, by, pw, 32) && *kPresets[i].tip) tip_ = tr(kPresets[i].tip);
-                if (button(r, ui, bx, by, pw - 3, 30, "", preset_ == int(i))) preset_ = int(i);
+                if (button(r, ui, bx, by, pw - 3, 30, "", preset_ == int(i))) {
+                    preset_ = int(i);
+                    if (tool_ == Tool::Copy || tool_ == Tool::Stamp) tool_ = Tool::Brush;
+                }
                 fill_rect(r, bx + 5, by + 7, 16, 16, kPresets[i].col);
                 rect(r, bx + 5, by + 7, 16, 16, {220, 220, 230, 255});
                 text(r, bx + 26, by + 11, fit_text(tr(kPresets[i].name), pw - 34), {235, 235, 240});
@@ -1129,13 +1320,14 @@ void MapMaker::tab_paint(float x, float y0, float w) {
     }
     if (hover(ui, x, y, w / 2, 26)) tip_ = tr("The Fire side (top left of the diagonal) is copied over the Earth side");
     if (button(r, ui, x + w / 2, y, w / 2 - 4, 26, std::format("{}: {}", tr("Cell grid"), grid_lines_ ? tr("ON") : tr("OFF")), grid_lines_)) grid_lines_ = !grid_lines_;
+    scroll_max_ = std::max(0.f, y + scroll_ + 34 - (win.h - 56));
 }
 
 // ---------------------------------------------------------------- tab: objects
 void MapMaker::tab_objects(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    float y = y0;
+    float y = y0 - scroll_;
     text_fit(r, x, y, tr("Pick one, click on the map. Drag to move, right click removes."), w, {255, 220, 150});
     y += 20;
     text_fit(r, x, y, tr("You place the Fire side: the Earth side is always its mirror (dim marks)."), w, {150, 150, 170});
@@ -1223,30 +1415,36 @@ void MapMaker::tab_objects(float x, float y0, float w) {
             d_.storm_every_ms = kE[i % 6];
         }
     }
+    scroll_max_ = std::max(0.f, y + scroll_ + 34 - (win.h - 56));
 }
 
 // ---------------------------------------------------------------- tab: lanes
 void MapMaker::tab_lanes(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    float y = y0;
+    float y = y0 - scroll_;
     text_fit(r, x, y, tr("A lane goes from the Fire base to the Earth base: minions walk it."), w, {255, 220, 150});
     y += 20;
-    text_fit(r, x, y, tr("Click on the map = a new point at the end. Drag points and turrets. Right click removes."), w, {150, 150, 170});
+    text_fit(r, x, y, tr("Drag points and turrets. Right-click a point to remove it."), w, {173, 194, 206});
     y += 24;
-    const float bw = 70;
+    const float half = (w - 6) / 2;
+    if (button(r, ui, x, y, half, 27, tr("Insert on nearest segment"), insert_point_)) insert_point_ = true;
+    if (button(r, ui, x + half + 6, y, half, 27, tr("Append to lane"), !insert_point_)) insert_point_ = false;
+    y += 35;
+    const float bw = std::min(112.f, w / float(d_.lanes.size()) - 4);
     for (int i = 0; i < int(d_.lanes.size()); ++i)
         if (button(r, ui, x + (bw + 4) * float(i), y, bw, 30, trf("Lane {}", i + 1), lane_ == i)) lane_ = i;
     y += 38;
-    if (d_.lanes.size() < 8 && button(r, ui, x, y, 150, 28, tr("Add a lane"))) {
+    if (d_.lanes.size() < 8 && button(r, ui, x, y, half, 28, tr("Add a lane"))) {
         push_undo();
-        d_.lanes.push_back({{62, 449}, {449, 62}});
+        const auto& source = d_.lanes[std::size_t(lane_)];
+        d_.lanes.push_back({source.front(), source.back()});
         d_.lane_structs.push_back({kNoCell, kNoCell, kNoCell, kNoCell});
         lane_ = int(d_.lanes.size()) - 1;
         auto_structures(lane_);
         check_map();
     }
-    if (d_.lanes.size() > 1 && button(r, ui, x + 156, y, 170, 28, tr("Remove this lane"))) {
+    if (d_.lanes.size() > 1 && button(r, ui, x + half + 6, y, half, 28, tr("Remove this lane"))) {
         push_undo();
         d_.lanes.erase(d_.lanes.begin() + lane_);
         d_.lane_structs.erase(d_.lane_structs.begin() + lane_);
@@ -1255,13 +1453,13 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
     }
     y += 36;
     if (hover(ui, x, y, w, 28)) tip_ = tr("Puts the turrets and the inhibitor along this lane, evenly on the Fire half");
-    if (button(r, ui, x, y, 240, 28, tr("Place turrets automatically"))) {
+    if (button(r, ui, x, y, half, 28, tr("Place turrets automatically"))) {
         push_undo();
         auto_structures(lane_);
         check_map();
     }
-    if (hover(ui, x + 246, y, w - 246, 28)) tip_ = tr("The opposite lane becomes this lane's mirror, so both teams have the same way");
-    if (d_.lanes.size() > 1 && button(r, ui, x + 246, y, 240, 28, tr("Mirror to the opposite lane"))) {
+    if (hover(ui, x + half + 6, y, half, 28)) tip_ = tr("The opposite lane becomes this lane's mirror, so both teams have the same way");
+    if (d_.lanes.size() > 1 && button(r, ui, x + half + 6, y, half, 28, tr("Mirror to the opposite lane"))) {
         push_undo();
         const std::size_t other = d_.lanes.size() - 1 - std::size_t(lane_);
         std::vector<CellPt> m;
@@ -1278,15 +1476,44 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
         text(r, x, y, c == kNoCell ? std::format("{}: {}", tr(name), tr("none")) : std::format("{}: {}, {}", tr(name), c.first, c.second), {200, 200, 210});
         y += 18;
     }
-    if (button(r, ui, x + 250, y + 4, 280, 26, tr("No structures on this lane"))) {  // [U-718] (all lanes without: a map without turrets)
+    if (button(r, ui, x + half + 6, y + 4, half, 26, tr("No structures on this lane"))) {  // [U-718] (all lanes without: a map without turrets)
         push_undo();
         d_.lane_structs[std::size_t(lane_)] = {kNoCell, kNoCell, kNoCell, kNoCell};
         check_map();
     }
-    if (s.t3 == kNoCell && s.t2 != kNoCell && s.inhib != kNoCell && button(r, ui, x, y + 4, 240, 26, tr("Add the base turret"))) {
+    if (s.t3 == kNoCell && s.t2 != kNoCell && s.inhib != kNoCell && button(r, ui, x, y + 4, half, 26, tr("Add the base turret"))) {
         push_undo();
         d_.lane_structs[std::size_t(lane_)].t3 = {(s.t2.first + s.inhib.first) / 2, (s.t2.second + s.inhib.second) / 2};
+        check_map();
     }
+    y += 44;
+    slider(r, ui, 146, x, y, w, road_width_, 1, 64, tr("Road width"));
+    y += 28;
+    if (hover(ui, x, y, w, 30)) tip_ = tr("Levels the ground and clears obstacles along the selected lane.");
+    if (button(r, ui, x, y, w, 30, tr("Build a walkable road"))) {
+        push_undo();
+        const int radius = road_width_ / 2;
+        for (std::size_t k = 1; k < l.size(); ++k) {
+            const auto [a, b] = l[k - 1];
+            const int dx = l[k].first - a, dy = l[k].second - b;
+            const int steps = std::max({std::abs(dx), std::abs(dy), 1});
+            for (int i = 0; i <= steps; ++i) {
+                const int cx = a + int(std::lround(double(dx * i) / steps)), cy = b + int(std::lround(double(dy * i) / steps));
+                for (int v = -radius; v < road_width_ - radius; ++v)
+                    for (int u = -radius; u < road_width_ - radius; ++u) {
+                        const int xx = cx + u, yy = cy + v;
+                        if (xx < play_lo_ || yy < play_lo_ || xx >= N - play_lo_ || yy >= N - play_lo_) continue;
+                        const Surface old = cell(xx, yy).surface();
+                        Cell c;
+                        ground(c, old == Surface::Water || old == Surface::DeepWater || old == Surface::Wood ? Surface::Wood : Surface::StoneRoad);
+                        d_.cells[idx(xx, yy)] = c.raw();
+                    }
+            }
+        }
+        tex_dirty_ = true;
+        check_map();
+    }
+    scroll_max_ = std::max(0.f, y + scroll_ + 42 - (win.h - 56));
 }
 
 // ---------------------------------------------------------------- tab: settings
@@ -1330,10 +1557,12 @@ void MapMaker::set_version_line(const std::string& key, const std::string& value
 void MapMaker::more_rules(float x, float& y, float w) {
     if (level_ > 0 && level_version_.empty()) return;
     MapRules& ru = level_ == 0 ? d_.rules : level_rules_;
+    anchor(tr("More rules, key by key"), y);
     text(win.ren(), x, y, tr("More rules, key by key"), {255, 220, 150}, 2);
     y += 26;
     rules_ui_.draw(win, [this](std::string t, std::vector<Pick> items, std::function<void(const std::string&)> done) { open_picker(std::move(t), std::move(items), std::move(done)); }, ru, x, y, w,
-                   48, win.h - 56, tip_, status_);
+                   118, win.h - 56, tip_, status_);
+    for (const auto& entry : rules_ui_.sections) anchor(entry.first, entry.second);
     auto now = map_rule_lines(ru);
     if (!shown_valid_) {
         shown_lines_ = std::move(now);
@@ -1363,6 +1592,7 @@ void MapMaker::more_rules(float x, float& y, float w) {
 void MapMaker::rules_and_allowed(float x, float& y, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
+    anchor(tr("Rule values and what is allowed"), y);
     text(r, x, y, tr("Rule values and what is allowed"), {255, 220, 150}, 2);
     y += 26;
     static constexpr const char* kLevels[] = {"This map", "A game version: every map", "A game version: this map"};
@@ -1385,19 +1615,20 @@ void MapMaker::rules_and_allowed(float x, float& y, float w) {
             return;
         }
         if (button(r, ui, x, y, w, 24, fit_text(std::format("{}: {}", tr("Game version"), level_version_), w - 8))) {
-            const auto all = list_versions();  // the next own version
-            auto it = std::ranges::find(all, level_version_);
-            do it = it == all.end() || std::next(it) == all.end() ? all.begin() : std::next(it);
-            while (*it == kOfficialVersion && all.size() > 1);
-            if (*it != kOfficialVersion) level_version_ = *it;
-            load_version_level();
+            std::vector<Pick> versions;
+            for (const auto& v : list_versions())
+                if (v != kOfficialVersion) versions.push_back({v, v, version_description(v)});
+            open_picker(tr("Game version"), std::move(versions), [this](const std::string& v) { level_version_ = v; load_version_level(); });
         }
         y += 30;
+        text_fit(r, x, y, tr("Version changes save immediately and are outside map undo."), w, {255, 195, 115});
+        y += 22;
     }
     MapRules& ru = level_ == 0 ? d_.rules : level_rules_;
     // [U-590] rule values (a champion's own value wins over the map; a game version wins over both)
     for (std::size_t k = 0; k < std::size(kRules); ++k) {
         const RuleInfo& ri = kRules[k];
+        anchor(tr(ri.title), y, ri.key);
         const bool set = ru.values.v[k] != kRuleUnset;
         int v = (set ? ru.values.v[k] : ri.def) / 100;
         if (hover(ui, x, y, w, 24)) tip_ = tr("Unset = the game's value. A champion's own value and a game version win over the map");
@@ -1423,6 +1654,7 @@ void MapMaker::rules_and_allowed(float x, float& y, float w) {
     };
     auto state = [&](std::int8_t v, bool on) { return std::format("{}{}", on ? tr("ON") : tr("OFF"), v < 0 ? " " + tr("(not set)") : std::string()); };
     for (std::size_t sI = 0; sI < std::size(kSectionKeys); ++sI) {
+        anchor(tr(kSectionTitles[sI]), y, kSectionKeys[sI]);
         const bool open = (sections_open_ >> sI) & 1;
         if (button(r, ui, x, y, 26, 24, open ? "-" : "+", open)) sections_open_ ^= std::uint8_t(1u << sI);
         if (hover(ui, x + 30, y, w - 30, 26)) tip_ = tr("Not allowed: not shown, not available, not working at all. Items and champions that use it do not show or use it");
@@ -1450,10 +1682,15 @@ void MapMaker::rules_and_allowed(float x, float& y, float w) {
 void MapMaker::tab_settings(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    const SDL_Rect clip{int(x - 8), int(y0), int(w + 16), int(win.h - 56 - y0)};
-    SDL_SetRenderClipRect(r, &clip);
-    if (hover(ui, x, y0, w, win.h - 56 - y0)) scroll_ -= ui.wheel * 44;
-    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
+    // [U-775] Keep a snapshot only for an interaction. Continuous slider
+    // motion and consecutive keystrokes in one field form a single edit.
+    const bool was_dirty = dirty_;
+    dirty_ = false;
+    if (ui.clicked || (ui.drag < 0 && ui.focus < 0)) last_setting_ = -1;
+    const bool editing = ui.clicked || ui.drag >= 0 || !ui.typed.empty() || ui.backspace || ui.enter || ui.num_id >= 0;
+    auto previous = editing && !sizing_ ? std::make_unique<MapDoc>(d_) : nullptr;
+    anchors_.clear();
+    anchor(tr("Map name"), y0 - scroll_);
     float y = y0 + 14 - scroll_;
     {
         const std::string before = d_.name;
@@ -1461,18 +1698,21 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         if (d_.name != before) dirty_ = true;
     }
     y += 50;  // [fin-ui] (the label of the next field sits over its top: it touched the name field)
-    text_field(r, ui, 2, x, y, w, d_.desc, tr("Description (shown when choosing the map)"));
+    const std::string old_desc = d_.desc;
+    text_field(r, ui, 2, x, y, w, d_.desc, tr("Description (shown when choosing the map)"), false, 300);
+    if (old_desc != d_.desc) dirty_ = true;
     y += 38;
     if (hover(ui, x, y, w, 26)) tip_ = tr("ON: the map is turned for the Earth side, so each team has its base at the bottom. OFF: everyone sees the map the same way. Players can choose in Options");
     if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Each team sees its own base at the bottom"), d_.turn_for_team ? tr("ON") : tr("OFF")), d_.turn_for_team)) d_.turn_for_team = !d_.turn_for_team, dirty_ = true;
     y += 30;
     {  // [U-577] map size: a standard size, or any size by dragging / typing
+        anchor(tr("Map size (cells)"), y);
         text(r, x, y, tr("Map size (cells)"), {255, 220, 150}, 2);
         y += 26;
         static constexpr int kSizes[] = {128, 192, 256, 384, 512};
         const int cur = N - 2 * play_lo_;
         for (int i = 0; i < 5; ++i)
-            if (button(r, ui, x + (w / 5) * float(i), y, w / 5 - 4, 24, std::to_string(kSizes[i]), cur == kSizes[i])) push_undo(), set_play_size(kSizes[i]);
+            if (button(r, ui, x + (w / 5) * float(i), y, w / 5 - 4, 24, std::to_string(kSizes[i]), cur == kSizes[i]) && cur != kSizes[i]) push_undo(), sizing_ = true, set_play_size(kSizes[i]);
         y += 28;
         int size = cur;
         if (slider(r, ui, 51, x, y, w, size, 64, N, tr("Size"))) {
@@ -1485,6 +1725,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     int ts = d_.team_size;
     if (slider(r, ui, 43, x, y, w, ts, 1, 10, tr("Players per team"))) d_.team_size = ts, dirty_ = true;
     y += 30;
+    anchor(tr("Minion waves"), y);
     text(r, x, y, tr("Minion waves"), {255, 220, 150}, 2);
     y += 26;
     auto num = [&](int id, const char* label, int v, int lo, int hi, auto&& set) {
@@ -1497,6 +1738,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     num(47, "First wave (s)", int(d_.minions.first_ms / 1000), 1, 600, [&](int v) { d_.minions.first_ms = v * 1000LL; });
     num(48, "Between waves (s)", int(d_.minions.period_ms / 1000), 5, 300, [&](int v) { d_.minions.period_ms = v * 1000LL; });
     y += 6;
+    anchor(tr("Match features this map turns on"), y);
     text(r, x, y, tr("Match features this map turns on"), {255, 220, 150}, 2);
     y += 26;
     for (int i = 0; i < kFeatureCount; ++i) {
@@ -1510,6 +1752,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     {  // [U-574][U-578] rules of the match on this map (a game version can change them per map)
         MapRules& ru = d_.rules;
         rules_at_ = y + scroll_ - y0 - 24;
+        anchor(tr("Rules on this map"), y);
         text(r, x, y, tr("Rules on this map"), {255, 220, 150}, 2);
         y += 26;
         auto toggle = [&](float bx, const char* label, bool on, const char* tip, auto&& flip) {
@@ -1581,6 +1824,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     }
     rules_and_allowed(x, y, w);  // [U-590][U-591]
     more_rules(x, y, w);         // [U-718]
+    anchor(tr("The map's own look"), y);
     text(r, x, y, tr("The map's own look"), {255, 220, 150}, 2);
     y += 26;
     {  // [U-718] the folder of its pack (empty = map_<its id>)
@@ -1598,6 +1842,7 @@ void MapMaker::tab_settings(float x, float y0, float w) {
         {"Music of the match", "music/match.wav", false},
     };
     for (const Tex& t : kTex) {  // ([U-326] the last: one picture for the whole map; how much of the ground it covers is the slider under the list)
+        anchor(tr(t.label), y, t.file);
         if (button(r, ui, x, y, 240, 24, tr(t.label))) ask_file(t.file, t.pic);
         std::error_code ec;
         const bool has = !d_.pack.empty() && fs::exists(fs::path("resourcepacks") / d_.pack / t.file, ec);
@@ -1608,7 +1853,12 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     if (int g = d_.ground_picture; slider(r, ui, 64, x, y, w, g, 0, 100, tr("Whole-map picture covers the ground (%)"))) d_.ground_picture = g, dirty_ = true;  // [U-326]
     y += 30;
     scroll_max_ = std::max(0.f, y + scroll_ - (win.h - 56) + 14);  // [fin-ui]
-    SDL_SetRenderClipRect(r, nullptr);
+    if (dirty_ && !sizing_ && previous) {
+        const int group = ui.drag >= 0 ? 200000 + ui.drag : ui.focus;
+        if (group < 0 || group != last_setting_) remember(std::move(*previous));
+        last_setting_ = group;
+    }
+    dirty_ |= was_dirty;
     if (ui.enter) ui.focus = -1;
 }
 
@@ -1616,14 +1866,16 @@ void MapMaker::tab_settings(float x, float y0, float w) {
 void MapMaker::tab_check(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    float y = y0;
+    float y = y0 - scroll_;
     if (button(r, ui, x, y, 200, 30, tr("Check again"))) check_map();
     y += 40;
+    scroll_max_ = std::max(0.f, y + scroll_ + 30 * float(problems_.size()) + 34 - (win.h - 56));
     if (problems_.empty()) {
-        text(r, x, y, tr("Everything is fine: this map can be played."), {160, 240, 170}, 2);
+        text_fit(r, x, y, tr("Everything is fine: this map can be played."), w, {160, 240, 170}, 1.55f);
         return;
     }
     for (const Problem& p : problems_) {
+        if (hover(ui, x, y, w, 26)) tip_ = p.text;
         if (button(r, ui, x, y, w, 26, fit_text(p.text, w - 20), false) && p.at != kNoCell) cam_x_ = float(p.at.first), cam_y_ = float(p.at.second), zoom_ = std::max(zoom_, 3.f);
         fill_rect(r, x, y, 5, 26, p.error ? Rgba{255, 90, 80, 255} : Rgba{255, 210, 90, 255});
         y += 30;
@@ -1717,8 +1969,18 @@ void MapMaker::map_view() {
         }
     draw_sym_axes();  // [U-528]
     if (play_lo_ > 0) rect(r, sxf(float(play_lo_)), syf(float(play_lo_)), sxf(float(N - play_lo_)) - sxf(float(play_lo_)), syf(float(N - play_lo_)) - syf(float(play_lo_)), {255, 230, 120, 230});  // [U-577]
-    draw_objects();
-    const bool over = hover(ui, vx_, vy_, vw_, vh_) && !pick_done_ && !saving_;
+    if (markers_ || tab_ == 1 || tab_ == 2 || tab_ == 4) draw_objects();
+    if (tab_ == 4) {
+        for (const Problem& p : problems_)
+            if (p.at != kNoCell) {
+                const float x = sxf(p.at.first + 0.5f), y = syf(p.at.second + 0.5f);
+                const Rgba col = p.error ? Rgba{255, 100, 84} : Rgba{255, 208, 84};
+                circle(r, x, y, 17, {24, 21, 28});
+                circle(r, x, y, 16, col);
+                circle(r, x, y, 15, col);
+            }
+    }
+    const bool over = hover(ui, vx_, vy_, vw_, vh_) && !picker_.active() && !saving_;
     const int cx = int(std::floor(cxf(ui.mx))), cy = int(std::floor(cyf(ui.my)));
     if (over) {
         if (ui.wheel != 0) {  // zoom towards the cursor
@@ -1742,17 +2004,21 @@ void MapMaker::map_view() {
     }
     if (!(SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK) && !(SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_SPACE] && ui.down)) panning_ = false;
     // ---- what a click does depends on the tab
-    if (tab_ == 0 && over && !panning_) {
+    if (tab_ == 0 && over && !panning_ && Grid::in_bounds(cx, cy)) {
         const int sz = (tool_ == Tool::Brush || tool_ == Tool::Scatter || tool_ == Tool::Line) ? size_ : 1;
-        const float pr = float(sz) / 2 * zoom_;
-        if (round_) circle(r, ui.mx, ui.my, std::max(2.f, pr), {255, 255, 255, 220}, 28);
-        else rect(r, ui.mx - pr, ui.my - pr, pr * 2, pr * 2, {255, 255, 255, 220});
-        {  // [U-528] where else it lands
+        const int width = tool_ == Tool::Stamp ? stamp_w_ : sz, height = tool_ == Tool::Stamp ? stamp_h_ : sz;
+        auto preview = [&](int x, int y, Rgba color) {
+            const float bx = sxf(float(x - width / 2)), by = syf(float(y - height / 2));
+            if (round_ && sz > 2) circle(r, bx + sz * zoom_ / 2, by + sz * zoom_ / 2, std::max(2.f, sz * zoom_ / 2), color, 28);
+            else rect(r, bx, by, std::max(2.f, width * zoom_), std::max(2.f, height * zoom_), color);
+        };
+        preview(cx, cy, {255, 255, 255, 240});
+        if (tool_ != Tool::Copy && tool_ != Tool::Picker) {
             std::vector<CellPt> images;
             sym_images(cx, cy, images);
-            for (const auto& [ix, iy] : images) circle(r, sxf(float(ix)), syf(float(iy)), std::max(2.f, pr), {255, 255, 255, 110}, 24);
+            for (const auto& [ix, iy] : images) preview(ix, iy, {255, 255, 255, 155});
         }
-        if (ui.clicked) {
+        if (ui.clicked && cx >= play_lo_ && cy >= play_lo_ && cx < N - play_lo_ && cy < N - play_lo_) {
             ui.clicked = false;
             if (tool_ == Tool::Picker) {
                 if (Grid::in_bounds(cx, cy)) {
@@ -1763,6 +2029,11 @@ void MapMaker::map_view() {
                     }
                     tool_ = Tool::Brush;
                 }
+            } else if (tool_ == Tool::Copy) {
+                stroke_ = true;
+                sx_ = cx, sy_ = cy;
+            } else if (tool_ == Tool::Stamp) {
+                paste_area(cx, cy);
             } else if (tool_ == Tool::Fill) {
                 push_undo();
                 fill_op(cx, cy);
@@ -1776,20 +2047,22 @@ void MapMaker::map_view() {
         }
     }
     if (tab_ == 0 && stroke_) {
-        if (ui.down && (tool_ == Tool::Brush || tool_ == Tool::Scatter)) {
+        if (ui.down && over && Grid::in_bounds(cx, cy) && (sx_ != cx || sy_ != cy) && (tool_ == Tool::Brush || tool_ == Tool::Scatter)) {
             line_op(sx_, sy_, cx, cy);
             sx_ = cx, sy_ = cy;
         }
-        if (tool_ == Tool::Rect) rect(r, sxf(float(std::min(sx_, cx))), syf(float(std::min(sy_, cy))), float(std::abs(cx - sx_) + 1) * zoom_, float(std::abs(cy - sy_) + 1) * zoom_, {255, 255, 255, 230});
+        if (tool_ == Tool::Rect || tool_ == Tool::Copy) rect(r, sxf(float(std::min(sx_, cx))), syf(float(std::min(sy_, cy))), float(std::abs(cx - sx_) + 1) * zoom_, float(std::abs(cy - sy_) + 1) * zoom_, {255, 255, 255, 230});
         if (tool_ == Tool::Line) line(r, sxf(float(sx_)), syf(float(sy_)), sxf(float(cx)), syf(float(cy)), {255, 255, 255, 230});
         if (!ui.down) {
-            if (tool_ == Tool::Rect) rect_op(sx_, sy_, cx, cy);
-            if (tool_ == Tool::Line) line_op(sx_, sy_, cx, cy);
+            if (tool_ == Tool::Copy) copy_area(std::clamp(cx, 0, N - 1), std::clamp(cy, 0, N - 1));
+            if (tool_ == Tool::Rect) rect_op(sx_, sy_, std::clamp(cx, 0, N - 1), std::clamp(cy, 0, N - 1));
+            if (tool_ == Tool::Line) line_op(sx_, sy_, std::clamp(cx, 0, N - 1), std::clamp(cy, 0, N - 1));
             stroke_ = false;
             check_map();
         }
     }
     if ((tab_ == 1 || tab_ == 2) && !panning_) {
+        if (win.escape) place_ = Obj::None;
         const CellPt at{std::clamp(cx, 0, N - 1), std::clamp(cy, 0, N - 1)};
         if (over && ui.rclicked) {
             Obj k = Obj::None;
@@ -1797,7 +2070,7 @@ void MapMaker::map_view() {
             if (object_at(ui.mx, ui.my, k, i, j)) remove_object(k, i, j);
             ui.rclicked = false;
         }
-        if (over && ui.clicked) {
+        if (over && ui.clicked && Grid::in_bounds(cx, cy)) {
             ui.clicked = false;
             Obj k = Obj::None;
             int i = 0, j = 0;
@@ -1807,9 +2080,7 @@ void MapMaker::map_view() {
                 push_undo();
                 drag_ = k, drag_i_ = i, drag_j_ = j;
             } else if (tab_ == 2) {
-                push_undo();
-                d_.lanes[std::size_t(lane_)].push_back(at);
-                check_map();
+                add_point(at);
             }
         }
         if (drag_ != Obj::None) {
@@ -1822,45 +2093,103 @@ void MapMaker::map_view() {
     }
     SDL_SetRenderClipRect(r, nullptr);
     rect(r, vx_, vy_, vw_, vh_, {90, 90, 110, 255});
-    if (button(r, ui, vx_ + vw_ - 96, vy_ + 8, 88, 24, tr("Whole map"))) {
-        cam_x_ = cam_y_ = float(N) / 2;
-        zoom_ = std::min(vw_, vh_) / float(N) * 0.96f;
-    }
-    text(r, vx_ + 10, vy_ + 10, tr("Wheel = zoom. Middle button or Space + drag = move."), {230, 230, 235});
-    {  // [U-532] the angle of the view
-        float bx = vx_ + vw_ - 96 - 4;
-        if (button(r, ui, bx - 88, vy_ + 8, 88, 24, tr("Turn right"))) turn_view(1);
-        bx -= 92;
-        if (button(r, ui, bx - 88, vy_ + 8, 88, 24, tr("Turn left"))) turn_view(-1);
-        bx -= 92;
-        if (view_turn_ != 0) {
-            if (hover(ui, bx - 290, vy_ + 8, 290, 24)) tip_ = tr("The map itself is turned this way: everyone starts with this view");
-            if (button(r, ui, bx - 290, vy_ + 8, 290, 24, std::format("{} ({} deg)", tr("Make this view the map's default"), view_turn_ * 90), true)) {
-                view_turn_ = 0;
-                undo_.clear(), undo_doc_.clear(), undo_turn_.clear();
-                dirty_ = true;
-            }
+}
+
+// [U-775] Every canvas command sits outside the paint area. The old
+// overlay buttons also painted or placed an object under the cursor.
+void MapMaker::view_bar() {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const float gap = 4;
+    const int count = view_turn_ == 0 ? 6 : 8;
+    const float unit = std::min(106.f, (vw_ + gap) / float(count));
+    float x = vx_;
+    auto action = [&](const std::string& label, bool active = false, bool enabled = true, int units = 1) {
+        const float width = unit * float(units);
+        x += width;
+        return button(r, ui, x - width, 44, width - gap, 32, label, active, enabled);
+    };
+    if (hover(ui, x, 44, unit * 2, 32)) tip_ = tr("Ctrl+Z to undo · Ctrl+Y to redo");
+    if (action(tr("Undo"), false, !undo_.empty())) history(false);
+    if (action(tr("Redo"), false, !redo_.empty())) history(true);
+    if (action(tr("Whole map"))) fitted_ = false;
+    if (action(tr("Turn left"))) turn_view(-1);
+    if (action(tr("Turn right"))) turn_view(1);
+    if (action(tr("Markers"), markers_, tab_ == 0 || tab_ == 3)) markers_ = !markers_;
+    if (count == 8) {
+        if (hover(ui, x, 44, unit * 2, 32)) tip_ = tr("The map itself is turned this way: everyone starts with this view");
+        if (action(tr("Make this view the map's default"), true, true, 2)) {
+            view_turn_ = 0;
+            undo_.clear(), redo_.clear();
+            dirty_ = true;
         }
     }
+    const float space = vx_ + vw_ - x - 8;
+    if (space > 58) text_fit(r, x + 5, 54, d_.name, space, {127, 216, 208}, 1.3f);
+}
+
+// [U-775] Scroll and clip all five tabs, including small windows. Keep
+// shortcuts to the individual rules fixed above the long settings page.
+void MapMaker::panel(float x, float y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    if (tab_ == 3) {
+        if (button(r, ui, x, y, w, 28, tr("Find a rule or jump to a section"))) {
+            open_picker(tr("Settings"), anchors_, [this](const std::string& v) { scroll_ = std::stof(v); });
+        }
+        y += 34;
+    }
+    const float height = win.h - 56 - y;
+    const bool over = hover(ui, 0, y, panel_w(), height);
+    if (over) scroll_ -= ui.wheel * 52;
+    scroll_ = std::clamp(scroll_, 0.f, scroll_max_);
+    const SDL_Rect clip{int(x - 8), int(y), int(w + 16), int(height)};
+    SDL_SetRenderClipRect(r, &clip);
+    const bool click = ui.clicked;
+    if (!over) ui.clicked = false;
+    if (tab_ == 0) tab_paint(x, y, w);
+    else if (tab_ == 1) tab_objects(x, y, w);
+    else if (tab_ == 2) tab_lanes(x, y, w);
+    else if (tab_ == 3) tab_settings(x, y, w);
+    else tab_check(x, y, w);
+    if (!over) ui.clicked = click;
+    SDL_SetRenderClipRect(r, nullptr);
+    makers::scroll_mark(r, panel_w() - 9, y, height, scroll_, scroll_max_);
+}
+
+// [U-775] Insert on the closest segment, keeping the two endpoints fixed.
+void MapMaker::add_point(CellPt at) {
+    auto& lane = d_.lanes[std::size_t(lane_)];
+    if (lane.size() >= 64) {
+        status_ = tr("A lane can have up to 64 points.");
+        return;
+    }
+    std::size_t pos = lane.size();
+    if (insert_point_) {
+        double best = 2 * N;
+        for (std::size_t i = 1; i < lane.size(); ++i) {
+            const auto [x, y] = lane[i - 1];
+            const double dx = lane[i].first - x, dy = lane[i].second - y;
+            const double t = std::clamp(((at.first - x) * dx + (at.second - y) * dy) / std::max(1., dx * dx + dy * dy), 0., 1.);
+            const double dist = std::hypot(at.first - x - dx * t, at.second - y - dy * t);
+            if (dist < best) pos = i, best = dist;
+        }
+    }
+    push_undo();
+    lane.insert(lane.begin() + std::ptrdiff_t(pos), at);
+    check_map();
 }
 
 // ---------------------------------------------------------------- the bar on top
 void MapMaker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    text(r, 14, 12, tr("Map maker"), {255, 200, 120}, 2);
-    float x = std::max(170.f, 14 + text_w(tr("Map maker"), 2) + 16);
-    const float k = tool::fit_row(x, win.bar_end(), {80, 80, 170, 170, 170, 80});  // [U-596] never under the language / Back buttons
-    if (button(r, ui, x, 8, 80 * k, 28, tr("New"))) {
-        open_picker(tr("New map"), {{tr("Three lanes"), "3", tr("Empty land, ready to paint")}, {tr("Two lanes"), "2", ""}, {tr("One lane"), "1", ""}},
-                    [this](const std::string& v) { new_map(std::atoi(v.c_str())); });
-    }
+    float x = std::min(std::max(170.f, 14 + text_w(tr("Map maker"), 2) + 16), win.bar_end() * 0.26f);
+    text_fit(r, 14, 12, tr("Map maker"), x - 22, {255, 200, 120}, 2);
+    const float k = std::clamp((win.bar_end() - x - 20) / 670, 0.2f, 1.f);  // [U-596] never under the language / Back buttons
+    if (button(r, ui, x, 8, 80 * k, 28, tr("New"))) choose_map(true);
     x += 80 * k + 4;
-    if (button(r, ui, x, 8, 80 * k, 28, tr("Open"))) {
-        std::vector<Pick> items;
-        for (const MapDef& m : maps()) items.push_back({std::string(m.name), std::string(m.id), std::format("{}{}", is_builtin_map_id(m.id) ? tr("built in") + " - " : "", tr(m.desc))});
-        open_picker(tr("Open a map (you can change it and save it as new)"), std::move(items), [this](const std::string& v) { open_map(v); });
-    }
+    if (button(r, ui, x, 8, 80 * k, 28, tr("Open"))) choose_map(false);
     x += 80 * k + 4;
     if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("A new map beside the old one: nothing is overwritten");
     if (button(r, ui, x, 8, 170 * k, 28, dirty_ || file_id_.empty() ? tr("Save as new *") : tr("Save as new"), dirty_)) {
@@ -1877,10 +2206,12 @@ void MapMaker::toolbar() {
     }
     if (overwrite_armed_ > 0) --overwrite_armed_;
     x += 170 * k + 4;
+    if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("Unsaved work is tested as a new copy.");
     if (button(r, ui, x, 8, 170 * k, 28, tr("Test in practice"))) {
+        // [U-775] Testing must never silently replace a map or exit after a failed save.
         if (dirty_ || file_id_.empty()) {
-            if (file_id_.empty()) save_new(d_.name);
-            else overwrite();
+            save_new(d_.name);
+            if (dirty_ || file_id_.empty()) return;
         }
         if (win.embedded()) {  // [U-529] the same window goes straight into practice
             win.exit.practice_map = file_id_;
@@ -1893,8 +2224,6 @@ void MapMaker::toolbar() {
             else status_ = SDL_GetError();
         }
     }
-    x += 170 * k + 4;
-    if (button(r, ui, x, 8, 80 * k, 28, tr("Undo"), false, !undo_.empty())) do_undo();
     if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Terrain", "Objects", "Lanes", "Settings", "Check"};
     float tx = 14;
@@ -1903,7 +2232,8 @@ void MapMaker::toolbar() {
         std::string lab = tr(tabs[i]);
         if (i == 4 && !problems_.empty()) lab += std::format(" ({})", problems_.size());
         if (button(r, ui, tx, 44, tw, 32, lab, tab_ == i)) {
-            tab_ = i, scroll_ = 0;
+            tab_ = i, scroll_ = scroll_max_ = 0;
+            ui.focus = ui.drag = ui.num_id = -1;
             if (i == 4) check_map();
         }
         tx += tw + 4;
@@ -1915,46 +2245,44 @@ void MapMaker::frame() {
     tip_.clear();
     play_lo_ = play_lo();  // [U-577]
     if (!ui.down) sizing_ = false;
-    {
-        std::string got, what;
+    if (file_choice_) {
+        std::string got;
         {
-            const std::scoped_lock lock(dlg_mu_);
-            if (!dlg_result_.empty()) got = std::move(dlg_result_), what = dlg_what_, dlg_result_.clear();
+            const std::scoped_lock lock(file_choice_->lock);
+            got.swap(file_choice_->path);
         }
-        if (!got.empty()) got_file(what, got);
+        if (!got.empty()) {
+            const std::string what = file_choice_->target;
+            file_choice_.reset();
+            got_file(what, got);
+        }
     }
-    const bool modal = pick_done_ != nullptr || saving_;
-    const bool real_clicked = ui.clicked, real_r = ui.rclicked;
-    if (modal) ui.clicked = false, ui.rclicked = false;
+    const bool modal = picker_.active() || saving_;
+    const makers::ModalInput input(ui, modal);
     const float panel = panel_w();
-    if (!fitted_) {  // the whole map at the start
-        fitted_ = true;
-        zoom_ = std::min(win.w - panel - 6, win.h - 100) / float(N) * 0.96f;
-    }
-    toolbar();
-    const float x = 14, w = panel - 28, y = 84;
-    vx_ = panel, vy_ = 44, vw_ = win.w - panel - 6, vh_ = win.h - 44 - 56;
-    if (hover(ui, vx_, vy_, vw_, vh_)) {
-        map_view();
-        if (tab_ == 0) tab_paint(x, y, w);
-        else if (tab_ == 1) tab_objects(x, y, w);
-        else if (tab_ == 2) tab_lanes(x, y, w);
-        else if (tab_ == 3) tab_settings(x, y, w);
-        else tab_check(x, y, w);
-    } else {
-        if (tab_ == 0) tab_paint(x, y, w);
-        else if (tab_ == 1) tab_objects(x, y, w);
-        else if (tab_ == 2) tab_lanes(x, y, w);
-        else if (tab_ == 3) tab_settings(x, y, w);
-        else tab_check(x, y, w);
-        map_view();
-    }
     SDL_Renderer* r = win.ren();
+    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
+    fill_rect(r, 0, 40, panel - 5, win.h - 90, {24, 34, 47});
+    fill_rect(r, 0, 40, panel - 5, 2, {88, 174, 170});
+    vx_ = panel, vy_ = 82, vw_ = win.w - panel - 6, vh_ = win.h - vy_ - 56;
+    toolbar();
+    view_bar();
+    if (!fitted_) {  // the whole map at the start
+        cam_x_ = cam_y_ = float(N) / 2;
+        fitted_ = true;
+        zoom_ = std::min(vw_, vh_) / float(N) * 0.96f;
+    }
+    map_view();
+    this->panel(14, 84, panel - 28);
+    if (tip_.empty()) tip_ = tr("Wheel = zoom. Middle button or Space + drag = move.");
     fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
-    text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
+    const std::string summary = trf("{} × {}   ·   {}v{}   ·   {} lanes", N - 2 * play_lo_, N - 2 * play_lo_, d_.team_size, d_.team_size, d_.lanes.size());
+    const float sw = std::min(win.w * 0.35f, text_w(summary) + 10);
+    text_fit(r, 14, win.h - 42, tip_, win.w - 36 - sw, {230, 230, 200});
+    text_fit(r, win.w - sw - 14, win.h - 42, summary, sw, {122, 214, 200});
     text(r, 14, win.h - 24, fit_text(status_.empty() ? trf("Map: {}   Saved as: {}", d_.name, file_id_.empty() ? tr("not saved yet") : file_id_) : status_, win.w - 28), {170, 220, 170});
     if (saving_) {
-        ui.clicked = real_clicked;
+        input.restore(ui);
         const float dw = 520, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
         fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
         fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
@@ -1966,13 +2294,13 @@ void MapMaker::frame() {
             ui.focus = -1;
             save_new(save_name_);
         }
-        if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) {
+        if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close")) || win.escape) {
             saving_ = false;
             ui.focus = -1;
         }
-    } else if (pick_done_) {
-        ui.clicked = real_clicked, ui.rclicked = real_r;
-        draw_picker();
+    } else if (picker_.active()) {
+        input.restore(ui);
+        picker_.draw(win);
     }
 }
 
@@ -1994,6 +2322,7 @@ int map_main(int argc, char** argv) {
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }
+    load_standalone_content();
     {
         auto maker = std::make_unique<MapMaker>();
         if (!maker->init(open)) {
