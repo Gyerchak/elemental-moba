@@ -2,6 +2,7 @@
 #include "render3d/terrain.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace em::r3d {
@@ -131,10 +132,10 @@ void Terrain::build(const Grid& g) {
 bool Terrain::update(const Grid& g) {
     if (raw_.empty()) return build(g), true;
     bool any = false;
-    // [U-776] Finish writing all layer IDs before filtering. Merge overlapping
-    // updates per row and recalculate each affected chunk's bounds just once.
-    std::array<int, kGridSize> first, last{};
-    first.fill(kGridSize);
+    // [U-776] Finish writing all layer IDs before filtering. A bit per cell
+    // merges overlapping changes without scanning between distant edits.
+    static_assert(kGridSize % 64 == 0);
+    std::array<std::uint64_t, kGridSize * kGridSize / 64> borders{};
     std::array<bool, kChunks * kChunks> changed{};
     for (int y = 0; y < kGridSize; ++y)
         for (int x = 0; x < kGridSize; ++x) {
@@ -149,10 +150,9 @@ bool Terrain::update(const Grid& g) {
             if (old_layer != px[0] || ((old_flags ^ px[1]) & FWater) || now.tree_stands() != was.tree_stands() ||
                 now.wall() != was.wall() || now.surface() != was.surface() || now.elevation() != was.elevation() ||
                 now.effective_elevation() != was.effective_elevation()) {
-                for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j) {
-                    first[j] = std::min(first[j], std::max(0, x - 3));
-                    last[j] = std::max(last[j], std::min(kGridSize - 1, x + 3));
-                }
+                for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j)
+                    for (int k = std::max(0, x - 3); k <= std::min(kGridSize - 1, x + 3); ++k)
+                        borders[(j * kGridSize + k) / 64] |= std::uint64_t(1) << (k % 64);
             } else px[1] |= old_flags & (FOutcrop | FBank);
             cells_dirty = true;
             if (now.effective_elevation() == was.effective_elevation()) continue;
@@ -163,8 +163,11 @@ bool Terrain::update(const Grid& g) {
                 for (int cx = std::max(0, (x - 2) / kChunkCells); cx <= std::min(kChunks - 1, (x + 2) / kChunkCells); ++cx)
                     changed[std::size_t(chunk_of(cx, cy))] = true;
         }
-    for (int y = 0; y < kGridSize; ++y)
-        for (int x = first[y]; x <= last[y]; ++x) border_pixels(g, x, y);
+    for (std::size_t i = 0; i < borders.size(); ++i)
+        for (auto bits = borders[i]; bits; bits &= bits - 1) {
+            const int cell = int(i * 64) + std::countr_zero(bits);
+            border_pixels(g, cell % kGridSize, cell / kGridSize);
+        }
     for (std::size_t i = 0; i < changed.size(); ++i)
         if (changed[i]) {
             dirty[i] = true;

@@ -39,7 +39,11 @@ void main() {
     vec2 field = turn * cell;
     vec2 wob = vec2(paintNoise(mix(cell*0.62,field*0.43,paint)),
                     paintNoise(mix(cell*0.59,field*0.41,paint)+17.0))-0.5;
-    vec2 c = cell-0.5 + wob*mix(0.92,0.54,paint);
+    // Keep cell centres fixed. Disturb the outline, never the only sample
+    // of a one-cell stepping stone, bridge or puddle.
+    vec2 local = abs(fract(cell)-0.5);
+    float edgeMotion = smoothstep(0.06,0.42,max(local.x,local.y));
+    vec2 c = cell-0.5 + wob*mix(0.92,0.54*edgeMotion,paint);
     vec2 i0 = floor(c), q = c-i0;
     vec2 uv = v_world.xz / f.map.w;
     // Texture gradients must not include a change of scale at the next cell's

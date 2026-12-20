@@ -50,7 +50,10 @@ void main() {
     // Keep fine ink edges legible where a rounded surface turns away.
     lit *= mix(vec3(0.58,0.62,0.69),vec3(1.0),smoothstep(0.01,0.17,facing));
     if (v_extra.w > 0.0) {
-        float gild = sin(v_world.x*0.0047+v_world.z*0.0030)*0.5+0.5;
+        // [U-776] Warm exposed leaves and cool sheltered ones. The old
+        // world-space sine drew parallel yellow stripes across every forest.
+        float gild = f.mappic.w > 0.5 ? sin(v_world.x*0.0047+v_world.z*0.0030)*0.5+0.5
+                                     : 0.16 + 0.69*smoothstep(-0.25,0.85,nl)*(1.0-0.84*cover);
         lit *= mix(vec3(1.0),mix(vec3(0.67,0.89,0.98),vec3(1.16,0.98,0.73),gild),v_extra.w*f.landscape.y);
     }
     vec3 col = shoulder(lit) + albedo * v_extra.y * 2.5;
