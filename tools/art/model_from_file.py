@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 import json
+import math
 import os
 import shutil
 import struct
@@ -67,8 +68,10 @@ def main():
     parser.add_argument("--side", type=Path, help="optional side picture facing left")
     parser.add_argument("--back", type=Path, help="optional back picture")
     parser.add_argument("--method", choices=("auto", "loft", "relief"), help="picture reconstruction (default: auto)")
+    parser.add_argument("--champion", type=Path, help="read height, proportions and animation choices from an existing .champ")
+    parser.add_argument("--skin", help="use this skin's height from --champion")
     parser.add_argument("--lod", type=Path, help="also export a reduced .glb for pictures or rig transfers")
-    parser.add_argument("--rig", type=Path, help="bind a static GLB or OBJ to an existing animated GLB")
+    parser.add_argument("--rig", type=Path, help="bind an upright static model to an animated project GLB")
     args = parser.parse_args()
     src, dest = args.source.resolve(), args.destination.absolute()
     picture = src.suffix.lower() in PICTURES
@@ -82,12 +85,14 @@ def main():
     if lod and dest.resolve() == lod.resolve():
         parser.error("near and far models need different paths")
     if args.rig:
-        if src.suffix.lower() not in {".glb", ".obj"}:
-            parser.error("--rig requires a static GLB or OBJ source")
+        if src.suffix.lower() not in MODELS:
+            parser.error("--rig requires a static GLB, glTF, FBX or OBJ source")
         if not args.rig.is_file() or args.rig.suffix.lower() != ".glb" or args.rig.samefile(src):
             parser.error("--rig must be a separate existing GLB")
-    if not picture and (args.side or args.back or args.method):
-        parser.error("--method, --side and --back require a front picture")
+    if not picture and (args.side or args.back or args.method or args.champion):
+        parser.error("--method, --side, --back and --champion require a front picture")
+    if args.skin and not args.champion:
+        parser.error("--skin requires --champion")
     if lod and not (picture or args.rig):
         parser.error("--lod requires a front picture or --rig")
     for option in ("side", "back"):
@@ -99,6 +104,26 @@ def main():
     import art_models as am
     import make_models as mm
 
+    body, style = {}, "None"
+    if args.champion:
+        if not args.champion.is_file() or args.champion.suffix.lower() != ".champ":
+            parser.error("--champion requires an existing .champ file")
+        kv = am.champ_keys(args.champion)
+        try:
+            bodies = am.model_keys([args.champion])
+        except ValueError as error:
+            parser.error(f"Invalid measurement in {args.champion}: {error}")
+        if not bodies:
+            parser.error("Missing champion name")
+        base = next(iter(bodies))
+        body = bodies.get(f"{base}__{args.skin}", bodies[base]) if args.skin else bodies[base]
+        if body["quadruped"] or body["rig"] in {"serpent", "koi"}:
+            parser.error("Use art_models.py with a side view for animal and long-body rigs")
+        if not math.isfinite(body["height"]) or body["height"] <= 0:
+            parser.error("The model height must be positive and finite")
+        if kv.get("element") in {"Water", "Earth", "Fire", "Air"}:
+            style = "Lightning" if kv["element"] == "Fire" and kv.get("sub") == "Lightning" else kv["element"]
+
     for path in outputs:
         path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".model-", dir=dest.parent) as tmp:
@@ -108,16 +133,19 @@ def main():
                    "--python-exit-code", "1"]
         if picture:
             job = am.body_job(src, stage, work, back=args.back.resolve() if args.back else "",
-                              side=args.side.resolve() if args.side else "", lod=far if lod else "")
+                              side=args.side.resolve() if args.side else "", lod=far if lod else "", style=style, body=body)
             job["method"] = args.method or "auto"
             am.blender(job, dest.stem)
+            method = (work / "method.txt").read_text(encoding="ascii").strip()
         elif args.rig:
+            method = "rig"
             script = Path(__file__).with_name("rig_transfer.py").resolve()
             cmd = [*blender, "-P", str(script), "--", str(src), str(args.rig.resolve()), str(stage)]
             if lod:
                 cmd.extend(["--lod", str(far)])
             mm.blender_glb(cmd, dest.stem)
         else:
+            method = "import"
             mm.blender_glb([*blender, "--python-expr", STAND, "--", str(src), str(stage), str(am.HEIGHT)], dest.stem)
         check_glb(stage)
         if lod:
@@ -141,7 +169,14 @@ def main():
                 except OSError as error:
                     raise SystemExit(f"Could not publish {path}: {error.strerror}") from error
             rollback.pop_all()
-    print("DONE", flush=True)
+    # Private maker scratch only. Release packs contain the GLBs alone.
+    if dest.parent.parts[-3:] == ("resourcepacks", "_maker", "models3d"):
+        try:
+            with Path(str(dest) + ".method").open("x", encoding="ascii") as note:
+                note.write(method + "\n")
+        except OSError as error:
+            print(f"Preview method unavailable: {error}", file=sys.stderr)
+    print("DONE", method, flush=True)
 
 
 if __name__ == "__main__":

@@ -14,9 +14,13 @@ LICENSE
 LICENSE-ASSETS.txt
 NOTICE.md
 README.md
-# The desktop model builder uses these five scripts, with Python and Blender installed separately.
+# The desktop model builder uses these scripts with Python and Blender installed separately.
 tools/art/model_from_file.py
 tools/art/make_models.py
 tools/art/art_models.py
 tools/art/art_model_blender.py
+tools/art/loft_body.py
+tools/art/rig_transfer.py
+tools/art/check_rig.py
+tools/art/skin_models.py
 tools/art/glb_export.py

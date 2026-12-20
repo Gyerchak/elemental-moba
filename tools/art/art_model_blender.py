@@ -1327,6 +1327,8 @@ def glb_main(job):
             print(f"Loft: {len(v)} vertices, {len(faces)} faces", flush=True)
     if method == "relief":
         v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))
+    with open(os.path.join(job["work"], "method.txt"), "w", encoding="ascii") as result:
+        result.write(method)
     for s in "RL":  # [avl-art] the turn that brings each drawn arm straight down (hanging())
         (sx, _, sz), (tx, _, tz) = J[f"upperarm_{s}"][0], J[f"arm{s}"][0]
         ARM_REST[s] = math.degrees(math.atan((tx - sx) / max(1e-6, sz - tz)))

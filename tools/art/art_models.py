@@ -49,14 +49,14 @@ def champ_keys(f):
                                                          if "=" in ln and not ln.lstrip().startswith("#"))}
 
 
-def model_keys():
+def model_keys(files=None):
     """[U-719] the body keys of the own / pack champions' files (the game reads none of them): model.height = 1.42 (metres),
     model.body = child (a child's proportions: a bigger head, a shorter torso and legs), model.clips = cast_w:Air cast_t:meditate
     idle:bounce attack:throw … (a clip by a casting style — Water Earth Fire Air Lightning None — or by a pose of
     art_model_blender.POSES; idle:<variant> and attack:<pose> replace the usual ones); a skin's body (<id>__<skin>) is its
     champion's, model.height.<skin> = 1.85 its own height"""
     out = {}
-    for f in champ_files():
+    for f in champ_files() if files is None else files:
         kv = champ_keys(f)
         if kv.get("name"):
             cid = "".join("_" if c in " -" else c.lower() for c in kv["name"] if c != "'")
@@ -102,7 +102,8 @@ def body_job(picture, glb, work, back="", side="", lod="", style="None", body=No
     body = body or {}
     return {"picture": str(picture), "back": str(back), "side": str(side), "glb": str(glb), "lod": str(lod), "work": str(work),
             "height": body.get("height", HEIGHT), "grid": GLB_GRID, "style": style, "tex": 2048, "child": body.get("child", False),
-            "clips": body.get("clips", {}), "rigid": body.get("rig") == "rigid"}
+            "clips": body.get("clips", {}), "rigid": body.get("rig") == "rigid",
+            "method": "relief" if body.get("rig") == "rigid" else "auto"}
 
 
 def blender(job, what):
@@ -110,7 +111,8 @@ def blender(job, what):
     work = Path(job["work"])
     work.mkdir(parents=True, exist_ok=True)
     (work / "job.json").write_text(json.dumps(job))
-    mm.blender_glb(["blender", "-b", "--factory-startup", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")], what)
+    mm.blender_glb(["blender", "-b", "--factory-startup", "--offline-mode", "--disable-autoexec", "-noaudio",
+                    "--python-exit-code", "1", "-P", str(ROOT / "tools/art/art_model_blender.py"), "--", str(work / "job.json")], what)
 
 
 def main():
