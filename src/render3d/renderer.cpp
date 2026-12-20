@@ -799,8 +799,8 @@ void Renderer::draw_batches(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, bo
                 SDL_GPUTexture* t = part.texture >= 0 && g.tex[std::size_t(part.texture)] ? g.tex[std::size_t(part.texture)] : white_;
                 const SDL_GPUTextureSamplerBinding tsb[3] = {{t, s_repeat_}, {lightmap_, s_clamp_}, {shadow_ ? shadow_ : white_, s_nearest_}};
                 SDL_BindGPUFragmentSamplers(rp, 0, tsb, shadow ? 1 : 3);
-                // [U-777] Skinned batches get extra reflected light and a stronger silhouette.
-                const float pu[4] = {part.alpha_cut, samples_ > 1 ? 0.f : 1.f, skinned ? 1.f : 0.f, 0};
+                // [U-777] Stage models and animated figures use character lighting.
+                const float pu[4] = {part.alpha_cut, samples_ > 1 ? 0.f : 1.f, (stage_ || skinned) ? 1.f : 0.f, stage_ ? 1.f : 0.f};
                 SDL_PushGPUFragmentUniformData(cmd, shadow ? 0 : 1, pu, sizeof(pu));
                 SDL_DrawGPUIndexedPrimitives(rp, part.count, n, part.first, 0, 0);
                 ++stats_.draws;
