@@ -356,7 +356,7 @@ int App::run() {
     }
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
     FrameProfile frame_profile;
-    bool menu_was = false;
+    bool menu_was = false, focus_lost = false;
     while (!quit_) {
         apply_ui_scale();  // [U-771]
         if (open_maker_) run_maker();  // [U-529]
@@ -436,6 +436,14 @@ int App::run() {
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
             if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) set_.save();  // [U-771] a phone may end a game in the background unasked
 #endif
+            // [U-771] Releases while another window or the OS owns input may never reach the match.
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST || e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+                focus_lost = true;
+                if (view_ && screen_ == Screen::Game) view_->release_controls(&net_);
+            }
+            if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_DID_ENTER_FOREGROUND) focus_lost = false;
+            if (focus_lost && ((e.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && e.type <= SDL_EVENT_GAMEPAD_BUTTON_UP) ||
+                               (e.type >= SDL_EVENT_FINGER_DOWN && e.type <= SDL_EVENT_FINGER_CANCELED))) continue;
             const bool game_input = screen_ == Screen::Game && !ingame_menu_;
             // [U-745] a text field of the match has the keys (the shop's search; it was dead: every key went to the game, letters cast
             // skills): they type into it, nothing else
@@ -964,15 +972,20 @@ void App::frame(double now_s) {
         case Screen::Replays: replays_screen(); break;
         case Screen::ServerReplays: server_replays(); break;  // [U-771]
         case Screen::Game: {
-            gfx::Ui dead = ui_;  // the match keeps running under the menu, but clicks belong to the menu
-            dead.clicked = dead.rclicked = false;
             view_->menu_open = ingame_menu_;  // [U-771]
-            view_->frame(net_, now_s, ingame_menu_ ? dead : ui_);
+            // GameView keeps the UI pointer for input between frames. Keep it pointing at the live object.
+            if (ingame_menu_) {
+                gfx::Ui saved = ui_;
+                ui_.clicked = ui_.rclicked = false;
+                view_->frame(net_, now_s, ui_);
+                ui_ = std::move(saved);
+            } else view_->frame(net_, now_s, ui_);
             if (view_->wants_menu) {
                 view_->wants_menu = false;
                 ingame_menu_ = true;
             }
             if (SDL_getenv("EM_INGAME_MENU")) ingame_menu_ = true;  // (a test: the menu over a running match)
+            if (ingame_menu_ && !view_->menu_open) view_->release_controls(&net_);
             if (ingame_menu_) ingame_menu();
             if (set_.dev_mode) text(ren_, 8, 80, std::format("keys: {}  last: {}  renderer: {}", key_count_, last_key_, renderer_name_), {150, 255, 150});
             if (view_->replay_restart) {  // [U-549] going back: from the beginning, then it runs fast to the moment

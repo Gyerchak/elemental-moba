@@ -107,10 +107,39 @@ void GameView::toggle_lock(NetClient& net, float dx, float dy) {
     hint(trf("target lock: {}", unit_label(net, lock_)));
 }
 
+// [U-771] Don't cancel a click-to-move order or cast something when its button is lost.
+void GameView::release_controls(NetClient* net) {
+    release_pad(net);
+    if (net && !net->spectator && touch_walking_) net->send_cmd({.kind = CmdKind::Stop});
+    if (pending_ == touch_held_) pending_ = -1;
+    touch_held_ = -1;
+    touch_walking_ = touch_tap_ = false;
+    pinch_d_ = 0;
+    touch_next_ms_ = 0;
+    fingers_ = {};
+}
+
+void GameView::release_pad(NetClient* net) {
+    if (net && !net->spectator && pad_walking_) net->send_cmd({.kind = CmdKind::Stop});
+    if (pending_ == pad_held_) pending_ = -1;
+    if (pad_score_btn_ >= 0) show_score_ = false;
+    pad_score_btn_ = pad_held_ = pad_held_btn_ = -1;
+    pad_id_ = 0;
+    pad_active_ = pad_lb_ = pad_walking_ = false;
+    pad_trig_ = {};
+    pad_dx_ = pad_dy_ = pad_push_ = 0;
+    pad_next_ms_ = 0;
+}
+
 void GameView::pad_event(const SDL_Event& e, NetClient& net) {
     if (!set_.pad_on) return;
     int b = -1;
     bool down = false;
+    if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis <= SDL_GAMEPAD_AXIS_RIGHTY) {
+        // [U-771] A stick may be the first input. pad_frame checks the round dead zone before acting.
+        if (!pad_id_ || std::abs(int(e.gaxis.value)) > kDead * 32767) pad_id_ = e.gaxis.which;
+        return;
+    }
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
         b = e.gbutton.button, down = e.gbutton.down, pad_id_ = e.gbutton.which;
     } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
@@ -135,7 +164,7 @@ void GameView::pad_event(const SDL_Event& e, NetClient& net) {
             }
             pad_held_ = pad_held_btn_ = -1;
         }
-        if (set_.pad[std::size_t(Action::Score)] == b || set_.pad[std::size_t(Action::Score)] == (b | kPadWithLB)) show_score_ = false;
+        if (pad_score_btn_ == b) show_score_ = false, pad_score_btn_ = -1;
         return;
     }
     if (b == SDL_GAMEPAD_BUTTON_START) {  // the game menu (or first: close the shop / the scoreboard)
@@ -177,17 +206,24 @@ void GameView::pad_event(const SDL_Event& e, NetClient& net) {
     }
     if (a == Action::AttackNearest) return attack_nearest(net, pad_dx_, pad_dy_);
     if (a == Action::TargetLock) return toggle_lock(net, pad_dx_, pad_dy_);
-    if (a == Action::Score) return void(show_score_ = true);
+    if (a == Action::Score) {
+        pad_score_btn_ = b;
+        show_score_ = true;
+        return;
+    }
     on_action(a, level, net);
 }
 
 void GameView::pad_frame(NetClient& net, double now_s) {
     SDL_Gamepad* g = set_.pad_on && pad_id_ ? SDL_GetGamepadFromID(pad_id_) : nullptr;
-    if (!g) return;
+    if (!g) {
+        if (pad_id_) release_pad(&net);
+        return;
+    }
     float lx = axis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = axis(g, SDL_GAMEPAD_AXIS_LEFTY), rx = axis(g, SDL_GAMEPAD_AXIS_RIGHTX), ry = axis(g, SDL_GAMEPAD_AXIS_RIGHTY);
     dead_zone(lx, ly), dead_zone(rx, ry);
     if (lx != 0 || ly != 0 || rx != 0 || ry != 0) pad_active_ = true;
-    if (!pad_active_ || menu_open) return;
+    if ((!pad_active_ && !pad_walking_) || menu_open) return;
     if (!pad_cam_set_ && !net.spectator && set_.camera_mode < 2) cam_lock_ = true;  // (a pad has no screen edges: the camera follows me)
     pad_cam_set_ = true;
     const float dt = float(std::min(frame_ms_, 50.0)) / 1000.f, sg = view_.flip ? -1.f : 1.f;
@@ -204,11 +240,12 @@ void GameView::pad_frame(NetClient& net, double now_s) {
     if ((lx != 0 || ly != 0) && !wants_text()) {  // walking: the stick's way on the screen
         const float n = std::hypot(lx, ly);
         const auto [gx, gy] = screen_to_ground(lx / n, ly / n, false);
-        walk_way(net, now_s, gx, gy, pad_next_ms_);
-        pad_walking_ = true;
+        if (walk_way(net, now_s, gx, gy, pad_next_ms_)) pad_walking_ = true, touch_walking_ = false;
     } else if (pad_walking_) {
         net.send_cmd({.kind = CmdKind::Stop});
         pad_walking_ = false;
+        pad_next_ms_ = 0;
+        if (!pad_active_) return;
     }
     pad_push_ = std::min(1.f, std::hypot(rx, ry));
     if (cam_mode() >= 1) {  // the turning cameras: the right stick turns the look (up / down behind and first person); no aim cursor

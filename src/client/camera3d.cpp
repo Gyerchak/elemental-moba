@@ -77,12 +77,13 @@ void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, b
 // [U-704] a way held: straight (kMoveStraight). The server's grid path for a point sent again every 110 ms walked only its first leg
 // (0 / 45 / 90°): in the turning cameras up to 22° off the way held, whenever a tree or a bank was near the line. ([U-771] the pad's
 // stick and the touch joystick walk the same way, with their own clocks)
-void GameView::walk_way(NetClient& net, double now_s, float gx, float gy, double& next_ms) {
-    if (now_s * 1000 < next_ms) return;
-    next_ms = now_s * 1000 + 110;
+bool GameView::walk_way(NetClient& net, double now_s, float gx, float gy, double& next_ms) {
+    if (now_s * 1000 < next_ms) return false;
     const DrawUnit* me = me_unit();
-    if (!me) return;
+    if (!me) return false;
+    next_ms = now_s * 1000 + 110;
     net.send_cmd({.kind = CmdKind::Move, .item = move_flags(kMoveStraight), .x = std::int32_t(me->x + gx * 420), .y = std::int32_t(me->y + gy * 420)});
+    return true;  // [U-771] only a sent direction needs a Stop
 }
 
 // [U-704][U-705] what a hand gesture or a sound does: an action as its key does it, a move / attack-move the way the hand points (the

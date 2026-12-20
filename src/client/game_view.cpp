@@ -111,6 +111,8 @@ void GameView::paint_cell(int x, int y, Cell c) {
 }
 
 void GameView::reset() {
+    release_controls(nullptr);
+    touch_cam_set_ = pad_cam_set_ = false;
     lesson_ = {};  // [U-753]
     leave = false;
     pending_ = -1;
@@ -847,6 +849,7 @@ bool GameView::key_held(Action a) const {
 // server's list once it can have answered.
 void GameView::plan_click(NetClient& net, float wx, float wy, bool append, double now_s) {
     net.send_cmd({.kind = CmdKind::Move, .item = move_flags(append ? kMoveAppend : 0), .x = std::int32_t(wx), .y = std::int32_t(wy)});  // ([U-765] finish the swing)
+    if (!append) pad_walking_ = touch_walking_ = false;  // [U-771] a new click replaces a held move
     if (append) {
         const DrawUnit* me = me_unit();
         if (plan_.empty() && now_s - click_t_ < 30 && me && std::hypot(me->x - click_x_, me->y - click_y_) > 40) plan_.push_back({click_x_, click_y_});

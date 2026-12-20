@@ -42,6 +42,7 @@ public:
     GameView(SDL_Renderer* r, Settings& s, Resources& res, Audio& audio);
     ~GameView();
     void reset();
+    void release_controls(NetClient* net);  // [U-771] menu, lost focus or new match (nullptr): discard held touch and pad input
     void handle_event(const SDL_Event& e, NetClient& net);
     // [U-333] a key went down / up (every screen: a key let go in a menu never stays held); UNKNOWN = all let go (focus lost)
     void note_key(SDL_Scancode k, bool down) {
@@ -681,9 +682,10 @@ private:
     void draw_mode_hud(NetClient& net, gfx::Ui& ui);                   // [U-695] the League mode blocks: scores, bouts, omens, points, my offer (modes_view.cpp)
     double smite_next_s_ = 0;                                       // the next held autoattack then
     // ---- [U-771] gamepad play (client/pad_input.cpp; docs/MOBILE.md) — the touch controls aim and pick targets the same way
+    void release_pad(NetClient* net);  // [U-771] also when the active controller disconnects
     void pad_event(const SDL_Event& e, NetClient& net);    // a button / trigger of the pad in use (handle_event passes them)
     void pad_frame(NetClient& net, double now_s);  // the sticks: walk, aim, the camera; the cursor follows the aim
-    void walk_way(NetClient& net, double now_s, float gx, float gy, double& next_ms);  // [U-704] a way held on the ground: a point ahead, straight
+    bool walk_way(NetClient& net, double now_s, float gx, float gy, double& next_ms);  // [U-704] a way held on the ground: a point ahead, straight
     // the enemy nearest (x, y) within reach, champions first; a way (dx, dy) on the ground given: only inside its aim cone
     [[nodiscard]] const DrawUnit* nearest_enemy(const NetClient& net, float x, float y, float reach, float dx, float dy, bool champs = false) const;
     [[nodiscard]] const DrawUnit* locked_target() const;   // the target lock's champion while it is seen and alive
@@ -695,6 +697,7 @@ private:
     void toggle_lock(NetClient& net, float dx, float dy);     // the target lock on / off
     SDL_JoystickID pad_id_ = 0;    // the pad pressed last
     bool pad_active_ = false;      // the pad was used last (not the mouse / keys): its aim moves the cursor
+    int pad_score_btn_ = -1;  // [U-771] only a scoreboard held by this button closes on release
     bool pad_lb_ = false;          // LB held: the layer
     std::array<bool, 2> pad_trig_{};  // LT / RT pressed (as buttons)
     int pad_held_ = -1, pad_held_btn_ = -1;  // the skill whose button is held (aimed; released = cast) and that button

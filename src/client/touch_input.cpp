@@ -125,7 +125,6 @@ void GameView::touch_event(const SDL_Event& e, NetClient& net) {
     }
     const bool lifted = e.type == SDL_EVENT_FINGER_UP;  // (else cancelled by the system: nothing happens)
     if (f->role == kTap && lifted) ui_->mx = x, ui_->my = y, ui_->clicked = true, touch_tap_ = true;  // a click there
-    if (f->role == kJoy && touch_walking_) net.send_cmd({.kind = CmdKind::Stop}), touch_walking_ = false;
     if (f->role == kSkill && pending_ == f->slot) {
         const SDL_FPoint b = l.skill[std::size_t(f->spot)];
         if (!lifted || (f->out && std::hypot(x - b.x, y - b.y) < 0.4f * l.u)) {
@@ -217,18 +216,24 @@ void GameView::touch_frame(NetClient& net, double now_s, Ui& ui) {
 
 // [U-771] before the world is drawn: the joystick walks; a held skill's cursor goes where it is aimed (its shape shows there)
 void GameView::touch_update(NetClient& net, double now_s) {
-    if (!touch_on() || net.spectator) return;
+    if (!touch_on() || net.spectator || menu_open) return;
+    bool moving = false;
     const TouchLayout l = touch_layout();
     for (const Finger& f : fingers_) {
         if (f.role == kJoy) {
             const float dx = f.x - f.x0, dy = f.y - f.y0, n = std::hypot(dx, dy);
             if (n <= 0.18f * l.u) continue;
             const auto [gx, gy] = screen_to_ground(dx / n, dy / n, false);
-            walk_way(net, now_s, gx, gy, touch_next_ms_);
-            touch_walking_ = true;
+            moving = true;
+            if (walk_way(net, now_s, gx, gy, touch_next_ms_)) touch_walking_ = true, pad_walking_ = false;
         }
         if (f.role == kSkill && pending_ == f.slot && !(f.out && std::hypot(f.x - l.skill[std::size_t(f.spot)].x, f.y - l.skill[std::size_t(f.spot)].y) < 0.4f * l.u))
             std::apply([&](float wx, float wy) { aim_cursor(wx, wy, false); }, touch_aim(net, f));
+    }
+    if (!moving && touch_walking_) {  // [U-771] lifted, cancelled, or back in the centre
+        net.send_cmd({.kind = CmdKind::Stop});
+        touch_walking_ = false;
+        touch_next_ms_ = 0;
     }
 }
 
