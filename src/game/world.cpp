@@ -15,6 +15,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/mechanics/element_rules.hpp"
+#include "game/mechanics/body_cache.hpp"
 
 #include <algorithm>
 #include <format>
@@ -166,8 +167,7 @@ void World::refresh_size_rules() {  // [U-592]
 
 // [U-536] the hitbox and the picture are two numbers: items and growing change both, a champion's hitbox_size only the first, model_scale only the second
 std::int32_t World::size_pct(const Unit& u) const {
-    if (u.size_tick == tick && u.size_model == u.stats.model_size && u.size_practice == u.practice_hitbox && u.size_body == u.body)
-        return u.size_value;  // [final-sim] (kept for the tick)
+    if (detail::size_current(u, tick)) return u.size_value;  // [final-sim] kept for the tick
     std::int32_t v = 0;
     if (const int sys = circle_system_of(u.body)) {  // [U-712] a circle of a hitbox system: its own size in game units (see hitbox_systems.hpp)
         v = 100 + u.practice_hitbox;
@@ -210,10 +210,6 @@ Shape World::hitbox(const Unit& u) const {
 // ---------------------------------------------------------------- [U-712] hitbox systems (mobs/hitbox_systems.hpp)
 Shape World::move_shape(const Unit& u, std::int32_t x, std::int32_t y) const {
     return place_body(u.move_body ? *u.move_body : *u.body, x, y, u.face, u.walk_phase, move_pct(u));  // ([U-761])
-}
-std::int32_t World::move_reach(const Unit& u) const {  // ([U-761] kept for the tick with the size)
-    (void)size_pct(u);
-    return u.size_move_reach;
 }
 
 int World::body_class(const Unit& u) const {

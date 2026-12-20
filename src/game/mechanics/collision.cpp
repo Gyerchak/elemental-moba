@@ -4,8 +4,16 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/body_cache.hpp"
 
 namespace em {
+
+// [U-778] Let both collision scans inline a cache hit for each unit they check.
+// A stale measurement still goes through size_pct, including changes within this tick.
+std::int32_t World::move_reach(const Unit& u) const {
+    if (!detail::size_current(u, tick)) (void)size_pct(u);
+    return u.size_move_reach;
+}
 
 std::uint8_t World::collide_mask(const Unit& u) const {
     std::uint8_t m = u.collide;

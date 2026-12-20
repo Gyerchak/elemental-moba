@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <type_traits>
+
+#include "game/mobs/rules.hpp"
 
 namespace em {
 
@@ -73,6 +76,65 @@ void VisionMap::cast(const Grid& g, const Viewer& v, const LightMap& light, int 
     }
 }
 
+namespace {
+// [U-778] A square of a given radius always has the same rays from its centre.
+// Cache the integer offsets, never a result that depends on the viewer or the map.
+template <class Emit> void perimeter(int r, Emit emit) {
+    for (int i = -r; i <= r; ++i) {
+        emit(i, -r);
+        emit(i, r);
+        if (i != -r && i != r) {
+            emit(-r, i);
+            emit(r, i);
+        }
+    }
+}
+
+template <class Visit> void bresenham(int tx, int ty, Visit visit) {
+    const int dx = std::abs(tx), sx = tx > 0 ? 1 : -1;
+    const int dy = -std::abs(ty), sy = ty > 0 ? 1 : -1;
+    int x = 0, y = 0, err = dx + dy;
+    while (x != tx || y != ty) {
+        const int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+        if (!visit(x, y)) break;
+    }
+}
+
+struct Rays {
+    struct Offset { std::int8_t x, y; };
+    struct End { int x, y, len; };
+    std::vector<Offset> cells;
+    std::vector<End> ends;
+    explicit Rays(int r) {
+        cells.reserve(8 * r * r);
+        ends.reserve(8 * r);
+        perimeter(r, [&](int x, int y) {
+            ends.push_back({x, y, int(isqrt(x * x + y * y))});
+            bresenham(x, y, [&](int dx, int dy) {
+                cells.push_back({std::int8_t(dx), std::int8_t(dy)});
+                return true;
+            });
+        });
+    }
+};
+
+const Rays* rays_for(int radius) {
+    constexpr int minion = rules::kSightMinion / kCellUnits + 1, champ = rules::kSightChampion / kCellUnits + 1;
+    static_assert(minion <= 127 && champ <= 127);
+    if (radius == minion) {
+        static const Rays rays(minion);
+        return &rays;
+    }
+    if (radius == champ) {
+        static const Rays rays(champ);
+        return &rays;
+    }
+    return nullptr;
+}
+}  // namespace
+
 template <ElevSystem E>
 void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, int ambient_pct, const std::vector<std::uint8_t>* clouds,
                         std::vector<std::uint32_t>* record) {
@@ -90,34 +152,35 @@ void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, i
     const bool smite = E == ElevSystem::Smite && !v.open;
     const std::int64_t eye = std::int64_t(my_elev) * kLevelHeight + kEyeHeight + (v.flying ? kFlyingHeight : 0);
 
-    auto ray = [&](int tx, int ty) {
-        // [U-150] rays outside the eyes' cone only reach the body-sense radius
-        std::int64_t ray2 = sight2;
-        if (v.fov_cos > -16'384) {
-            const std::int64_t dx = tx - cx, dy = ty - cy;
-            const std::int64_t len = isqrt(dx * dx + dy * dy);
-            if (len > 0 && (dx * v.fx + dy * v.fy) / len < v.fov_cos) ray2 = std::int64_t(v.near) * v.near;
-        }
-        // Bresenham from (cx,cy) to (tx,ty)
-        int x = cx, y = cy;
-        const int dx = std::abs(tx - cx), sx = cx < tx ? 1 : -1;
-        const int dy = -std::abs(ty - cy), sy = cy < ty ? 1 : -1;
-        int err = dx + dy;
+    const std::int64_t near2 = std::int64_t(v.near) * v.near;
+    // [U-150] Outside the field of view only the body-sense radius applies.
+    const auto range2 = [&](int x, int y, std::int64_t len) {
+        if (v.fov_cos <= -16'384 || len == 0) return sight2;
+        const auto dot = std::int64_t(x) * v.fx + std::int64_t(y) * v.fy;
+        // The old dot / len truncates towards zero. For non-positive thresholds the lower bound is exclusive.
+        const std::int64_t threshold = v.fov_cos > 0 ? v.fov_cos * len : (v.fov_cos - 1) * len + 1;
+        return dot < threshold ? near2 : sight2;
+    };
+    // The viewer's cell and each visited cell are in bounds, so both squares and their sum fit in int.
+    // Positions in (-kCellUnits, 0) also round into cell zero.
+    static_assert(2LL * (kMapUnits + kCellUnits) * (kMapUnits + kCellUnits) <= INT32_MAX);
+    // [U-778] Ordinary viewers starting outside brush cannot see into it.
+    // The general case also handles leaving brush, open viewers and structure records.
+    enum class Cast { General, Clear, Dim };
+    const auto ray = [&](std::int64_t ray2, auto walk, auto mode) {
         bool inside = in_brush || v.open;  // ([sec-vision] an open viewer sees into bushes)
-        std::int64_t k = 0, top_h = 0, top_k = 1;  // [U-696] Smite-like: the step along the ray, the steepest ground so far (height / step)
-        while (x != tx || y != ty) {
-            const int e2 = 2 * err;
-            if (e2 >= dy) { err += dy; x += sx; }
-            if (e2 <= dx) { err += dx; y += sy; }
-            if (!Grid::in_bounds(x, y)) return;
-            const std::int64_t ddx = std::int64_t(x) * kCellUnits + kCellUnits / 2 - v.x;
-            const std::int64_t ddy = std::int64_t(y) * kCellUnits + kCellUnits / 2 - v.y;
+        std::int64_t k = 0, top_h = 0, top_k = 1;  // [U-696] steepest ground so far (height / step)
+        walk([&](int dx, int dy) {
+            const int x = cx + dx, y = cy + dy;
+            if (!Grid::in_bounds(x, y)) return false;
+            const int ddx = x * kCellUnits + kCellUnits / 2 - v.x;
+            const int ddy = y * kCellUnits + kCellUnits / 2 - v.y;
             const std::int64_t d2 = ddx * ddx + ddy * ddy;
-            if (d2 > ray2) return;
+            if (d2 > ray2) return false;
             const Cell c = g.at(x, y);
             const int ce = c.effective_elevation();
             if constexpr (E == ElevSystem::Dota)
-                if (dota_ground && ce > my_elev) return;  // [U-696] ground vision never sees higher ground (not even its edge)
+                if (dota_ground && ce > my_elev) return false;  // [U-696] ground vision never sees higher ground (not even its edge)
             bool hidden = false;
             if constexpr (E == ElevSystem::Smite)
                 if (smite) {  // [U-696] (the steps along one ray stand for the distance: its scale cancels out)
@@ -127,34 +190,52 @@ void VisionMap::cast_as(const Grid& g, const Viewer& v, const LightMap& light, i
                 }
             const SenseBlock f = c.vision_fog();
             const bool brush = f == SenseBlock::Brush;
-            if (!brush && !v.open) inside = false;
-            if (record) {
-                if ((!brush || inside) && !hidden) record->push_back(std::uint32_t(y) * kGridSize + std::uint32_t(x));  // [U-592] (lit: when used)
-            } else if ((!brush || inside) && !hidden) {
-                // [U-117][U-744] At full ambient light the ray limit was sufficient.
-                auto& seen = vis_[std::size_t(y) * kGridSize + std::size_t(x)];
-                if (ambient_pct >= 100 || d2 <= std::int64_t(v.near) * v.near) seen = 1;
-                else if (!seen) {
-                    const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
-                    if (d2 * 10'000 <= sight2 * pct * pct) seen = 1;
+            const auto idx = std::size_t(y) * kGridSize + std::size_t(x);
+            const auto lit = [&] {
+                const std::int64_t pct = std::max(ambient_pct, light.at(x, y));
+                return d2 * 10'000 <= sight2 * pct * pct;
+            };
+            if constexpr (mode == Cast::General) {
+                if (!brush && !v.open) inside = false;
+                if ((!brush || inside) && !hidden) {
+                    if (record) record->push_back(std::uint32_t(idx));  // [U-592] lit when used
+                    else if (ambient_pct >= 100 || d2 <= near2 || (!vis_[idx] && lit())) vis_[idx] = 1;
                 }
+            } else if (!brush && !hidden) {
+                if constexpr (mode == Cast::Clear) vis_[idx] = 1;
+                else if (!vis_[idx] && (d2 <= near2 || lit())) vis_[idx] = 1;
             }
             bool blocks = f == SenseBlock::Full || c.wall() == Wall::Stone || c.wall() == Wall::Metal;
             if constexpr (E == ElevSystem::Elemental) blocks = blocks || ce > my_elev;  // higher ground: seen, and it stops the ray
             // [U-696] Dota-like: flying vision passes trees and painted vision blockers; a tree 2+ levels below does not block
             if constexpr (E == ElevSystem::Dota)
                 if (blocks && c.wall() == Wall::None && (v.flying || (c.tree() != Tree::None && my_elev - ce >= 2))) blocks = false;
-            if (!v.open && blocks) return;
-            if (clouds && (*clouds)[std::size_t(y) * kGridSize + std::size_t(x)]) return;  // [U-241] clouds block like walls
-        }
+            if ((mode != Cast::General || !v.open) && blocks) return false;
+            if (clouds && (*clouds)[idx]) return false;  // [U-241] clouds block like walls
+            return true;
+        });
     };
-    for (int i = -R; i <= R; ++i) {
-        ray(cx + i, cy - R);
-        ray(cx + i, cy + R);
-        if (i != -R && i != R) {  // the horizontal edges already covered the four corners
-            ray(cx - R, cy + i);
-            ray(cx + R, cy + i);
+    if (const auto* paths = rays_for(R)) {
+        const auto cast_cached = [&](auto mode) {
+            const auto* cells = paths->cells.data();
+            for (const auto& end : paths->ends) {
+                ray(range2(end.x, end.y, end.len), [&](auto visit) {
+                    for (int i = 0; i < R; ++i)
+                        if (!visit(cells[i].x, cells[i].y)) break;
+                }, mode);
+                cells += R;  // Bresenham advances along the major axis at every step
+            }
+        };
+        if (!record && !v.open && !in_brush) {
+            if (ambient_pct >= 100) return cast_cached(std::integral_constant<Cast, Cast::Clear>{});
+            return cast_cached(std::integral_constant<Cast, Cast::Dim>{});
         }
+        cast_cached(std::integral_constant<Cast, Cast::General>{});
+    } else {
+        perimeter(R, [&](int x, int y) {
+            const auto len = v.fov_cos <= -16'384 ? 0 : isqrt(std::int64_t(x) * x + std::int64_t(y) * y);
+            ray(range2(x, y, len), [&](auto visit) { bresenham(x, y, visit); }, std::integral_constant<Cast, Cast::General>{});
+        });
     }
 }
 
