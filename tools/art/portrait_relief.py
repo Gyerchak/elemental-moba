@@ -2,7 +2,9 @@
 """[U-772] Repair double eyes from overlapping side and front projections in supplied, picture-built bodies.
 Use the original 768×1024 front art, with landmarks measured in that picture. Keep the existing atlas, UVs,
 skeleton, weights, topology and clips. Sculpt the face in bind space. Copy the finished .glbs to models3d
-after inspecting them and run tools/pack_index.py on the pack.
+after inspecting them and run tools/pack_index.py on the pack. Requires NumPy, Pillow and SciPy.
+FACES and EYES are measured on the supplied pre-relief models, not on arbitrary replacement meshes.
+To repeat the supplied build use the unmodified pack GLBs and matching champion_front sources.
 
 python3 tools/art/portrait_relief.py path/to/art/raw/champion_front path/to/original/models3d output [ids...]
 """
@@ -39,6 +41,15 @@ FACES = {
     "ty_lee": (386, 143, 68, 27, 386, 999, 573, 54, 1),
     "zaheer": (383, 116, 34, 26, 384, 999, 507, 30, 24),
     "zuko": (384, 146, 38, 26, 381, 989, 527, 31, 34),
+}
+
+
+# Fringes and side locks that overlap the temples. The swatches are sampled from each lock,
+# since these faces have a sharp boundary between the hair and the cheek in the front view.
+LOCKS = {
+    "suki__classic": (91, 48, 34),
+    "azula__classic": (32, 34, 39),
+    "asami_sato": (25, 23, 24),
 }
 
 
@@ -95,7 +106,7 @@ def samples(uv, points, triangles):
     return y[mask], x[mask], a + (b - a) * s[mask, None] + (c - a) * t[mask, None]
 
 
-def project(atlas, src, uv, points, tri, eyes):
+def project(atlas, src, uv, points, tri, eyes, lock):
     """Only the front picture contributes eyes. Feather into the original side hair and chin."""
     ex, ey, spacing, nose, _, _, scale, temple, depth = eyes
     width = spacing / scale
@@ -115,7 +126,7 @@ def project(atlas, src, uv, points, tri, eyes):
         # A long lock of hair over the ear is sampled at the temple (negative depth).
         a = ex + sign * (temple if depth < 0 else round(spacing * .4))
         b = ey + round(spacing * .4)
-        swatch = np.median(src[b - 4:b + 5, a - 4:a + 5], axis=(0, 1))
+        swatch = np.array(lock) if lock else np.median(src[b - 4:b + 5, a - 4:a + 5], axis=(0, 1))
         paint = paint + (swatch - paint) * (side * (x * sign > 0))[:, None]
     old = atlas[row, col, :3]
     tinted = np.round(old * (1 - alpha[:, None]) + paint * alpha[:, None])
@@ -199,7 +210,7 @@ def finish(path, out, src, eyes):
     else:
         ex, ey, spacing, nose, ox, oy, scale, _, _ = eyes
         points = pos * np.array([1., -1., 1.]) + np.array([ox - ex, oy - ey, 0]) / scale
-        project(atlas, src, uv, points, tri, eyes)
+        project(atlas, src, uv, points, tri, eyes, LOCKS.get(path.stem.removesuffix("_lod")))
         pos[:, 2] += sculpt(points, nrm, spacing / scale, nose / scale)
         for attr, a in (("POSITION", pos), ("NORMAL", nrm)):
             acc = doc["accessors"][prim["attributes"][attr]]
@@ -220,11 +231,16 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("ids", nargs="*")
     args = parser.parse_args()
+    if args.models.resolve() == args.output.resolve():
+        parser.error("Choose a separate output directory to keep the original bodies for future passes.")
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in args.ids or (FACES | EYES):
+    fits = FACES | EYES
+    for name in args.ids or fits:
+        if name not in fits:
+            parser.error(f"No measured landmarks for {name}")
         source = None if name in EYES else np.asarray(Image.open(args.art / (name.split("__")[0] + ".png")).convert("RGB"))
         if source is not None and source.shape != (1024, 768, 3):
             raise ValueError(f"Unexpected art for {name}")
         for suffix in (".glb", "_lod.glb"):
-            finish(args.models / (name + suffix), args.output, source, (FACES | EYES)[name])
+            finish(args.models / (name + suffix), args.output, source, fits[name])
         print(name, flush=True)

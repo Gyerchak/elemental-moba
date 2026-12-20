@@ -4770,15 +4770,15 @@
    "id": "models3d/asami_sato",
    "kind": "model",
    "path": "models3d/asami_sato.glb",
-   "size": 2981004,
-   "hash": "fadb714e1ad0e7f6"
+   "size": 2980792,
+   "hash": "21a08446f34a4768"
   },
   {
    "id": "models3d/asami_sato_lod",
    "kind": "model",
    "path": "models3d/asami_sato_lod.glb",
-   "size": 1178728,
-   "hash": "b2e0a74d8cc4a281"
+   "size": 1178640,
+   "hash": "9cd429d0781f8fee"
   },
   {
    "id": "models3d/azula",
@@ -4791,15 +4791,15 @@
    "id": "models3d/azula__classic",
    "kind": "model",
    "path": "models3d/azula__classic.glb",
-   "size": 3576704,
-   "hash": "8d409a5dd39cf979"
+   "size": 3577792,
+   "hash": "ca9dd3eaf5937d03"
   },
   {
    "id": "models3d/azula__classic_lod",
    "kind": "model",
    "path": "models3d/azula__classic_lod.glb",
-   "size": 1406544,
-   "hash": "0dd9cb98ef7d40eb"
+   "size": 1407084,
+   "hash": "6f093993000402b3"
   },
   {
    "id": "models3d/azula_lod",
@@ -5596,15 +5596,15 @@
    "id": "models3d/suki__classic",
    "kind": "model",
    "path": "models3d/suki__classic.glb",
-   "size": 3464520,
-   "hash": "c2d873bf846901e7"
+   "size": 3463192,
+   "hash": "68d63218a375d18f"
   },
   {
    "id": "models3d/suki__classic_lod",
    "kind": "model",
    "path": "models3d/suki__classic_lod.glb",
-   "size": 1340796,
-   "hash": "410cd10bf4084ab2"
+   "size": 1340164,
+   "hash": "6e13ede2af3a56b2"
   },
   {
    "id": "models3d/suki_lod",
