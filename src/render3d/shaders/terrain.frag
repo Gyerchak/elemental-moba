@@ -96,7 +96,10 @@ void main() {
     col /= wsum; water/=wsum; lava/=wsum; shade_k/=wsum; dent/=wsum; murky/=wsum;
     snow/=wsum; deep/=wsum; grass/=wsum; road/=wsum; sand/=wsum; earth/=wsum;
     stone/=wsum; wood/=wsum; outcrop/=wsum;
-    vec3 dye = vec3(paintNoise(field*0.063+wob*0.21), noise(cell*0.197+wob*0.57),noise(field*0.69+wob));
+    // [U-777] Broad washes follow a ridge at a different scale and angle
+    // from the fine strokes. Keep small variations out of the flat shade.
+    vec2 washUV = field*vec2(0.036,0.060) + wob*0.11;
+    vec3 dye = vec3(paintNoise(washUV), noise(cell*0.158+wob*0.41), noise(field*0.64+wob));
     float grain = noise(field*2.15);
     float aa = min(0.23, footprint*0.32);
     float bank = smoothstep(-0.16-aa,0.16+aa,shore);
@@ -112,32 +115,38 @@ void main() {
         art = mix(art,paving(cell,col,dye.x,footprint),cover);
         art *= 1.0 - 0.39*cover*(1.0-cover);
     }
-    art *= 1.0 - 0.19*earth + earth*(dye.y-0.42)*0.4;
-    art = mix(art,vec3(0.47,0.315,0.154)*(0.72+0.48*dye.y),0.34*earth);
-    art *= 1.0 + 0.085*sand*sin(cell.y*4.2 + dye.y*11.0 + cell.x*0.83);
+    vec3 clay = mix(vec3(0.194,0.114,0.080),vec3(0.42,0.265,0.131),smoothstep(0.30,0.66,dye.x));
+    art = mix(art,clay*(0.84+0.31*dye.y),0.48*earth);
+    art *= 1.0 + 0.055*sand*sin(cell.y*3.2 + dye.y*5.0 + cell.x*0.83);
     // Damp sand follows the same waterline as the foam on the opposite side.
     float damp = smoothstep(-0.60,-0.04,shore) * (1.0-water) * (sand + 0.55*earth);
     art *= mix(vec3(1),vec3(0.54,0.66,0.73),damp);
     art = mix(art,vec3(0.46,0.69,0.84)*(0.72+0.34*dye.z),0.43*snow);
     // Warm grassy openings, cool shadow pools beneath the canopy.
-    art *= 0.90+0.14*dye.x+0.06*dye.z;
-    art *= mix(vec3(1),vec3(0.41,0.55,0.64),occlusion*0.83);
+    art *= 0.89+0.15*dye.x+0.06*dye.z;
+    art *= mix(vec3(1),vec3(0.33,0.54,0.68),occlusion*0.83);
     col = mix(col,art,paint);
     if (f.mappic.x>0.0) col = mix(col,texture(u_mappic,v_world.xz*f.map.x).rgb,f.mappic.x);
     col *= 1.0-0.35*shade_k-0.4*dent-0.18*snow;
-    vec3 n=normalize(v_nrm);
-    vec3 lit=shade(f,col,n);
-    if (water>0.001) {
+    // [U-777] Cast shadows cut the warm key, leaving the blue skylight.
+    // Water reflects the sky uniformly, even on a sloping bank.
+    vec3 n = normalize(v_nrm);
+    float cover = castShade(f,v_world,u_shadow,0.8);
+    float exposure = 1.0-0.85*cover;
+    vec3 direct = sunWash(f)*exposure;
+    float slope = max(0.0,dot(n,f.sun_dir.xyz));
+    vec3 lit = col * (skyFill(f,n.y) + direct*slope);
+    if (water*paint>0.001) {
         vec3 wet = river(cell,col,deep,shore,murky,t,dye,footprint);
-        lit = mix(lit,shade(f,wet,vec3(0,1,0)),water*paint);
+        lit = mix(lit,wet*(skyFill(f,1.0)+direct*max(0.0,f.sun_dir.y)),water*paint);
     }
+    lit = pigment(lit,f.sun_col.w);
     if (lava > 0.01) {  // lava: a slow crust, glowing cracks that pulse; it shines by itself
         vec2 p = cell;
         float g = fbm(p * 0.3 + vec2(t * 0.05, -t * 0.03)) + 0.06 * sin(t * 1.6 + p.x * 0.4 + p.y * 0.3);
         float hot = smoothstep(0.42, 0.68, g);
         lit = mix(lit, to_linear(mix(vec3(0.55, 0.07, 0.01), vec3(1.0, 0.82, 0.25), hot)) * 1.4, lava);
     }
-    lit *= mix(vec3(1.0),vec3(0.42,0.52,0.68),castShade(f, v_world, u_shadow, 0.8));
     vec3 srgb = to_srgb(place_light(f, lit, v_world, u_light));
     // [U-667] what the 2D code lays on the ground (drawn over a clear picture: premultiplied), over the lit ground, as bright as drawn
     vec2 ouv = v_world.xz * f.overlay.xy + f.overlay.zw;

@@ -14,28 +14,31 @@ float swatch(vec2 p, float aa) {
 }
 
 vec3 meadow(vec2 p, vec3 base, vec3 dyes, float grove, float grain, float footprint) {
-    // Brush islands in a warm meadow, cool shade under vegetation. The fine
-    // strokes disappear at distance so the near detail never turns to static.
-    float field = dyes.x*0.58 + dyes.y*0.28 + dyes.z*0.14;
-    vec3 ink = mix(vec3(0.049,0.128,0.089),vec3(0.122,0.248,0.115),smoothstep(0.20,0.51,field));
-    ink = mix(ink,vec3(0.30,0.386,0.117),smoothstep(0.50,0.79,field));
-    ink = mix(ink,vec3(0.043,0.112,0.092),0.57*grove);
-    ink *= 0.90 + 0.12*smoothstep(0.36,0.44,dyes.z) + 0.10*smoothstep(0.59,0.65,dyes.z);
-    vec3 cover = mix(ink,base,0.26);
+    // [U-777] Three connected washes of jade, with a warmer dry edge.
+    // Pick a plane at the field scale and break its edge with the brush.
+    float field = dyes.x + 0.16*(dyes.y-0.5) + 0.07*(dyes.z-0.5);
+    float halfLight = smoothstep(0.33,0.44,field);
+    float opening = smoothstep(0.56,0.68,field);
+    vec3 ink = mix(vec3(0.038,0.130,0.105),vec3(0.092,0.229,0.146),halfLight);
+    ink = mix(ink,vec3(0.209,0.329,0.142),opening);
+    ink = mix(ink,vec3(0.030,0.098,0.092),0.51*grove);
+    ink *= 0.92 + 0.15*smoothstep(0.40,0.58,dyes.z);
+    vec3 cover = mix(ink,base,0.28);
     float close = (1.0-smoothstep(0.085,0.30,footprint))*f.landscape.y;
     if (close > 0.0 && f.mappic.z > 0.5) {
         vec2 tuft = mat2(0.90,0.435,-0.435,0.90)*p;
-        tuft.x += dyes.y * 0.69;
+        tuft += vec2(dyes.y*0.85,dyes.x*1.6);
         float flick = swatch(tuft*vec2(2.2,1.34),min(0.23,footprint*1.6));
         float dry = swatch((tuft+vec2(31.3,-4.7))*vec2(3.4,2.2),min(0.24,footprint*2.7));
         cover *= 1.0 + close * (0.32*flick-0.18*dry) * smoothstep(0.23,0.55,dyes.z);
-        vec2 a = p*0.96;
+        vec2 a = tuft*0.98;
         vec2 id = floor(a);
         float seed = hash(id+22.0);
         vec2 bud = fract(a) - vec2(0.25,0.30) - vec2(hash(id),hash(id+48.0))*0.4;
         float dots = min(length(bud-vec2(0.065,0.10)), min(length(bud),length(bud-vec2(-0.109,0.044))));
         float petals = (1.0-smoothstep(0.025,0.047+footprint*0.35,dots))*smoothstep(0.855,0.948,seed);
-        cover = mix(cover,vec3(0.93,0.76,0.36),petals*close*smoothstep(0.46,0.62,grain)*0.74);
+        float cluster = smoothstep(0.41,0.55,dyes.x)*smoothstep(0.36,0.55,dyes.y);
+        cover = mix(cover,vec3(0.92,0.65,0.23),petals*close*cluster*(0.52+0.42*grain));
     }
     return cover;
 }
@@ -52,8 +55,8 @@ vec3 paving(vec2 pos, vec3 base, float age, float footprint) {
     float light = (1.0-smoothstep(0.032,0.055+aa,min(q.x*1.66,q.y)))*0.20;
     float face = smoothstep(0.012-aa,0.020+aa,seam);
     float seed = hash(id+147.7);
-    vec3 stone = mix(base, mix(vec3(0.226,0.216,0.195),vec3(0.43,0.378,0.284),age),0.61);
-    stone *= 0.83 + seed*0.29 + light;
+    vec3 stone = mix(base,mix(vec3(0.154,0.188,0.196),vec3(0.385,0.323,0.224),age),0.66);
+    stone *= 0.90 + seed*0.21 + light;
     return mix(stone*vec3(0.46,0.48,0.50),stone,mix(1.0,face,1.0-smoothstep(0.16,0.4,footprint)));
 }
 
@@ -74,11 +77,11 @@ vec3 river(vec2 p, vec3 base, float deep, float shore, float swamp, float t, vec
     float flow = noise(q*vec2(0.20,0.56)+dye.z*0.68);
     float ripple = noise(q*vec2(0.36,1.35) + vec2(-speed*t*0.23,speed*t*0.17) + flow);
     float wave = 0.55*flow + 0.45*ripple;
-    vec3 wash = mix(vec3(0.017,0.166,0.209),vec3(0.006,0.046,0.114),clamp(0.18+0.69*deep+0.29*dye.x,0.0,1.0));
-    wash = mix(wash,vec3(0.039,0.311,0.287),0.58*shoal);
+    vec3 wash = mix(vec3(0.020,0.164,0.183),vec3(0.007,0.056,0.104),clamp(0.12+0.77*deep+0.26*dye.x,0.0,1.0));
+    wash = mix(wash,vec3(0.048,0.295,0.251),0.64*shoal);
     wash = mix(wash,vec3(0.039,0.098,0.066),swamp*0.93);
-    wash = mix(wash,base,0.19);
-    wash *= 0.82 + 0.19*smoothstep(0.28,0.39,wave) + 0.19*smoothstep(0.58,0.66,wave);
+    wash = mix(wash,base,0.15);
+    wash *= 0.78 + 0.17*smoothstep(0.33,0.39,wave) + 0.24*smoothstep(0.60,0.66,wave);
     vec3 view = normalize(f.eye.xyz-v_world);
     float fresnel = pow(1.0-abs(view.y),3.0);
     wash = mix(wash,f.haze_col.rgb,(0.028+0.36*fresnel)*(1.0-0.76*swamp));
@@ -91,9 +94,14 @@ vec3 river(vec2 p, vec3 base, float deep, float shore, float swamp, float t, vec
     float run = 0.09 + 0.12*(flow-0.5) + 0.041*sin(speed*t*1.17+dye.z*5.0);
     float rim = 1.0-smoothstep(0.012,0.054+aa,abs(shore-run));
     float spray = 1.0-smoothstep(0.030,0.086+aa,abs(shore-0.39-run-0.14*(wave-0.5)));
-    float foam = rim*(0.14+0.48*smoothstep(0.31,0.68,ripple)) + 0.25*spray*smoothstep(0.45,0.73,flow);
-    foam = (foam*(0.43+0.57*close) + 0.25*crest*close) * (1.0-0.84*swamp);
-    return mix(wash,vec3(0.55,0.87,0.89),clamp(foam,0.0,1.0));
+    float foam = rim*(0.07+0.40*smoothstep(0.34,0.67,ripple)) + 0.19*spray*smoothstep(0.45,0.73,flow);
+    foam = (foam*(0.43+0.57*close) + 0.22*crest*close) * (1.0-0.84*swamp);
+    // Warm flecks only on crests facing the sun. Fade below a pixel.
+    vec2 sun = f.sun_dir.xz;
+    float reflected = max(0.0,-dot(view.xz,sun));
+    float gilt = 0.18 + 0.77*smoothstep(0.10,0.60,reflected);
+    vec3 glint = mix(vec3(0.49,0.84,0.81),vec3(0.96,0.66,0.31),gilt*crest);
+    return mix(wash,glint,clamp(foam,0.0,1.0));
 }
 
 // [U-776] Stone courts. A few dark bands with brass inlays join larger
@@ -106,8 +114,9 @@ vec3 court(vec2 p, vec3 base, vec3 dye, float footprint) {
     float close = 1.0-smoothstep(0.025,0.094,aa);
     float mortar = 1.0-smoothstep(0.006-aa,0.014+aa,min(edge.x,edge.y));
     float warm = hash(floor(grid));
-    vec3 slabs = mix(vec3(0.213,0.229,0.235),vec3(0.406,0.356,0.262),0.22+0.52*warm);
-    slabs = mix(slabs,base,0.36)*(0.80+0.20*dye.y+0.12*dye.z);
+    // Slightly cooler slabs keep the bronze work distinct from sunlight.
+    vec3 slabs = mix(vec3(0.170,0.202,0.218),vec3(0.370,0.325,0.245),0.23+0.47*warm);
+    slabs = mix(slabs,base,0.39)*(0.79+0.19*dye.x+0.09*dye.y+0.045*dye.z);
     vec2 sun = mix(q,1.0-q,step(vec2(0),f.sun_dir.xz));
     float lip = 1.0-smoothstep(0.012,0.032+aa,min(sun.x,sun.y));
     slabs *= 1.0 + (0.13*lip-0.31*mortar)*close;
@@ -123,7 +132,7 @@ vec3 court(vec2 p, vec3 base, vec3 dye, float footprint) {
     float outline = 1.0-smoothstep(0.010,0.023+aa,abs(length(gap)-0.18));
     vec3 tile = mix(slabs,slabs*vec3(0.39,0.52,0.61),max(band,medallion));
     float accent = max(max(trim,outline)*close,pin);
-    return mix(tile,vec3(0.53,0.33,0.114)*(0.74+dye.y*0.42),accent*0.78);
+    return mix(tile,vec3(0.475,0.278,0.096)*(0.73+dye.y*0.45),accent*0.76);
 }
 
 vec3 timber(vec2 cell, vec3 base, float footprint) {

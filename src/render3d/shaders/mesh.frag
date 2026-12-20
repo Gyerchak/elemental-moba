@@ -15,7 +15,7 @@ layout(set = 2, binding = 0) uniform sampler2D u_tex;    // the model's base col
 layout(set = 2, binding = 1) uniform sampler2D u_light;  // the fog of war / night per cell
 layout(set = 2, binding = 2) uniform sampler2D u_shadow;
 layout(set = 3, binding = 0, std140) uniform FrameU { Frame f; };
-layout(set = 3, binding = 1, std140) uniform Part { vec4 p; } part;  // x = alpha cut-out (0 = none), y = 1: see-through by a pattern (no MSAA)
+layout(set = 3, binding = 1, std140) uniform Part { vec4 p; } part;  // x = alpha cut-out (0 = none), y = 1: patterned transparency, z = skinned
 // [U-644][U-667] a see-through unit (in a bush 75 %, invisible, a ghost): its alpha becomes covered samples (alpha to coverage with
 // MSAA: depth stays right, no sorting); without MSAA an ordered 4 × 4 pattern of pixels
 float bayer4(vec2 p) {
@@ -31,32 +31,42 @@ void main() {
     float lum = dot(albedo, vec3(0.3, 0.5, 0.2));
     albedo = mix(albedo, to_linear(v_team.rgb) * (0.35 + 1.3 * lum), v_extra.x * v_team.a);  // the team colour, keeping the shading
     vec3 n = normalize(gl_FrontFacing ? v_nrm : -v_nrm);  // (a two-sided part's back is lit as its own side)
-    // [U-772] Soft cel bands, cool fill, warm edge light. Preserve painted faces,
-    // the team mask, and emissive materials. AO is optional on older meshes.
+    // [U-777] Broad light and half-light planes. A controlled front fill
+    // keeps the eyes and face readable even under a brow or overhanging hat.
+    float figure = part.p.z;
     vec3 view = normalize(f.eye.xyz - v_world);
-    float facing = max(dot(n,view),0.0);
+    float facing = clamp(dot(n,view),0.0,1.0);
     float nl = dot(n,f.sun_dir.xyz);
-    float penumbra = clamp(fwidth(nl)*1.25,0.125,0.32);
-    float light = mix(0.02,0.47,smoothstep(0.02-penumbra,0.02+penumbra,nl))
-                + 0.37*smoothstep(0.56-penumbra,0.56+penumbra,nl) + 0.14*max(nl,0.0);
+    float penumbra = clamp(fwidth(nl)*1.12,0.10,0.32);
+    float light = 0.085 + 0.39*smoothstep(0.07-penumbra,0.07+penumbra,nl)
+                        + 0.32*smoothstep(0.59-penumbra,0.59+penumbra,nl)
+                        + 0.13*max(nl,0.0);
     float ao = clamp(v_extra.z,0.0,1.0);
     float cover = castShade(f, v_world, u_shadow, 2.8 + (1.0-abs(nl))*f.shadow.w*1.7);
-    vec3 bounce = mix(f.ground_col.rgb*vec3(1.14,1.09,1.16),f.sky_col.rgb*vec3(1.16,1.12,1.13),0.5+n.y*0.5);
-    vec3 diffuse = bounce*(1.0-0.49*ao) + f.sun_col.rgb*light*f.sun_dir.w*(1.0-0.59*cover);
-    // A broad fill light avoids a hard dark band across rounded faces at noon.
-    vec3 lit = albedo * mix(diffuse, bounce + f.sun_col.rgb * (0.32 + 0.34*max(nl,0.0)), 0.14);
-    float rim = (1.0 - smoothstep(0.06,0.39,facing))*smoothstep(-0.15,0.8,nl);
-    lit += (0.055+albedo*0.28)*vec3(1.0,0.87,0.67)*rim*f.sun_col.rgb*(1.0-cover);
-    // Keep fine ink edges legible where a rounded surface turns away.
-    lit *= mix(vec3(0.58,0.62,0.69),vec3(1.0),smoothstep(0.01,0.17,facing));
+    vec3 fill = skyFill(f,n.y)*(1.0-0.46*ao);
+    fill += f.sky_col.rgb * figure * (0.12+0.23*facing) * (1.0-0.35*ao);
+    vec3 key = sunWash(f);
+    vec3 diffuse = fill + key * light * (1.0-(0.84-0.22*figure)*cover);
+
+    // A small neutral bounce on very saturated clothing survives the colour
+    // grade. A dyed team mask and the emissive part keep their own hues.
+    float chroma = max(albedo.r,max(albedo.g,albedo.b)) - min(albedo.r,min(albedo.g,albedo.b));
+    float reflected = 0.085*figure*smoothstep(0.33,0.78,chroma)*(1.0-v_extra.x*v_team.a);
+    vec3 lit = mix(albedo,vec3(lum),reflected) * diffuse;
+    float rim = (1.0-smoothstep(0.14,0.50,facing))*smoothstep(-0.02,0.64,nl);
+    lit += key * (0.023+0.20*albedo)*vec3(1.0,0.85,0.62)*rim*(1.0-cover);
+
+    // A tapered ink edge inside the silhouette, narrower in close views.
+    float width = clamp(0.14 + 0.60*fwidth(facing),0.14,0.32);
+    float edge = 1.0-smoothstep(0.012,width,facing);
+    vec3 ink = mix(vec3(0.52,0.60,0.68),vec3(0.23,0.33,0.46),figure);
+    lit *= mix(vec3(1),ink,edge);
     if (v_extra.w > 0.0) {
-        // [U-776] Warm exposed leaves and cool sheltered ones. The old
-        // world-space sine drew parallel yellow stripes across every forest.
-        float gild = f.mappic.w > 0.5 ? sin(v_world.x*0.0047+v_world.z*0.0030)*0.5+0.5
-                                     : 0.16 + 0.69*smoothstep(-0.25,0.85,nl)*(1.0-0.84*cover);
-        lit *= mix(vec3(1.0),mix(vec3(0.67,0.89,0.98),vec3(1.16,0.98,0.73),gild),v_extra.w*f.landscape.y);
+        float gild = smoothstep(-0.15,0.82,nl)*(1.0-0.88*cover);
+        vec3 leaf = mix(vec3(0.51,0.82,1.06),vec3(1.04,0.96,0.78),gild);
+        lit *= mix(vec3(1.0),leaf,v_extra.w*f.landscape.y);
     }
-    vec3 col = shoulder(lit) + albedo * v_extra.y * 2.5;
+    vec3 col = pigment(lit,f.sun_col.w) + albedo * v_extra.y * 2.5;
     col *= v_tint.rgb;
     o_color = vec4(to_srgb(place_light(f, col, v_world, u_light)), clamp(v_tint.a, 0.0, 1.0));
     o_depth = vec4(gl_FragCoord.z);

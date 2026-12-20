@@ -10,7 +10,7 @@ layout(location = 1) out vec4 o_depth;  // [U-667] the depth value again, for th
 layout(set = 3, binding = 0, std140) uniform Sky {
     mat4 inv_view_proj;
     vec4 zenith;
-    vec4 horizon;
+    vec4 horizon;  // [U-777] w reserves headroom for bloom
     vec4 arc;    // x = the sun's angle on its arc, y = the moon's, z = 1: the planets in a row, w = 1: an eclipse (the moon over the sun)
     vec4 night;  // x = how dark it is (the stars), y = the moon's light (0 … 1), z = time (s), w = the comet (0 … 1)
 } s;
@@ -48,28 +48,53 @@ vec3 skyPaint(vec3 dir, vec3 base, float dark, float t, float pixel) {
     float y = dir.y;
     if (y < -0.07 || y > 0.94) return base;
     vec2 az = normalize(dir.xz);
-    // Warm cloud banks. Two value steps define the shelf and the sunlit edge.
+    // [U-777] A blue underside and a narrow, sunlit shelf. Stretch the
+    // masses along the horizon, keeping the existing drift and day cycle.
     if (y > 0.0) {
-        vec2 p = dir.xz * (2.3/(0.44+y)) + vec2(t*0.004,0.0);
-        float mass = ridge(p*1.6)+0.05*cloudNoise(p*30.0);
-        vec3 clouds = mix(s.horizon.rgb*vec3(0.82,0.86,0.96),mix(vec3(1.0,0.935,0.818),s.horizon.rgb,0.55),smoothstep(0.56,0.615,mass)*(1.0-dark));
-        base = mix(base, clouds, 0.8*smoothstep(0.506,0.558,mass)*smoothstep(0.01,0.11,y)*(1.0-smoothstep(0.60,0.94,y)));
+        vec2 p = dir.xz * (2.1/(0.40+y)) + vec2(t*0.004,0.0);
+        float mass = ridge(p*1.35)+0.04*cloudNoise(p*27.0);
+        vec3 underside = s.horizon.rgb*vec3(0.65,0.79,0.90);
+        vec3 cream = mix(vec3(1.0,0.86,0.62),s.horizon.rgb,0.45);
+        float shelf = smoothstep(0.54,0.601,mass+0.045*y);
+        vec3 clouds = mix(underside,cream,shelf*(1.0-dark));
+        base = mix(base, clouds, 0.78*smoothstep(0.492,0.545,mass)*smoothstep(0.01,0.11,y)*(1.0-smoothstep(0.60,0.94,y)));
     }
     if (y < 0.32) {
         float aa = max(pixel*1.2,0.001);
-        for (int j=0; j<3; ++j) {
+        vec2 tangent = vec2(-az.y,az.x);
+        vec2 sun = arc_dir(s.arc.x).xz;
+        float side = dot(sun,tangent);
+        // Composite from near to far. Only the narrow edges and low mist
+        // need the faces of more than one overlapping mountain.
+        float remaining = 1.0;
+        vec3 rangeColor = vec3(0);
+        for (int j=2; j>=0; --j) {
             float nearK = float(j)*0.5;
+            float foot = 0.026-0.025*nearK, height = 0.25-0.155*nearK;
+            if (y >= foot+height+aa) continue;
             vec2 p = az*(6.3+nearK*4.4) + float(j)*13.2;
             float peak = ridge(p);
-            float top = 0.026 + (0.25-0.155*nearK)*smoothstep(0.14,0.84,peak) - 0.025*nearK;
+            float top = foot + height*smoothstep(0.14,0.84,peak);
             float mask = (1.0-smoothstep(top-aa,top+aa,y))*smoothstep(-0.057,-0.022,y);
-            float face = smoothstep(0.47,0.54,cloudNoise(p*8.0+vec2(y*1.3,-y*4.2)) + (peak-0.54)*0.65);
-            vec3 ink = mix(vec3(0.084,0.180,0.245),vec3(0.026,0.102,0.112),nearK) * (0.85 + face*0.30);
-            ink *= 1.0-0.84*dark;
-            vec3 hills = mix(s.horizon.rgb,ink,(0.34+0.54*nearK)*smoothstep(-0.064,0.038,y));
-            float mist = (1.0-smoothstep(0.0,0.060,abs(y-0.018-0.011*cloudNoise(p*7.0))))*0.27;
-            base = mix(base, mix(hills,s.horizon.rgb,mist),mask);
+            if (mask <= 0.0) continue;
+            // Slanted folds descend from the crest. A nearby sample toward
+            // the light distinguishes a sun-facing ridge from a shaded one.
+            float drop = max(0.0,top-y);
+            float slope = peak - cloudNoise(p + tangent*side*0.45);
+            float fold = cloudNoise(p*4.35+tangent*drop*16.0+vec2(0,drop*7.0));
+            float plane = smoothstep(0.43,0.51,fold + slope*0.8);
+            float snow = smoothstep(0.146,0.225,top)*smoothstep(0.27,0.40,fold - drop*6.2 + slope);
+            vec3 ink = mix(vec3(0.081,0.144,0.194),vec3(0.014,0.066,0.078),nearK);
+            vec3 rock = mix(ink,ink*vec3(1.54,1.37,1.24),plane);
+            rock = mix(rock,s.horizon.rgb*vec3(1.11,1.01,0.87),snow*(0.43+0.45*plane)*(1.0-dark));
+            rock *= 1.0-0.84*dark;
+            vec3 hills = mix(s.horizon.rgb,rock,(0.53+0.39*nearK)*smoothstep(-0.060,0.039,y));
+            float mist = (1.0-smoothstep(0.003,0.046,abs(y-0.017-0.017*cloudNoise(p*4.0))))*0.30;
+            rangeColor += remaining*mask*mix(hills,s.horizon.rgb,mist);
+            remaining *= 1.0-mask;
+            if (remaining <= 0.0) break;
         }
+        base = rangeColor + remaining*base;
     }
     return base;
 }
@@ -84,7 +109,7 @@ void main() {
     float dark = s.night.x, moon_k = s.night.y, t = s.night.z, comet = s.night.w;
     // below the horizon: the sea around the map, in the same light (the classic camera looks down onto it beyond the map's edge)
     col = mix(col, to_linear(mix(vec3(0.18, 0.408, 0.627), vec3(0.055, 0.157, 0.329), dark)), 1.0 - smoothstep(-0.04, 0.0, dir.y));
-    col = skyPaint(dir,col,dark,t,px);
+    col = pigment(skyPaint(dir,col,dark,t,px),s.horizon.w);
     // ---- the stars: one may sit in each small cell of directions, away from its borders; a slow twinkle; fainter in moonlight
     if (dark > 0.02) {
         ivec3 c = ivec3(floor(dir * 80.0));

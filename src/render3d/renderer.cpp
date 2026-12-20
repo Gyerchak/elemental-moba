@@ -731,7 +731,8 @@ void Renderer::draw_batches(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, bo
                 SDL_GPUTexture* t = part.texture >= 0 && g.tex[std::size_t(part.texture)] ? g.tex[std::size_t(part.texture)] : white_;
                 const SDL_GPUTextureSamplerBinding tsb[3] = {{t, s_repeat_}, {lightmap_, s_clamp_}, {shadow_ ? shadow_ : white_, s_nearest_}};
                 SDL_BindGPUFragmentSamplers(rp, 0, tsb, shadow ? 1 : 3);
-                const float pu[4] = {part.alpha_cut, samples_ > 1 ? 0.f : 1.f, 0, 0};  // ([U-644] no MSAA: see-through by a pattern)
+                // [U-777] Skinned batches get extra reflected light and a stronger silhouette.
+                const float pu[4] = {part.alpha_cut, samples_ > 1 ? 0.f : 1.f, skinned ? 1.f : 0.f, 0};
                 SDL_PushGPUFragmentUniformData(cmd, shadow ? 0 : 1, pu, sizeof(pu));
                 SDL_DrawGPUIndexedPrimitives(rp, part.count, n, part.first, 0, 0);
                 ++stats_.draws;
@@ -841,7 +842,7 @@ SDL_Texture* Renderer::end() {
     const Light& l = light_;
     const auto put = [](float* d, Vec3 v, float w) { d[0] = v.x, d[1] = v.y, d[2] = v.z, d[3] = w; };
     put(fu.eye, cam_.eye, float(std::fmod(time_, 3600.0)));
-    put(fu.sun_dir, normalize(l.sun_dir), l.sun_up), put(fu.sun_col, l.sun_col, 0), put(fu.sky_col, l.sky_col, 0), put(fu.ground_col, l.ground_col, 0);
+    put(fu.sun_dir, normalize(l.sun_dir), l.sun_up), put(fu.sun_col, l.sun_col, l.bloom ? 1.f : 0.f), put(fu.sky_col, l.sky_col, 0), put(fu.ground_col, l.ground_col, 0);
     put(fu.haze_col, l.horizon, cam_.ortho ? 0.f : l.haze);
     fu.map[0] = 1.f / float(kMapUnits), fu.map[1] = float(kCellUnits), fu.map[2] = float(kGridSize), fu.map[3] = 32.f * float(kCellUnits);  // ([U-667] one repeat = 32 cells, as the 2D ground painted them [U-257])
     std::memcpy(fu.overlay, overlay_map_, sizeof(fu.overlay));
@@ -878,7 +879,7 @@ SDL_Texture* Renderer::end() {
     if (SDL_GPUGraphicsPipeline* p = stage_ ? nullptr : pipeline(Pipe::Sky, false)) {
         SkyU su{};
         std::memcpy(su.inv_view_proj, cam_.inv_view_proj.m, 64);
-        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, 1);
+        put(su.zenith, l.zenith, 1), put(su.horizon, l.horizon, l.bloom ? 1.f : 0.f);
         su.arc[0] = l.sun_arc, su.arc[1] = l.moon_arc, su.arc[2] = l.planets ? 1.f : 0.f, su.arc[3] = l.eclipse ? 1.f : 0.f;
         su.night[0] = l.stars, su.night[1] = l.moon_light, su.night[2] = float(std::fmod(time_, 600.0)), su.night[3] = l.comet;
         SDL_BindGPUGraphicsPipeline(rp, p);

@@ -4,7 +4,7 @@ struct Frame {
     mat4 view_proj;
     vec4 eye;       // xyz = the eye (units), w = time (s)
     vec4 sun_dir;   // xyz = towards the sun (or the moon at night), w = 1 when it is above the horizon
-    vec4 sun_col;   // rgb = its light (linear)
+    vec4 sun_col;   // rgb = its light (linear), w = client applies bloom
     vec4 sky_col;   // rgb = the light from above (ambient)
     vec4 ground_col;// rgb = the light bounced from below
     vec4 haze_col;  // rgb = the far haze, w = its density per unit
@@ -16,25 +16,41 @@ struct Frame {
 };
 vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
-// [U-760] a soft highlight shoulder: what is lit below 0.75 (linear) stays as it is; above it the light rolls off smoothly towards 1
-// instead of clipping (the sun + sky of the day are ~1.45 × the albedo: near-white snow and ice went flat white, their texture gone)
-vec3 shoulder(vec3 c) {
-    const float k = 0.75, room = 1.0 - k;
-    vec3 over = max(c - k, vec3(0.0));
-    return min(c, vec3(k)) + room * over / (over + room);
+// [U-777] Keep the ratios of the painted colours through a highlight.
+// The client adds bloom above 0.72 sRGB in ANY channel. Give diffuse paint
+// a soft shoulder there and add authored emission separately afterwards.
+vec3 pigment(vec3 c, float bloom) {
+    float peak = max(c.r, max(c.g, c.b));
+    float knee = mix(0.57, 0.36, bloom);
+    float room = mix(0.46, 0.24, bloom);
+    float over = max(0.0, peak-knee);
+    return c * (1.0 - over*over / ((room+over)*max(peak,0.001)));
 }
-// sun + sky + ground light on a surface with normal n and colour albedo (linear)
-vec3 shade(Frame f, vec3 albedo, vec3 n) {
-    float sun = max(dot(n, f.sun_dir.xyz), 0.0) * f.sun_dir.w;
-    vec3 amb = mix(f.ground_col.rgb, f.sky_col.rgb, n.y * 0.5 + 0.5);
-    return shoulder(albedo * (amb + f.sun_col.rgb * sun));
+
+// Warm key, blue skylight and a little reflected light from the ground.
+// The same lit and shaded colour families run through figures and scenery.
+vec3 skyFill(Frame f, float up) {
+    vec3 ground = f.ground_col.rgb * vec3(0.91,1.04,1.29);
+    vec3 sky = f.sky_col.rgb * vec3(0.90,1.00,1.07);
+    return mix(ground,sky,0.5+0.5*up);
 }
-// the fog of war and the night over a place (the light map: rgb = the tint of that layer, a = how much of it), then the far haze
+vec3 sunWash(Frame f) {
+    return f.sun_col.rgb * vec3(1.0,0.978,0.915) * f.sun_dir.w;
+}
+float shadowShape(float shade) {
+    // Keep fine penumbrae, group the broad patches of shadow into a single tone.
+    return mix(shade,smoothstep(0.18,0.82,shade),0.40);
+}
+
+// Preserve the local fog and night mask. A thin blue wash separates middle
+// distance shapes before they fade into the sky. Orthographic views set haze to zero.
 vec3 place_light(Frame f, vec3 col, vec3 world, sampler2D light_map) {
     vec4 l = texture(light_map, world.xz * f.map.x);
     col *= mix(vec3(1.0), to_linear(l.rgb), l.a);
     float d = max(0.0,length(world - f.eye.xyz) - 1000.0);
-    return mix(col, f.haze_col.rgb, 1.0 - exp(-d * f.haze_col.w));
+    float air = 1.0 - exp(-d * f.haze_col.w);
+    vec3 mist = f.haze_col.rgb * mix(vec3(0.40,0.60,0.76),vec3(0.86,0.93,0.99),smoothstep(0.0,0.26,air));
+    return mix(col, mist, air + 0.88 * air * (1.0-air) * (1.0-l.a));
 }
 
 // [U-773] Shear in the direction of sunlight. Height is reversed depth, so the top
@@ -66,5 +82,6 @@ float castShade(Frame f, vec3 world, sampler2D casters, float bias) {
     vec2 e = vec2(1.35,0.5)*unit;
     vec4 outside = vec4(textureLod(casters,q.xy+e,0.0).r,textureLod(casters,q.xy-e,0.0).r,
         textureLod(casters,q.xy+vec2(-e.y,e.x),0.0).r,textureLod(casters,q.xy+vec2(e.y,-e.x),0.0).r);
-    return fade * f.landscape.w * mix(s, dot(step(vec4(z), outside), vec4(0.25)), 0.32);
+    float penumbra = mix(s, dot(step(vec4(z), outside), vec4(0.25)), 0.32);
+    return fade * f.landscape.w * shadowShape(penumbra);
 }
