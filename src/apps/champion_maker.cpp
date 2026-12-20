@@ -28,6 +28,7 @@
 #include "client/resources.hpp"
 #include "client/skill_text.hpp"
 #include "apps/makers.hpp"
+#include "apps/maker_ui.hpp"
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
 #include "game/packs.hpp"  // [U-769] join_pack_champions
@@ -930,7 +931,11 @@ public:
     void run() {
         std::string drop;
         while (win.begin([&](const SDL_Event& e) {
-            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data) drop = e.drop.data;
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !saving_ && !picker_.active()) drop = e.drop.data;
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.mod & SDL_KMOD_CTRL) && !saving_ && !picker_.active() && !discard_) {
+                if (e.key.key == SDLK_Z && !(e.key.mod & SDL_KMOD_SHIFT)) wants_undo_ = true;
+                if (e.key.key == SDLK_Y || (e.key.key == SDLK_Z && (e.key.mod & SDL_KMOD_SHIFT))) wants_redo_ = true;
+            }
         })) {
             if (!drop.empty()) {
                 take_drop(drop);
@@ -1018,7 +1023,18 @@ private:
     Draft d_;
     ChampionDef cur_;       // what the game's parser made of the draft (the last valid one)
     std::string error_;
-    std::vector<Draft> undo_;
+    std::vector<Draft> undo_, redo_;
+    int last_drag_ = -1;
+    bool gallery_ = true;
+    float gallery_scroll_ = 0;
+    std::string gallery_query_, jump_key_, original_text_;
+    float jump_to_ = -1;
+    std::map<std::string, int> preview_models_;
+    bool wants_undo_ = false, wants_redo_ = false;
+    int discard_ = 0;
+    void history(bool forward);
+    void gallery(float x, float y, float w, float h);
+    void find_field();
     std::string file_;      // the file it came from ("" = new)
     bool dirty_ = false;
     // ---- view
@@ -1090,11 +1106,8 @@ private:
     void ask_file(const std::string& what, bool picture);
     void got_file(const std::string& what, const std::string& path);
     // picker overlay
-    struct Pick { std::string label, value, note; };
-    std::string pick_title_, pick_search_;
-    std::vector<Pick> pick_items_;
-    std::function<void(const std::string&)> pick_done_;
-    float pick_scroll_ = 0;
+    using Pick = makers::Pick;
+    makers::Picker picker_;
     // [U-734] saved skills and own types (custom_makers/skills/*.skill, custom_makers/types/*.type: docs/champion-file.md §0b)
     void start_from(char sl, const std::string& v);                       // the skill on slot sl starts from v (a skill, a template)
     void apply_skill_file(char sl, const std::string& path, bool as_copy = false);  // … from a saved skill / type (as_copy: named "… copy")
@@ -1105,7 +1118,6 @@ private:
     void copy_look(const std::string& pre, const SkillDef::Visual& v);
     void look_and_sound_pickers(const std::string& pre, float x, float& y, float w);
     void open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done);
-    void draw_picker();
     // ---- work
     void changed(const Draft& before);
     void reparse();
@@ -1115,7 +1127,7 @@ private:
     [[nodiscard]] std::string unique_name(const std::string& wanted) const;
     void save_as_new(const std::string& name);
     void overwrite();
-    void save();
+    bool save();
     bool saving_ = false;
     std::string save_name_;
     int overwrite_armed_ = 0;
@@ -1157,7 +1169,11 @@ void Maker::reparse() {
 
 void Maker::changed(const Draft& before) {
     if (before == d_) return;
-    undo_.push_back(before);
+    // [U-775] Keep a whole slider drag as one action.
+    if (win.ui.drag < 0 || last_drag_ != win.ui.drag) undo_.push_back(before);
+    last_drag_ = win.ui.drag;
+    redo_.clear();
+    overwrite_armed_ = 0;
     if (undo_.size() > 80) undo_.erase(undo_.begin());
     dirty_ = true;
     reparse();
@@ -1184,12 +1200,16 @@ void Maker::set_champ(const std::string& k, const std::string& v) {
 void Maker::new_champion() {
     d_ = {};
     file_.clear();
-    undo_.clear();
+    undo_.clear(), redo_.clear();
+    gallery_ = false, scroll_ = gallery_scroll_ = 0;
+    gallery_query_.clear();
+    overwrite_armed_ = 0;
     dirty_ = false;
     model_ = {};
     picked_.clear();
+    gallery_ = true;
+    tab_ = page_ = 0;
     reparse();
-    load_pack_model();
 }
 
 // [U-519][U-769] a champion of the game (a pack's, an own one): a new own champion that starts from it, under a name of its own
@@ -1198,7 +1218,10 @@ void Maker::start_from(const std::string& name) {
     d_.base = name;
     d_.name = unique_name(name);
     file_.clear();
-    undo_.clear();
+    undo_.clear(), redo_.clear();
+    gallery_ = false, scroll_ = gallery_scroll_ = 0;
+    gallery_query_.clear();
+    overwrite_armed_ = 0;
     dirty_ = false;
     picked_.clear();
     model_ = {};
@@ -1223,10 +1246,17 @@ void Maker::start_from(const std::string& name) {
 }
 
 void Maker::save_as_new(const std::string& name) {
-    d_.name = unique_name(name.empty() ? d_.name : name);  // never over another champion
+    const Draft previous = d_;
+    const std::string old_file = file_;
+    d_.name = unique_name(name.empty() ? d_.name : name);
     file_.clear();
     reparse();
-    save();
+    if (!save()) {
+        d_ = previous;
+        file_ = old_file;
+        reparse();
+        dirty_ = true;
+    }
 }
 
 void Maker::overwrite() { save(); }
@@ -1235,9 +1265,14 @@ void Maker::open_file(const std::string& file) {
     // [U-734] an own champion file from custom_champions/ or custom_makers/champions/ (a path with a folder: that file)
     std::ifstream in(file.find('/') != std::string::npos ? file : champion_file_path(file), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), {});
+    if (!in || text.empty()) { status_ = trf("Could not read {}", file); return; }
+    original_text_ = text;
     d_ = draft_from_text(text);
     file_ = file;
-    undo_.clear();
+    undo_.clear(), redo_.clear();
+    gallery_ = false, scroll_ = gallery_scroll_ = 0;
+    gallery_query_.clear();
+    overwrite_armed_ = 0;
     dirty_ = false;
     picked_.clear();
     model_ = {};
@@ -1252,6 +1287,7 @@ bool Maker::init(const std::string& open) {
     fs::create_directories("resourcepacks/_maker", ec);
     res_ = std::make_unique<Resources>();
     res_->init(win.ren(), "_maker");
+    res_->set_lobby_packs(default_lobby_packs());  // [U-775] same model and portrait sources as the game
     if (auto r = std::make_unique<r3d::Renderer>(); r->init(win.ren(), true)) r->set_quality(3), r3d_ = std::move(r);  // [U-667] (none: no model shown)
     audio_.init();
     if (!open.empty()) open_file(open);
@@ -1347,108 +1383,93 @@ void Maker::load_model(const std::string& glb) {
 // What the champion has already: its own model, else its base's ([U-707] the game draws the base's too until it has its own)
 void Maker::load_pack_model() {
     model_ = {};
-    for (const std::string& id : {id_of(d_.name), id_of(d_.base)})
-        if (const std::string f = res_->file("models3d/" + id + ".glb"); !f.empty() && r3d_)
-            if (const int m = r3d_->load_model(f); m >= 0) {
-                model_ = {f, m, true, true};
-                return;
-            }
-}
-
-void Maker::save() {
-    if (!error_.empty()) {
-        status_ = tr("fix the problem first: it would not load in the game");
-        return;
-    }
-    std::error_code ec;
-    const std::string id = id_of(d_.name);
-    const Draft before = d_;
-    // ---- what was picked goes to its final place
-    const fs::path pack = "resourcepacks/default";
-    if (model_.loaded && !model_.from_pack) {  // [U-667] its 3D model
-        fs::create_directories(pack / "models3d", ec);
-        fs::copy_file(model_.glb, pack / "models3d" / (id + ".glb"), fs::copy_options::overwrite_existing, ec);
-    }
-    for (const auto& [what, path] : picked_) {
-        if (what.starts_with("play_") || what.starts_with("show_")) continue;
-        if (what.starts_with("sound_")) {
-            fs::create_directories(pack / "sounds/champions" / id, ec);
-            fs::copy_file(path, pack / "sounds/champions" / id / ((what == "sound_death" ? std::string("death") : "cast_" + what.substr(6)) + ".wav"), fs::copy_options::overwrite_existing, ec);
-        } else if (what.starts_with("picture_")) {
-            fs::create_directories(pack / "skills", ec);
-            const std::string name = std::format("{}_{}.png", id, what.substr(8));
-            fs::copy_file(path, pack / "skills" / name, fs::copy_options::overwrite_existing, ec);
-            set_kv(d_.skill[what[8]], what.size() > 9 ? std::format("stage{}.vis.sheet", what[9]) : std::string("vis.sheet"), name);  // ([U-763] picture_w2)
-        } else if (what == "icon" || what == "splash") {
-            fs::create_directories(pack / "champions" / id / "base", ec);
-            fs::copy_file(path, pack / "champions" / id / "base" / (what + fs::path(path).extension().string()), fs::copy_options::overwrite_existing, ec);
+    for (const std::string& id : {id_of(d_.name), id_of(d_.base)}) {
+        if (id.empty() || !r3d_) continue;
+        const auto f = res_->file("models3d/" + id + ".glb");
+        if (f.empty()) continue;
+        const auto cached = preview_models_.find(f);
+        const int m = cached == preview_models_.end() ? r3d_->load_model(f) : cached->second;
+        if (m >= 0) {
+            preview_models_[f] = m;
+            model_ = {f, m, true, true};
+            anim_key_ = "idle";
+            return;
         }
     }
-    reparse();
-    // ---- the file
-    // [U-734] back where it is (custom_champions/ or custom_makers/champions/); a new one into custom_makers/champions/
-    const std::string file = d_.name + ".champ", at = champion_file_path(file);
-    const fs::path path = at.empty() ? fs::path(kChampionDirs[1]) / file : fs::path(at);
-    fs::create_directories(path.parent_path(), ec);
-    std::ofstream out(path, std::ios::binary);
-    out << draft_text(d_);
-    if (!out) {
-        status_ = trf("could not write {}", file);
-        return;
+}
+
+bool Maker::save() {
+    if (!error_.empty()) {
+        status_ = tr("fix the problem first: it would not load in the game");
+        return false;
+    }
+    // Keep an existing file's real name, including the case and extension.
+    const std::string file = file_.empty() ? d_.name + ".champ" : file_;
+    const std::string at = file.find('/') == std::string::npos ? champion_file_path(file) : file;
+    const fs::path target = at.empty() ? fs::path(kChampionDirs[1]) / file : fs::path(at);
+    if (!file_.empty()) {
+        std::ifstream in(target, std::ios::binary);
+        const std::string current((std::istreambuf_iterator<char>(in)), {});
+        if (!in || current != original_text_) {
+            status_ = trf("Could not merge external changes. Reopen {} before saving.", file);
+            return false;
+        }
+    } else if (!at.empty() || std::ranges::any_of(champions(), [&](const ChampionDef& c) { return d_.name == c.name; })) {
+        status_ = tr("Choose a different name.");
+        return false;
+    }
+    std::error_code ec;
+    Draft output = d_;
+    const std::string id = id_of(d_.name);
+    const fs::path pack = "resourcepacks/default";
+    const auto copy = [&](const fs::path& src, const fs::path& dst) {
+        if (fs::equivalent(src, dst, ec)) return true;
+        fs::create_directories(dst.parent_path(), ec);
+        if (!ec && fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec)) return true;
+        status_ = trf("could not write {}", dst.generic_string());
+        return false;
+    };
+    if (model_.loaded && !model_.from_pack && !copy(model_.glb, pack / "models3d" / (id + ".glb"))) return false;
+    for (const auto& [what, path] : picked_) {
+        if (what.starts_with("sound_")) {
+            const auto wav = what == "sound_death" ? "death.wav" : "cast_" + what.substr(6) + ".wav";
+            if (!copy(path, pack / "sounds/champions" / id / wav)) return false;
+        } else if (what.starts_with("picture_") && what.size() > 8) {
+            const std::string name = std::format("{}_{}.png", id, what.substr(8));
+            if (!copy(path, pack / "skills" / name)) return false;
+            set_kv(output.skill[what[8]], what.size() > 9 ? std::format("stage{}.vis.sheet", what[9]) : std::string("vis.sheet"), name);
+        } else if (what == "icon" || what == "splash") {
+            if (!copy(path, pack / "champions" / id / "base" / (what + fs::path(path).extension().string()))) return false;
+        }
+    }
+    // Validate the actual serialized data, including the final names of imported assets.
+    const auto text = draft_text(output);
+    ChampionDef verified;
+    if (const auto issue = parse_champion_text(text, verified); !issue.empty()) {
+        status_ = loc::tr_server(issue);
+        return false;
+    }
+    fs::create_directories(target.parent_path(), ec);
+    const fs::path tmp = target.string() + ".tmp-" + std::to_string(SDL_GetTicksNS());
+    std::ofstream out(tmp, std::ios::binary);
+    out << text;
+    out.close();
+    if (out && !ec) fs::rename(tmp, target, ec);
+    if (!out || ec) {
+        status_ = trf("could not write {}", target.generic_string());
+        return false;
     }
     file_ = file;
+    original_text_ = text;
+    d_ = std::move(output);
+    cur_ = verified;
     dirty_ = false;
-    status_ = trf("saved {}: switch it on in the game under Own champions", path.generic_string());
+    status_ = trf("saved {}: switch it on in the game under Own champions", target.generic_string());
+    return true;
 }
 
 void Maker::open_picker(std::string title, std::vector<Pick> items, std::function<void(const std::string&)> done) {
-    pick_title_ = std::move(title), pick_items_ = std::move(items), pick_done_ = std::move(done);
-    pick_search_.clear();
-    pick_scroll_ = 0;
-    win.ui.focus = 99;  // ready to type a search
-}
-
-void Maker::draw_picker() {
-    SDL_Renderer* r = win.ren();
-    Ui& ui = win.ui;
-    const float pw = std::min(760.f, win.w - 80), ph = win.h - 120, x = (win.w - pw) / 2, y = 60;
-    fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-    fill_rect(r, x, y, pw, ph, {30, 32, 44, 255});
-    rect(r, x, y, pw, ph, {255, 190, 110, 255});
-    text(r, x + 14, y + 10, pick_title_, {255, 220, 150}, 2);
-    text_field(r, ui, 99, x + 14, y + 52, pw - 140, pick_search_, tr("Search"));
-    if (button(r, ui, x + pw - 110, y + 50, 96, 30, tr("Close"))) {
-        pick_done_ = {};
-        ui.focus = -1;
-        return;
-    }
-    std::string low = pick_search_;
-    for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
-    const float top = y + 92, bottom = y + ph - 10;
-    const SDL_Rect clip{int(x), int(top), int(pw), int(bottom - top)};
-    SDL_SetRenderClipRect(r, &clip);
-    pick_scroll_ = std::max(0.f, pick_scroll_ - ui.wheel * 40);
-    float ry = top - pick_scroll_;
-    std::function<void(const std::string&)> chosen;
-    std::string value;
-    for (const Pick& p : pick_items_) {
-        std::string l = p.label + " " + p.note;
-        for (char& c : l) c = char(std::tolower(static_cast<unsigned char>(c)));
-        if (!low.empty() && l.find(low) == std::string::npos) continue;
-        if (ry > top - 30 && ry < bottom && hover(ui, x, top, pw, bottom - top)) {
-            if (button(r, ui, x + 14, ry, 300, 26, p.label)) chosen = pick_done_, value = p.value;
-        } else if (ry > top - 30 && ry < bottom) {
-            button(r, ui, x + 14, ry, 300, 26, p.label);
-        }
-        if (ry > top - 30 && ry < bottom) text(r, x + 324, ry + 8, fit_text(p.note, pw - 340), {180, 180, 195});
-        ry += 30;
-    }
-    SDL_SetRenderClipRect(r, nullptr);
-    if (chosen) {
-        pick_done_ = {};
-        ui.focus = -1;
-        chosen(value);
-    }
+    picker_.open(win, std::move(title), std::move(items), std::move(done));
 }
 
 // ---------------------------------------------------------------- [U-731] scrolled areas and sections
@@ -1458,7 +1479,7 @@ float Maker::scroll_begin(float x, float top, float w) {
     clip_bottom_ = win.h - 56;
     const SDL_Rect clip{int(x - 8), int(clip_top_), int(w + 16), int(clip_bottom_ - clip_top_)};
     SDL_SetRenderClipRect(win.ren(), &clip);
-    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_) && pick_done_ == nullptr && !saving_) scroll_ -= ui.wheel * 44;  // (not under a list)
+    if (hover(ui, x, clip_top_, w, clip_bottom_ - clip_top_) && !picker_.active() && !saving_) scroll_ -= ui.wheel * 44;  // (not under a list)
     scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui] (never past the end of the page: measured last frame, so nothing jumps)
     inside_ = hover(ui, x - 8, clip_top_, w + 16, clip_bottom_ - clip_top_) || ui.drag >= 0 || ui.focus >= 0;
     keep_click_ = ui.clicked;
@@ -1468,7 +1489,9 @@ float Maker::scroll_begin(float x, float top, float w) {
 
 void Maker::scroll_finish(float py, float& y) {
     scroll_end(py);
+    if (jump_to_ >= 0) scroll_ = std::min(scroll_max_, jump_to_), jump_to_ = -1;
     SDL_SetRenderClipRect(win.ren(), nullptr);
+    makers::scroll_mark(win.ren(), std::min(win.w * 0.5f, 760.f) - 7, clip_top_, clip_bottom_ - clip_top_, scroll_, scroll_max_);
     if (!inside_) win.ui.clicked = keep_click_;
     y = clip_bottom_;
 }
@@ -1481,8 +1504,8 @@ bool Maker::section(const std::string& id, const std::string& title, float x, fl
     if (in_view(py)) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
-        const bool hv = hover(ui, x - 4, py, hw, h);
-        fill_rect(r, x - 4, py, hw, h, hv ? Rgba{62, 62, 86, 255} : Rgba{32, 34, 46, 255});
+        const bool hv = hover(ui, x - 4, py, hw, h) && ui.my >= clip_top_ && ui.my < clip_bottom_;
+        fill_rect(r, x - 4, py, hw, h, hv ? Rgba{45, 70, 88, 255} : Rgba{26, 43, 57, 255});
         rect(r, x - 4, py, hw, h, changed ? Rgba{255, 190, 110, 255} : Rgba{84, 88, 108, 255});
         const std::string note = changed ? trf("{} changed", changed) : std::string();  // (what differs from the copied champion / skill)
         const float nw = note.empty() ? 0.f : text_w(note) + 12;
@@ -1520,6 +1543,10 @@ void Maker::field_row(const Field& f, float x, float& y, float w) {
         mask_h = std::max(56.f, 16.f + 20.f * float((int(f.names.size()) + per - 1) / per));
     }
     const float rowh = f.type == FT::Mask ? mask_h : f.type == FT::Text ? 46.f : 28.f;  // ([U-596] a gap before the next label)
+    if (!jump_key_.empty() && jump_key_ == f.key) {
+        jump_to_ = std::max(0.f, y + scroll_ - clip_top_ - 10);
+        jump_key_.clear();
+    }
     if (!in_view(y)) {
         y += rowh;
         return;
@@ -2023,12 +2050,27 @@ void Maker::skill_editor(float x, float& y, float w) {
         y += 30;
     }
     const auto& pages = skill_pages();
-    const float pw = (w - 4) / 5;
-    for (std::size_t i = 0; i < pages.size(); ++i) {
-        const float bx = x + pw * float(i % 5), by = y + 26 * float(i / 5);
-        if (button(r, ui, bx, by, pw - 3, 24, tr(pages[i].title), page_ == int(i))) page_ = int(i), scroll_ = 0;
+    const float nav = std::min(194.f, w * 0.34f);
+    if (button(r, ui, x, y, w - nav - 6, 28, std::format("{}/{}  ·  {}", page_ + 1, pages.size(), tr(pages[std::size_t(page_)].title)), true)) {
+        std::vector<Pick> items;
+        for (std::size_t i = 0; i < pages.size(); ++i)
+            items.push_back({tr(pages[i].title), std::to_string(i), tr("Open this page")});
+        open_picker(tr("Skill pages"), std::move(items), [this](const std::string& v) { page_ = std::atoi(v.c_str()), scroll_ = 0; });
     }
-    y += 26 * float((pages.size() + 4) / 5) + 6;
+    if (button(r, ui, x + w - nav, y, nav, 28, tr("Find a setting"))) find_field();
+    y += 34;
+    const float pw = (w + 4) / 5;
+    const auto step = [&](int dir) { page_ = (page_ + dir + int(pages.size())) % int(pages.size()); scroll_ = 0; };
+    if (button(r, ui, x, y, pw - 4, 24, tr("Previous"))) step(-1);
+    int shortcut = 1;
+    for (const auto* key : {"What it is", "Shape", "Look & sound"}) {
+        const auto at = std::ranges::find_if(pages, [&](const Page& pg) { return std::string_view(pg.title) == key; });
+        if (at != pages.end() && button(r, ui, x + pw*float(shortcut), y, pw - 4, 24, tr(key), page_ == int(at - pages.begin())))
+            page_ = int(at - pages.begin()), scroll_ = 0;
+        ++shortcut;
+    }
+    if (button(r, ui, x + 4*pw, y, pw - 4, 24, tr("Next"))) step(1);
+    y += 32;
     // ---- what the page holds, scrolled
     float py = scroll_begin(x, y, w) + 4;
     const Page& page = pages[std::size_t(page_)];
@@ -2643,11 +2685,15 @@ void Maker::tab_champion(float x, float& y, float w) {
         open_picker(tr("Start from a champion: everything is copied, then you change what you want"), std::move(items), [this](const std::string& v) {
             const Draft before = d_;
             d_.base = v;
+            gallery_ = false;
             changed(before);
             if (model_.from_pack || !model_.loaded) load_pack_model();
         });
     }
     py += 38;
+    if (button(r, ui, x, py, w, 26, gallery_ ? tr("Show 3D preview") : tr("Browse starting kits"), gallery_))
+        gallery_ = !gallery_, ui.focus = -1;
+    py += 32;
     open_close_all(x, py, w);
     auto choose = [&](const char* key, const char* label, std::string_view shown, std::vector<std::string_view> values) {
         if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr(label), tr(shown)))) {
@@ -2917,14 +2963,34 @@ void Maker::tab_champion(float x, float& y, float w) {
         py += 34;
     }
     const int q_changed = changed_in([](std::string_view k) { return k.size() == 2 && k[0] == 'q' && k[1] >= '1' && k[1] <= '6'; });
-    if (section("c.qpool", tr("Q options (shared skills of the element, at most 6)"), x, py, w, q_changed)) {
+    const int blocked_count = int(std::ranges::count_if(cur_.q_pool, [&](std::string_view name) {
+        if (name.empty()) return false;
+        const auto choices = q_options();
+        const auto it = std::ranges::find(choices, name, &SkillDef::name);
+        return it == choices.end() || !draft_accepts_q(cur_, int(it - choices.begin()));
+    }));
+    if (section("c.qpool", blocked_count ? trf("Q options · {} blocked by kit rules", blocked_count) :
+                tr("Q options (shared skills of the element, at most 6)"), x, py, w, q_changed)) {
+        if (blocked_count) {
+            text_fit(r, x, py, tr("Choose a compatible element and damage scaling. Only one targeted skill is allowed."), w, {255,196,110});
+            py += 22;
+        }
         for (std::size_t i = 0; i < cur_.q_pool.size(); ++i) {
-            const std::string shown = cur_.q_pool[i].empty() ? tr("(free)") : std::string(cur_.q_pool[i]);
+            const auto name = cur_.q_pool[i];
+            const auto choices = q_options();
+            const auto found = std::ranges::find(choices, name, &SkillDef::name);
+            const bool blocked = !name.empty() && (found == choices.end() || !draft_accepts_q(cur_, int(found - choices.begin())));
+            const auto shown = name.empty() ? tr("(free)") : blocked ? trf("Blocked · {}", tr(name)) : tr(name);
             const float bx = x + (w / 3) * float(i % 3), by = py + 28 * float(i / 3);
             if (button(r, ui, bx, by, w / 3 - 4, 24, shown)) {
                 std::vector<Pick> items;
-                for (const SkillDef& s : q_options()) items.push_back({std::string(s.name), std::string(s.name), tr(s.desc)});
+                for (int q = 0; q < int(choices.size()); ++q) {
+                    const SkillDef& option = choices[std::size_t(q)];
+                    if (draft_accepts_q(cur_, q) && (option.name == name || std::ranges::find(cur_.q_pool, option.name) == cur_.q_pool.end()))
+                        items.push_back({tr(option.name), std::string(option.name), tr(option.desc)});
+                }
                 const std::string k = std::format("q{}", i + 1);
+                if (get_kv(d_.champ, k)) items.push_back({tr("Reset this choice"), "", tr("Use the base value")});
                 open_picker(tr("Q option"), std::move(items), [this, k](const std::string& v) { set_champ(k, v); });
             }
         }
@@ -3311,7 +3377,7 @@ void Maker::preview(float x, float y, float w, float h) {
         line(r, v.sx(a), v.sy(cwy - 3840), v.sx(a), v.sy(cwy + 3840), {60, 68, 60, 255});
         line(r, v.sx(cwx - 3840), v.sy(a), v.sx(cwx + 3840), v.sy(a), {60, 68, 60, 255});
     }
-    const bool over = hover(ui, x, y, w, h) && pick_done_ == nullptr;
+    const bool over = hover(ui, x, y, w, h) && !picker_.active() && !saving_ && !discard_;
     if (over) zoom_ = std::clamp(zoom_ * (1.f + ui.wheel * 0.08f), 0.15f, 4.f);
     const SkillDef& d = sk();
     const SkillDef::Visual lv = look_stage_ ? stage_look(d, std::size_t(look_stage_ - 1)) : d.vis;  // [U-763] the look the Look page edits
@@ -3582,19 +3648,139 @@ void Maker::preview(float x, float y, float w, float h) {
     int tilt = int(std::lround(std::sin(orbit_.pitch_goal) * 100));
     if (slider(r, ui, 9101, x + w - 460, y + 36, 450, tilt, 40, 100, tr("Angle of the camera")))  // [U-531]
         orbit_.pitch = orbit_.pitch_goal = std::asin(float(tilt) / 100.f);
-    text(r, x + 10, y + 10, show_skill ? tr("Click to aim. Wheel = zoom. Yellow = the body's hitbox, pink = the sweet spot.") : (draw_mode_ == 1 ? tr("Hold and draw the outline of the body: it becomes the hitbox.") : tr("Wheel = zoom. Drag = turn the model to any side, up / down = the camera's angle. Yellow = the hitbox of the body.")), {200, 200, 210});
+    text_fit(r, x + 10, y + 10, show_skill ? tr("Click to aim. Wheel = zoom. Yellow = the body's hitbox, pink = the sweet spot.") : (draw_mode_ == 1 ? tr("Hold and draw the outline of the body: it becomes the hitbox.") : tr("Wheel = zoom. Drag = turn the model to any side, up / down = the camera's angle. Yellow = the hitbox of the body.")), w - 152, {200, 200, 210});
 }
 
 // ---------------------------------------------------------------- the bar on top
+// [U-775] Use the loaded roster and the same resource search as the match.
+// Selecting a reference changes only the base. Explicit edits stay on top.
+void Maker::gallery(float x, float y, float w, float h) {
+    auto* r = win.ren();
+    Ui& ui = win.ui;
+    fill_rect(r, x, y, w, h, {17, 29, 41});
+    fill_rect(r, x, y, w, 3, {91, 196, 176});
+    text_fit(r, x + 17, y + 18, tr("Choose a starting kit"), w - 164, {255, 222, 164}, 2.2f);
+    if (button(r, ui, x + w - 139, y + 11, 124, 28, tr("Preview"))) {
+        gallery_ = false;
+        ui.focus = -1;
+        return;
+    }
+    text_fit(r, x + 17, y + 51, tr("Pick a base to inherit its skills and stats. Your edits stay in place."), w - 34, {175, 202, 212}, 1.15f);
+    const auto old = gallery_query_;
+    text_field(r, ui, 96, x + 17, y + 94, w - 34, gallery_query_, tr("Find a champion, element or role"));
+    if (old != gallery_query_) gallery_scroll_ = 0;
+    const auto query = loc::fold(gallery_query_);
+    const float top = y + 138, bottom = y + h - 38;
+    const int columns = std::clamp(int((w - 24) / 198), 1, 4);
+    const float width = (w - 28) / float(columns), step = 79;
+    const auto roster = champions();
+    std::vector<std::size_t> results;
+    for (std::size_t i = 0; i < roster.size(); ++i) {
+        const auto& c = roster[i];
+        if (d_.name == c.name) continue;
+        if (!query.empty() && loc::fold(std::format("{} {} {} {} {}", c.name, element_name(c.element), role_name(c.role),
+             tr(element_name(c.element)), tr(role_name(c.role)))).find(query) == std::string::npos) continue;
+        results.push_back(i);
+    }
+    const int rows = (int(results.size()) + columns - 1) / columns;
+    const float limit = std::max(0.f, step * float(rows) - (bottom - top));
+    if (hover(ui, x, top, w, bottom - top)) gallery_scroll_ -= ui.wheel * step;
+    gallery_scroll_ = std::clamp(gallery_scroll_, 0.f, limit);
+    const SDL_Rect clip{int(x), int(top), int(w), std::max(0, int(bottom - top))};
+    SDL_SetRenderClipRect(r, &clip);
+    for (int i = 0; i < int(results.size()); ++i) {
+        const float by = top + float(i / columns) * step - gallery_scroll_;
+        if (by + step <= top || by >= bottom) continue;
+        const float bx = x + 16 + float(i % columns) * width;
+        const auto idx = results[std::size_t(i)];
+        const auto& c = roster[idx];
+        if (button(r, ui, bx, by, width - 7, step - 8, "", d_.base == c.name) ||
+            (i == 0 && ui.enter && ui.focus == 96)) {
+            const Draft old_draft = d_;
+            d_.base = c.name;
+            changed(old_draft);
+            if (model_.from_pack || !model_.loaded) load_pack_model();
+            ui.focus = -1;
+            gallery_ = false;
+            gallery_query_.clear();
+            gallery_scroll_ = 0;
+            break;
+        }
+        const SDL_FRect image{bx + 7, by + 7, 56, 56};
+        if (SDL_Texture* portrait = res_->champion_icon(int(idx), "")) SDL_RenderTexture(r, portrait, nullptr, &image);
+        text_fit(r, bx + 73, by + 12, std::string(c.name), width - 92, {240, 246, 245}, 1.45f);
+        text_fit(r, bx + 73, by + 33, tr(element_name(c.element)), width - 92, {132, 219, 198}, 1.15f);
+        text_fit(r, bx + 73, by + 49, tr(role_name(c.role)), width - 92, {187, 200, 219});
+    }
+    if (results.empty()) text(r, x + 18, top + 8, tr("No matches"), {211, 221, 229});
+    SDL_SetRenderClipRect(r, nullptr);
+    makers::scroll_mark(r, x + w - 9, top, bottom - top, gallery_scroll_, limit);
+    text_fit(r, x + 17, bottom + 12, trf("{} kits available", results.size()), w - 34, {141, 207, 204}, 1.1f);
+}
+
+void Maker::history(bool forward) {
+    auto& from = forward ? redo_ : undo_;
+    auto& to = forward ? undo_ : redo_;
+    if (from.empty()) return;
+    to.push_back(d_);
+    const bool reload = from.back().base != d_.base;
+    d_ = std::move(from.back());
+    from.pop_back();
+    last_drag_ = -1;
+    win.ui.focus = win.ui.num_id = win.ui.drag = -1;
+    reparse();
+    if (reload && (model_.from_pack || !model_.loaded)) load_pack_model();
+    dirty_ = true;
+}
+
+void Maker::find_field() {
+    // Use the live page definitions so new mechanics appear without another list.
+    std::vector<Pick> items;
+    const auto& pages = skill_pages();
+    for (std::size_t pg = 0; pg < pages.size(); ++pg) {
+        const Page& page = pages[pg];
+        const auto id = std::to_string(pg);
+        items.push_back({tr(page.title), id, tr("Open this page")});
+        for (std::size_t j = 0; j < page.fields.size(); ++j) {
+            const Field& f = page.fields[j];
+            if (f.type == FT::Head || (f.key[0] == '_' && std::string_view("pwerty").find(slot_) == std::string_view::npos)) continue;
+            items.push_back({tr(f.label), id + "/" + std::to_string(j), std::format("{}  ·  {}  ·  {}", tr(page.title), f.key, tr(f.tip))});
+        }
+    }
+    open_picker(tr("Find a skill setting"), std::move(items), [this](const std::string& value) {
+        page_ = std::atoi(value.c_str());
+        scroll_ = 0;
+        const auto pos = value.find('/');
+        jump_key_.clear();
+        if (pos == std::string::npos) return;
+        const auto& page = skill_pages()[std::size_t(page_)];
+        const auto field = std::size_t(std::atoi(value.c_str() + pos + 1));
+        for (auto k = field; k > 0; --k) {
+            const auto& f = page.fields[k - 1];
+            if (f.type == FT::Head) {
+                open_[std::string(page.title) + "." + f.label] = true;
+                break;
+            }
+        }
+        jump_key_ = page.fields[field].key;
+    });
+}
+
 void Maker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     text(r, 14, 12, tr("Champion maker"), {255, 200, 120}, 2);
     float x = std::max(240.f, 14 + text_w(tr("Champion maker"), 2) + 16);
-    const float k = tool::fit_row(x, win.bar_end(), {90, 90, 170, 170, 170, 80});  // [U-596] never under the language / Back buttons
-    if (button(r, ui, x, 8, 90 * k, 28, tr("New"))) new_champion();
+    const float k = tool::fit_row(x, win.bar_end(), {90, 90, 156, 162, 162, 75, 75});  // [U-596] never under the language / Back buttons
+    if (button(r, ui, x, 8, 90 * k, 28, tr("New"))) {
+        if (dirty_) discard_ = 1;
+        else new_champion();
+    }
     x += 90 * k + 4;
-    if (button(r, ui, x, 8, 90 * k, 28, tr("Open"))) {
+    const bool open = button(r, ui, x, 8, 90 * k, 28, tr("Open"));
+    if (open && dirty_) discard_ = 2;
+    if ((open && !dirty_) || discard_ == 3) {
+        discard_ = 0;
         std::vector<Pick> items;
         for (const CustomChampionFile& f : scan_custom_champions()) items.push_back({f.file, "f:" + f.file, f.ok ? f.name : f.error});
         for (const ChampionDef& c : champions())  // [U-769] a champion of the game: a new own one starts from it
@@ -3605,25 +3791,25 @@ void Maker::toolbar() {
         });
     }
     x += 90 * k + 4;
-    if (hover(ui, x, 8, 170 * k, 28)) tip_ = tr("A new champion beside the old one: nothing is overwritten");
-    if (button(r, ui, x, 8, 170 * k, 28, dirty_ ? tr("Save as new *") : tr("Save as new"), dirty_)) {
+    if (hover(ui, x, 8, 156 * k, 28)) tip_ = tr("A new champion beside the old one: nothing is overwritten");
+    if (button(r, ui, x, 8, 156 * k, 28, dirty_ ? tr("Save as new *") : tr("Save as new"), dirty_)) {
         saving_ = true;
         save_name_ = file_.empty() ? d_.name : unique_name(d_.name);
         ui.focus = 98;
     }
-    x += 170 * k + 4;
+    x += 156 * k + 4;
     const bool can_over = !file_.empty();
-    if (can_over && hover(ui, x, 8, 170 * k, 28)) tip_ = trf("Writes over {}", file_);
-    if (button(r, ui, x, 8, 170 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
+    if (can_over && hover(ui, x, 8, 162 * k, 28)) tip_ = trf("Writes over {}", file_);
+    if (button(r, ui, x, 8, 162 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
         if (overwrite_armed_ > 0) overwrite_armed_ = 0, overwrite();
         else overwrite_armed_ = 240;
     }
     if (overwrite_armed_ > 0) --overwrite_armed_;
-    x += 170 * k + 4;
-    if (button(r, ui, x, 8, 170 * k, 28, tr("Test in practice"))) {
-        if (file_.empty()) save_as_new(d_.name);
-        else if (dirty_) overwrite();
-        if (error_.empty() && !file_.empty()) {
+    x += 162 * k + 4;
+    if (button(r, ui, x, 8, 162 * k, 28, tr("Test in practice"))) {
+        // Testing an unsaved edit must not overwrite the file used to start it.
+        if (file_.empty() || dirty_) save_as_new(d_.name);
+        if (!dirty_ && error_.empty() && !file_.empty()) {
             if (win.embedded()) {  // [U-529] the same window goes straight into practice
                 win.exit.practice_file = file_;
                 win.leave();
@@ -3636,12 +3822,11 @@ void Maker::toolbar() {
             }
         }
     }
-    x += 170 * k + 4;
-    if (button(r, ui, x, 8, 80 * k, 28, tr("Undo"), false, !undo_.empty()) && !undo_.empty()) {
-        d_ = undo_.back();
-        undo_.pop_back();
-        reparse();
-    }
+    x += 162 * k + 4;
+    if (button(r, ui, x, 8, 75 * k, 28, tr("Undo"), false, !undo_.empty()) || wants_undo_) history(false);
+    x += 75 * k + 4;
+    if (button(r, ui, x, 8, 75 * k, 28, tr("Redo"), false, !redo_.empty()) || wants_redo_) history(true);
+    wants_undo_ = wants_redo_ = false;
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)
     float tx = 14;
@@ -3669,9 +3854,10 @@ void Maker::frame() {
         }
         if (!got.empty()) got_file(what, got);
     }
-    const bool modal = pick_done_ != nullptr || saving_;
-    const bool real_clicked = ui.clicked, real_r = ui.rclicked;
-    if (modal) ui.clicked = false, ui.rclicked = false;
+    if (ui.drag < 0) last_drag_ = -1;
+    const bool modal = picker_.active() || saving_ || discard_ == 1 || discard_ == 2;
+    const makers::ModalInput input(ui, modal);
+    if (win.escape && !modal) gallery_ = false;
     toolbar();
     const float panel = std::min(760.f, win.w * 0.5f), x = 14, w = panel - 28;
     float y = 84;
@@ -3680,7 +3866,8 @@ void Maker::frame() {
     else if (tab_ == 3) tab_combined(x, y, w);
     else if (tab_ == 4) tab_aspects(x, y, w);  // [U-680] [fin-aspects]
     else tab_model(x, y, w);
-    preview(panel, 44, win.w - panel - 6, win.h - 44 - 50);
+    if (gallery_ && tab_ == 0) gallery(panel, 44, win.w - panel - 6, win.h - 44 - 50);
+    else preview(panel, 44, win.w - panel - 6, win.h - 44 - 50);
     // ---- the bottom line: what you are pointing at, what happened, what is wrong
     SDL_Renderer* r = win.ren();
     fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
@@ -3692,8 +3879,18 @@ void Maker::frame() {
         text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Everything here is checked by the game's own rules after every change.") : status_, win.w - 28), {170, 220, 170});
     }
     poll_model_build();
-    if (saving_) {
-        ui.clicked = real_clicked;
+    if (modal) input.restore(ui);
+    if (discard_ == 1 || discard_ == 2) {
+        const float width = std::min(480.f, win.w - 30), x0 = (win.w-width)/2, y0 = (win.h-140)/2;
+        fill_rect(r, 0, 0, win.w, win.h, {4,9,17,200});
+        fill_rect(r, x0, y0, width, 140, {22,32,45});
+        text_fit(r, x0+18, y0+20, tr("Discard unsaved changes?"), width-36, {255,216,150}, 1.8f);
+        if (button(r, ui, x0+18, y0+78, width/2-22, 38, tr("Keep editing"), true) || win.escape) discard_ = 0;
+        if (button(r, ui, x0+width/2+4, y0+78, width/2-22, 38, tr("Discard changes"))) {
+            if (discard_ == 1) new_champion(), discard_ = 0;
+            else discard_ = 3;
+        }
+    } else if (saving_) {
         const float dw = 520, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
         fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
         fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
@@ -3705,14 +3902,11 @@ void Maker::frame() {
             ui.focus = -1;
             save_as_new(save_name_);
         }
-        if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) {
+        if (win.escape || button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) {
             saving_ = false;
             ui.focus = -1;
         }
-    } else if (modal) {
-        ui.clicked = real_clicked, ui.rclicked = real_r;
-        draw_picker();
-    }
+    } else if (picker_.active() && modal) picker_.draw(win);
     if (ui.enter && ui.focus >= 0 && ui.focus != 99) ui.focus = -1;
 }
 
@@ -3733,12 +3927,12 @@ int champion_main(int argc, char** argv) {
         else open_file = a;
     }
     loc::load(tool::language_of_game());
-    join_pack_champions(split_pack_list(default_lobby_packs()));  // [U-769] the champions a new one may start from (the game's own lists)
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }
     {
+        makers::load_standalone_content();
         auto maker = std::make_unique<Maker>();
         if (!maker->init(open_file)) {
             SDL_Quit();

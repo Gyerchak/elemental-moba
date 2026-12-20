@@ -11,6 +11,8 @@
 namespace em {
 
 [[nodiscard]] std::vector<std::pair<std::string_view, std::string_view>> skill_template_list();  // [U-510] @name, what it is
+// [U-775] Test a shared Q against a draft before adding it to the pool.
+[[nodiscard]] bool draft_accepts_q(const ChampionDef& draft, int q);
 std::string parse_champion_text(const std::string& text, ChampionDef& out);
 // [U-680] [fin-aspects] skill lines ("w.radius = +60", one per line) on a champion as it is (an aspect); "" = fine, else the reason
 std::string apply_skill_lines(const std::string& lines, ChampionDef& c);

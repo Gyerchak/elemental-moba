@@ -1,6 +1,7 @@
 // [X-13][X-59] The champion roster and the special-skill list. [U-769] No champion is built in: every one comes from a file (a pack's
 // champions_data/, an own champion) and registers here.
 #include "game/loadout/loadout.hpp"
+#include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/mobs/unit_tweaks.hpp"
 #include <algorithm>
@@ -75,8 +76,8 @@ constexpr bool kit_ok_with(const ChampionDef& c, const SkillDef& q) {
             to_ability(c.e, Slot::E), to_ability(c.r, Slot::R), to_ability(c.t, Slot::T), to_ability(c.y, Slot::Y)};
     return kit_ok(kit, c.mage);
 }
-constexpr bool q_ok(const ChampionDef& c, std::size_t q) {
-    if (!c.q_pool[0].empty() && std::ranges::find(c.q_pool, data::kQOptions[q].def.name) == c.q_pool.end()) return false;  // [U-270]
+constexpr bool q_ok(const ChampionDef& c, std::size_t q, bool check_pool = true) {
+    if (check_pool && !c.q_pool[0].empty() && std::ranges::find(c.q_pool, data::kQOptions[q].def.name) == c.q_pool.end()) return false;  // [U-270]
     return (c.avatar || data::kQOptions[q].element == c.element) && kit_ok_with(c, data::kQOptions[q].def);  // [U-279]
 }
 }  // namespace
@@ -174,6 +175,9 @@ void restore_official_numbers() {  // champions ([U-769] as they joined), Q opti
 Element q_option_element(int q) {
     if (q >= int(kQ.size()) && q < int(q_store().size())) return base_element(q_store()[std::size_t(q)].sub);  // [U-520]
     return q >= 0 && q < int(kQ.size()) ? data::kQOptions[std::size_t(q)].element : Element::None;
+}
+bool draft_accepts_q(const ChampionDef& draft, int q) {
+    return q >= 0 && q < int(kQ.size()) && q_ok(draft, std::size_t(q), false);
 }
 bool q_allowed(int champ, int q) {
     if (champ < 0 || champ >= int(roster_vec().size()) || q < 0 || q >= int(q_store().size())) return false;
