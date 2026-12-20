@@ -67,6 +67,57 @@ class Template:
         self.tree = surface(self.xyz, self.faces)
         self.signature = check_rig.rig(d, self.blob)
 
+    def project(self, hits, faces):
+        # Barycentric coordinates of closest points, including edges and tips.
+        triangles = faces[[h[2] for h in hits]]
+        delta = self.xyz[triangles].astype(float) - np.array([tuple(h[0]) for h in hits])[:, None, :]
+        area = np.linalg.norm(np.cross(np.roll(delta, 1, axis=1), np.roll(delta, -1, axis=1)), axis=2)
+        area[area.sum(1) < 1e-14] = 1
+        return np.einsum("nt,ntj->nj", area / area.sum(1)[:, None], self.weights[triangles])
+
+    def separate_arms(self, pts, f, w):
+        """Reproject detached sleeves and body onto their own donor regions."""
+        names = [self.doc["nodes"][j].get("name", "").lower() for j in self.doc["skins"][0]["joints"]]
+        arm = np.array([name.startswith(("upperarm", "forearm", "hand")) for name in names])
+        if not arm.any():
+            return
+
+        # Connected components after welding UV seams. Use complete arm
+        # components as evidence before excluding hands from the robe.
+        parent = np.arange(len(pts))
+        a, b = f.ravel(), np.roll(f, 1, axis=1).ravel()
+        while True:
+            x, y = parent[a], parent[b]
+            if np.array_equal(x, y):
+                break
+            np.minimum.at(parent, np.maximum(x, y), np.minimum(x, y))
+            parent = parent[parent]
+        _, ids, counts = np.unique(parent, return_inverse=True, return_counts=True)
+        ids = ids.ravel()
+        low, high = np.full(len(counts), np.inf), np.full(len(counts), -np.inf)
+        np.minimum.at(low, ids, pts[:, 1])
+        np.maximum.at(high, ids, pts[:, 1])
+        span = (high - low) / self.height
+        share = np.bincount(ids, weights=w[:, arm].sum(1)) / counts
+        sleeves = (share > .55) & (span > .22)
+        if sleeves.sum() < 2:
+            return
+
+        # Restrict both the search triangles and the final influences. This
+        # still allows the elbow and wrist to bend within each arm.
+        body = (share < .25) & (span > .25)
+        strength = self.weights[:, arm].sum(1)
+        for mask, allowed, region in ((sleeves, arm, strength > .25), (body, ~arm, strength < .1)):
+            rows = np.flatnonzero(mask[ids])
+            faces = self.faces[region[self.faces].all(1)]
+            if not len(rows) or not len(faces):
+                continue
+            tree = surface(self.xyz, faces)
+            hits = [tree.find_nearest(p) for p in pts[rows]]
+            values = self.project(hits, faces)
+            values[:, ~allowed] = 0
+            w[rows] = values / values.sum(1)[:, None]
+
     def transfer(self, xyz, faces):
         # UV and material boundaries must not split open during animation.
         pts, inverse = np.unique(xyz, axis=0, return_inverse=True)
@@ -81,16 +132,12 @@ class Template:
         if error > .075 or distances.max() > .17 or max(back) > .17:
             raise ValueError("Poor fit. Match the rig's rest pose and facing, remove props or choose a closer rig")
 
-        # Barycentric coordinates of closest points, including edges and tips.
-        triangles = self.faces[[h[2] for h in hits]]
-        delta = self.xyz[triangles].astype(float) - np.array([tuple(h[0]) for h in hits])[:, None, :]
-        area = np.linalg.norm(np.cross(np.roll(delta, 1, axis=1), np.roll(delta, -1, axis=1)), axis=2)
-        area[area.sum(1) < 1e-14] = 1
-        w = np.einsum("nt,ntj->nj", area / area.sum(1)[:, None], self.weights[triangles])
+        w = self.project(hits, self.faces)
+        f = inverse[faces]
+        self.separate_arms(pts, f, w)
 
         # Relax uncertain projections along connected cloth, never across air
         # gaps between sleeves, legs or torso. Pin exact surface matches.
-        f = inverse[faces]
         a, b = f.ravel(), np.roll(f, 1, axis=1).ravel()
         src, dst = np.r_[a, b], np.r_[b, a]
         count = np.bincount(dst, minlength=len(pts)).clip(min=1)[:, None]
