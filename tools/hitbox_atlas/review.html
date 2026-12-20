@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Skill hitbox review · Elemental MOBA</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#080f1c;--panel:#101e31;--ink:#f1f6fc;--soft:#b3c5db;--edge:#30445f;--aqua:#55e5e0;--gold:#ffca68}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{width:min(96%,1720px);margin:auto;padding:28px 0}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,47px);letter-spacing:-.04em}
+header,.head,.actions,.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between}
+.small,code,summary{font:600 13px/1.4 monospace;color:var(--aqua)}
+.small{letter-spacing:.11em}
+code{overflow-wrap:anywhere;letter-spacing:0}
+p,details{color:var(--soft)}details{padding:10px 0}
+summary{cursor:pointer;line-height:2em}
+.tools{position:sticky;z-index:2;top:0;padding:14px 0;background:var(--bg);border-bottom:1px solid var(--edge)}
+input,select,button,textarea{padding:9px 11px;background:var(--panel);border:1px solid var(--edge);border-radius:7px;color:var(--ink);font:inherit;min-width:0}
+button,select{cursor:pointer}
+button:hover,select:hover{border-color:var(--aqua)}
+input:focus,select:focus,button:focus-visible,textarea:focus{outline:2px solid var(--aqua)}
+input{flex:1;min-width:180px}
+.primary{color:#052228;background:var(--aqua);border-color:var(--aqua);font-weight:700}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,304px),1fr));gap:15px;padding:18px 0}
+article{border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px;min-width:0;content-visibility:auto;contain-intrinsic-size:auto 357px}
+article[data-state=Keep]{border-color:#6fe6ae}article[data-state=Remove]{border-color:#ff8e88}
+article[data-state=Review]{border-color:var(--gold)}
+h2{font-size:18px;line-height:1.35;margin:5px 0 3px}
+.head{gap:8px;font-size:14px;font-weight:650;color:var(--accent)}
+.head img{border-radius:50%;width:30px;height:30px}
+.head code{color:inherit;margin-left:auto}
+.sub{font-size:13px;overflow-wrap:anywhere;min-height:20px}
+.shape{width:100%;padding:0;border-color:transparent;background:#0e1a2b;margin:10px 0 4px;cursor:zoom-in}
+.shape img{display:block;width:100%;height:auto}
+.stats{font:14px/1.5 monospace;color:var(--ink);min-height:25px}
+.opt{color:#c6b8ff}
+.actions{margin-top:10px;gap:6px}
+.actions button{font-size:14px;flex:1;padding:6px;background:#1a2c46}
+.actions button[aria-pressed=true]{color:#102132;font-weight:bold;background:var(--gold)}
+.actions button:first-child[aria-pressed=true]{background:#6fe6ae}
+.actions button:nth-child(2)[aria-pressed=true]{background:#ff8e88}
+article input{width:100%;font-size:14px;margin-top:8px;background:#0e1a2b}
+dialog{max-width:min(93vw,740px);background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:23px}
+dialog::backdrop{background:#010710d9}
+dialog img{width:100%}dialog p{margin:7px 0}
+dialog button{float:right}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#totals{color:var(--gold);font-size:14px}
+#status{font-size:13px}
+#status.warn{color:#ffb38b}
+#empty{padding:32px 0}
+@media(max-width:850px){.tools{position:static}.tools>*{flex:1}main{width:93%}input,select,button{font-size:14px}}
+</style>
+<main>
+<header>
+<div>
+<div class="small">ELEMENTAL MOBA &nbsp; / &nbsp; DESIGN REVIEW</div>
+<h1>Skill hitbox review</h1>
+<p id="info"></p>
+</div>
+<div>
+<button class="primary" id="download">Export decisions (.txt)</button>
+<p id="status" role="status">Decisions stay in this browser when storage is available. Export before closing.</p>
+</div>
+</header>
+<details>
+<summary>How to read the diagrams and IDs</summary>
+<p>White chevron marks the caster facing right. A cross marks the target or aim. Dashed lines show travel or selection. Cyan marks a skill footprint, violet a wall, barrier or raised object, green a utility or ally area. Gold previews a sweet spot. Tip depends on flight progress.</p>
+<p>Each diagram fits its own bounds. All labels use game units. Range is the base cast limit, movement or reach. AA uses edge range. W is width, L is length, r is radius or half-length, in is inner radius and D is wall thickness. Open a diagram for the description and skill fields.</p>
+<p>AA1 and AA2 are the attack modes. P is the passive. W.2 means cast two, @ marks a time percentage. A3 is aspect three. T4R means the right talent of tier four. Each variant shows a single change. Q and F numbers identify shared choices, F covers both F and G. Summoners vary by mode and era. Some specials have prerequisites. Non-benders can awaken.</p>
+<p>Base definitions at rank one. Projectiles show one end sample in open space. Fluid shapes use a fixed tick. Steering, collision, elevation, terrain, conditional effects, stat modifiers and combinations can change the outcome. Wall paths are schematic. Family groups compare shape and delivery, independent of damage and status effects.</p>
+<p>Choose a decision again to clear it. A shared card has one decision across all owners. Use notes to specify exceptions. The file never edits the game.</p>
+</details>
+<div class="tools">
+<input id="search" type="search" aria-label="Search skills" placeholder="Skill, champion, ID or shape">
+<select id="champ" aria-label="Champion"><option value="">All champions</option></select>
+<select id="scope" aria-label="Skill group">
+<option value="">All skills</option><option value="kit">Champion kits</option><option value="opt">Aspects and talents</option>
+<option value="shared">Shared skills</option><option value="area">With geometry</option><option value="none">Without area</option>
+</select>
+<select id="family" aria-label="Shape family"><option value="">All shape families</option></select>
+<select id="state" aria-label="Decision"><option value="">All decisions</option><option>Keep</option><option>Remove</option><option>Review</option><option>Unmarked</option><option>With notes</option></select>
+<select id="sort" aria-label="Order"><option value="">Kit order</option><option value="common">Most common families</option><option value="size">Family and size</option></select>
+<button id="clear">Clear filters</button>
+</div>
+<p id="totals" aria-live="polite"></p>
+<div id="grid"></div>
+<p id="empty" hidden>No matches. Try clearing filters.</p>
+</main>
+<dialog id="detail"><button id="close">Close</button><div id="body"></div></dialog>
+<script>
+// [U-774] All roster text is inserted as plain text. The export is a review list only.
+const {rows,owners,icons,images}=/*DATA*/;
+const $=id=>document.getElementById(id);
+const tr=s=>s;
+const storeID='elemental-moba.hitbox-review.v1';
+const saved=new Map(), families=new Map();
+let storage=true, shown=0;
+function node(tag,text='',cls=''){
+  const item=document.createElement(tag);
+  item.textContent=text;
+  item.className=cls;
+  return item;
+}
+function load(){
+  try{
+    const previous=JSON.parse(localStorage.getItem(storeID)||'{}');
+    for(const r of rows){
+      const v=previous[r.id];
+      if(v?.name===r.name && v?.stats===r.stats) saved.set(r.id,v);
+    }
+  }catch{warn()}
+}
+function warn(){
+  storage=false;
+  $('status').classList.add('warn');
+  $('status').textContent=tr('Browser storage is unavailable. Export decisions before closing.');
+}
+function update(r,change){
+  const v={name:r.name,stats:r.stats,...saved.get(r.id),...change};
+  if(v.state||v.note) saved.set(r.id,v);
+  else saved.delete(r.id);
+  if(storage){
+    try{localStorage.setItem(storeID,JSON.stringify(Object.fromEntries(saved)))}
+    catch{warn()}
+  }
+  totals();
+}
+function totals(){
+  const count=state=>[...saved.values()].filter(v=>v.state===state).length;
+  $('totals').textContent=tr(`${shown} visible  /  ${rows.length} total     ·     Keep ${count('Keep')}     ·     Remove ${count('Remove')}     ·     Review ${count('Review')}     ·     ${saved.size} with decisions or notes`);
+}
+function show(r){
+  const root=$('body'), pic=new Image();
+  pic.src=images[r.chart];pic.alt=r.family;
+  root.replaceChildren(node('code',r.id),node('h2',r.title+' · '+r.name),pic,
+    node('p',r.family+' · '+r.stats,'stats'),node('p',r.desc));
+  if(r.meet) root.append(node('p',tr('Combined with  ')+r.meet));
+  if(r.sweet) root.append(node('p',tr('Sweet spot  ')+r.sweet[0]+' '+r.sweet[1]+'%  ·  +'+r.sweet[2]+'%'));
+  if(r.option) root.append(node('p',r.option.filter(Boolean).join(' · '),'opt'));
+  for(const a of r.also) root.append(node('p',a.filter(Boolean).join(' · '),'opt'));
+  if(r.id.startsWith('shared/')) root.append(node('p',tr('Available to  ')+r.owners.join(', ')));
+  if(r.blocked.length) root.append(node('p',tr('Listed in the kit but blocked by pick rules for  ')+r.blocked.join(', '),'opt'));
+  const fields=Object.entries(r.fields).filter(([k])=>!['name','desc'].includes(k));
+  if(fields.length){
+    const details=node('details');
+    details.append(node('summary',tr('Non-default skill fields for all casts')),node('pre',fields.map(([k,v])=>k+' = '+v).join('\n')));
+    root.append(details);
+  }
+  $('detail').showModal();
+}
+function card(r){
+  const shell=node('article'), head=node('div','','head'), button=node('button','','shape'), pic=new Image();
+  shell.style.setProperty('--accent','#'+r.tint);
+  if(icons[r.title]){
+    const portrait=new Image();portrait.src=icons[r.title];portrait.alt='';
+    head.append(portrait);
+  }
+  head.append(node('span',r.title),node('code',r.key));
+  pic.loading='lazy';pic.src=images[r.chart];pic.alt=r.family;
+  button.setAttribute('aria-label',tr('Inspect ')+r.name);
+  button.onclick=()=>show(r);
+  button.append(pic);
+  shell.append(head,node('h2',r.name),node('p',r.family+'  ·  '+r.sub,'sub'),button,node('p',r.stats,'stats'));
+  if(r.blocked.includes($('champ').value)) shell.append(node('p',tr('Listed in this kit but blocked by pick rules'),'sub opt'));
+  if(r.option) shell.append(node('p',r.option[1]||r.option[2],'sub opt'));
+  const actions=node('div','','actions');
+  function highlight(){
+    shell.dataset.state=saved.get(r.id)?.state||'';
+    for(const b of actions.children) b.setAttribute('aria-pressed',String(shell.dataset.state===b.textContent));
+  }
+  for(const choice of [tr('Keep'),tr('Remove'),tr('Review')]){
+    const b=node('button',choice);
+    b.onclick=()=>{
+      update(r,{state:shell.dataset.state===choice?'':choice});
+      highlight();
+      if($('state').value) draw();
+    };
+    actions.append(b);
+  }
+  highlight();
+  const note=node('input');
+  note.placeholder=tr('Add a note');
+  note.setAttribute('aria-label',tr('Note for ')+r.id);
+  note.value=saved.get(r.id)?.note||'';
+  note.oninput=()=>update(r,{note:note.value});
+  shell.append(actions,note);
+  return shell;
+}
+function draw(){
+  const text=$('search').value.toLowerCase().trim().split(/\s+/);
+  const scope=$('scope').value,champ=$('champ').value,state=$('state').value,family=$('family').value;
+  const list=rows.filter(r=>{
+    const v=saved.get(r.id);
+    if(champ&&!r.owners.includes(champ)&&!r.blocked.includes(champ)) return false;
+    if(family&&family!==r.family) return false;
+    if(state==='With notes'?!v?.note:state&&state!==(v?.state||'Unmarked')) return false;
+    const shared=r.id.startsWith('shared/');
+    const area=r.area;
+    if((scope==='opt'&&!r.option)||(scope==='kit'&&(shared||r.option))||(scope==='shared'&&!shared)
+      ||(scope==='area'&&!area)||(scope==='none'&&area)) return false;
+    return text.every(q=>r.search.includes(q));
+  });
+  const sort=$('sort').value;
+  if(sort) list.sort((a,b)=>(sort==='common'?families.get(b.family)-families.get(a.family):0)
+     ||a.family.localeCompare(b.family)||a.range-b.range||(a.width||0)-(b.width||0)||(a.radius||0)-(b.radius||0));
+  shown=list.length;
+  $('grid').replaceChildren(...list.map(card));
+  $('empty').hidden=shown>0;
+  totals();
+}
+function exportText(){
+  const lines=[tr('Elemental MOBA  /  skill hitbox decisions'), ''];
+  for(const r of rows){
+    const v=saved.get(r.id);
+    if(!v) continue;
+    lines.push([v.state||tr('Note'),r.id,r.title,r.name,r.family,r.stats,v.note||''].join('   |   '));
+  }
+  return lines.join('\n')+'\n';
+}
+$('download').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([exportText()],{type:'text/plain;charset=utf-8'}));
+  link.download='Hitbox-decisions.txt';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000);
+};
+$('info').textContent=tr(`${owners.length} champions · ${rows.length} diagrams · Open any diagram to inspect it.`);
+for(const name of owners) $('champ').add(new Option(name,name));
+for(const r of rows){
+  r.search=[r.title,r.key,r.id,r.family,r.name,r.stats,r.sub,...(r.option||[])].join(' ').toLowerCase();
+  families.set(r.family,(families.get(r.family)||0)+1);
+}
+for(const [f,n] of [...families].sort(([a],[b])=>a.localeCompare(b))) $('family').add(new Option(f+' ('+n+')',f));
+let timer;
+$('search').oninput=()=>{clearTimeout(timer);timer=setTimeout(draw,160)};
+for(const item of document.querySelectorAll('select')) item.onchange=draw;
+$('clear').onclick=()=>{
+  for(const item of document.querySelectorAll('select,#search')) item.value='';
+  draw();
+};
+$('close').onclick=()=>$('detail').close();
+load();
+draw();
+</script>
+</html>
