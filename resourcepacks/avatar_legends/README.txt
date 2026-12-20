@@ -25,13 +25,13 @@ WHAT GOES WHERE (the same paths as resourcepacks/default/):
 
 THIS PACK HAS:
   (the pack's folder)/          2 files
-  champions/                    166 files
-  champions_data/               71 files
+  champions/                    171 files
+  champions_data/               72 files
   data/                         1 files
-  icons/                        413 files
-  models3d/                     169 files
-  sounds/                       497 files
-  champions it carries: 71
+  icons/                        427 files
+  models3d/                     175 files
+  sounds/                       504 files
+  champions it carries: 72
 
 ---- the pack's own notes (kept by tools/pack_index.py --readme) ----
 
@@ -130,3 +130,6 @@ and the personal comet were there already: no engine change). Sounds: voice-less
 heavy and low. Pictures and models by the art pipeline (tools/art/avatar_b7.py): the skin "phoenix_king" (long loose hair, the tall
 phoenix headpiece, dark red-black and gold robes, flying on jets of fire from his feet; champions/ozai/skins/phoenix_king/,
 models3d/ozai__phoenix_king.glb) is a look only: the skill kit is the same.
+Court Robes is a selectable model made from the supplied front, side and back views.
+It uses Ozai's base portrait, skeleton and animations. Both distances have their own
+mesh in models3d/ (ozai__court_robes.glb and ozai__court_robes_lod.glb).

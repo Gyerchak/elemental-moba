@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """[U-667] 3D skins: one file per skin, resourcepacks/default/models3d/<champion>__<skin>.glb (two underscores; <skin> = the skin's folder
 champions/<champion>/skins/<skin>/). A skin that only recolours the champion is its 3D model with the atlas recoloured the same way as its
-pictures (tools/art/install_art.py: the "shadow" skin = a darker copy); the body, skeleton and clips stay those of <champion>.glb. The far
-model is not copied: the game shows a skin far away as the champion's <champion>_lod.glb (tinted like the skin if it wants).
+pictures (tools/art/install_art.py: the "shadow" skin = a darker copy); the body, skeleton and clips stay those of <champion>.glb.
+When the base has a reduced mesh, recolour both levels. Without a matching sibling
+the renderer keeps the detailed outfit at all distances.
 
     python3 tools/art/skin_models.py [champion,champion]      (all champions with a skin folder and a model when none given)
 
@@ -64,6 +65,9 @@ def main():
         if (only and cid not in only) or skin not in SKIN_LOOKS or not src.exists():
             continue
         reskin(src, MODELS3D / f"{cid}__{skin}.glb", SKIN_LOOKS[skin])
+        far = MODELS3D / f"{cid}_lod.glb"
+        if far.is_file():
+            reskin(far, MODELS3D / f"{cid}__{skin}_lod.glb", SKIN_LOOKS[skin])
 
 
 if __name__ == "__main__":

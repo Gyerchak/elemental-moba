@@ -213,6 +213,7 @@ Skill sounds are heard only within hearing range, like the sound waves.=Dźwięk
 Skin:=Skórka:
 1 champion=1 bohater
 Phoenix King=Król Feniks
+Court Robes=Szaty dworskie
 Cannot pick {} in this lobby. Check the packs and mode.=Nie można wybrać postaci {} w tym lobby. Sprawdź pakiety i tryb gry.
 sky power=moc nieba
 sky power %=moc nieba %

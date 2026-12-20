@@ -1,29 +1,91 @@
 # Building and inspecting character models
 
+Open **Create → Champion maker → Model & audio**. The preview uses the same model data as the game. The yellow outline marks the existing hitbox. A change to the mesh leaves the hitbox and gameplay alone.
+
 ## Choose a starting point
 
-Use **Create → Champion maker → Model & audio**. The first section opens with import controls and a live preview. The yellow shape in the preview is the gameplay hitbox. Changing the appearance leaves it alone.
+| What you have | What to use | What to inspect |
+| --- | --- | --- |
+| An animated and textured GLB | **Load GLB**, then **Load matching _lod.glb beside this file** if available | Check idle, attack and run at both distances. |
+| A static GLB, glTF, FBX or OBJ sculpt | **Choose donor rig**, then **Bind static model** | Use an animated project GLB with the same rest stance and similar proportions. Inspect the palms, shoulders, hem and feet. |
+| Front, side and back pictures | Set **Side view** and **Back view** first. Choose **Automatic** and select the front view with the build button. | Compare the profile and rear with the references. Raise each arm and check the sleeve. |
+| One full-body picture | **Automatic** makes a draft using estimated depth. | Check the inferred rear, especially hair, straps, clothing and props. |
 
-- **Load GLB** keeps a finished model and its own animations. Try this first when an artist has supplied a rig.
-- **Side view** and **Back view** add references for a build from a picture. Choose them before selecting the front. Use the same neutral stance and crop in all three views. Keep the whole body in the frame and the feet on the same baseline. Face left in the side picture. Give the background and the costume distinct colours. Leave a gap between the hands and the clothes.
-- **Choose front picture or 3D file and build** starts the desktop converter. A front picture alone provides a rough draft. The converter estimates depth and extends colour around the silhouette to avoid putting a second face on the back of the head. It cannot infer all the folds, hair or props hidden from that view. Supply the other views to improve those areas.
-- **Use pack model** restores the original preview. Turn the model around, change the preview light, check its measurements and try the idle, walk and attack clips before saving.
+Use a neutral standing pose with the arms slightly away from the torso, gaps around the hands, visible feet and a consistent baseline. Match the pose across views. Show the left-facing profile from the side. Use transparency or a contrasting background.
 
-Opening an existing GLB needs only the game. The desktop picture builder needs Python 3 and Blender available on the command path as `python3` and `blender`. The conversion scripts ship with desktop packages. The phone data package omits them. The maker creates one full-resolution file. A custom reduced mesh can be added separately as `<name>_lod.glb` in the same model folder.
+**Fitted** traces cross-sections along the torso, sleeves and legs, closes each surface, and blends the reference views on a UV atlas. It rejects ambiguous silhouettes. **Automatic** tries that method first and reports when it falls back to **Legacy relief**. Choose the latter directly to reproduce a previous picture build. Animal, mechanical and long-body rigs retain their specialized paths.
 
-## Work from the command line
+**Near model** and **Far model** switch the preview between the two exports. Select a clip, rotate the camera and move the light. **Use pack model** restores the original preview. A hand touching a robe in the source can still give a convincing idle pose and pull a triangle across the screen during an attack.
 
-Run from the root of the source tree. Use an unused filename for each conversion. The output is checked for a complete mesh and binary payload before the maker accepts it.
+### Files and recovery
+
+The desktop maker needs `python3` and `blender` on the command path for conversion. Both the desktop game and mobile client can use the completed assets without the conversion tools. Loading a finished GLB directly requires no Blender installation.
+
+- Keep `models3d/hero.glb` and the optional `models3d/hero_lod.glb` in the same pack folder. A skin uses `hero__outfit.glb` and `hero__outfit_lod.glb`. Existing `champions/hero/` model folders still work.
+- The maker stages both outputs and checks the files again when saving. It keeps displaced files in `resourcepacks/_maker/backups/`. Replacing a pair with a different standalone GLB also retires the old far mesh. To restore a pair, load the backed-up full model and its sibling.
+- A skin without its own matching far mesh keeps its full appearance at a distance. A higher-priority pack can replace an outfit without inheriting an unrelated far mesh from another pack.
+- For a pack with an index, refresh it with `python3 tools/pack_index.py resourcepacks/my-pack` after installing changes. Verify it by adding `--check`.
+
+## Build a pair from the command line
+
+Run from the root of the source tree. Choose new filenames. The command keeps a previous export intact if either destination already exists. Omit `--lod` to make a single file.
 
 ```sh
-python3 tools/art/model_from_file.py front.png build/my-pack/models3d/hero.glb --side side.png --back back.png
-cmake --build build --target em_view3d -j4
-./build/em_view3d --check --pack build/my-pack
-./build/em_view3d --studio build/my-review --pack build/my-pack --only hero
-./build/em_view3d --studio build/my-attack --pack build/my-pack --only hero --anim attack --pose 0.42
+python3 tools/art/model_from_file.py front.png build/my-pack/models3d/hero.glb \
+  --side side.png --back back.png --method auto \
+  --lod build/my-pack/models3d/hero_lod.glb
 ```
 
-The studio writes a four-angle PNG for each selected file. Read panels from left to right as front, three-quarter, profile and back. The viewer uses the game's own renderer, the same sampled pose in all panels and a common framing scale. Omit `--only` to check a pack. Use `--only 'hero*'` to include additional outfits and their reduced meshes. A missing clip fails the requested pose. A rigid object can be inspected with the default command.
+For an existing character, add `--champion path/to/hero.champ`. This reads the existing height, proportions, element and clip choices. Use `--skin outfit` to read a skin-specific height override. Leave out either reference view if unavailable.
+
+### Bind an existing sculpt
+
+Use an upright, full-length mesh facing forward, with the props and scenery removed. A static GLB facing +Z with Y up, one UV atlas and an embedded base-colour PNG is the easiest input to check. Match the donor's shoulder angle and hand positions. Export the mesh in its rest pose without an armature, skin or shape keys.
+
+```sh
+python3 tools/art/model_from_file.py sculpt.glb build/my-pack/models3d/hero.glb \
+  --rig path/to/animated-donor.glb --lod build/my-pack/models3d/hero_lod.glb
+```
+
+The converter fits the height and centre, checks the distance between the two surfaces in both directions, and transfers weights from nearby donor triangles. It traces connected sleeves below the shoulders and supports the centre of a continuous hem. Both outputs reuse the donor's skeleton, inverse bind matrices and sampled animations. A rejected fit usually needs a closer rest pose. Inspect connected props, clasped hands and loose fabric manually.
+
+### Optional offline sculpting
+
+For a new mesh from several views, `tools/art/sculpt.py` is an optional source-tree tool. It uses a local TRELLIS-image-large installation, CUDA, a local DINOv2 checkout and the matching encoder weights. It runs the model in stages to reduce peak GPU memory. The game and the standard maker never start this tool. Use transparent full-body PNGs with the same framing and pose. Inspect the static sculpt before binding it.
+
+```sh
+python tools/art/sculpt.py front.png sculpt.glb --side side.png --back back.png \
+  --trellis "$TRELLIS" --weights "$MODEL_DIR" --dino "$DINO_REPO" --encoder "$DINO_WEIGHTS" \
+  --portrait 0.18
+```
+
+Use the Python environment of the local TRELLIS checkout. `MODEL_DIR` contains `pipeline.json` and `DINO_REPO` contains `hubconf.py`. The tested encoder was `dinov2_vitl14_reg4_pretrain.pth`. The portrait option projects details onto the front-facing portion of the head. Set the fraction to the distance from the highest point down to the chin divided by the full standing height. Leave the option out for an unmodified scan. To try another fraction on a saved raw scan, use the CPU command below with NumPy, OpenCV and Pillow.
+
+```sh
+python3 tools/art/sculpt.py front.png detailed.glb --mesh raw.glb --portrait 0.18
+```
+
+The supplied **Court Robes** outfit uses this workflow and the existing Ozai rig. Its detailed and reduced meshes carry the original 23 clips. The base and Phoenix King outfits keep their hand-built layers.
+
+## Inspect the result
+
+```sh
+cmake --build build --target em_view3d -j4
+./build/em_view3d --check --motion --pack build/my-pack
+./build/em_view3d --studio build/my-review --pack build/my-pack --only 'hero*'
+./build/em_view3d --studio build/my-attack --pack build/my-pack --only 'hero*' --anim attack --pose 0.42
+```
+
+Read each sheet from left to right as front, three-quarter, profile and back. The viewer uses the game shaders. The motion check samples nine times in every clip, compares near and far animation timing, and flags edges longer than three times their rest length plus 12% of the model's rest-box diagonal. This is a review threshold. It cannot catch every intersection or a poorly painted face.
+
+For an isolated stretch on soft cloth, save a source-edge report. A flagged model gives the viewer exit code 1. Review the report before passing selected filenames to the brush. Keep the report and the exact source meshes together.
+
+```sh
+./build/em_view3d --check --edges --pack build/my-pack > build/edges.txt
+python3 tools/art/stabilize_skin.py build/edges.txt build/my-pack/models3d build/review/models3d hero.glb
+```
+
+This adjusts joint weights in a small neighbourhood of the reported edges. Check the same poses again and compare both distances. A mechanical joint needs rigid moving parts. A missing arm segment needs geometry. Smooth weights alone cannot repair those defects.
 
 ## Fit a layered costume
 

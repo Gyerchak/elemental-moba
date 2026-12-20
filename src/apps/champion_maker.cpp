@@ -3445,7 +3445,8 @@ void Maker::tab_model(float x, float& y, float w) {
             if (button(r, ui, x + w - 80, py, 80, 24, tr("Clear"))) picked_.erase(donor);
             py += 30;
         }
-        text_field(r, ui, 11, x, py, w - 90, path_text_, tr("or paste a file path (or drop a file on this window)"));
+        py += 16;  // text_field draws its label above the input
+        text_field(r, ui, 11, x, py, w - 90, path_text_, fit_text(tr("or paste a file path (or drop a file on this window)"), w - 8));
         if (button(r, ui, x + w - 80, py, 80, 28, tr("Load")))
             got_file(SDL_strcasecmp(fs::path(path_text_).extension().string().c_str(), ".glb") == 0 ? "model" : "build", path_text_);
         py += 38;

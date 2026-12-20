@@ -57,19 +57,13 @@ shadows = 72
 
 See the [champion format](champion-file.md), [skill definitions](../src/game/skills/README.md) and [hitbox review tool](../tools/hitbox_atlas/README.md).
 
-### Make a model from pictures
+### Build and preview a model
 
-Open the champion maker's **Model & audio** tab. The model controls open by default. For a picture conversion, pick any optional views first. **Side view** takes a side picture of the character facing left. **Back view** takes a back picture. Use the same full-body pose across views and keep the hands, feet and clothing visible. The side view helps set the body's depth, and the back view helps shape and paint surfaces the front cannot show.
+Open **Model & audio**. **Load GLB** accepts a finished animated character. To bind a static sculpt, use **Choose donor rig**, then **Bind static model**. For a build from pictures, pick the optional left-facing side and back views first. Select **Automatic** and choose the full-body front picture. Keep the pose consistent and leave space around the hands.
 
-Select **Choose front picture or 3D file and build**, then pick the front picture. You can also paste its path or drop it in the model view. A front picture works by itself. Use **Clear** to remove a previously selected optional view. The build runs in Blender in the background. Rotate the finished model and try several animations before saving the champion. The maker creates one preview GLB per build and preserves the source files.
+Use **Near model** and **Far model** to check the silhouette and movement before saving. Play an attack and a running step. **Use pack model** restores the original preview. Previous models replaced on save are kept in `resourcepacks/_maker/backups/`.
 
-**Load GLB** opens an existing GLB directly. Use **Use pack model** to return to the original. The panel shows the triangle, joint and animation counts. Picture conversion requires Python 3 and Blender on the desktop, both accessible from the game process. See the [model workshop](model-workshop.md) for multi-angle inspection and fitting. The build button can also convert GLB, glTF, FBX and OBJ files, using their existing models without the picture inputs.
-
-From the project directory, the same picture conversion is available on the command line. Supply a destination that does not exist.
-
-```sh
-python3 tools/art/model_from_file.py front.png new-model.glb --side side.png --back back.png
-```
+The [model workshop](model-workshop.md) covers the fitted and legacy methods, required tools, optional offline sculpting, matching a rig, exporting a pair and inspecting movement.
 
 ## Edit a version
 

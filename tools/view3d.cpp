@@ -5,7 +5,9 @@
 //             [--frames N] [--shot file.png] [--pack resourcepacks/default] [--champ <file.glb>] [--lineup]
 //   em_view3d --studio DIR [--pack PATH] [--only NAME,NAME,...] [--anim NAME] [--pose 0..1] [--size 2560x960]
 //             one NAME.png per model, showing the same pose from the front, three quarters, side and back
-//   em_view3d --check [--pack …]   every <pack>/models3d/*.glb read by the renderer's reader (no window): triangles, joints,
+//   em_view3d --check [--motion] [--pack …]   every <pack>/models3d/*.glb read by the renderer's reader (no window): triangles, joints,
+//             --motion also checks local stretching during each clip and the near/far pairing.
+//             --edges prints the affected source vertex indices, disabling preview subdivision.
 //             animations and what breaks the asset rules (docs/RENDER3D.md "Asset format"); exit code 1 when a file has a problem
 //
 // Keys: 1 classic, 2 the map turns, 3 behind, 4 first person, 5 free (WASD, right mouse = look, Space / C = up / down);
@@ -31,12 +33,14 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <print>
 #include <random>
 #include <ranges>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fstream>
@@ -249,18 +253,28 @@ int studio(int argc, char** argv, const std::string& dir, int quality) {
 }
 
 // [U-667] --check: one line per model + its animations + its problems against the asset rules. Returns the files with problems.
-int check_models(const std::string& dir) {
+int check_models(const std::string& dir, bool motion, bool edges) {
     const std::vector<std::filesystem::path> files = glb_files(dir);
+    if (files.empty()) {
+        std::println("No GLB files found in {}", dir);
+        return 1;
+    }
     int bad = 0;
     for (const std::filesystem::path& f : files) {
         const std::string name = f.stem().string();
         std::string err;
-        const std::unique_ptr<ModelData> m = load_glb(f.string(), &err);
+        const std::unique_ptr<ModelData> m = load_glb(f.string(), &err, !edges);
         if (!m) {
             std::println("{:<26} PROBLEM: {}", name, err), ++bad;
             continue;
         }
         std::vector<std::string> problems;
+        if (motion && name.ends_with("_lod")) {
+            const auto full = f.parent_path() / (name.substr(0, name.size() - 4) + ".glb");
+            const auto near_model = load_glb(full.string(), &err, false);
+            if (!near_model || !matching_lod(*near_model, *m))
+                problems.emplace_back("missing or incompatible full model " + full.filename().string());
+        }
         // ONE base-colour texture, a PNG inside the file
         int textures = 0, tex_px = 0;
         for (std::size_t i = 0; i < m->images.size(); ++i)
@@ -288,18 +302,52 @@ int check_models(const std::string& dir) {
         if (m->skinned()) {
             if (loose) problems.push_back(std::format("{} corners on no joint (drawn at the origin)", loose));
             std::vector<JointRows> rows(m->joints.size());
+            // A robe vertex following a hand can stay inside the body's box.
+            // Check the edges of the triangles actually drawn, including UV seams.
+            const float diag = std::max(length(size), 1e-3f);
+            std::vector<Vec3> points(motion ? m->vertices.size() : 0);
+            struct Edge { std::uint32_t a, b; float limit2, peak2; };
+            std::vector<Edge> spans;
+            if (motion && m->indices.size() % 3 != 0) problems.emplace_back("incomplete triangle");
+            else if (motion) {
+                spans.reserve(m->indices.size());
+                for (std::size_t i = 0; i < m->indices.size(); ++i) {
+                    const auto a = m->indices[i], b = m->indices[i % 3 == 2 ? i - 2 : i + 1];
+                    const auto rest = posed_point(m->vertices[a], {}) - posed_point(m->vertices[b], {});
+                    // Allow ordinary joint bending and tiny triangles at a seam.
+                    const float limit = 3.f * length(rest) + 0.12f * diag;
+                    spans.push_back({std::min(a, b), std::max(a, b), limit * limit, 0});
+                }
+                const auto key = [](const Edge& e) { return std::pair{e.a, e.b}; };
+                std::ranges::sort(spans, {}, key);
+                spans.erase(std::ranges::unique(spans, {}, key).begin(), spans.end());
+            }
+            float worst = 1.f, when = 0;
+            int torn = -1;
             const auto posed = [&](int clip, float t, Vec3& lo, Vec3& hi) {  // the posed body's box (skinned on the CPU like skin.vert)
                 AnimState st;
                 st.play(clip, 0.0, false, 1, 0);
                 evaluate(*m, st, double(t), rows);
                 lo = {1e30f, 1e30f, 1e30f}, hi = {-1e30f, -1e30f, -1e30f};
+                std::size_t n = 0;
                 for (const Vertex& v : m->vertices) {
                     const Vec3 p = posed_point(v, rows);
+                    if (motion) points[n++] = p;
                     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}, hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+                for (auto& edge : spans) {
+                    const Vec3 d = points[edge.a] - points[edge.b];
+                    const float len2 = dot(d, d);
+                    if (len2 <= edge.peak2) continue;
+                    edge.peak2 = std::isfinite(len2) ? len2 : 1e30f;
+                    if (edge.peak2 > edge.limit2 * worst) {
+                        worst = edge.peak2 / edge.limit2;
+                        torn = clip;
+                        when = t;
+                    }
                 }
             };
             // how far a box is from another: its farthest side, in parts of the rest box's diagonal (NaN → 1e9)
-            const float diag = std::max(length(size), 1e-3f);
             const auto apart = [&](Vec3 alo, Vec3 ahi, Vec3 blo, Vec3 bhi) {
                 const float d = std::max({std::abs(alo.x - blo.x), std::abs(alo.y - blo.y), std::abs(alo.z - blo.z), std::abs(ahi.x - bhi.x),
                                           std::abs(ahi.y - bhi.y), std::abs(ahi.z - bhi.z)}) / diag;
@@ -328,6 +376,12 @@ int check_models(const std::string& dir) {
                 }
             }
             std::println("{}", line);
+            if (edges)
+                for (const auto& edge : spans)
+                    if (edge.peak2 > edge.limit2)
+                        std::println("edge {} {} {:.5f} {}.glb", edge.a, edge.b, std::sqrt(edge.peak2 / edge.limit2), name);
+            if (worst > 1.f) problems.push_back(std::format("extreme edge stretch in {} at {:.3f} s ({:.1f}x tolerance)",
+                torn < 0 ? "bind pose" : m->clips[std::size_t(torn)].name, when, std::sqrt(worst)));
         }
         for (const std::string& p : problems) std::println("    PROBLEM: {}", p);
         bad += !problems.empty();
@@ -450,7 +504,10 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return result;
     }
-    if (flag(argc, argv, "--check")) return check_models(pack + "/models3d") > 0 ? 1 : 0;  // [U-667] (no window)
+    if (flag(argc, argv, "--check")) {
+        const bool edges = flag(argc, argv, "--edges");
+        return check_models(pack + "/models3d", edges || flag(argc, argv, "--motion"), edges) > 0 ? 1 : 0;
+    }
     if (const std::string rec = arg(argc, argv, "--fx-record"); !rec.empty()) return record_fx(rec, std::stod(arg(argc, argv, "--minutes", "3")));  // (no window)
     // [U-667] the effects' scenes
     const std::string fx_replay = arg(argc, argv, "--fx-replay");

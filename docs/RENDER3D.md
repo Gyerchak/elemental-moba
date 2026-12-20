@@ -84,8 +84,8 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   background. Transparent pictures use their alpha channel to define the silhouette.
 - **Far models**: `<id>_lod.glb` = the same skeleton and clips on about 4 k triangles (animals 3 k) with half the texture. The game
   draws a unit (or a companion) by its far model when it is small on the screen: under 260 / 170 / 100 px tall at Low / Medium /
-  High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). A skin's far model is its
-  champion's. [U-683] Still models too: the trees' `tree_lod`, `tree_1_lod`, `tree_2_lod` (24–32 triangles) are drawn for a whole
+  High, never at Ultra (12 % margin both ways: no flicker); the clips are mapped by name (`GameView::lod3d`). Each outfit uses its own reduced mesh from the same folder.
+  A missing or incompatible sibling keeps the full mesh visible. [U-683] Still models too: the trees' `tree_lod`, `tree_1_lod`, `tree_2_lod` (24–32 triangles) are drawn for a whole
   32 × 32 chunk when even its biggest tree at the chunk's nearest point to the eye is under that size (`statics3d`).
 - **Ids** (the game's `model3d`): champions by their slug; `minion_melee|ranged|siege|super` plus each nation's
   `minion_<type>_fire|_earth`; monsters by their slug; `companion_<animal>`; buildings `<kind>_fire|_earth` (turret, inhibitor, nexus,
@@ -98,8 +98,8 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   things: `shrine` (a healing shrine, Dota-like, 3.5 m wide), `smite_deployable` (a placeable totem, 2 m), `water_tentacle` (animated:
   idle, attack; 3 m), `plant_sapling` (1.2 m), `sand_soldier` (animated: idle, walk, attack; joints hips, head, arm_L / arm_R; 1.9 m),
   `spirit_chime` (a small floating pickup, 0.5 m, mostly glow). All made by `tools/art/world_models.py` and clean under `em_view3d --check`.
-  **Skins**: one file per skin, `<champion>__<skin>.glb` (two underscores; the skin's folder name): recolour skins from
-  `tools/art/skin_models.py` (the atlas recoloured like the skin's pictures); far away the champion's `<champion>_lod.glb`.
+  **Skins** use `<champion>__<skin>.glb` and optionally `<champion>__<skin>_lod.glb` in the same pack.
+  See the [model workshop](model-workshop.md) for fitted meshes, rig transfer and the motion check.
 - Made by Blender scripts through ONE exporter, `tools/art/glb_export.py`:
   - `bake_atlas(root, tex_px, png, team_mats, joints)` — a kit model (the parts under one empty): modifiers
     applied, `_TEAM` / `_GLOW` per vertex from each part's material, every painted colour × a soft ambient

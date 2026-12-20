@@ -694,6 +694,12 @@ def skin_weights(v, piece, J, arms, tw, robe, height, loft=False):
     rest = rest - hd
     leg = (1 - smooth(0.40 * TORSO * H, 0.53 * TORSO * H, z)) * rest
     soft = 0.07 * H if robe else 0.025 * H
+    if loft and robe:
+        # A continuous skirt spans both legs. Keep the central fold partly
+        # supported from the hips when the feet separate in a long stride.
+        soft = .10 * H
+        centre = np.clip(1 - (x / (.13 * H))**2, 0, 1)**2
+        leg *= 1 - .32 * centre * (piece == 0)
     for s, sg in (("R", -1), ("L", 1)):
         lg = leg * smooth(-soft, soft, sg * x)
         # [U-667] Closed leg pieces stay on their own chain through the hem.
@@ -1324,6 +1330,7 @@ def glb_main(job):
             print(f"Loft skipped: {error}. Using relief.", flush=True)
             method = "relief"
         else:
+            method = "loft"
             print(f"Loft: {len(v)} vertices, {len(faces)} faces", flush=True)
     if method == "relief":
         v, faces, piece = relief(front, prof, arm_pieces(front, prof, arms, tw))

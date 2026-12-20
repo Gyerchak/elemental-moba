@@ -418,3 +418,9 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Rebuilt the supplied court outfits in separate layers. Reviewed the four-angle captures and the extended arm poses. Preserved the original rigs and clips. Fitted 150 GLBs in the Avatar Legends pack, including distance versions.
 - [x] [Model workshop](docs/model-workshop.md) covers the creator's optional side and back pictures, front-only fallback, fitted costumes, multi-angle renderer and motion checks.
 - [x] Desktop packages include the picture conversion scripts. Existing GLB files open directly. Producing new models from pictures still requires Python 3 and Blender.
+
+## 20 December 2026 · Character creation and motion checks [U-781]
+
+- [x] Reuse the GLB and champion file layout. Build a fitted body from aligned views or transfer a rig to an artist's static mesh. Preview and save a verified pair. Keep the relief option available.
+- [x] Adapt the supplied Ozai views into the selectable Court Robes outfit with the same 23 animation clips. Document the optional local sculpting workflow in the [model workshop](docs/model-workshop.md).
+- [x] Check 398 GLBs in the three shipped model folders. Correct excessive stretching on 50 meshes while retaining all 1,070 clips in those files. Check the most affected poses in the game viewer. Small lining and ankle intersections remain possible during deep bends.

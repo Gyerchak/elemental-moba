@@ -931,6 +931,7 @@ def spirit_rig(ob, H, fit):
     play on it: the horn-wings at the top are the arms (armR / armL at their tips), the tentacles hanging at each side the legs, the
     middle and the tail the torso; then leaned back FIT "lean" degrees (it faces the game's camera) and lifted FIT "hover" metres"""
     import numpy as np
+    from spirit_binding import bind
     import art_model_blender as amb
     from mathutils import Matrix, Vector
     smooth = amb.smooth
@@ -958,7 +959,6 @@ def spirit_rig(ob, H, fit):
     for b, z0, z1 in (("hips", 0.22, 0.42), ("spine", 0.42, 0.56), ("chest", 0.56, 0.70), ("neck", 0.70, 0.78), ("head", 0.78, 1.0)):
         J[b] = (Vector((0, 0, z0 * Hs)), Vector((0, 0, z1 * Hs)))
     W = {b: np.zeros(len(v)) for b in amb.BONES}
-    side_w = np.zeros(len(v))
     for s, sg in (("R", -1), ("L", 1)):
         out = sg * x > 1.15 * wb
         wing = out & (z > top - 0.04 * Hs)
@@ -987,13 +987,7 @@ def spirit_rig(ob, H, fit):
         W[f"foot_{s}"] = wl * (1 - smooth(az - 0.04 * Hs, az + 0.04 * Hs, z))
         W[f"shin_{s}"] = wl * (1 - smooth(kz - 0.04 * Hs, kz + 0.04 * Hs, z)) - W[f"foot_{s}"]
         W[f"thigh_{s}"] = wl - W[f"shin_{s}"] - W[f"foot_{s}"]
-        side_w += wa + wl
-    rest = np.clip(1 - side_w, 0, 1)
-    W["head"] = rest * smooth(0.76 * Hs, 0.80 * Hs, z)
-    W["neck"] = rest * smooth(0.68 * Hs, 0.72 * Hs, z) - W["head"]
-    W["chest"] = rest * smooth(0.54 * Hs, 0.58 * Hs, z) - W["head"] - W["neck"]
-    W["spine"] = rest * smooth(0.40 * Hs, 0.44 * Hs, z) - W["head"] - W["neck"] - W["chest"]
-    W["hips"] = rest - W["head"] - W["neck"] - W["chest"] - W["spine"]
+    W = bind(W, x / Hs, z / Hs)
     # leaned back and lifted: the mesh and the joints together; the box's middle over the origin
     lean, hover = fit.get("lean", 30.0), fit.get("hover", 0.3)
     M = Matrix.Rotation(math.radians(-lean), 4, "X")
