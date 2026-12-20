@@ -26,6 +26,11 @@ struct MapDoc {
         bool mirrored = true;
     };
     std::vector<Spot> spots;
+    // [U-718][U-775] Keep all placements when making a copy of a built-in map.
+    std::vector<std::pair<CellPt, std::string>> decor;
+    std::vector<Spot> smite_spots;
+    std::vector<std::pair<CellPt, std::uint8_t>> props;
+    std::vector<CellPt> smite_sites, teleporters;
     bool epic_islands = false, exact_terrain = true, turn_for_team = true;
     std::vector<CellPt> storms;  // [U-562]
     std::vector<CellPt> secret_shops, rune_power, rune_bounty, rune_wisdom;  // [U-657]

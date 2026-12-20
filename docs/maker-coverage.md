@@ -16,7 +16,7 @@ share a name, such as `colour` and `vis.colour`, are checked by prefix as well).
 | Champion maker (skill keys and champion keys) | 536 (+ 16 families of prefixed keys) | 486 | 520 | 0 of the current keys; 16 older spellings are read by the game and kept by the maker, the newer key's widget overrides them |
 | Item maker (`item.<name>.<key>`) | 180 (+ every stat name and `pct_<stat>`) | 54 | 180 | 0; the text `info` cannot hold a `#` (the file's comment mark) |
 | Unit maker (`unit.<name>.<key>`) | 28 | 21 | 28 | 0 |
-| Map maker (map file and version lines, 3 levels) | 1226 | 696 | 1226 | map data that is no map-file line (see below) |
+| Map maker (map file and version lines, 3 levels) | 1226 | 696 | 1226 | five placement groups retained without individual controls (see below) |
 | Loadout maker (`setup.<kind>.<name>.<key>`) | 45 | 43 | 45 | `aspect.*` lines (no maker owns them) |
 | Game loadouts (lobby, "Save the current as mine") | 9 fields | 8 | 9 | 0 |
 
@@ -25,8 +25,12 @@ share a name, such as `colour` and `vis.colour`, are checked by prefix as well).
 1. Champion: the older spellings of keys `cc_rule`, `cd_reset_mark`, `fx_reapply`, `fx_source`, `fx_stack`, `hold_max`, `hold_ms`, `hold_pct`, `isolated`, `isolated_cc`, `isolated_pct`, `isolated_range`, `mark_dash`, `pin_ms`, `refund_ms`, `refund_on`. The game still reads them (they became condition rows, the empower keys, the cooldown reset,
    the stacking rule or the wall slam), the maker keeps them in the file as they are, and the widget of the newer key writes the newer key, which wins (later line).
 2. Champion: `model.*` lines are not read by the game (only by `tools/art/make_models.py`); the maker keeps them untouched and has its own model rows.
-3. Map: map data that is NOT a map-file line cannot be saved by any maker: the built-in maps' `decor`, `smite_spots`, `props`, `smite_sites` and `teleporters`
-   live in map code (`MapDef`), and the map file drops `balance.<champion>` lines. A map file carries the lines above; unknown lines are kept as they are (`MapDoc::extra`).
+3. Map copies now keep buildings, Smite camps, breakable props, ritual sites and teleporters. Rotation and layout scaling move these groups with the terrain.
+   They have no individual controls. The 3D preview shows neutral buildings. The game uses Smite placements when their mechanics are enabled.
+   Optional EMAP1 lines use `place.decor x y air_temple`, `place.smite_spot x y mirrored camp name`, `place.prop x y kind`,
+   `place.smite_site x y` and `place.teleporter x y`. Each group accepts up to 64 entries. Mirroring is 0 or 1. Prop kinds 0–3 are pot, vase, crate and stash.
+   Older readers ignore these lines. Maps previously saved without the objects stay as saved. Unknown lines and `balance.<champion>` rows survive editing,
+   including repeated keys. Only mode presets apply balance rows.
 4. Map, version levels: a mode number written equal to its default drops its line (so it cannot force the default over a LOWER level's non-default value);
    lines inside a `patch` block of a version file are read as top-level lines by the maker's version document.
 5. Loadout: `aspect.<champion>.<aspect id>.<key>`, `champion.*` and `skill.*` version lines are patches of the champions in the roster ([U-769] none is built in): they belong to no one of the five makers.

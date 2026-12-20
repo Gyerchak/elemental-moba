@@ -21,6 +21,9 @@ namespace fs = std::filesystem;
 namespace {
 std::deque<std::string> g_map_strings;  // MapDef holds string_views
 std::vector<std::string> g_blobs;
+// [U-718] Match a loaded map to its source, even if a later file replaced the same id.
+// Keep the original text in g_blobs only, not a second copy of unknown lines on every server.
+std::vector<std::weak_ptr<const std::vector<std::uint32_t>>> g_blob_cells;
 
 std::string_view keep(std::string s) {
     auto it = std::ranges::find(g_map_strings, s);
@@ -36,6 +39,32 @@ CellPt clamp_pt(int x, int y) {
     return {std::min(x, kGridSize - 1), std::min(y, kGridSize - 1)};
 }
 
+// [U-718] Unsupported entries stay opaque, including future models and camp ids.
+bool read_placement(MapDoc& d, std::string_view key, std::istringstream& in) {
+    constexpr std::size_t limit = 64;
+    CellPt p;
+    if (!(in >> p.first >> p.second) || !Grid::in_bounds(p.first, p.second)) return false;
+    int kind;
+    std::string name;
+    if (key == "place.decor") {
+        if (d.decor.size() >= limit || !(in >> name) || name != "air_temple" || !(in >> std::ws).eof()) return false;
+        d.decor.emplace_back(p, name);
+    } else if (key == "place.smite_spot") {
+        if (d.smite_spots.size() >= limit || !(in >> kind) || (kind != 0 && kind != 1) || !std::getline(in >> std::ws, name)) return false;
+        const bool camp = std::ranges::any_of(smite::kCamps, [&](const auto& c) { return c.id == name; });
+        if (!camp && !std::ranges::any_of(kMonsters, [&](const auto& m) { return m.role != smite::Role::None && m.name == name; })) return false;
+        d.smite_spots.push_back({p, name, kind != 0});
+    } else if (key == "place.prop") {
+        if (d.props.size() >= limit || !(in >> kind) || kind < 0 || kind >= smite::kPropKinds || !(in >> std::ws).eof()) return false;
+        d.props.emplace_back(p, std::uint8_t(kind));
+    } else if (key == "place.smite_site" || key == "place.teleporter") {
+        auto& places = key == "place.smite_site" ? d.smite_sites : d.teleporters;
+        if (places.size() >= limit || !(in >> std::ws).eof()) return false;
+        places.push_back(p);
+    } else return false;
+    return true;
+}
+
 MapDef def_of(const MapDoc& d) {
     MapDef m;
     m.id = keep(d.id), m.name = keep(d.name), m.desc = keep(d.desc);
@@ -46,6 +75,9 @@ MapDef def_of(const MapDoc& d) {
     m.nexus_turrets = d.nexus_turrets, m.camps = d.camps, m.aggro_camps = d.aggro_camps, m.buff_camps = d.buff_camps, m.dark_spirits = d.dark_spirits;
     for (const auto& [c, name] : d.epics) m.epics.push_back({c, keep(name)});
     for (const MapDoc::Spot& s : d.spots) m.spots.push_back({s.cell, keep(s.monster), s.mirrored});
+    for (const auto& [p, model] : d.decor) m.decor.emplace_back(p, keep(model));
+    for (const MapDoc::Spot& s : d.smite_spots) m.smite_spots.push_back({s.cell, keep(s.monster), s.mirrored});
+    m.props = d.props, m.smite_sites = d.smite_sites, m.teleporters = d.teleporters;
     m.epic_islands = d.epic_islands, m.exact_terrain = d.exact_terrain, m.turn_for_team = d.turn_for_team;
     m.storms = d.storms, m.storm_radius = d.storm_radius, m.storm_every_ms = d.storm_every_ms;  // [U-562]
     m.swamps = d.swamps, m.volcanoes = d.volcanoes;  // [U-638]
@@ -75,6 +107,13 @@ std::string map_id_of(std::string_view name) {
 
 MapDoc doc_of(const MapDef& m) {
     MapDoc d;
+    // [U-775] The runtime map omits unrecognised lines. Reopen its exact document when available.
+    if (m.cells)
+        for (std::size_t i = 0; i < g_blob_cells.size(); ++i)
+            if (g_blob_cells[i].lock() == m.cells && doc_from_blob(g_blobs[i], d).empty()) {
+                if (d.pack.empty()) d.pack = m.pack;
+                return d;
+            }
     d.id = m.id, d.name = m.name, d.desc = m.desc, d.pack = m.pack;
     d.team_size = m.team_size;
     d.base = m.base, d.fountain = m.fountain, d.nexus = m.nexus, d.pole = m.pole, d.portal = m.portal, d.spirit_island = m.spirit_island;
@@ -82,6 +121,9 @@ MapDoc doc_of(const MapDef& m) {
     d.nexus_turrets = m.nexus_turrets, d.camps = m.camps, d.aggro_camps = m.aggro_camps, d.buff_camps = m.buff_camps, d.dark_spirits = m.dark_spirits;
     for (const EpicSpot& e : m.epics) d.epics.push_back({e.cell, std::string(e.monster)});
     for (const MonsterSpot& s : m.spots) d.spots.push_back({s.cell, std::string(s.monster), s.mirrored});
+    for (const auto& [p, model] : m.decor) d.decor.emplace_back(p, model);
+    for (const MonsterSpot& s : m.smite_spots) d.smite_spots.push_back({s.cell, std::string(s.monster), s.mirrored});
+    d.props = m.props, d.smite_sites = m.smite_sites, d.teleporters = m.teleporters;
     d.epic_islands = m.epic_islands, d.exact_terrain = m.exact_terrain, d.turn_for_team = m.turn_for_team;
     d.storms = m.storms, d.storm_radius = m.storm_radius, d.storm_every_ms = m.storm_every_ms;  // [U-562]
     d.swamps = m.swamps, d.volcanoes = m.volcanoes;  // [U-638]
@@ -135,6 +177,11 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const auto& [c, n] : d.epics) t += std::format("epic {} {} {}\n", c.first, c.second, n);
     for (const ObjSlotAt& o : d.objective_slots) t += std::format("objective {} {} {}\n", kObjSlotIds[std::size_t(o.slot)], o.cell.first, o.cell.second);  // [U-689] [sec-epic]
     for (const MapDoc::Spot& s : d.spots) t += std::format("spot {} {} {} {}\n", s.cell.first, s.cell.second, s.mirrored ? 1 : 0, s.monster);
+    for (const auto& [p, model] : d.decor) t += std::format("place.decor {} {} {}\n", p.first, p.second, clean(model));
+    for (const auto& s : d.smite_spots) t += std::format("place.smite_spot {} {} {} {}\n", s.cell.first, s.cell.second, int(s.mirrored), clean(s.monster));
+    for (const auto& [p, kind] : d.props) t += std::format("place.prop {} {} {}\n", p.first, p.second, kind);
+    for (const auto& p : d.smite_sites) line_pt(t, "place.smite_site", p);
+    for (const auto& p : d.teleporters) line_pt(t, "place.teleporter", p);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
     for (const auto& [k, v] : map_rule_lines(d.rules)) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
@@ -244,6 +291,10 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
             std::getline(in >> std::ws, n);
             if (p != kNoCell && known_monster(n) && d.spots.size() < 256) d.spots.push_back({p, n, mir != 0});
         }
+        else if (key.starts_with("place.")) {
+            if (!read_placement(d, key, in)) d.extra.push_back(line);
+        }
+        else if (key.starts_with("balance.")) d.extra.push_back(line);  // only presets use these rows
         else if (key == "epic_islands") d.epic_islands = rest == "1";
         else if (key == "exact_terrain") d.exact_terrain = rest == "1";
         else if (key == "turn_for_team") d.turn_for_team = rest == "1";
@@ -292,10 +343,16 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
 void set_custom_maps(const std::vector<std::string>& blobs) {
     reset_maps();
     g_blobs.clear();
+    g_blob_cells.clear();
     for (const std::string& b : blobs) {
         MapDoc d;
         if (!doc_from_blob(b, d).empty()) continue;
-        if (add_map(def_of(d))) g_blobs.push_back(b);
+        auto m = def_of(d);
+        const std::weak_ptr cells = m.cells;
+        if (add_map(std::move(m))) {
+            g_blobs.push_back(b);
+            g_blob_cells.push_back(cells);
+        }
     }
 }
 

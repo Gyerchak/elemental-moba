@@ -2,7 +2,7 @@
 #include "core/items.hpp"
 #include "client/fog_filter.hpp"
 #include <random>
-#include "game/match/maps.hpp"
+#include "game/match/map_file.hpp"
 #include "game/versions.hpp"
 
 #include <algorithm>
@@ -86,6 +86,39 @@ void terrain() {
     std::printf("%d maps and two file-backed replacements passed\n", checked);
 }
 
+// [U-718][U-775] Exercise the maker's registry path, not just the file parser.
+void map_copies() {
+    const std::vector<MapDef> originals(maps().begin(), maps().end());
+    const std::vector<std::string> extra{"future.foo a", "balance.A 1,2,3", "future.foo b", "place.decor 0 0 missing",
+                                         "place.smite_spot 4 5 1 Missing", "place.prop 0 0 111", "place.teleporter 999 3"};
+    std::vector<std::string> blobs;
+    for (const auto &map : originals) {
+        auto d = doc_of(map);
+        if (blobs.empty()) {
+            d.extra = {"future.foo replaced"};
+            blobs.push_back(doc_to_blob(d)); // The final file with this id must win.
+        }
+        d.extra = extra;
+        blobs.push_back(doc_to_blob(d));
+    }
+    set_custom_maps(blobs);
+    for (const auto &map : originals) {
+        const auto &copy = map_at(map_index(map.id));
+        require(copy.cells && copy.id == map.id, "Map copy failed to load");
+        require(map.decor == copy.decor && map.props == copy.props && map.smite_sites == copy.smite_sites && map.teleporters == copy.teleporters,
+                "Map copy changed a placement");
+        require(std::ranges::equal(map.smite_spots, copy.smite_spots, [](const auto &a, const auto &b) {
+            return a.cell == b.cell && a.monster == b.monster && a.mirrored == b.mirrored;
+        }), "Map copy changed a camp or its mirror");
+        auto edit = doc_of(copy);
+        edit.name = "Edited copy";
+        MapDoc saved;
+        require(doc_from_blob(doc_to_blob(edit), saved).empty() && saved.name == edit.name && saved.extra == extra, "Map edit lost opaque lines");
+    }
+    set_custom_maps({});
+    std::printf("%zu map copies preserved placements and opaque lines after editing\n", originals.size());
+}
+
 // The old linear scan is a simple independent reference for the fast name lookup.
 int first_index(std::string_view name) {
     for (std::size_t i = 0; i < kItems.size(); ++i)
@@ -124,6 +157,7 @@ int main() {
     try {
         fog();
         terrain();
+        map_copies();
         catalogue();
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Runtime check failed: %s\n", e.what());

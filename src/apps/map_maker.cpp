@@ -563,6 +563,11 @@ void transform_positions(MapDoc& d, auto update) {
     for (ObjSlotAt& o : d.objective_slots) update(o.cell);  // [U-718]
     for (auto& [p, name] : d.epics) update(p);
     for (MapDoc::Spot& sp : d.spots) update(sp.cell);
+    for (auto& [p, model] : d.decor) update(p);
+    for (auto& sp : d.smite_spots) update(sp.cell);
+    for (auto& [p, kind] : d.props) update(p);
+    for (auto& p : d.smite_sites) update(p);
+    for (auto& p : d.teleporters) update(p);
     for (auto& obj : d.rules.mode.objects) update(obj.cell);
 }
 
@@ -1095,16 +1100,8 @@ void MapMaker::check_map() {
         const int lo = play_lo();
         checked_border_ = lo;
         auto outside = [&](CellPt c) { return c != kNoCell && (c.first < lo || c.second < lo || c.first >= N - lo || c.second >= N - lo); };
-        bool out = outside(d_.base) || outside(d_.fountain) || outside(d_.nexus);
-        for (const auto& l : d_.lanes) for (const CellPt& c : l) out |= outside(c);
-        for (const LaneStructs& s : d_.lane_structs) out |= outside(s.t1) || outside(s.t2) || outside(s.t3) || outside(s.inhib);
-        for (const Obj k : kListObjs)
-            for (const CellPt& c : *list_of(d_, k)) out |= outside(c);
-        for (const auto& c : {d_.pole, d_.portal, d_.spirit_island}) out |= outside(c);
-        for (const auto& o : d_.rules.mode.objects) out |= outside(o.cell);
-        for (const auto& o : d_.objective_slots) out |= outside(o.cell);
-        for (const auto& o : d_.spots) out |= outside(o.cell);
-        for (const auto& o : d_.epics) out |= outside(o.first);
+        bool out = false;
+        transform_positions(d_, [&](CellPt c) { out |= outside(c); });
         if (out) warn(tr("Something stands outside the playable square of the map"));
     }
     int gates = 0;
