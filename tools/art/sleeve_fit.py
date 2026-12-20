@@ -19,10 +19,10 @@ from portrait_relief import fade, paint_islands, samples
 from skin_models import read_glb, write_glb
 
 
-def read(path, *, pieces=False):
+def read(path, *, pieces=False, fitted=False):
     doc, chunk = read_glb(path)
-    if doc['asset'].get('extras', {}).get('sleeveFit'):
-        raise ValueError(f'{path} already fitted')
+    if bool(doc['asset'].get('extras', {}).get('sleeveFit')) != fitted:
+        raise ValueError(f'{path} unexpected sleeve fit')
     views = [chunk[v['byteOffset']:v['byteOffset'] + v['byteLength']] for v in doc['bufferViews']]
     first = doc['meshes'][0]['primitives'][0]
 
@@ -215,7 +215,7 @@ class Tailor:
         for palette in self.palettes:
             colors = np.array([list(bytes.fromhex(c)) for c in palette], dtype=np.uint8)
             rows.append(colors[np.minimum(np.arange(width) // 8, len(colors) - 1)])
-        atlas = np.concatenate((self.atlas, np.repeat(rows, 16, axis=0)))
+        atlas = np.concatenate((self.atlas, np.repeat(rows, 16, axis=0))) if rows else self.atlas
         uv = np.array(self.uv)
         uv[:, 1] *= h / len(atlas)
         buffer = BytesIO()
