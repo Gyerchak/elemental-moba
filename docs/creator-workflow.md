@@ -57,6 +57,20 @@ shadows = 72
 
 See the [champion format](champion-file.md), [skill definitions](../src/game/skills/README.md) and [hitbox review tool](../tools/hitbox_atlas/README.md).
 
+### Make a model from pictures
+
+Open the champion maker's **Model** section. For a picture conversion, pick any optional views first. **Side** takes a side picture of the character facing left. **Behind** takes a back picture. Use the same full-body pose across views and keep the hands, feet and clothing visible. The side view helps set the body's depth, and the back view helps shape and paint surfaces the front cannot show.
+
+Select **Build a model from a picture or a 3D file**, then pick the front picture. You can also paste its path or drop it in the model view. A front picture works by itself. Use **Clear** to remove a previously selected optional view. The build runs in Blender in the background. Rotate the finished model and try several animations before saving the champion. The maker creates one preview GLB per build and preserves the source files.
+
+**Load a model file** opens a GLB directly. The build button can also convert GLB, glTF, FBX and OBJ files, using their existing models without the picture inputs.
+
+From the project directory, the same picture conversion is available on the command line. Supply a destination that does not exist.
+
+```sh
+python3 tools/art/model_from_file.py front.png new-model.glb --side side.png --back back.png
+```
+
 ## Edit a version
 
 The item, unit and loadout editors share the version selector, searchable pickers and edit history. Choose an existing version or start one while editing. Check the preview and save, then select **Use version**. The game remembers that choice in settings. Custom maps are registered before map-dependent version rules are applied.

@@ -1131,7 +1131,8 @@ private:
     int overwrite_armed_ = 0;
     // [U-510] a model built from a picture or a 3D file (Blender, a while)
     SDL_Process* build_proc_ = nullptr;
-    std::string build_dir_;
+    std::string build_output_;
+    bool build_for_draft_ = false;
     void start_model_build(const std::string& file);
     void poll_model_build();
     void load_model(const std::string& glb);
@@ -1206,6 +1207,7 @@ void Maker::new_champion() {
     model_ = {};
     file_choice_ = {};
     picked_.clear();
+    build_for_draft_ = false;
     tab_ = page_ = 0;
     reparse();
 }
@@ -1223,6 +1225,7 @@ void Maker::start_from(const std::string& name) {
     dirty_ = false;
     file_choice_ = {};
     picked_.clear();
+    build_for_draft_ = false;
     model_ = {};
     reparse();
     load_pack_model();
@@ -1277,6 +1280,7 @@ void Maker::open_file(const std::string& file) {
     dirty_ = false;
     file_choice_ = {};
     picked_.clear();
+    build_for_draft_ = false;
     model_ = {};
     reparse();
     load_pack_model();
@@ -1300,9 +1304,10 @@ bool Maker::init(const std::string& open) {
 void Maker::ask_file(const std::string& what, bool picture) {
     static const SDL_DialogFileFilter kPic[] = {{"PNG / BMP", "png;bmp"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
-    static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;glb;gltf;fbx;obj"}};
+    static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;bmp;glb;gltf;fbx;obj"}};
+    static const SDL_DialogFileFilter kView[] = {{"PNG / JPG / WebP / BMP", "png;jpg;jpeg;webp;bmp"}};
     static const SDL_DialogFileFilter kGlb[] = {{"3D model (glTF binary)", "glb"}};
-    file_choice_.open(win.win(), what, what == "build" ? kModel : what == "model" ? kGlb : picture ? kPic : kWav);
+    file_choice_.open(win.win(), what, what == "build" ? kModel : what == "model" ? kGlb : what.starts_with("build_") ? kView : picture ? kPic : kWav);
 }
 
 void Maker::got_file(const std::string& what, const std::string& path) {
@@ -1314,6 +1319,10 @@ void Maker::got_file(const std::string& what, const std::string& path) {
     if (what == "model") return load_model(path);
     if (what == "build") return start_model_build(path);
     picked_[what] = path;
+    if (what.starts_with("build_")) {
+        status_ = trf("picked {}", fs::path(path).filename().string());
+        return;
+    }
     if (what.starts_with("sound")) {
         // a copy under a new name in the tool's own pack, so the preview always plays the new file
         const std::string rel = std::format("m{}_{}", ++import_n_, what);
@@ -1337,9 +1346,23 @@ void Maker::start_model_build(const std::string& file) {
         status_ = tr("a model is being built already");
         return;
     }
-    build_dir_ = std::format("resourcepacks/_maker/models3d/m{}_built.glb", ++import_n_);
-    const char* args[] = {"python3", "tools/art/model_from_file.py", file.c_str(), build_dir_.c_str(), nullptr};
-    build_proc_ = SDL_CreateProcess(args, false);
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    build_output_ = std::format("resourcepacks/_maker/models3d/m{}_{}_built.glb", now, ++import_n_);
+    std::vector<const char*> args{"python3", "tools/art/model_from_file.py", file.c_str(), build_output_.c_str()};
+    std::string ext = fs::path(file).extension().string();
+    for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp") {
+        for (const auto& [key, option] : {std::pair{"build_side", "--side"}, std::pair{"build_back", "--back"}}) {
+            if (const auto it = picked_.find(key); it != picked_.end()) {
+                args.push_back(option);
+                args.push_back(it->second.c_str());
+            }
+        }
+    }
+    args.push_back(nullptr);
+    build_proc_ = SDL_CreateProcess(args.data(), false);
+    build_for_draft_ = build_proc_ != nullptr;
     status_ = build_proc_ ? tr("Blender is building the model: this takes some minutes, you can keep working") : std::string(SDL_GetError());
 }
 
@@ -1349,12 +1372,14 @@ void Maker::poll_model_build() {
     if (!SDL_WaitProcess(build_proc_, false, &code)) return;
     SDL_DestroyProcess(build_proc_);
     build_proc_ = nullptr;
+    if (!build_for_draft_) return;
+    build_for_draft_ = false;
     std::error_code ec;
-    if (code != 0 || !fs::exists(build_dir_, ec)) {
+    if (code != 0 || !fs::is_regular_file(build_output_, ec)) {
         status_ = tr("the model could not be built from this file");
         return;
     }
-    load_model(build_dir_);
+    load_model(build_output_);
 }
 
 // [U-667] a .glb file as the champion's model (the preview reads it now; Save copies it into the pack)
@@ -1364,6 +1389,7 @@ void Maker::load_model(const std::string& glb) {
         status_ = trf("this file could not be read as a 3D model: {}", r3d_ ? std::string(SDL_GetError()) : std::string("no 3D"));
         return;
     }
+    build_for_draft_ = false;
     model_ = {glb, m, true, false};
     fit_model_ = true;
     dirty_ = true;
@@ -3193,9 +3219,24 @@ void Maker::tab_model(float x, float& y, float w) {
         if (button(r, ui, x, py, 240, 28, tr("Load a model file"))) ask_file("model", true);
         if (button(r, ui, x + 250, py, 200, 28, tr("Use what it has already"))) load_pack_model();
         py += 32;
+        text(r, x, py, tr("Optional"), {150, 150, 170});
+        py += 18;
+        for (const auto& [key, label] : {std::pair{"build_side", "Side"}, std::pair{"build_back", "Behind"}}) {
+            const float bw = std::min(170.f, w * 0.30f);
+            if (button(r, ui, x, py, bw, 26, tr(label))) ask_file(key, true);
+            if (const auto it = picked_.find(key); it != picked_.end()) {
+                text(r, x + bw + 8, py + 7, fit_text(fs::path(it->second).filename().string(), w - bw - 100), {170, 240, 180});
+                if (button(r, ui, x + w - 80, py, 80, 26, tr("Clear"))) picked_.erase(it);
+            } else {
+                text(r, x + bw + 8, py + 7, tr("(no file picked)"), {150, 150, 170});
+            }
+            py += 30;
+        }
         if (hover(ui, x, py, w, 28)) tip_ = tr("A full-body picture or a 3D file (.gltf .fbx .obj): Blender makes a 3D model (.glb) of it");
-        if (button(r, ui, x, py, 450, 28, build_proc_ ? tr("Blender is building the model...") : tr("Build a model from a picture or a 3D file"), build_proc_ != nullptr)) ask_file("build", true);
-        py += 44;
+        const std::string build = build_proc_ ? tr("Blender is building the model...") : tr("Build a model from a picture or a 3D file");
+        const float build_w = std::min(450.f, w);
+        if (button(r, ui, x, py, build_w, 28, fit_text(build, build_w - 16), build_proc_ != nullptr)) ask_file("build", true);
+        py += 34;
         text_field(r, ui, 11, x, py, w - 90, path_text_, tr("or paste a file path (or drop a file on this window)"));
         if (button(r, ui, x + w - 80, py, 80, 28, tr("Load"))) got_file(path_text_.ends_with(".glb") ? "model" : "build", path_text_);
         py += 38;
