@@ -182,17 +182,20 @@ with a far model (4k, half texture), its colours in one texture atlas, rigged on
       "Suki, Kyoshi Warrior" by Acalli Twiss (@AcalliTwissLART), CC-BY 4.0
       https://sketchfab.com/3d-models/suki-kyoshi-warrior-abcb4c29ebe740b5a9bef640c72cccbe
       changes: rigged (its Advanced Skeleton weights mapped; the skirt hangs from the hips), face-rig helper meshes dropped, arms
-      turned down, rescaled, decimated, its textures baked into one atlas.
+      turned down, rescaled, decimated, its textures baked into one atlas. Skin under the boots inset on both meshes
+      with tools/art/fit_clothing.py.
   azula (default; ours: skin "classic")
       "Modelado Azula de Avatar" by sarazamoramx (@sarazamoramx), CC-BY-NC 4.0 (NON-COMMERCIAL)
       https://sketchfab.com/3d-models/modelado-azula-de-avatar-30102ef5a54f4619a91e4ebe69d4afc3
       changes: rigged (the skeleton found in its A-pose), arms turned down, rescaled, decimated, painted (every material of the file
-      is white: Fire Nation colours by its material names) and baked into one atlas.
+      is white: Fire Nation colours by its material names) and baked into one atlas. Skin underneath the sleeves and boots inset
+      on both meshes with tools/art/fit_clothing.py.
   iroh (skin "dragon_of_the_west"; ours stays his default model)
       "Iroh" by scoobyhax (@scoobyhax), CC-BY 4.0
       https://sketchfab.com/3d-models/iroh-7bce598ebe8e4745a32be68dbe971983
       changes: rigged (the skeleton found in its T-pose; the wide sleeves follow the arms, the robe hangs from the hips), arms turned
       down, rescaled, decimated, the robe painted Fire Nation red and the hair white; the skin's icon and splash rendered from it.
+      The original hand shells use the face's existing skin swatch on both meshes (tools/art/fit_clothing.py).
   appa (his model)
       "Appa Bison 4" by NarutoUzumaki05 (@NarutoUzumaki05), CC-BY 4.0
       https://sketchfab.com/3d-models/appa-bison-4-e9e04611de5e4fa78bf445b19ea01ea3
