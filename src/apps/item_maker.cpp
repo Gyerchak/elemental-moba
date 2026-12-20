@@ -76,6 +76,10 @@ private:
     std::unique_ptr<Resources> resources_;
     int starter_ = 0;
     bool modified_only_ = false;
+    struct ItemRow { std::size_t index; bool edited; };
+    std::vector<ItemRow> rows_;
+    std::string list_language_;
+    bool list_dirty_ = true;
     makers::Picker picker_;
     makers::VersionDoc doc_;
     std::string item_, search_, status_, tip_, icon_path_;
@@ -88,6 +92,7 @@ private:
     std::string typed_for_;                     // … of this item
 
     void rebuild() {  // the table = the version as saved + what is being edited
+        list_dirty_ = true;
         std::string e = doc_.name.empty() ? apply_version(kOfficialVersion) : std::string();
         if (!doc_.name.empty() && fs::exists(doc_.file())) e = apply_version(doc_.name);
         else if (!doc_.name.empty()) e = apply_version(kOfficialVersion);
@@ -244,40 +249,47 @@ private:
         Ui& ui = win.ui;
         const std::string old = search_;
         text_field(r, ui, 1, x, y + 14, w, search_, tr("Search"));
-        if (search_ != old) list_scroll_ = 0;
-        if (button(r, ui, x, y + 48, w - 4, 25, tr("Only edited items"), modified_only_)) modified_only_ = !modified_only_, list_scroll_ = 0;
+        if (search_ != old) list_scroll_ = 0, list_dirty_ = true;
+        if (button(r, ui, x, y + 48, w - 4, 25, tr("Only edited items"), modified_only_))
+            modified_only_ = !modified_only_, list_scroll_ = 0, list_dirty_ = true;
         const float top = y + 80, bottom = y + h;
         const SDL_Rect clip{int(x), int(top), int(w), int(bottom - top)};
         SDL_SetRenderClipRect(r, &clip);
         if (hover(ui, x, top, w, bottom - top)) list_scroll_ -= ui.wheel * 44;
-        list_scroll_ = std::clamp(list_scroll_, 0.f, list_max_);  // [fin-ui]
-        const std::string low = loc::fold(search_);
-        float ly = top - list_scroll_;
-        for (const ItemDef& d : kItems) {
-            // [U-756] Match translated names and the keys used in version files.
-            if (!low.empty() && loc::fold(d.name).find(low) == std::string::npos && loc::fold(tr(d.name)).find(low) == std::string::npos) continue;
-            const bool visible = ly > top - 38 && ly < bottom;
-            const std::string prefix = "item." + std::string(d.name) + ".";
-            const bool own = (visible || modified_only_) && std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with(prefix); });
-            if (modified_only_ && !own) continue;
-            if (visible) {
-                if (button(r, ui, x, ly, w - 4, 35, "", item_ == d.name) && hover(ui, x, top, w, bottom - top)) {
-                    item_ = std::string(d.name), scroll_ = 0;
-                    ui.focus = ui.num_id = -1;
-                    icon_path_.clear();
-                }
-                icon(d, x + 5, ly + 4, 27);
-                const std::string gold = trf("{} g", d.cost);
-                const float end = x + w - 14 - text_w(gold);
-                text_fit(r, x + 40, ly + 12, tr(d.name), end - x - 46, {227, 233, 239}, 1.06f);
-                text(r, end, ly + 12, gold, {248, 208, 126});
-                if (own) fill_rect(r, x, ly, 3, 35, {89, 209, 178});
-                if (hover(ui, x, ly, w, 35)) tip_ = d.info.empty() ? tr(d.name) : tr(d.info);
+        // [U-778] Names, translations and edited flags are stable while scrolling.
+        if (list_dirty_ || list_language_ != loc::current()) {
+            list_dirty_ = false;
+            list_language_ = loc::current();
+            rows_.clear();
+            const auto low = loc::fold(search_);
+            for (std::size_t i = 0; i < kItems.size(); ++i) {
+                const auto name = kItems[i].name;
+                if (!low.empty() && !loc::fold(name).contains(low) && !loc::fold(tr(name)).contains(low)) continue;
+                const auto prefix = "item." + std::string(name) + ".";
+                const bool edited = std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with(prefix); });
+                if (!modified_only_ || edited) rows_.push_back({i, edited});
             }
-            ly += 38;
         }
-        if (ly == top - list_scroll_) text(r, x + 4, top + 8, tr("No matches"), {170, 192, 212});
-        list_max_ = std::max(0.f, ly + list_scroll_ - bottom + 6);  // [fin-ui]
+        list_max_ = std::max(0.f, top + 38 * float(rows_.size()) - bottom + 6);
+        list_scroll_ = std::clamp(list_scroll_, 0.f, list_max_);
+        for (auto i = std::size_t(list_scroll_ / 38); i < rows_.size(); ++i) {
+            const float ly = top + 38 * float(i) - list_scroll_;
+            if (ly >= bottom) break;
+            const auto& d = kItems[rows_[i].index];
+            if (button(r, ui, x, ly, w - 4, 35, "", item_ == d.name) && hover(ui, x, top, w, bottom - top)) {
+                item_ = std::string(d.name), scroll_ = 0;
+                ui.focus = ui.num_id = -1;
+                icon_path_.clear();
+            }
+            icon(d, x + 5, ly + 4, 27);
+            const std::string gold = trf("{} g", d.cost);
+            const float end = x + w - 14 - text_w(gold);
+            text_fit(r, x + 40, ly + 12, tr(d.name), end - x - 46, {227, 233, 239}, 1.06f);
+            text(r, end, ly + 12, gold, {248, 208, 126});
+            if (rows_[i].edited) fill_rect(r, x, ly, 3, 35, {89, 209, 178});
+            if (hover(ui, x, ly, w, 35)) tip_ = d.info.empty() ? tr(d.name) : tr(d.info);
+        }
+        if (rows_.empty()) text(r, x + 4, top + 8, tr("No matches"), {170, 192, 212});
         SDL_SetRenderClipRect(r, nullptr);
     }
 

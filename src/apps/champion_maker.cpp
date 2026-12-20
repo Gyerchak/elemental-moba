@@ -14,7 +14,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <print>
 #include <sstream>
 #include <string>
@@ -1100,9 +1099,7 @@ private:
     std::map<std::string, std::string> picked_;  // what → file: "sound_w", "picture_w", "icon", "splash"
     int import_n_ = 0;
     // file dialog
-    static void SDLCALL on_files(void* self, const char* const* list, int filter);
-    std::mutex dlg_mu_;
-    std::string dlg_result_, dlg_what_;
+    makers::FileChoice file_choice_;
     std::string path_text_;
     void ask_file(const std::string& what, bool picture);
     void got_file(const std::string& what, const std::string& path);
@@ -1207,6 +1204,7 @@ void Maker::new_champion() {
     overwrite_armed_ = 0;
     dirty_ = false;
     model_ = {};
+    file_choice_ = {};
     picked_.clear();
     tab_ = page_ = 0;
     reparse();
@@ -1223,6 +1221,7 @@ void Maker::start_from(const std::string& name) {
     gallery_query_.clear();
     overwrite_armed_ = 0;
     dirty_ = false;
+    file_choice_ = {};
     picked_.clear();
     model_ = {};
     reparse();
@@ -1276,6 +1275,7 @@ void Maker::open_file(const std::string& file) {
     gallery_query_.clear();
     overwrite_armed_ = 0;
     dirty_ = false;
+    file_choice_ = {};
     picked_.clear();
     model_ = {};
     reparse();
@@ -1297,24 +1297,12 @@ bool Maker::init(const std::string& open) {
     return true;
 }
 
-void SDLCALL Maker::on_files(void* self, const char* const* list, int) {
-    auto* m = static_cast<Maker*>(self);
-    if (!list || !*list) return;
-    const std::scoped_lock lock(m->dlg_mu_);
-    m->dlg_result_ = *list;
-}
-
 void Maker::ask_file(const std::string& what, bool picture) {
-    {
-        const std::scoped_lock lock(dlg_mu_);
-        dlg_what_ = what;
-        dlg_result_.clear();
-    }
     static const SDL_DialogFileFilter kPic[] = {{"PNG / BMP", "png;bmp"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
     static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;glb;gltf;fbx;obj"}};
     static const SDL_DialogFileFilter kGlb[] = {{"3D model (glTF binary)", "glb"}};
-    SDL_ShowOpenFileDialog(on_files, this, win.win(), what == "build" ? kModel : what == "model" ? kGlb : picture ? kPic : kWav, 1, nullptr, false);
+    file_choice_.open(win.win(), what, what == "build" ? kModel : what == "model" ? kGlb : picture ? kPic : kWav);
 }
 
 void Maker::got_file(const std::string& what, const std::string& path) {
@@ -3866,14 +3854,7 @@ void Maker::frame() {
     Ui& ui = win.ui;
     tip_.clear();
     sections_last_ = std::move(sections_now_), sections_now_.clear();  // [U-731]
-    {
-        std::string got, what;
-        {
-            const std::scoped_lock lock(dlg_mu_);
-            if (!dlg_result_.empty()) got = std::move(dlg_result_), what = dlg_what_, dlg_result_.clear();
-        }
-        if (!got.empty()) got_file(what, got);
-    }
+    file_choice_.poll([this](const auto& what, const auto& path) { got_file(what, path); });
     if (ui.drag < 0) last_drag_ = -1;
     const bool modal = picker_.active() || saving_ || discard_ == 1 || discard_ == 2;
     const makers::ModalInput input(ui, modal);
