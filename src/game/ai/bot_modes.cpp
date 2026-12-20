@@ -6,13 +6,13 @@
 //   bot_mode_goal   walking to the goal and holding it (standing still: a capture channel)
 #include <algorithm>
 
+#include "game/ai/bot_goal.hpp"
 #include "game/content.hpp"
 #include "game/world.hpp"
 
 namespace em {
 
 namespace {
-constexpr std::uint8_t kGoalMode = 6;  // (BotGoal in bots.cpp: 0 … 5 are its own; [merge] 5 is the roles' kGoalJungle)
 bool champ_alive(const Unit& u) { return u.kind == UnitKind::Champion && u.alive && !u.master && !u.clone; }
 }  // namespace
 
@@ -37,7 +37,7 @@ bool World::bot_mode_plan(Unit& u) {
         for (std::int16_t area : {std::int16_t(0), std::int16_t(1), std::int16_t(2)}) command(u.id, {.kind = CmdKind::ModeAct, .slot = std::uint8_t(ModeAct::Hire), .item = area});
     // ([tune-3v3] the team's altars call the jungler from its camps and the team from a push too)
     const bool team_play = mode_on(MB::Capture) && m[MK::CapTeamPlay] && !(mode_on(MB::Match) && !m[MK::Minions]);
-    const bool jungling = u.botm.goal == 5 && team_play, pushing = u.botm.goal == 4 && team_play;  // (BotGoal kGoalJungle, kGoalPush)
+    const bool jungling = u.botm.goal == kGoalJungle && team_play, pushing = u.botm.goal == kGoalPush && team_play;
     if (!u.alive || (u.botm.goal != 0 && u.botm.goal != kGoalMode && !jungling && !pushing)) return false;  // (defending, joining a fight: the plan of bots.cpp first)
     if (u.botm.goal == kGoalMode) u.botm.goal = 0, u.botm.goal_unit = 0;
     const auto go = [&](std::uint32_t unit, std::int32_t x, std::int32_t y) {

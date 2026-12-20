@@ -11,6 +11,7 @@
 #include <cmath>
 #include <format>
 
+#include "game/ai/bot_goal.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/world.hpp"
@@ -1640,9 +1641,10 @@ bool World::obj_bot(Unit& u) {
     }
     // things to pick up near me: my team's Eye, grown roses, cinders
     for (const Pickup& p : pickups) {
-        const bool want = (p.kind == 20 && std::size_t(p.what) == (std::size_t(u.team) & 1) && !u.eye_until) || (p.kind == 21 && p.charges >= 2) || p.kind == 22;
+        const bool want = (p.kind == kPkEye && std::size_t(p.what) == (std::size_t(u.team) & 1) && !u.eye_until) ||
+                          (p.kind == kPkRose && p.charges >= 2) || p.kind == kPkCinder;
         if (want && dist2(p.x, p.y, u.ux(), u.uy()) < 1'200LL * 1'200) {
-            u.botm.goal = 3, u.botm.goal_unit = 0, u.botm.goal_x = p.x, u.botm.goal_y = p.y;  // (BotGoal kGoalEpic: walk there)
+            u.botm.goal = kGoalPickup, u.botm.goal_unit = 0, u.botm.goal_x = p.x, u.botm.goal_y = p.y;
             return true;
         }
     }
@@ -1700,7 +1702,7 @@ bool World::obj_bot(Unit& u) {
         if (pri > best_pri) best_pri = pri, best = &m;
     }
     if (!best) return false;
-    u.botm.goal = 3;  // BotGoal kGoalEpic
+    u.botm.goal = kGoalEpic;
     u.botm.goal_unit = best->alive ? best->id : 0;
     u.botm.goal_x = best->home_x / kSub, u.botm.goal_y = best->home_y / kSub;
     return true;
@@ -1720,7 +1722,7 @@ bool World::obj_bot_commit(Unit& u) {
                 on += a.alive && dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 1'200LL * 1'200;
             }
         if (on == 0 || fallen >= 2) continue;
-        u.botm.goal = 3, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();  // BotGoal kGoalEpic
+        u.botm.goal = kGoalEpic, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
         return true;
     }
     return false;

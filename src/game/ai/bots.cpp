@@ -7,6 +7,7 @@
 //   or push after a won fight, answer the team's pings, go home to spend gold.
 #include <algorithm>
 
+#include "game/ai/bot_goal.hpp"
 #include "game/fx_script.hpp"
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
@@ -44,7 +45,6 @@ bool offensive(SkillKind k) {
 }
 
 // ---- [U-573]
-enum BotGoal : std::uint8_t { kGoalLane, kGoalDefend, kGoalJoin, kGoalEpic, kGoalPush, kGoalJungle };  // ([sec-roles] kGoalJungle: a camp; [merge] 6 is kGoalMode of bot_modes.cpp)
 // ([U-752] the beats of thinking and planning are the level's: bot_level.hpp)
 
 // [U-752] a bot's own dice, 0 … 99: the same for the same bot, thing and salt — no shared random state (replays and the server's
@@ -1351,6 +1351,7 @@ void World::step_bot(Unit& u) {
                     return;
                 }
             }
+            if (u.botm.goal == kGoalPickup) arrive = kPickupReach;  // [U-752] walk over the drop
             if (u.botm.goal == kGoalJungle && !g) arrive = 120;  // [U-752] scout inside brush
             if (u.botm.goal == kGoalJungle && g) {  // [sec-roles] a camp: walk there, then hit it (Spirit Strike finishes it: bot_summoners)
                 if (dist2(gx, gy, u.ux(), u.uy()) < 900LL * 900) attack(*g);
