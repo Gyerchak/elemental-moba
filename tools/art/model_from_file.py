@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a maker model from a picture or an existing 3D file."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 import shutil
@@ -65,15 +66,30 @@ def main():
     parser.add_argument("destination", type=Path, help="new .glb file to write")
     parser.add_argument("--side", type=Path, help="optional side picture facing left")
     parser.add_argument("--back", type=Path, help="optional back picture")
+    parser.add_argument("--method", choices=("auto", "loft", "relief"), help="picture reconstruction (default: auto)")
+    parser.add_argument("--lod", type=Path, help="also export a reduced .glb for pictures or rig transfers")
+    parser.add_argument("--rig", type=Path, help="bind a static GLB or OBJ to an existing animated GLB")
     args = parser.parse_args()
     src, dest = args.source.resolve(), args.destination.absolute()
     picture = src.suffix.lower() in PICTURES
     if not src.is_file() or src.suffix.lower() not in PICTURES | MODELS:
         parser.error("source must be an existing picture or 3D file")
-    if dest.suffix.lower() != ".glb" or dest.exists() or dest.is_symlink():
-        parser.error("destination must be a new .glb file")
-    if not picture and (args.side or args.back):
-        parser.error("--side and --back require a front picture")
+    lod = args.lod.absolute() if args.lod else None
+    outputs = [dest, lod] if lod else [dest]
+    for path in outputs:
+        if path.suffix.lower() != ".glb" or path.exists() or path.is_symlink():
+            parser.error(f"output must be a new .glb file: {path}")
+    if lod and dest.resolve() == lod.resolve():
+        parser.error("near and far models need different paths")
+    if args.rig:
+        if src.suffix.lower() not in {".glb", ".obj"}:
+            parser.error("--rig requires a static GLB or OBJ source")
+        if not args.rig.is_file() or args.rig.suffix.lower() != ".glb" or args.rig.samefile(src):
+            parser.error("--rig must be a separate existing GLB")
+    if not picture and (args.side or args.back or args.method):
+        parser.error("--method, --side and --back require a front picture")
+    if lod and not (picture or args.rig):
+        parser.error("--lod requires a front picture or --rig")
     for option in ("side", "back"):
         view = getattr(args, option)
         if view and (not view.is_file() or view.suffix.lower() not in PICTURES):
@@ -83,31 +99,48 @@ def main():
     import art_models as am
     import make_models as mm
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    # Stage in a new directory so an old file cannot count as success, and
-    # publish on the same filesystem without replacing a concurrent output.
+    for path in outputs:
+        path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".model-", dir=dest.parent) as tmp:
         work = Path(tmp)
-        stage = work / dest.name
+        stage, far = work / "model.glb", work / "model_lod.glb"
+        blender = ["blender", "-b", "--factory-startup", "-noaudio", "--disable-autoexec", "--offline-mode",
+                   "--python-exit-code", "1"]
         if picture:
-            am.blender(am.body_job(src, stage, work, back=args.back.resolve() if args.back else "",
-                                   side=args.side.resolve() if args.side else ""), dest.stem)
+            job = am.body_job(src, stage, work, back=args.back.resolve() if args.back else "",
+                              side=args.side.resolve() if args.side else "", lod=far if lod else "")
+            job["method"] = args.method or "auto"
+            am.blender(job, dest.stem)
+        elif args.rig:
+            script = Path(__file__).with_name("rig_transfer.py").resolve()
+            cmd = [*blender, "-P", str(script), "--", str(src), str(args.rig.resolve()), str(stage)]
+            if lod:
+                cmd.extend(["--lod", str(far)])
+            mm.blender_glb(cmd, dest.stem)
         else:
-            mm.blender_glb(["blender", "-b", "--factory-startup", "--python-exit-code", "1",
-                            "--python-expr", STAND, "--", str(src), str(stage), str(am.HEIGHT)], dest.stem)
+            mm.blender_glb([*blender, "--python-expr", STAND, "--", str(src), str(stage), str(am.HEIGHT)], dest.stem)
         check_glb(stage)
-        try:
-            try:
-                os.link(stage, dest)
-            except FileExistsError:
-                raise
-            except OSError:
-                # A removable drive may not support hard links. Publish the
-                # checked file exclusively. A concurrent builder still wins.
-                with stage.open("rb") as source, dest.open("xb") as target:
-                    shutil.copyfileobj(source, target)
-        except OSError as error:
-            raise SystemExit(f"Could not publish {dest}: {error.strerror}") from error
+        if lod:
+            check_glb(far)
+
+        # Publish only complete builds. Never overwrite another conversion's
+        # files. Roll back our own outputs if a later copy or close fails.
+        with ExitStack() as rollback:
+            for model, path in zip((stage, far), outputs):
+                try:
+                    try:
+                        os.link(model, path)
+                        rollback.callback(path.unlink, missing_ok=True)
+                    except FileExistsError:
+                        raise
+                    except OSError:
+                        # Different filesystems or removable drives without hard links.
+                        with model.open("rb") as source, path.open("xb") as target:
+                            rollback.callback(path.unlink, missing_ok=True)
+                            shutil.copyfileobj(source, target)
+                except OSError as error:
+                    raise SystemExit(f"Could not publish {path}: {error.strerror}") from error
+            rollback.pop_all()
     print("DONE", flush=True)
 
 
