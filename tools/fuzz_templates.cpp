@@ -14,6 +14,7 @@
 #include <chrono>
 #include <deque>
 #include <format>
+#include <limits>
 #include <map>
 #include <print>
 #include <random>
@@ -21,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/ward_rules.hpp"
 #include "game/champions/custom.hpp"
 #include "game/packs.hpp"  // [U-769] the bases
 #include "game/match/game_rules.hpp"
@@ -46,6 +48,39 @@ struct Report {
         if (fails[kind]++ == 0) std::println("  FAIL {}: {}", kind, detail);
     }
 };
+
+// [U-778] These bodies use a sentinel instead of a countdown. A long finite
+// timer still fails, as do targetable objects such as couriers and banners.
+constexpr auto kForever = std::numeric_limits<std::int64_t>::max() / 4;
+
+bool untargetable_by_design(const Unit& u) {
+    if (u.kind != UnitKind::Minion || u.untargetable_until != kForever) return false;
+    switch (u.still) {
+        case 1:  // shrine until vulnerable (dota.cpp)
+        case 4:  // Eye of Wan Shi Tong (dota_world.cpp)
+        case 5:  // Watchtower Camp
+        case 6:  // Spirit Lotus Pond
+            return true;
+        case 8: return u.courier_of && !u.collide;  // jungle hatchling following its owner (lol_jungle.cpp)
+        case kStillSpirit: return !u.collide;  // fountain guardian (fountains.cpp)
+        default: break;
+    }
+    const WardDef* ward = ward_def_of(u.ward_id);
+    return u.ward && ward && ward->spot_only && !u.collide;  // sight only, e.g. Far Glimpse
+}
+
+bool lifetime_invisibility(const Unit& u, const Status& s) {
+    if (s.kind != StatusKind::Invisible || s.value != 0) return false;
+    if (u.kind == UnitKind::Champion) {
+        // step_stealth gives a passive (e.g. @spirit_walk) self invisibility
+        // until reveal. Cast skills have a finite window, as does smoke.
+        return s.source == u.id && s.until_ms == kForever && !u.stealth_end && u.stealth_def &&
+               u.stealth_def->kind == SkillKind::Passive && u.stealth_def->stealth == 1;
+    }
+    if (u.kind != UnitKind::Minion || !u.master || s.source != u.master || s.until_ms != u.expire_ms) return false;
+    const WardDef* ward = ward_def_of(u.ward_id);
+    return (u.ward && ward && ward->stealth) || (u.summon_def && u.summon_def->summon_ai == 2);
+}
 
 const char* kSlots[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
 
@@ -216,10 +251,10 @@ int run_match(std::uint32_t seed, int minutes, int mode) {
                 rep.fail("bad stat", std::format("seed {} mode {} t {} s: {} ms {} as {} res {}/{}", seed, mode, now / 1000, who,
                                                  u.stats.move_speed.total(), stat_value(u.stats, StatKey::AttackSpeed), u.res, u.res_max));
             for (int k = 0; k < u.st.size(); ++k)
-                if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000 && !(s.kind == StatusKind::Invisible && u.kind != UnitKind::Champion))  // (wards: hidden all their life)
+                if (const Status& s = u.st[k]; u.alive && s.until_ms > now + 120'000 && !lifetime_invisibility(u, s))
                     rep.fail(std::format("endless status {}", int(s.kind)),
                              std::format("seed {} mode {} t {} s: {} status {} until {} s", seed, mode, now / 1000, who, int(s.kind), s.until_ms / 1000));
-            if (u.alive && u.untargetable_until > now + 60'000 && u.still != 1)  // ([final-sim] a shrine is never hit: by design)
+            if (u.alive && u.untargetable_until > now + 60'000 && !untargetable_by_design(u))
                 rep.fail("endless untargetable", std::format("seed {} mode {} t {} s: {} until {} s", seed, mode, now / 1000, who, u.untargetable_until / 1000));
             if (u.kind == UnitKind::Champion)
                 for (std::size_t s = 0; s < u.ab.size(); ++s)
