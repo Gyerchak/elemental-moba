@@ -152,22 +152,32 @@ bool studio_sheet(SDL_Renderer* ren, Renderer& stage, const std::filesystem::pat
     light.sun_col = {.86f, .86f, .86f};
     light.sky_col = {.45f, .45f, .45f};
     light.ground_col = {.24f, .24f, .24f};
-    if (!SDL_SetRenderDrawColor(ren, 108, 111, 116, 255) || !SDL_RenderClear(ren)) return false;
+    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+    Surface sheet(SDL_CreateSurface(4 * w, h, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+    if (!sheet || !SDL_SetRenderDrawColor(ren, 108, 111, 116, 255)) return false;
     for (int i = 0; i < 4; ++i) {
         ci.focus = {(left[i] + right[i]) * .5f, (top + bottom) * .5f / c, 0};
         stage.begin(make_camera(CamMode::Classic, ci, float(w), float(h)), light, time);
         if (md.skinned()) stage.draw_skinned(id, views[i], rows);
         else stage.draw(id, views[i]);
         SDL_Texture* pic = stage.end();
-        const SDL_FRect dst{float(i * w), 0, float(w), float(h)};
         if (!pic || !SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
-            !SDL_RenderTexture(ren, pic, nullptr, &dst) || !SDL_FlushRenderer(ren)) return false;
+            !SDL_RenderClear(ren) || !SDL_RenderTexture(ren, pic, nullptr, nullptr)) return false;
         if (!stage.stats().draws) return SDL_SetError("No model drawn");
+        // SDL_FlushRenderer alone can leave pending GPU copies referencing the
+        // stage's single texture. Finish reading this view before reusing it.
+        Surface panel(SDL_RenderReadPixels(ren, nullptr), SDL_DestroySurface);
+        const SDL_Rect dst{i * w, 0, w, h};
+        if (!panel || !SDL_SetSurfaceBlendMode(panel.get(), SDL_BLENDMODE_NONE) ||
+            !SDL_BlitSurface(panel.get(), nullptr, sheet.get(), &dst)) return false;
     }
-    SDL_Surface* sheet = SDL_RenderReadPixels(ren, nullptr);
-    if (!sheet) return false;
-    const bool saved = SDL_SavePNG(sheet, output.string().c_str());
-    SDL_DestroySurface(sheet);
+    bool identical = true;
+    for (int y = 0; identical && y < h; ++y) {
+        const auto* row = static_cast<const Uint8*>(sheet->pixels) + y * sheet->pitch;
+        identical = SDL_memcmp(row, row + w * 4, std::size_t(w) * 12) == 0;
+    }
+    if (identical) std::println(stderr, "{}: all four views are identical", file.string());
+    const bool saved = SDL_SavePNG(sheet.get(), output.string().c_str());
     if (saved) {
         std::println("{}  {} {:.3f}s  MSAA {}x", output.string(), clip < 0 ? "rest" : md.clips[std::size_t(clip)].name, time, stage.samples());
         std::fflush(stdout);
@@ -217,7 +227,7 @@ int studio(int argc, char** argv, const std::string& dir, int quality) {
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> ren(win ? SDL_CreateRenderer(win.get(), "gpu") : nullptr, SDL_DestroyRenderer);
     if (!ren) return std::println(stderr, "GPU renderer: {}", SDL_GetError()), 1;
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> sheet(
-        SDL_CreateTexture(ren.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h), SDL_DestroyTexture);
+        SDL_CreateTexture(ren.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w / 4, h), SDL_DestroyTexture);
     if (!sheet || !SDL_SetRenderTarget(ren.get(), sheet.get())) return std::println(stderr, "Studio target: {}", SDL_GetError()), 1;
     // The stage owns its models until destruction. Release them in small batches.
     std::unique_ptr<Renderer> stage;
