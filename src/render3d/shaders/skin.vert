@@ -29,13 +29,24 @@ layout(location = 4) out vec4 v_extra;
 layout(location = 5) out vec4 v_tint;
 layout(location = 6) out vec4 v_team;
 void main() {
-    vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
-    for (int k = 0; k < 4; ++k) {
-        uint j = (i_misc.x + a_joints[k]) * 3u;
-        r0 += joints.rows[j] * a_weights[k], r1 += joints.rows[j + 1u] * a_weights[k], r2 += joints.rows[j + 2u] * a_weights[k];
+    vec4 sp = vec4(a_pos, 1.0), sn = vec4(a_nrm.xyz, 0.0);
+    // [U-777] A mixed GLB can have unweighted static parts alongside its rig.
+    if (dot(a_weights, vec4(1.0)) > 0.0) {
+        vec4 r0 = vec4(0.0), r1 = vec4(0.0), r2 = vec4(0.0);
+        for (int k = 0; k < 4; ++k) {
+            uint j = (i_misc.x + a_joints[k]) * 3u;
+            r0 += joints.rows[j] * a_weights[k], r1 += joints.rows[j + 1u] * a_weights[k], r2 += joints.rows[j + 2u] * a_weights[k];
+        }
+        sp = vec4(dot(r0, sp), dot(r1, sp), dot(r2, sp), 1.0);
+        // Inverse transpose of blended joint rows, with a fallback for
+        // a collapsed joint blend. The fragment shader supplies unit length.
+        vec3 c0 = cross(r1.xyz, r2.xyz), c1 = cross(r2.xyz, r0.xyz), c2 = cross(r0.xyz, r1.xyz);
+        float det = dot(r0.xyz, c0);
+        vec3 normal = abs(det) > 1e-8
+            ? vec3(dot(c0, sn.xyz), dot(c1, sn.xyz), dot(c2, sn.xyz)) / det
+            : sn.xyz;
+        sn = vec4(normal, 0.0);
     }
-    vec4 p = vec4(a_pos, 1.0), n = vec4(a_nrm.xyz, 0.0);
-    vec4 sp = vec4(dot(r0, p), dot(r1, p), dot(r2, p), 1.0), sn = vec4(dot(r0, n), dot(r1, n), dot(r2, n), 0.0);
     v_world = vec3(dot(i_m0, sp), dot(i_m1, sp), dot(i_m2, sp));
     v_nrm = vec3(dot(i_m0, sn), dot(i_m1, sn), dot(i_m2, sn));
     v_uv = a_uv, v_col = a_col, v_extra = a_extra, v_tint = i_tint, v_team = i_team;
