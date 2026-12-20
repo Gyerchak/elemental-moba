@@ -1,0 +1,22 @@
+PLAN ROZBUDOWY — Elemental MOBA
+Notatka autora: jak wznowić i dalej rozbudowywać projekt
+(stan dokumentacji: wersja 0.37.776, 28.11.2026)
+
+1. NARZĘDZIE
+   - Praca z Claude (Claude Code / Agent Code).
+   - Subskrypcja: Claude Turbo.
+
+2. ZANIM ZACZNĘ — CAŁY PLAN Z GÓRY
+   - Najpierw w całości zaplanować rozbudowę (co, w jakiej kolejności, jak ma działać).
+   - Wysłać Claude GOTOWY, kompletny plan w jednym prompcie — nie po kawałku.
+
+3. !!! NAJWAŻNIEJSZE — DOPISAĆ DO PROMPTU !!!
+   „Zanim zaczniesz, zadaj mi pytania o wszystko, co jest niejasne.
+    Odpowiem na nie w tym pliku (PlanROZBUDOWY.txt), żebyś jak najdokładniej
+    zrealizował moją wizję.”
+
+4. PYTANIA OD CLAUDE
+   (Claude wpisuje tutaj pytania)
+
+5. MOJE ODPOWIEDZI
+   (tu odpowiadam na pytania z punktu 4 — potem dopiero start pracy)

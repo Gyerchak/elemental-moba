@@ -21,7 +21,7 @@ src/render3d/shaders/shaders_msl.hpp
 
 # [U-757] Aatrox (local only: the user's own champion; never committed or published)
 custom_champions/aatrox.champ
-custom_champions/_server/aatrox.champ
+custom_champions/_server/
 resourcepacks/default/champions/aatrox/
 resourcepacks/default/models3d/aatrox*.glb
 art/fan_models/
