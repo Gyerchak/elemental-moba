@@ -44,6 +44,16 @@ float ridge(vec2 v) {
     return 0.63*cloudNoise(v) + 0.24*cloudNoise(v*2.7+6.1) +
            0.10*cloudNoise(v*6.9) + 0.03*cloudNoise(v*22.2);
 }
+// [U-777] Broken ridgelines, linear between landmarks. Angle runs along a
+// diamond in four continuous quadrants, with the last point joined to the first.
+float ridgeLine(float angle, int divisions, int seed) {
+    int count = 4*divisions;
+    float x = fract(angle*0.25)*float(count);
+    int index = int(x);
+    float a = h01(ivec3(index,seed,0),71u);
+    float b = h01(ivec3(index+1 == count ? 0 : index+1,seed,0),71u);
+    return mix(a,b,fract(x));
+}
 vec3 skyPaint(vec3 dir, vec3 base, float dark, float t, float pixel) {
     float y = dir.y;
     if (y < -0.07 || y > 0.94) return base;
@@ -64,6 +74,8 @@ vec3 skyPaint(vec3 dir, vec3 base, float dark, float t, float pixel) {
         vec2 tangent = vec2(-az.y,az.x);
         vec2 sun = arc_dir(s.arc.x).xz;
         float side = dot(sun,tangent);
+        float east = az.x/(abs(az.x)+abs(az.y));
+        float angle = az.y >= 0.0 ? 1.0-east : 3.0+east;
         // Composite from near to far. Only the narrow edges and low mist
         // need the faces of more than one overlapping mountain.
         float remaining = 1.0;
@@ -73,22 +85,24 @@ vec3 skyPaint(vec3 dir, vec3 base, float dark, float t, float pixel) {
             float foot = 0.026-0.025*nearK, height = 0.25-0.155*nearK;
             if (y >= foot+height+aa) continue;
             vec2 p = az*(6.3+nearK*4.4) + float(j)*13.2;
-            float peak = ridge(p);
-            float top = foot + height*smoothstep(0.14,0.84,peak);
+            int span = 10+j*3;
+            float peak = 0.60*ridgeLine(angle,span,j+1) + 0.26*ridgeLine(angle,span*3+1,j+8)
+                       + 0.10*ridgeLine(angle,span*8+3,j+11) + 0.04*ridgeLine(angle,span*19,j+14);
+            float top = foot + height*mix(peak,smoothstep(0.13,0.88,peak),0.60);
             float mask = (1.0-smoothstep(top-aa,top+aa,y))*smoothstep(-0.057,-0.022,y);
             if (mask <= 0.0) continue;
             // Slanted folds descend from the crest. A nearby sample toward
             // the light distinguishes a sun-facing ridge from a shaded one.
             float drop = max(0.0,top-y);
-            float slope = peak - cloudNoise(p + tangent*side*0.45);
+            float slope = peak - ridgeLine(angle+4.0+side*0.041,span,j+1);
             float fold = cloudNoise(p*4.35+tangent*drop*16.0+vec2(0,drop*7.0));
-            float plane = smoothstep(0.43,0.51,fold + slope*0.8);
-            float snow = smoothstep(0.146,0.225,top)*smoothstep(0.27,0.40,fold - drop*6.2 + slope);
-            vec3 ink = mix(vec3(0.081,0.144,0.194),vec3(0.014,0.066,0.078),nearK);
-            vec3 rock = mix(ink,ink*vec3(1.54,1.37,1.24),plane);
-            rock = mix(rock,s.horizon.rgb*vec3(1.11,1.01,0.87),snow*(0.43+0.45*plane)*(1.0-dark));
+            float plane = smoothstep(0.42,0.51,fold + slope*0.95);
+            float snow = smoothstep(0.128,0.200,top)*smoothstep(0.26,0.37,fold - drop*8.0 + slope);
+            vec3 ink = mix(vec3(0.068,0.158,0.224),vec3(0.014,0.066,0.078),nearK);
+            vec3 rock = mix(ink,ink*vec3(1.86,1.54,1.25),plane);
+            rock = mix(rock,s.horizon.rgb*vec3(1.11,1.01,0.87),snow*(0.43+0.51*plane)*(1.0-dark));
             rock *= 1.0-0.84*dark;
-            vec3 hills = mix(s.horizon.rgb,rock,(0.53+0.39*nearK)*smoothstep(-0.060,0.039,y));
+            vec3 hills = mix(s.horizon.rgb,rock,(0.61+0.33*nearK)*smoothstep(-0.060,0.039,y));
             float mist = (1.0-smoothstep(0.003,0.046,abs(y-0.017-0.017*cloudNoise(p*4.0))))*0.30;
             rangeColor += remaining*mask*mix(hills,s.horizon.rgb,mist);
             remaining *= 1.0-mask;
@@ -109,7 +123,7 @@ void main() {
     float dark = s.night.x, moon_k = s.night.y, t = s.night.z, comet = s.night.w;
     // below the horizon: the sea around the map, in the same light (the classic camera looks down onto it beyond the map's edge)
     col = mix(col, to_linear(mix(vec3(0.18, 0.408, 0.627), vec3(0.055, 0.157, 0.329), dark)), 1.0 - smoothstep(-0.04, 0.0, dir.y));
-    col = pigment(skyPaint(dir,col,dark,t,px),s.horizon.w);
+    col = pigment(skyPaint(dir,col,dark,t,px),0.8*s.horizon.w);
     // ---- the stars: one may sit in each small cell of directions, away from its borders; a slow twinkle; fainter in moonlight
     if (dark > 0.02) {
         ivec3 c = ivec3(floor(dir * 80.0));
