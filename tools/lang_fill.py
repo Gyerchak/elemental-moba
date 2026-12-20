@@ -31,7 +31,7 @@ def strings_from_sources(direct=None):
     out = set()
     pats = [r'\btrf?\("((?:[^"\\]|\\.)*)"', r'\bhint\("((?:[^"\\]|\\.)*)"', r'\brefuse\(u, "((?:[^"\\]|\\.)*)"', r'\brefuse\(u, std::format\("((?:[^"\\]|\\.)*)"',
             r'\bno\("((?:[^"\\]|\\.)*)"', r'return "((?:[^"\\]|\\.)*)";  ?//']
-    files = [*ROOT.glob("src/client/**/*.cpp"), *ROOT.glob("src/client/**/*.hpp"), *ROOT.glob("src/game/**/*.cpp"), *ROOT.glob("src/apps/*.cpp"), ROOT / "src/main.cpp", *ROOT.glob("src/net/*.cpp")]
+    files = [*ROOT.glob("src/client/**/*.cpp"), *ROOT.glob("src/client/**/*.hpp"), *ROOT.glob("src/game/**/*.cpp"), *ROOT.glob("src/apps/*.cpp"), *ROOT.glob("src/apps/*.hpp"), ROOT / "src/main.cpp", *ROOT.glob("src/net/*.cpp")]
     # [U-756] Include both branches of a translated conditional and named label
     # tables that actually reach tr(), including ones outside the UI directory.
     tables = {"kPatterns"}
