@@ -30,9 +30,11 @@ if [ -n "$USER_DIR" ] && ! cmp -s "$GAME/VERSION.txt" "$USER_DIR/VERSION.txt"; t
     while IFS= read -r f; do
         case "$f" in '' | '#'*) continue ;; esac
         [ -e "$GAME/$f" ] || continue
+        dest="$USER_DIR/$(dirname "$f")"
+        mkdir -p "$dest"
         # macOS: -c makes copy-on-write clones (instant, no extra space) when both are on one disk
-        if [ "$(uname -s)" = Darwin ] && cp -Rfc "$GAME/$f" "$USER_DIR/" 2>/dev/null; then continue; fi
-        cp -Rf "$GAME/$f" "$USER_DIR/"
+        if [ "$(uname -s)" = Darwin ] && cp -Rfc "$GAME/$f" "$dest/" 2>/dev/null; then continue; fi
+        cp -Rf "$GAME/$f" "$dest/"
     done < "$GAME/game-files.txt"
     chmod -R u+w "$USER_DIR"
     cp -f "$GAME/VERSION.txt" "$USER_DIR/VERSION.txt"  # last: a broken copy is done again next time

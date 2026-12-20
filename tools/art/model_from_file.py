@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -96,7 +97,15 @@ def main():
                             "--python-expr", STAND, "--", str(src), str(stage), str(am.HEIGHT)], dest.stem)
         check_glb(stage)
         try:
-            os.link(stage, dest)
+            try:
+                os.link(stage, dest)
+            except FileExistsError:
+                raise
+            except OSError:
+                # A removable drive may not support hard links. Publish the
+                # checked file exclusively. A concurrent builder still wins.
+                with stage.open("rb") as source, dest.open("xb") as target:
+                    shutil.copyfileobj(source, target)
         except OSError as error:
             raise SystemExit(f"Could not publish {dest}: {error.strerror}") from error
     print("DONE", flush=True)

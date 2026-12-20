@@ -102,7 +102,9 @@ while IFS= read -r f; do
 done < "$LIST"
 [ -d "$FROM/lib" ] && [ "$BUILT" = "$FROM" ] && FILES+=(lib)  # the libraries of a ready package
 for f in "${FILES[@]}"; do
-    $SUDO cp -Rf "$FROM/$f" "$PREFIX/"
+    dest="$PREFIX/$(dirname "$f")"
+    $SUDO mkdir -p "$dest"
+    $SUDO cp -Rf "$FROM/$f" "$dest/"
     mapfile -t -O "${#MANIFEST[@]}" MANIFEST < <(cd "$FROM" && find "$f" -type f -o -type l)
 done
 echo "$VERSION_LINE" | $SUDO tee "$PREFIX/VERSION.txt" > /dev/null

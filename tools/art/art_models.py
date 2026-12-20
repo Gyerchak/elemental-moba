@@ -21,7 +21,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_models as mm  # noqa: E402  [U-667] (the work folder, MODELS3D, blender_glb)
-from avatar_b6 import NO_MODEL_B6  # noqa: E402  [avl-art6] (pictures only: no model of ours)
 
 ROOT = Path(__file__).resolve().parents[2]
 HEIGHT = 1.9  # (a body made from a picture: its height in metres)
@@ -115,6 +114,8 @@ def blender(job, what):
 
 
 def main():
+    from avatar_b6 import NO_MODEL_B6  # Only the offline roster build uses these exclusions.
+
     """[U-667] one .glb (+ the far model <id>_lod.glb) per picture (all when no ids are given)"""
     only = set(filter(None, (sys.argv[1] if len(sys.argv) > 1 else "").split(",")))
     sty, bodies = styles(), model_keys()

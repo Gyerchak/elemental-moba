@@ -412,3 +412,9 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] [U-593] Linux packaging starts in a fresh staging directory, including retries. The USB installer picks the most recent version numerically.
 - [x] [U-778] [Client and simulation measurements](docs/performance.md) cover frame times, texture upload volume, map copies, shop data and fog. Retain the watchdogs while investigating the old intermittent freeze.
 - [ ] Keep skill changes pending the hitbox review. Real-device, two-machine and public deployment checks still need the corresponding hardware or release session.
+
+## 20 December 2026 · Model workshop [U-780]
+
+- [x] Rebuilt the supplied court outfits in separate layers. Reviewed the four-angle captures and the extended arm poses. Preserved the original rigs and clips. Fitted 150 GLBs in the Avatar Legends pack, including distance versions.
+- [x] [Model workshop](docs/model-workshop.md) covers the creator's optional side and back pictures, front-only fallback, fitted costumes, multi-angle renderer and motion checks.
+- [x] Desktop packages include the picture conversion scripts. Existing GLB files open directly. Producing new models from pictures still requires Python 3 and Blender.

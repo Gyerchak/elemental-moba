@@ -1516,7 +1516,7 @@ void Maker::scroll_finish(float py, float& y) {
 
 bool Maker::section(const std::string& id, const std::string& title, float x, float& py, float w, int changed, float right) {
     static const bool all_open = SDL_getenv("EM_MAKER_OPEN") != nullptr;
-    const auto it = open_.try_emplace(id, all_open).first;
+    const auto it = open_.try_emplace(id, all_open || id == "m.model").first;
     sections_now_.push_back(id);
     const float hw = w - right + 4, h = 28;
     if (in_view(py)) {
@@ -3216,33 +3216,43 @@ void Maker::tab_model(float x, float& y, float w) {
         py += 8;
     }
     if (section("m.model", tr("Model: a 3D model (.glb) with its skeleton and animations."), x, py, w, changed_in([](std::string_view k) { return k == "model_scale"; }) + (model_.loaded && !model_.from_pack))) {
-        if (button(r, ui, x, py, 240, 28, tr("Load a model file"))) ask_file("model", true);
-        if (button(r, ui, x + 250, py, 200, 28, tr("Use what it has already"))) load_pack_model();
-        py += 32;
-        text(r, x, py, tr("Optional"), {150, 150, 170});
-        py += 18;
-        for (const auto& [key, label] : {std::pair{"build_side", "Side"}, std::pair{"build_back", "Behind"}}) {
+        const float half = (w - 8) * .5f;
+        if (button(r, ui, x, py, half, 30, tr("Load GLB"))) ask_file("model", true);
+        if (button(r, ui, x + half + 8, py, half, 30, tr("Use pack model"))) load_pack_model();
+        py += 42;
+        text_fit(r, x, py, tr("Build from pictures"), w, {235, 201, 140}, 1.4f);
+        py += 22;
+        for (const auto& line : wrap_lines(tr("Optional views go first. Match the pose and face left in the side view."), w)) {
+            text(r, x, py, line, {178, 200, 212});
+            py += 16;
+        }
+        py += 4;
+        for (const auto& [key, label] : {std::pair{"build_side", "Side view"}, std::pair{"build_back", "Back view"}}) {
             const float bw = std::min(170.f, w * 0.30f);
             if (button(r, ui, x, py, bw, 26, tr(label))) ask_file(key, true);
             if (const auto it = picked_.find(key); it != picked_.end()) {
                 text(r, x + bw + 8, py + 7, fit_text(fs::path(it->second).filename().string(), w - bw - 100), {170, 240, 180});
                 if (button(r, ui, x + w - 80, py, 80, 26, tr("Clear"))) picked_.erase(it);
             } else {
-                text(r, x + bw + 8, py + 7, tr("(no file picked)"), {150, 150, 170});
+                text_fit(r, x + bw + 8, py + 7, tr("(no file picked)"), w - bw - 8, {150, 150, 170});
             }
             py += 30;
         }
         if (hover(ui, x, py, w, 28)) tip_ = tr("A full-body picture or a 3D file (.gltf .fbx .obj): Blender makes a 3D model (.glb) of it");
-        const std::string build = build_proc_ ? tr("Blender is building the model...") : tr("Build a model from a picture or a 3D file");
-        const float build_w = std::min(450.f, w);
-        if (button(r, ui, x, py, build_w, 28, fit_text(build, build_w - 16), build_proc_ != nullptr)) ask_file("build", true);
-        py += 34;
+        const std::string build = build_proc_ ? tr("Blender is building the model...") : tr("Choose front picture or 3D file and build");
+        if (button(r, ui, x, py, w, 30, fit_text(build, w - 16), true, !build_proc_)) ask_file("build", true);
+        py += 36;
+        text_fit(r, x, py, tr("Building needs Python 3 and Blender. GLB files also open directly."), w, {161, 185, 198});
+        py += 25;
         text_field(r, ui, 11, x, py, w - 90, path_text_, tr("or paste a file path (or drop a file on this window)"));
         if (button(r, ui, x + w - 80, py, 80, 28, tr("Load"))) got_file(path_text_.ends_with(".glb") ? "model" : "build", path_text_);
         py += 38;
         if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {
-            text(r, x, py, model_.from_pack ? tr("Showing the model it already has (or its base's)") : trf("Loaded: {}", fs::path(model_.glb).filename().string()), {170, 240, 180});
+            text_fit(r, x, py, model_.from_pack ? tr("Pack model") : trf("Loaded: {}", fs::path(model_.glb).filename().string()), w, {144, 223, 195});
             py += 18;
+            text_fit(r, x, py, trf("{} triangles · {} joints · {} clips", md->indices.size() / 3, md->joints.size(), md->clips.size()), w,
+                     {181, 202, 219});
+            py += 22;
             // [U-536] a special setting: it can put the model out of step with its hitbox, so it is closed at first
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only if the model should look bigger or smaller than its hitbox");
             if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Special: change the size of the model"), model_special_ ? tr("ON") : tr("OFF")), model_special_)) model_special_ = !model_special_;

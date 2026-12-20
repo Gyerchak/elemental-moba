@@ -19,7 +19,7 @@ LEFT_OUT = {"face_models", "hand_models", "hands", "SERVER.txt", "SERVER-README.
 def plan():
     """(from, to) for every file the phone gets, paths from the game folder"""
     with open(os.path.join(SRC, "install", "game-files.txt"), encoding="utf-8") as f:
-        roots = [l.strip() for l in f if l.strip() and not l.startswith("#") and l.strip() not in LEFT_OUT]
+        roots = [l.strip() for l in f if l.strip() and not l.startswith(("#", "tools/")) and l.strip() not in LEFT_OUT]
     out = subprocess.run(["git", "-C", SRC, "ls-files", "-z", "--", *roots], capture_output=True, check=True).stdout
     have = {p for p in out.decode("utf-8").split("\0") if p}
     files = []

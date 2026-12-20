@@ -20,7 +20,9 @@ for p in "${OPTIONAL[@]}"; do
 done
 while IFS= read -r f; do
     case "$f" in '' | '#'*) continue ;; esac
-    cp -R "$SRC/$f" "$OUT/"
+    dest="$OUT/$(dirname "$f")"
+    mkdir -p "$dest"
+    cp -R "$SRC/$f" "$dest/"
 done < "$SRC/install/game-files.txt"
 cp "$SRC/install/game-files.txt" "$OUT/"
 bash "$SRC/install/version.sh" --line > "$OUT/VERSION.txt"

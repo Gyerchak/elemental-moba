@@ -59,11 +59,11 @@ See the [champion format](champion-file.md), [skill definitions](../src/game/ski
 
 ### Make a model from pictures
 
-Open the champion maker's **Model** section. For a picture conversion, pick any optional views first. **Side** takes a side picture of the character facing left. **Behind** takes a back picture. Use the same full-body pose across views and keep the hands, feet and clothing visible. The side view helps set the body's depth, and the back view helps shape and paint surfaces the front cannot show.
+Open the champion maker's **Model & audio** tab. The model controls open by default. For a picture conversion, pick any optional views first. **Side view** takes a side picture of the character facing left. **Back view** takes a back picture. Use the same full-body pose across views and keep the hands, feet and clothing visible. The side view helps set the body's depth, and the back view helps shape and paint surfaces the front cannot show.
 
-Select **Build a model from a picture or a 3D file**, then pick the front picture. You can also paste its path or drop it in the model view. A front picture works by itself. Use **Clear** to remove a previously selected optional view. The build runs in Blender in the background. Rotate the finished model and try several animations before saving the champion. The maker creates one preview GLB per build and preserves the source files.
+Select **Choose front picture or 3D file and build**, then pick the front picture. You can also paste its path or drop it in the model view. A front picture works by itself. Use **Clear** to remove a previously selected optional view. The build runs in Blender in the background. Rotate the finished model and try several animations before saving the champion. The maker creates one preview GLB per build and preserves the source files.
 
-**Load a model file** opens a GLB directly. The build button can also convert GLB, glTF, FBX and OBJ files, using their existing models without the picture inputs.
+**Load GLB** opens an existing GLB directly. Use **Use pack model** to return to the original. The panel shows the triangle, joint and animation counts. Picture conversion requires Python 3 and Blender on the desktop, both accessible from the game process. See the [model workshop](model-workshop.md) for multi-angle inspection and fitting. The build button can also convert GLB, glTF, FBX and OBJ files, using their existing models without the picture inputs.
 
 From the project directory, the same picture conversion is available on the command line. Supply a destination that does not exist.
 

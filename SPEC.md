@@ -1064,3 +1064,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 ## 20 December 2026 · Roster and unfinished work
 
 - [U-779] Check the earlier Ozai request (U-770) first. Make the existing champion easy to locate and try. Revisit earlier failed, unfinished and partially implemented plans across the related projects that still fit the current design. Keep the existing skill review on hold (U-774).
+
+## 20 December 2026 · Character models
+
+- [U-780] Improve the supplied Ozai model, review every other model and improve the process for making 3D characters and their graphics. Prioritize visible geometry, clothing, faces and materials. Retain the existing skills and animations under U-774.
