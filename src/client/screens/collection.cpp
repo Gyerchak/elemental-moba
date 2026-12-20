@@ -65,7 +65,7 @@ void App::items_screen() {
     static float builds_scroll = 0, roster_scroll = 0;
     static std::string query;
     display_text(ren_, 20, 11, tr("Items and builds"), bx - 40, kGoldText, 29);
-    fill_rect(ren_, bx - 10, 54, side + 20, H - 116, {18, 31, 43, 245});
+    chrome::sheet(ren_, bx - 10, 54, side + 20, H - 116);
     text_fit(ren_, bx, 67, tr("My builds"), side * .5f - 6, kGoldText, 1.53f);
     const float list_h = std::clamp(H * .16f, 60.f, 148.f);
     if (button(ren_, ui_, bx + side / 2, 60, side / 2, 30, tr("New build"))) {
@@ -78,7 +78,7 @@ void App::items_screen() {
         set_.save();
     }
     list_rows(ren_, ui_, bx, 100, side, list_h, 30, int(set_.builds.size()), builds_scroll, [&](int i, float y) {
-        if (button(ren_, ui_, bx, y, side - 6, 26, set_.builds[std::size_t(i)].name, build_selected_ == i)) {
+        if (chrome::choice(ren_, ui_, bx, y, side - 6, 26, set_.builds[std::size_t(i)].name, build_selected_ == i)) {
             build_selected_ = i;
             query.clear();
             roster_scroll = 0;
@@ -128,7 +128,7 @@ void App::items_screen() {
         const auto names = matching_champions(query);
         list_rows(ren_, ui_, bx, y, side, H - y - 70, 30, int(names.size()), roster_scroll, [&](int i, float by) {
             const auto name = champions()[std::size_t(names[std::size_t(i)])].name;
-            if (button(ren_, ui_, bx, by, side - 7, 26, tr(name), b->champ == name))
+            if (chrome::choice(ren_, ui_, bx, by, side - 7, 26, tr(name), b->champ == name))
                 b->champ = b->champ == name ? "" : std::string(name), set_.save();
         });
         if (button(ren_, ui_, bx, H - 52, side, 34, tr("Delete build"))) {
@@ -149,8 +149,8 @@ void App::setups_screen() {
     screen_size(ren_, &w, &h);
     const float H = float(h), side = std::clamp(w * .21f, 196.f, 292.f), main_x = side + 52;
     static float setups_scroll = 0, roster_scroll = 0;
-    display_text(ren_, 20, 12, tr("Setups"), side, kGoldText, 29);
-    fill_rect(ren_, 12, 56, side + 16, H - 120, {18, 31, 43, 245});
+    display_text(ren_, 20, 12, tr("Loadouts"), side, kPaper, 29);
+    chrome::sheet(ren_, 12, 56, side + 16, H - 120);
     auto choose = [&](int i) {
         setup_selected_ = i;
         build_sel_ = aspect_champ_ = -1;
@@ -167,12 +167,12 @@ void App::setups_screen() {
     }
     const float list_h = std::clamp(float(set_.setups.size()) * 32, 32.f, H * .27f);
     list_rows(ren_, ui_, 20, 106, side, list_h, 32, int(set_.setups.size()), setups_scroll, [&](int i, float y) {
-        if (button(ren_, ui_, 20, y, side - 6, 28, tr(set_.setups[std::size_t(i)].name), setup_selected_ == i)) choose(i);
+        if (chrome::choice(ren_, ui_, 20, y, side - 6, 28, tr(set_.setups[std::size_t(i)].name), setup_selected_ == i)) choose(i);
     });
     if (setup_selected_ >= 0 && setup_selected_ < int(set_.setups.size())) {
         SavedSetup& s = set_.setups[std::size_t(setup_selected_)];
         const float cy = 122 + list_h;
-        text_fit(ren_, 20, cy, tr("Linked champions"), side, kGoldText, 1.25f);
+        text_fit(ren_, 20, cy, trf("Linked champions ({})", s.champs.size()), side, kGoldText, 1.25f);
         const auto prior = setup_champ_search_;
         text_field(ren_, ui_, 82, 20, cy + 36, side, setup_champ_search_, tr("Search a champion"));
         if (setup_champ_search_ != prior) roster_scroll = 0;
@@ -184,10 +184,11 @@ void App::setups_screen() {
             const auto name = champions()[std::size_t(c)].name;
             if (std::ranges::find(names, name) == names.end()) names.emplace_back(name);
         }
-        list_rows(ren_, ui_, 20, cy + 74, side, H - cy - 148, 29, int(names.size()), roster_scroll, [&](int i, float y) {
+        if (names.empty()) text_fit(ren_, 24, cy + 84, tr("No matches"), side - 12, kSoftText);
+        list_rows(ren_, ui_, 20, cy + 74, side, H - cy - 148, 31, int(names.size()), roster_scroll, [&](int i, float y) {
             const auto& name = names[std::size_t(i)];
             const bool tied = std::ranges::find(s.champs, name) != s.champs.end();
-            if (button(ren_, ui_, 20, y, side - 6, 25, tied ? "✓ " + tr(name) : tr(name), tied)) {
+            if (chrome::choice(ren_, ui_, 20, y, side - 6, 29, tr(name), tied)) {
                 if (tied) std::erase(s.champs, name);
                 else s.champs.push_back(name);
                 set_.save();
@@ -219,7 +220,7 @@ void App::champion_info() {
     // [U-776] A searchable roster, with the same portraits as the draft.
     static std::string query;
     display_text(ren_, 20, 11, tr("Champions"), 200, kGoldText, 26);
-    fill_rect(ren_, 12, 58, 216, H - 122, {18, 31, 43, 245});
+    chrome::sheet(ren_, 12, 58, 216, H - 122);
     const auto before = query;
     text_field(ren_, ui_, 84, 20, 78, 198, query, tr("Search"));
     if (before != query) info_scroll_ = 0;
@@ -383,10 +384,7 @@ void App::champion_info() {
     info_text_max_ = std::max(0.f, std::max(y, y2) + sc - H + 24);
     info_text_scroll_ = std::min(info_text_scroll_, info_text_max_);
     SDL_SetRenderClipRect(ren_, nullptr);
-    if (info_text_max_ > 0) {
-        const float vh = H - 66;
-        fill_rect(ren_, W - 9, 54 + vh * sc / (vh + info_text_max_), 3, vh * vh / (vh + info_text_max_), kSelection);
-    }
+    chrome::scroll_mark(ren_, W - 9, 54, H - 66, sc, info_text_max_);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 
@@ -395,8 +393,11 @@ void App::custom_champions() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
-    display_text(ren_, 20, 11, tr("Own champions"), w - 40, kGoldText, 29);
-    text_fit(ren_, 20, 55, tr("Select champions to include in practice. Invalid files stay out of the roster."), w - 40, kSoftText, 1.15f);
+    const float width = std::min(float(w) - 48, 1160.f), x = (w - width) / 2;
+    display_text(ren_, x, 20, tr("Own champions"), width - 260, kPaper, 31);
+    if (button(ren_, ui_, x + width - 230, 18, 230, 38, tr("Champion maker"), true)) open_maker_ = 1;
+    text_fit(ren_, x, 67, tr("Select champions to include in practice. Invalid files stay out of the roster."), width, kSoftText, 1.17f);
+    chrome::rule(ren_, x, 101, width);
     static float scroll = 0;
     // [U-353] the files are read once a second (not every frame); a change applies AT ONCE (no restart)
     if (now_s_ - custom_scan_t_ > 1.0) custom_scan_ = scan_custom_champions(), custom_scan_t_ = now_s_;
@@ -404,27 +405,30 @@ void App::custom_champions() {
     // locked only while I am really IN a server's lobby / match (after leaving or being refused it is free again) [U-425]
     const bool can_change = !server_ && net_.state != NetClient::State::Lobby && net_.state != NetClient::State::Match &&
                             net_.state != NetClient::State::Connecting;
-    const float file_w = std::min(w * .36f, 380.f);
-    list_rows(ren_, ui_, 20, 94, w - 40, H - 206, 52, int(custom_scan_.size()), scroll, [&](int i, float y) {
+    const float file_w = std::min(width * .32f, 340.f);
+    list_rows(ren_, ui_, x, 118, width, H - 214, 74, int(custom_scan_.size()), scroll, [&](int i, float y) {
         const auto& f = custom_scan_[std::size_t(i)];
-        fill_rect(ren_, 20, y, w - 48, 46, {22, 37, 48});
-        const bool on = std::ranges::find(set_.custom_champions, f.file) != set_.custom_champions.end();
-        if (button(ren_, ui_, 26, y + 6, file_w - 12, 34, f.file, on, (f.ok || on) && can_change)) {
+        const bool on = std::ranges::contains(set_.custom_champions, f.file);
+        const bool valid = f.ok && (!on || f.refused.empty());
+        const auto status = valid ? (on ? tr("Enabled") : tr("Disabled")) : tr("Unavailable");
+        const auto accent = !valid ? chrome::vermilion : on ? chrome::jade : chrome::soft;
+        fill_rect(ren_, x, y, width - 10, 66, on ? chrome::selected : chrome::panel);
+        chrome::diamond(ren_, x + 18, y + 33, 5, accent);
+        text_fit(ren_, x + 34, y + 12, f.ok ? tr(f.name) : f.file, file_w - 48, kPaper, 1.46f);
+        text_fit(ren_, x + 34, y + 40, f.file, file_w - 48, kSoftText);
+        const auto note = !f.ok ? f.error : valid ? status : trf("{} — not in the roster: {}", f.name, f.refused);
+        text_fit(ren_, x + file_w, y + 27, note, width - file_w - 210, accent, 1.16f);
+        if (button(ren_, ui_, x + width - 184, y + 16, 158, 34, on ? tr("Disable") : tr("Enable"), on, (f.ok || on) && can_change)) {
             if (on) std::erase(set_.custom_champions, f.file);
             else set_.custom_champions.push_back(f.file);
             set_.save();
             reset_custom_champions();
             load_custom_champions(set_.custom_champions);
         }
-        const bool valid = f.ok && (!on || f.refused.empty());
-        const auto note = !f.ok ? f.error : valid ? tr("valid") : trf("{} — not in the roster: {}", f.name, f.refused);
-        text_fit(ren_, 32 + file_w, y + 6, f.ok ? f.name : f.file, w - file_w - 76, kPaper, 1.2f);
-        text_fit(ren_, 32 + file_w, y + 26, note, w - file_w - 76, valid ? kSelection : Rgba{245, 152, 127});
     });
-    if (custom_scan_.empty()) text_fit(ren_, 20, 100, tr("No files yet. Make one with the champion maker, or write a .champ file (docs/champion-file.md)."), w - 40, kPaper);
-    if (!can_change) text(ren_, 20, H - 90, tr("Stop the running server to change own champions."), {255, 180, 120});
-    if (button(ren_, ui_, 230, H - 52, 240, 36, tr("Champion maker"))) open_maker_ = 1;  // [U-510][U-529]
-    if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+    if (custom_scan_.empty()) text_fit(ren_, x, 132, tr("Create your first champion with Champion maker."), width, kPaper, 1.38f);
+    if (!can_change) text_fit(ren_, x, H - 90, tr("Leave the lobby or stop the running server to change your roster."), width, chrome::vermilion);
+    if (button(ren_, ui_, x, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 
 }  // namespace em
@@ -614,14 +618,14 @@ void App::interactions() {
         const auto from = std::ranges::find_if(all, [](const std::string& l) { return l.starts_with("## Skills against walls"); });
         return std::vector<std::string>(from, all.end());
     }();
-    text(ren_, 20, 14, tr("Interactions"), {255, 200, 120}, 3);
+    display_text(ren_, 20, 12, tr("Game rules"), 285, kPaper, 28);
     for (int t = 0; t < 2; ++t)
-        if (button(ren_, ui_, 330 + 250 * float(t), 16, 240, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
+        if (chrome::tab(ren_, ui_, 330 + 250 * float(t), 16, 240, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
             interactions_tab_ = t, interactions_scroll_ = 0;
     text(ren_, 20, 52, tr(interactions_tab_ == 0 ? "How skills combine and clash, straight from the game's tables. Mouse wheel = scroll."
                                                  : "Every rule of the systems, straight from the game's tables. Mouse wheel = scroll."), {170, 170, 190});
     const float top = 80, bottom = H - 64, row = 18;
-    fill_rect(ren_, 10, top - 6, W - 20, bottom - top + 12, {12, 12, 20, 215});  // ([U-640] readable over the menu picture)
+    chrome::sheet(ren_, 10, top - 6, W - 20, bottom - top + 12, with_alpha(chrome::ink, 240));  // ([U-640] readable over the menu picture)
     const SDL_Rect clip{0, int(top), int(W), int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     float y = top - interactions_scroll_;

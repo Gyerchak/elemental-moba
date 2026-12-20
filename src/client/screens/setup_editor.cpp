@@ -7,6 +7,7 @@
 #include <format>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -18,8 +19,8 @@ using namespace gfx;
 namespace {
 
 constexpr const char* kKeyNames[] = {"P", "Q", "W", "E", "R", "T", "Y"};
-constexpr Rgba kGold{240, 194, 122}, kGrey{162, 185, 197}, kText{243, 236, 222}, kAccent{101, 208, 182};
-constexpr Rgba kKindColour[] = {{230, 120, 70, 255}, {220, 190, 80, 255}, {110, 190, 230, 255}, {150, 220, 120, 255}, {200, 140, 230, 255}};
+constexpr auto kGold = chrome::brass, kGrey = chrome::soft, kText = chrome::paper, kAccent = chrome::jade;
+constexpr Rgba kKindColour[] = {chrome::vermilion, chrome::brass, hex(0x7bbade), chrome::jade, hex(0xb9a4cf)};
 
 
 struct Ctx {
@@ -27,7 +28,7 @@ struct Ctx {
     Ui& ui;
     std::vector<std::string> tip;  // the hover tooltip, drawn last
     bool changed = false;
-    bool left(float x, float y, float w, float h) const { return ui.clicked && hover(ui, x, y, w, h); }
+    bool left(float x, float y, float w, float h) const { return control(r, ui, x, y, w, h); }
     // [U-432] a square icon of a rune / mastery (icons/runes/<name>.png, icons/masteries/<name>.png; [U-626] else the
     // icon of its stat); returns how much room it took (0 = no picture at all)
     float icon(const char* folder, std::string_view name, StatKey stat, float x, float y, float s, bool dim) const {
@@ -45,6 +46,8 @@ float draw_wrapped(Ctx& c, float x, float y, float w, const std::string& s, Rgba
 // ---------------------------------------------------------------- tab 0: classic runes [U-318]
 float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
     const float y0 = y;
+    text_fit(c.r, x, y + 4, tr("Left-click to add a rune. Right-click to remove one."), w, kGrey, 1.14f);
+    y += 30;
     // [U-636] the cards are as wide as their longest name and value need (five in a row cut them at 1280 x 720: "Mark of Pierci…",
     // "+1 elemental pow…"); fewer in a row, more rows, when the room is small
     float need = 0;
@@ -62,9 +65,14 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
         const float sx = x + w - kClassicSlots * 18;
         int slot = 0;
         for (int k = 0; k < kClassicKinds; ++k)
-            for (int n = 0; n < lo.classic[std::size_t(sec)][std::size_t(k)]; ++n, ++slot) fill_rect(c.r, sx + float(slot) * 18, y, 15, 15, kKindColour[k]);
-        for (; slot < kClassicSlots; ++slot) rect(c.r, sx + float(slot) * 18, y, 15, 15, {90, 90, 110});
-        y += 22;
+            for (int n = 0; n < lo.classic[std::size_t(sec)][std::size_t(k)]; ++n, ++slot)
+                chrome::diamond(c.r, sx + float(slot) * 18 + 8, y + 8, 6, kKindColour[k]);
+        for (; slot < kClassicSlots; ++slot) {
+            const float cx = sx + float(slot) * 18 + 8;
+            chrome::diamond(c.r, cx, y + 8, 6, chrome::line);
+            chrome::diamond(c.r, cx, y + 8, 4, chrome::ink);
+        }
+        y += 25;
         int at = 0;
         for (int k = 0; k < kClassicKinds; ++k) {
             const RuneDef& d = classic_runes()[std::size_t(sec)][std::size_t(k)];
@@ -73,14 +81,14 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
             ++at;
             std::uint8_t& n = lo.classic[std::size_t(sec)][std::size_t(k)];
             const bool hv = hover(c.ui, cx, cy, cw, 46);
-            fill_rect(c.r, cx, cy, cw, 46, n ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243});
-            rect(c.r, cx, cy, cw, 46, n ? kKindColour[k] : Rgba{59, 87, 101});
+            fill_rect(c.r, cx, cy, cw, 46, n ? chrome::selected : hv ? chrome::raised : chrome::panel);
+            rect(c.r, cx, cy, cw, 46, n ? kKindColour[k] : chrome::line);
             fill_rect(c.r, cx, cy, 4, 46, kKindColour[k]);
             const float ic = c.icon("runes", d.name, d.mod.key, cx + 7, cy + 3, 40, n == 0);  // [U-432]
-            text(c.r, cx + 9 + ic, cy + 5, fit_text(tr(d.name), cw - 44 - ic), {235, 235, 240});
-            text(c.r, cx + 9 + ic, cy + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {138, 217, 198});
+            text_fit(c.r, cx + 9 + ic, cy + 7, tr(d.name), cw - 44 - ic, kText, 1.14f);
+            text_fit(c.r, cx + 9 + ic, cy + 26, fmt_mod(d.mod), cw - 14 - ic, kAccent, 1.04f);
             if (n) text(c.r, cx + cw - 30, cy + 5, std::format("x{}", n), {255, 220, 120});
-            if (c.left(cx, cy, cw, 46) && used < kClassicSlots) ++n, c.changed = true, c.ui.clicked = false;
+            if (used < kClassicSlots && c.left(cx, cy, cw, 46)) ++n, c.changed = true, c.ui.clicked = false;
             if (c.right(cx, cy, cw, 46) && n > 0) --n, c.changed = true, c.ui.rclicked = false;
             if (hv) c.tip = {std::string(tr(d.name)), std::format("{} {}", tr("Each piece:"), fmt_mod(d.mod)),
                              std::format("{} {}", tr("On the page:"), fmt_mod(d.mod, n)), tr("click +1 · right click −1")};
@@ -88,7 +96,7 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
         y += float((at + cols - 1) / cols) * 52 + 4;
     }
     // quintessences: three slots, six kinds, strong
-    text(c.r, x, y + 2, std::format("{}   {}", tr("Quintessences (few, strong)"), tr("click again = empty")), kGold);
+    text_fit(c.r, x, y + 2, tr("Quintessences · click again to clear a slot"), w, kGold, 1.16f);
     y += 22;
     // [U-636] their buttons without the words every name shares ("Quintessence of …", "Kwintesencja …"): the old cut at " of " was
     // English only, the Polish names were cut ("Kwintesencja Żywot…")
@@ -151,9 +159,9 @@ float tab_masteries(Ctx& c, float x, float y, float w, Loadout& lo, int& tree) {
                         line(c.r, nx + nw / 2, y + nh, x + lw + float(c2) * (nw + 8) + nw / 2, y + nh + gap, rank ? Rgba{200, 150, 70, 200} : Rgba{70, 70, 85, 160});
             }
             const bool hv = hover(c.ui, nx, y, nw, nh);
-            Rgba bg = !open ? Rgba{24, 24, 28, 230} : rank ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243};
+            Rgba bg = !open ? chrome::ink : rank ? chrome::selected : hv ? chrome::raised : chrome::panel;
             fill_rect(c.r, nx, y, nw, nh, bg);
-            rect(c.r, nx, y, nw, nh, !open ? Rgba{55, 55, 62} : rank ? Rgba{255, 190, 90} : Rgba{59, 87, 101});
+            rect(c.r, nx, y, nw, nh, !open ? chrome::line : rank ? Rgba{255, 190, 90} : chrome::line);
             const float ic = c.icon("masteries", d.name, d.mod.key, nx + 4, y + 4, 38, !open || rank == 0);  // [U-432]
             text_fit(c.r, nx + 6 + ic, y + 5, tr(d.name), nw - 56 - ic, open ? Rgba{235, 235, 240} : Rgba{100, 100, 108});  // [fin-lang] smaller, not cut
             text_fit(c.r, nx + 6 + ic, y + 26, fmt_mod(d.mod), nw - 60 - ic, open ? Rgba{138, 217, 198} : Rgba{90, 100, 90});
@@ -162,7 +170,7 @@ float tab_masteries(Ctx& c, float x, float y, float w, Loadout& lo, int& tree) {
                 fill_rect(c.r, px, y + 27, 7, 7, p < rank ? Rgba{255, 210, 90} : Rgba{50, 50, 60});
             }
             text(c.r, nx + nw - 44, y + 5, std::format("{}/{}", rank, d.max_rank), rank ? Rgba{255, 220, 120} : kGrey);
-            if (c.left(nx, y, nw, nh) && open) {
+            if (open && c.left(nx, y, nw, nh)) {
                 Loadout t = lo;
                 ++t.masteries[std::size_t(mastery_index(tree, tier, col))];
                 const Loadout v = validated(t);
@@ -227,8 +235,8 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
         for (int n = 0; n < 2; ++n) {
             const float nx = x + 80 + float(n) * (nw + 8);
             if (lo.tree < 0) {  // greyed: no tree yet
-                fill_rect(c.r, nx, y, nw, 30, {24, 24, 28, 230});
-                rect(c.r, nx, y, nw, 30, {55, 55, 62});
+                fill_rect(c.r, nx, y, nw, 30, chrome::ink);
+                rect(c.r, nx, y, nw, 30, chrome::line);
                 continue;
             }
             const SpecNode& node = spec_trees()[std::size_t(lo.tree)].tiers[std::size_t(tier)][std::size_t(n)];
@@ -242,7 +250,7 @@ float tab_spec(Ctx& c, float x, float y, float w, Loadout& lo) {
         y += 38;
     }
     y += 4;
-    text(c.r, x, y, tr("Rune shards — 1 per slot (the old runes)"), kGold);
+    text(c.r, x, y, tr("Rune shards · choose one per slot"), kGold);
     y += 18;
     for (int slot = 0; slot < 3; ++slot) {
         text(c.r, x, y + 6, tr(kRuneSlotNames[slot]), kGrey);
@@ -279,7 +287,7 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     float cx0 = x;
     if (!fixed) {
         if (button(c.r, c.ui, x, y, 28, 24, "<")) champ = (champ + int(roster.size()) - 1) % int(roster.size()), note.clear();
-        fill_rect(c.r, x + 32, y, 220, 24, {34, 34, 46, 235});
+        fill_rect(c.r, x + 32, y, 220, 24, chrome::panel);
         rect(c.r, x + 32, y, 220, 24, {59, 87, 101});
         text(c.r, x + 40, y + 7, fit_text(tr(roster[std::size_t(champ)].name), 204), {235, 235, 240});
         if (button(c.r, c.ui, x + 256, y, 28, 24, ">")) champ = (champ + 1) % int(roster.size()), note.clear();
@@ -311,8 +319,8 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
                 if (j != i && (picks >> j) & 1) clash = j;
             }
         const bool hv = hover(c.ui, cx, cy, cw, ch);
-        fill_rect(c.r, cx, cy, cw, ch, picked ? Rgba{70, 50, 30, 240} : hv ? Rgba{56, 56, 76, 235} : Rgba{32, 32, 44, 228});
-        rect(c.r, cx, cy, cw, ch, picked ? Rgba{255, 200, 100} : clash >= 0 ? Rgba{140, 90, 90} : Rgba{59, 87, 101});
+        fill_rect(c.r, cx, cy, cw, ch, picked ? chrome::selected : hv ? chrome::raised : chrome::panel);
+        rect(c.r, cx, cy, cw, ch, picked ? Rgba{255, 200, 100} : clash >= 0 ? Rgba{140, 90, 90} : chrome::line);
         if (a.group) fill_rect(c.r, cx, cy, 5, ch, kKindColour[(a.group - 1) % 5]);
         // the key it changes (an ultimate in red)
         fill_rect(c.r, cx + 10, cy + 8, 26, 26, a.ultimate ? Rgba{120, 30, 30, 255} : Rgba{46, 46, 66, 255});
@@ -367,7 +375,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     const float room = w - panel_w - 12 - float(kTabCount - 1) * 6, k = std::min(1.45f, room / sum);
     float tx = x;
     for (int t = 0; t < kTabCount; ++t) {
-        if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false, setup_scroll_ = 0;
+        if (chrome::tab(ren_, ui_, tx, y, tab_w[t] * k, 30, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false, setup_scroll_ = 0;
         tx += tab_w[t] * k + 6;
     }
     y += 38;
@@ -443,8 +451,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                 }
                 const ItemDef& d = kItems[std::size_t(st.item)];
                 const bool sel = build_sel_ == i;
-                fill_rect(ren_, x, y, cw, 29, sel ? Rgba{28, 62, 66, 245} : Rgba{22, 37, 48, 243});
-                rect(ren_, x, y, cw, 29, sel ? Rgba{255, 170, 80} : Rgba{59, 87, 101});
+                fill_rect(ren_, x, y, cw, 29, sel ? chrome::selected : chrome::panel);
+                rect(ren_, x, y, cw, 29, sel ? Rgba{255, 170, 80} : chrome::line);
                 draw_item_icon(ren_, st.item, x + 30, y + 2, 25);
                 text(ren_, x + 8, y + 10, std::format("{}", i + 1), kGold);
                 text(ren_, x + 62, y + 3, fit_text(std::string(d.name), cw - 62 - 120), {235, 235, 240});
@@ -497,8 +505,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                     const float bx = x + float(i % 6) * (bw + 6), by = y + float(i / 6) * 34;
                     std::int8_t& v = s.level_exact[std::size_t(i)];
                     const bool hv = hover(ui_, bx, by, bw, 28);
-                    fill_rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243});
-                    rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{255, 170, 80} : Rgba{59, 87, 101});
+                    fill_rect(ren_, bx, by, bw, 28, v >= 0 ? chrome::selected : hv ? chrome::raised : chrome::panel);
+                    rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{255, 170, 80} : chrome::line);
                     text(ren_, bx + 6, by + 10, std::format("{}", i + 1), kGrey);
                     text(ren_, bx + bw / 2 - 4, by + 10, v >= 0 ? kKeyNames[v] : "-", {235, 235, 240});
                     if (c.left(bx, by, bw, 28)) v = std::int8_t(v >= 6 ? -1 : v + 1), c.changed = true, ui_.clicked = false;
@@ -523,57 +531,104 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         // Adding scroll again let the list scroll past its last entry.
         if (setup_tab_ == 3 || setup_tab_ == 4) used = y - start_y + 36;
         setup_max_ = std::max(0.f, used - (h - 4));
-        if (setup_max_ > 0) fill_rect(ren_, x + cw + 1, top + h * setup_scroll_ / (setup_max_ + h), 3, h * h / (setup_max_ + h), kAccent);
+        chrome::scroll_mark(ren_, x + cw + 1, top, h, setup_scroll_, setup_max_);
         if (!in_tab) ui_.clicked = saved_click, ui_.rclicked = saved_rclick;
     }
     if (!wide) SDL_SetRenderClipRect(ren_, nullptr);
     if (!(before == lo)) c.changed = true;
 
-    // ---- summary: what the whole setup gives
+    // [U-777] Keep numeric bonuses, point budgets and build choices in
+    // separate groups. This summary also appears in the draft and tutorial.
     if (!wide) {
         const float px = x + w - panel_w, py = top - 38;
-        fill_rect(ren_, px, py, panel_w, h + 38, {22, 37, 48, 245});
-        rect(ren_, px, py, panel_w, h + 38, {59, 87, 101});
-        text_fit(ren_, px + 12, py + 10, tr("Gives in total"), panel_w - 24, kGold, 1.5f);
+        const float left = px + 13, inner = panel_w - 26;
+        chrome::sheet(ren_, px, py, panel_w, h + 38, chrome::indigo);
+        display_text(ren_, left, py + 7, tr("Bonuses"), inner, chrome::paper, 20);
         static float offset = 0, limit = 0;
         if (hover(ui_, px, top, panel_w, h)) offset -= ui_.wheel * 40;
         offset = std::clamp(offset, 0.f, limit);
         const SDL_Rect summary_clip{int(px), int(top), int(panel_w), int(h)};
         SDL_SetRenderClipRect(ren_, &summary_clip);
         float ly = top - offset;
-        const std::vector<std::string> gives = loadout_stat_lines(lo);  // [U-586] (the same sum the match shows for any player)
-        for (const std::string& g : gives) {
-            for (const std::string& part : wrap_lines(g, panel_w - 20)) text(ren_, px + 10, ly, part, {170, 230, 170}), ly += 18;  // [fin-lang] wrapped, not cut
+        const auto gives = loadout_stat_lines(lo);
+        for (const auto& g : gives) {
+            for (const auto& part : wrap_lines(g, inner - 8)) {
+                text_fit(ren_, left, ly + 3, part, inner, kAccent, 1.15f);
+                ly += 21;
+            }
         }
-        if (gives.empty()) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
-        ly += 8;
-        line(ren_, px + 10, ly, px + panel_w - 10, ly, {59, 87, 101});
-        ly += 8;
-        int marks = 0;
-        for (const auto& sec : lo.classic)
-            for (auto n : sec) marks += n;
-        int quints = 0;
-        for (auto q : lo.quints) quints += q >= 0;
-        auto row = [&](const std::string& s2, Rgba col = kText) {
-            bool first = true;
-            for (const std::string& part : wrap_lines(s2, panel_w - 30)) text(ren_, px + 10 + (first ? 0 : 10), ly, part, col), ly += 19, first = false;  // [fin-lang]
+        if (gives.empty()) {
+            text_fit(ren_, left, ly + 3, tr("nothing yet"), inner, kGrey, 1.12f);
+            ly += 21;
+        }
+        auto divider = [&] {
+            chrome::rule(ren_, left, ly + 10, inner);
+            ly += 26;
         };
-        row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
-        row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));
-        row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none")));  // ([U-636] in the language)
-        row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none")), {255, 230, 150});
-        if (&s == &match_setup_) row(std::format("{}: {}", tr("Aspects"), aspects_text(aspect_champ_, lo.aspects)), {200, 190, 255});  // [U-680] [fin-aspects]
+        auto meter = [&](const std::string& name, int current, int max) {
+            const auto count = std::format("{} / {}", current, max);
+            const float size = text_w(count);
+            text_fit(ren_, left, ly, name, inner - size - 8, kText, 1.12f);
+            text(ren_, left + inner - size, ly, count, current == max ? kAccent : kGrey);
+            fill_rect(ren_, left, ly + 18, inner, 3, chrome::line);
+            if (current) fill_rect(ren_, left, ly + 18, inner * std::clamp(float(current) / float(max), 0.f, 1.f), 3, kAccent);
+            ly += 32;
+        };
+        int marks = 0, quints = 0;
+        for (const auto& section : lo.classic)
+            for (auto number : section) marks += number;
+        for (auto q : lo.quints) quints += q >= 0;
+        divider();
+        meter(tr("Classic runes"), marks, kClassicSections * kClassicSlots);
+        meter(tr("Quintessences"), quints, kQuintSlots);
+        meter(tr("Masteries"), mastery_points(lo), kMasteryPoints);
+        auto choice = [&](const std::string& name, const std::string& value, const std::string& tag = {}) {
+            const bool image = !tag.empty() && tag_picture(ren_, tag, left, ly + 2, 31);
+            const float inset = image ? 39 : 0;
+            text_fit(ren_, left + inset, ly + 2, name, inner - inset, kGrey);
+            text_fit(ren_, left + inset, ly + 19, value, inner - inset, kText, 1.18f);
+            ly += 43;
+        };
+        if (lo.keystone >= 0 && std::size_t(lo.keystone) < keystones().size()) {
+            const auto& key = keystones()[std::size_t(lo.keystone)];
+            choice(tr("Keystone"), tr(key.name), loadout_icon("keystones", key.name, key.mod.key));
+        } else choice(tr("Keystone"), tr("none"));
+        if (lo.tree >= 0 && std::size_t(lo.tree) < spec_trees().size()) {
+            const auto& tree = spec_trees()[std::size_t(lo.tree)];
+            choice(tr("Tree"), tr(tree.name), loadout_icon("loadout", tree.name, StatKey::Count));
+        } else choice(tr("Tree"), tr("none"));
+        if (&s == &match_setup_) choice(tr("Aspects"), aspects_text(aspect_champ_, lo.aspects));
+        divider();
         std::int64_t total = 0;
-        for (const BuildStep& st : s.build) if (std::size_t(st.item) < kItems.size()) total += kItems[std::size_t(st.item)].cost;
-        row(std::format("{}: {} {} · {} g", tr("Build"), s.build.size(), tr("steps"), total));
-        std::string lv = s.level_mode == 0 ? std::string(tr("priority")) + " " : std::string(tr("exact order"));
+        for (const auto& step : s.build)
+            if (std::size_t(step.item) < kItems.size()) total += kItems[std::size_t(step.item)].cost;
+        choice(tr("Build"), trf("{} steps · {} g", s.build.size(), total));
+        if (!s.build.empty()) {
+            const int columns = std::max(1, int(inner / 32));
+            for (std::size_t i = 0; i < s.build.size(); ++i) {
+                const auto item = s.build[i].item;
+                const float ix = left + float(i % columns) * 32, iy = ly + float(i / columns) * 32;
+                if (std::size_t(item) < kItems.size()) draw_item_icon(ren_, item, ix, iy, 28);
+                else rect(ren_, ix, iy, 28, 28, chrome::line);
+            }
+            ly += 32 * float((s.build.size() + columns - 1) / columns) + 6;
+        }
+        std::string levels = s.level_mode == 0 ? tr("priority") : tr("exact order");
         if (s.level_mode == 0)
-            for (auto p : s.level_prio) lv += kKeyNames[p];
-        row(std::format("{}: {}", tr("Levelling"), lv));
-        row(std::format("{} {} · {} {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF"), tr("auto-level"), set_.auto_level ? tr("ON") : tr("OFF")), kGrey);
-        row(tr("(auto-level: Options → Game)"), kGrey);
+            for (auto p : s.level_prio)
+                if (std::size_t(p) < std::size(kKeyNames)) levels += std::string(" ") + kKeyNames[p];
+        choice(tr("Levelling"), levels);
+        for (const auto& [label, active] : {std::pair{tr("Auto-buy"), s.auto_buy}, std::pair{tr("auto-level"), set_.auto_level}}) {
+            const auto& state = active ? tr("ON") : tr("OFF");
+            const float size = text_w(state);
+            text_fit(ren_, left, ly, label, inner - size - 8, kGrey);
+            text(ren_, left + inner - size, ly, state, active ? kAccent : kText);
+            ly += 21;
+        }
+        text_fit(ren_, left, ly, tr("(auto-level: Options → Game)"), inner, kGrey);
+        ly += 24;
         limit = std::max(0.f, ly + offset - top - h + 8);
-        if (limit > 0) fill_rect(ren_, px + panel_w - 5, top + h * offset / (h + limit), 3, h * h / (h + limit), kAccent);
+        chrome::scroll_mark(ren_, px + panel_w - 6, top, h, offset, limit);
         SDL_SetRenderClipRect(ren_, nullptr);
     }
 
@@ -584,8 +639,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         tw = std::min(tw + 16, 420.f);
         const float th = float(c.tip.size()) * 14 + 10;
         const float tx2 = std::min(ui_.mx + 16, float(sw) - tw - 4), ty2 = std::min(ui_.my + 16, float(sh) - th - 4);
-        fill_rect(ren_, tx2, ty2, tw, th, {12, 12, 20, 245});
-        rect(ren_, tx2, ty2, tw, th, {255, 190, 100});
+        chrome::sheet(ren_, tx2, ty2, tw, th);
         for (std::size_t i = 0; i < c.tip.size(); ++i) text(ren_, tx2 + 8, ty2 + 6 + float(i) * 14, fit_text(c.tip[i], tw - 12), i == 0 ? kGold : kText);
     }
     if (c.changed && &s != &match_setup_) set_.save();  // ([U-636] the champion select's copy is not saved)

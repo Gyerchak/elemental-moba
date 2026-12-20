@@ -12,6 +12,7 @@
 #include <map>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/locale.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
@@ -25,17 +26,16 @@ namespace em {
 using namespace gfx;
 
 namespace {
-constexpr Rgba kTitle{240, 194, 122}, kGrey{162, 185, 197}, kValue{244, 238, 222}, kActive{101, 208, 182};
-constexpr Rgba kLevelColour[] = {{150, 150, 160}, {150, 200, 150}, {130, 190, 255}, {255, 200, 120}, {255, 150, 150}, {230, 140, 255}};
+constexpr auto kTitle = chrome::brass, kGrey = chrome::soft, kValue = chrome::paper, kActive = chrome::jade;
+constexpr Rgba kLevelColour[] = {kGrey, kActive, hex(0x86c3de), kTitle, chrome::vermilion, hex(0xd0b7df)};
 void panel(SDL_Renderer* r, float x, float y, float w, float h) {  // a box of its own for each part
-    fill_rect(r, x, y, w, h, {22, 37, 48, 255});
-    rect(r, x, y, w, h, {59, 87, 101});
+    fill_rect(r, x, y, w, h, chrome::indigo);
+    rect(r, x, y, w, h, chrome::line);
 }
 }  // namespace
 
 void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
-    fill_rect(ren_, x - 6, y - 6, w + 12, h + 12, {12, 22, 32, 255});
-    rect(ren_, x - 6, y - 6, w + 12, h + 12, {59, 87, 101});
+    chrome::sheet(ren_, x - 6, y - 6, w + 12, h + 12, chrome::ink);
     const bool can = i_own && !net_.queue_mode && !net_.spectator;  // (everyone else sees the steps)
     const int map_now = std::max(0, map_index(cur_map().id));
     // one change: the other steps stay as the server has them ([U-742] the setup parts too)
@@ -51,7 +51,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     const bool wide = w >= 680 && h >= 440;
     const float back_w = std::min(212.f, w * .31f);
     const auto selected = net_.lobby_loadout.empty() ? tr(cur_map().name) : tr(net_.lobby_loadout);
-    text_fit(ren_, x + 8, y + 7, selected, w - back_w - 24, kTitle, 1.8f);
+    display_text(ren_, x + 8, y + 4, selected, w - back_w - 24, kValue, 23);
     if (button(ren_, ui_, x + w - back_w, y + 2, back_w, 32, tr("Champion select ▸"), true)) lobby_tab_ = 0;
     const std::string help = can ? tr("Choose a preset or adjust the match settings.") : tr("The lobby owner chooses the match settings.");
     text_fit(ren_, x + 8, y + 38, !wide && !status_.empty() ? status_ : help, w - 16, kGrey, 1.08f);
@@ -87,7 +87,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             if (test_pick) test_done = true;
             const float bw = lw - (g.own ? 26 : 0) - (float(all.size()) * kRow > lh ? 8 : 0);
             if ((ry + kRow >= ly && ry <= ly + lh) || test_pick) {
-                if (button(ren_, ui_, lx, ry, bw, kRow - 4, tr(g.name), net_.lobby_loadout == g.name, can && seen) || test_pick) {
+                if (chrome::choice(ren_, ui_, lx, ry, bw, kRow - 4, tr(g.name), net_.lobby_loadout == g.name, can && seen) || test_pick) {
                     // version / map / mode: the first of "a/b" that exists here; an empty map: the mode's own (the server brings it)
                     std::string ver;
                     for (std::string_view v = g.version; !v.empty();) {
@@ -139,7 +139,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         text_field(ren_, ui_, 61, px + 8, ty + 12, fw, loadout_name_, tr("Name"));
         text_field(ren_, ui_, 62, px + 8, ty + (one_row ? 44.f : 76.f) + 12, pw - 16, loadout_desc_, tr("Description"), false, 120);  // [U-718]
         const float sw = one_row ? px + pw - 8 - sx : pw - 16;
-        if (button(ren_, ui_, sx, sy, sw, 26, fit_text(tr("Save the current as mine"), sw - 8), false, !loadout_name_.empty())) {
+        if (button(ren_, ui_, sx, sy, sw, 26, fit_text(tr("Save preset"), sw - 8), false, !loadout_name_.empty())) {
             GameLoadout g{.name = loadout_name_, .desc = loadout_desc_, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
                           .mode = std::string(mode_presets()[std::min<std::size_t>(net_.preset, mode_presets().size() - 1)].id), .systems = net_.ruleset,
                           .features = net_.features, .parts = net_.lobby_parts, .own = true};
@@ -166,7 +166,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         // a step: its title, its value with < > (when it changes), its meaning; returns -1 / +1 when < / > was clicked
         const auto step = [&](const std::string& title, const std::string& value, const std::string& what, bool changeable) {
             int delta = 0;
-            fill_rect(ren_, px, cy, pw, 26, {29, 48, 61});
+            fill_rect(ren_, px, cy, pw, 26, chrome::panel);
             fill_rect(ren_, px, cy, 2, 26, kActive);
             text_fit(ren_, px + 7, cy + 7, title, tw - 14, kTitle, 1.14f);
             if (changeable) {
@@ -333,7 +333,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         cy += 6;
         const float ix = px + 8, iw = pw - 16;
         if (!show_sources_) {  // the priority: each level in the colour its values have in the list
-            text(ren_, ix, cy, fit_text(tr("Priority, lowest first (a higher one wins):"), iw), kTitle);
+            text(ren_, ix, cy, fit_text(tr("Rule priority · highest priority on the right"), iw), kTitle);
             cy += 18;
             float lx = ix;
             for (std::size_t l = 0; l < std::size(kLevelTitles); ++l) {
@@ -345,7 +345,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             cy += 18;
             std::string ps;
             for (const std::string& p : active_patch_names()) ps += (ps.empty() ? "" : ", ") + p;
-            text_fit(ren_, ix, cy, std::format("{}: {}", tr("Patches that hold now"), ps.empty() ? tr("none") : ps), iw, {190, 200, 170}, 1.f, 0.7f);
+            text_fit(ren_, ix, cy, std::format("{}: {}", tr("Active patches"), ps.empty() ? tr("none") : ps), iw, {190, 200, 170}, 1.f, 0.7f);
             cy += 20;
             line(ren_, ix, cy, ix + iw, cy, {60, 58, 74});
             cy += 4;
@@ -419,7 +419,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     const int first = wide ? 1 : 0;
     const float tw = (rw + 4) / (4 - first);
     for (int i = first; i < 4; ++i)
-        if (button(ren_, ui_, rx + float(i - first) * tw, top, tw - 4, 30, labels[i], std::max(first, setup_section_) == i)) {
+        if (chrome::tab(ren_, ui_, rx + float(i - first) * tw, top, tw - 4, 30, labels[i], std::max(first, setup_section_) == i)) {
             setup_section_ = i;
             ui_.focus = -1;
             if (i >= 2) show_sources_ = i == 3, lobby_setup_scroll_ = 0;
@@ -434,7 +434,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             const float view = body - 20;
             setup_steps_scroll_ = std::clamp(setup_steps_scroll_, 0.f, std::max(0.f, setup_steps_h_ - view));
             setup_steps_h_ = steps(rx + 10, top + 10, rw - 24, view, setup_steps_scroll_);
-            if (setup_steps_h_ > view) fill_rect(ren_, rx + rw - 8, top + 10 + view * setup_steps_scroll_ / setup_steps_h_, 3, view * view / setup_steps_h_, kActive);
+            chrome::scroll_mark(ren_, rx + rw - 8, top + 10, view, setup_steps_scroll_, setup_steps_h_ - view);
             break;
         }
         default: show_sources_ = setup_section_ == 3, lists(rx, top, rw, body); break;

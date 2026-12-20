@@ -5,6 +5,7 @@
 #include <format>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/locale.hpp"
 
 namespace em {
@@ -83,12 +84,18 @@ void App::update_friends() {
 // [U-182] champion select / lobby: my friends on this server (online first), requests to answer, players here to add, a message
 void App::friends_panel(float x, float y, float w, float h) {
     const std::string key = server_key();
-    fill_rect(ren_, x, y, w, h, {12, 12, 20, 240});
-    rect(ren_, x, y, w, h, {150, 130, 90});
-    text(ren_, x + 8, y + 6, tr("Friends on this server"), {255, 220, 140}, 1.5f);
+    chrome::sheet(ren_, x, y, w, h);
+    display_text(ren_, x + 10, y + 6, tr("Friends on this server"), w - 48, chrome::paper, 18);
     if (button(ren_, ui_, x + w - 26, y + 4, 22, 20, "X")) friends_open_ = false;
-    float ly = y + 30;
-    const float bottom = y + h - 8;
+    // [U-777] A long list of requests used to cover the message fields.
+    // Keep the text controls fixed, with their own space for lobby invites.
+    const float top = y + 36, bottom = y + h - 8, visible = std::max(1.f, bottom - top - 143);
+    static float scroll = 0, limit = 0;
+    if (hover(ui_, x, top, w, visible)) scroll -= ui_.wheel * 48;
+    scroll = std::clamp(scroll, 0.f, limit);
+    const SDL_Rect clip{int(x + 2), int(top), int(w - 4), int(visible)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    float ly = top - scroll;
     auto where_of = [&](const std::string& n) -> int {
         for (const auto& [f, wh] : net_.friends_online)
             if (f == n) return wh;
@@ -96,7 +103,7 @@ void App::friends_panel(float x, float y, float w, float h) {
     };
     // requests waiting for my answer
     for (const std::string& r : std::vector<std::string>(net_.friend_requests)) {
-        if (ly + 24 > bottom) break;
+        if (ly + 24 < top || ly > top + visible) { ly += 26; continue; }
         text_fit(ren_, x + 8, ly + 5, trf("{} wants to be your friend", r), w - 160, {255, 230, 150});
         if (button(ren_, ui_, x + w - 148, ly, 70, 22, tr("Accept"), true)) net_.send_friend(net::FriendOp::Accept, r);
         if (button(ren_, ui_, x + w - 74, ly, 66, 22, tr("Decline"))) net_.send_friend(net::FriendOp::Decline, r);
@@ -111,13 +118,13 @@ void App::friends_panel(float x, float y, float w, float h) {
     }
     static constexpr const char* kWhere[] = {"offline", "in the lobby", "in a match", "watching"};
     for (const std::string& f : mine) {
-        if (ly + 22 > bottom - 120) break;
+        if (ly + 22 < top || ly > top + visible) { ly += 24; continue; }
         const int wh = std::clamp(where_of(f), 0, 3);
         const bool sel = friend_sel_ == f;
-        if (sel) fill_rect(ren_, x + 4, ly, w - 8, 22, {50, 46, 30, 255});
-        fill_circle(ren_, x + 14, ly + 11, 4, wh ? Rgba{110, 230, 120, 255} : Rgba{110, 110, 120, 255}, 10);
-        text(ren_, x + 24, ly + 5, fit_text(std::format("{}  ({})", f, tr(kWhere[wh])), w - 110), wh ? Rgba{230, 240, 230} : Rgba{150, 150, 165});
-        if (hover(ui_, x + 4, ly, w - 90, 22) && ui_.clicked) friend_sel_ = sel ? std::string() : f, ui_.clicked = false;
+        if (sel) fill_rect(ren_, x + 4, ly, w - 8, 22, chrome::selected);
+        fill_circle(ren_, x + 14, ly + 11, 4, wh ? chrome::jade : chrome::line, 10);
+        text(ren_, x + 24, ly + 5, fit_text(std::format("{}  ({})", f, tr(kWhere[wh])), w - 110), wh ? chrome::paper : chrome::soft);
+        if (control(ren_, ui_, x + 4, ly, w - 90, 22)) friend_sel_ = sel ? std::string() : f;
         if (button(ren_, ui_, x + w - 80, ly, 72, 20, tr("Remove"))) {
             std::erase_if(set_.friends, [&](const Friend& e) { return (e.server == key || e.server == "*") && e.name == f; });
             net_.send_friend(net::FriendOp::Remove, f);
@@ -129,7 +136,11 @@ void App::friends_panel(float x, float y, float w, float h) {
         ly += 24;
     }
     // chat from the list: a whisper to the picked friend (shown in the chat boxes)
-    float fy = bottom - 112;
+    SDL_SetRenderClipRect(ren_, nullptr);
+    limit = std::max(0.f, ly + scroll - top - visible);
+    chrome::scroll_mark(ren_, x + w - 5, top, visible, scroll, limit);
+    chrome::rule(ren_, x + 8, top + visible + 5, w - 16);
+    float fy = bottom - 130;
     if (!friend_sel_.empty() && where_of(friend_sel_)) {
         if (text_field(ren_, ui_, 91, x + 8, fy + 14, w - 16, friend_msg_, trf("Message to {} (Enter sends)", friend_sel_)) && !friend_msg_.empty()) {
             net_.send_chat(net::Chat::Whisper, friend_msg_, friend_sel_);
@@ -139,7 +150,7 @@ void App::friends_panel(float x, float y, float w, float h) {
         text_fit(ren_, x + 8, fy + 18, tr("Click an online friend to write to them"), w - 16, {150, 150, 170});
     }
     // add: a nickname, or a player in this lobby
-    fy += 50;
+    fy += 56;
     const bool send = text_field(ren_, ui_, 92, x + 8, fy + 14, w - 120, friend_add_, tr("Add a friend (nickname)"));
     if ((button(ren_, ui_, x + w - 106, fy + 14, 98, 28, tr("Send request"), false, !friend_add_.empty()) || send) && !friend_add_.empty()) {
         net_.send_friend(net::FriendOp::Request, friend_add_);
@@ -151,7 +162,7 @@ void App::friends_panel(float x, float y, float w, float h) {
         const std::string label = "+ " + s.name;
         const float bw = std::min(text_w(label) + 12, w - 16);
         if (px + bw > x + w - 8) break;
-        if (button(ren_, ui_, px, fy - 22, bw, 20, label)) net_.send_friend(net::FriendOp::Request, s.name);
+        if (button(ren_, ui_, px, fy + 50, bw, 22, label)) net_.send_friend(net::FriendOp::Request, s.name);
         px += bw + 4;
     }
 }
@@ -164,8 +175,8 @@ float App::server_friends(float x, float y, float w, const std::string& server, 
     float ly = y + 22;
     for (const std::string& f : mine) {
         const bool on = std::ranges::find(in.friends_online, f) != in.friends_online.end();
-        fill_circle(ren_, x + 6, ly + 6, 4, on ? Rgba{110, 230, 120, 255} : Rgba{110, 110, 120, 255}, 10);
-        text(ren_, x + 16, ly, fit_text(std::format("{}  ({})", f, on ? tr("online") : tr("offline")), w - 16), on ? Rgba{230, 240, 230} : Rgba{150, 150, 165});
+        fill_circle(ren_, x + 6, ly + 6, 4, on ? chrome::jade : chrome::line, 10);
+        text(ren_, x + 16, ly, fit_text(std::format("{}  ({})", f, on ? tr("online") : tr("offline")), w - 16), on ? chrome::paper : chrome::soft);
         ly += 16;
     }
     return ly - y;

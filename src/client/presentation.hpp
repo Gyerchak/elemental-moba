@@ -61,6 +61,25 @@ inline bool tab(SDL_Renderer* r, gfx::Ui& ui, float x, float y, float w, float h
     return gfx::control(r, ui, x, y, w, h, enabled);
 }
 
+// A left-aligned menu row for long lists. The small check also identifies
+// selected entries when the colour difference is hard to distinguish.
+inline bool choice(SDL_Renderer* r, gfx::Ui& ui, float x, float y, float w, float h,
+                   std::string_view title, bool active, bool enabled = true) {
+    const bool hot = enabled && gfx::hover(ui, x, y, w, h);
+    const auto face = active ? selected : hot ? raised : panel;
+    gfx::fill_rect(r, x, y, w, h, face);
+    gfx::fill_rect(r, x, y + h - 1, w, 1, line);
+    const auto tone = active ? jade : enabled ? paper : soft;
+    if (active) {
+        gfx::fill_rect(r, x, y, 2, h, jade);
+        gfx::line(r, x + w - 20, y + h / 2, x + w - 16, y + h / 2 + 4, jade);
+        gfx::line(r, x + w - 16, y + h / 2 + 4, x + w - 9, y + h / 2 - 4, jade);
+    }
+    const float scale = std::clamp(h / 24.f, 1.f, 1.28f);
+    gfx::text_fit(r, x + 10, y + h / 2 - 4 * scale, title, w - (active ? 38 : 20), tone, scale);
+    return gfx::control(r, ui, x, y, w, h, enabled);
+}
+
 inline void scroll_mark(SDL_Renderer* r, float x, float y, float visible, float offset, float limit) {
     if (limit <= 0 || visible <= 0) return;
     const float grip = std::min(visible, std::max(16.f, visible * visible / (visible + limit)));

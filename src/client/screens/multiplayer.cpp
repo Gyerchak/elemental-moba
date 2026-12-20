@@ -552,15 +552,26 @@ void App::host(bool dedicated) {
 void App::server_running() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
-    const float x = float(w) / 2 - 260;
-    text(ren_, x, 60, tr("Server running"), {255, 200, 120}, 3);
+    const float width = std::min(630.f, w - 48.f), x = (w - width) / 2, y = std::max(10.f, (h - 285.f) / 2);
+    chrome::sheet(ren_, x, y, width, 285);
+    display_text(ren_, x + 22, y + 20, tr("Server running"), width - 210, kIvory, 29);
+    chrome::rule(ren_, x + 22, y + 66, width - 44);
     if (server_) {
-        text(ren_, x, 130, std::format("{} {}   {} {}   {}", tr("port"), server_->port(), tr("players"), server_->players.load(),
-                                       server_->in_match ? tr("in a match") : tr("lobby")), {230, 230, 230}, 2);
-        text(ren_, x, 160, std::format("{} {} s   {} {:.0f}%", tr("match time"), server_->match_ms.load() / 1000, tr("tick load"),
-                                       server_->tick_load.load() * 100), {200, 200, 200}, 2);
+        fill_circle(ren_, x + width - 156, y + 35, 4, kMint);
+        text_fit(ren_, x + width - 142, y + 29, server_->in_match ? tr("in a match") : tr("lobby"), 124, kMint, 1.3f);
+        const float cell = (width - 44) / 4;
+        const std::string labels[] = {tr("port"), tr("players"), tr("match time"), tr("tick load")};
+        const auto seconds = server_->match_ms.load() / 1000;
+        const std::string values[] = {std::to_string(server_->port()), std::to_string(server_->players.load()),
+                                      std::format("{}:{:02}", seconds / 60, seconds % 60), std::format("{:.0f}%", server_->tick_load.load() * 100)};
+        for (int i = 0; i < 4; ++i) {
+            const float bx = x + 22 + cell * i;
+            fill_rect(ren_, bx, y + 94, cell - 5, 80, kPanel);
+            text_fit(ren_, bx + 12, y + 106, labels[i], cell - 24, kMuted, 1.13f);
+            text_fit(ren_, bx + 12, y + 136, values[i], cell - 24, kAmber, 1.8f);
+        }
     }
-    if (button(ren_, ui_, x, 220, 260, 40, tr("Stop server"))) {
+    if (button(ren_, ui_, x + 22, y + 215, width - 44, 44, tr("Stop server"))) {
         stop_server();
         go(Screen::Menu);
     }
