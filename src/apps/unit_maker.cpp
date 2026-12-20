@@ -50,6 +50,7 @@ public:
         doc_.prefix = "unit.";
         for (const std::string& v : list_versions())
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
+                chosen_.clear(), scroll_ = 0;
         rebuild();
         return true;
     }
@@ -71,9 +72,9 @@ public:
 private:
     makers::Picker picker_;
     makers::VersionDoc doc_;
-    std::string chosen_, status_, tip_, naming_text_;
+    std::string search_, chosen_, status_, tip_, naming_text_;
     bool dirty_ = false, naming_ = false;
-    float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
+    float edit_scroll_ = 0, edit_limit_ = 0, scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
     void rebuild() {
         const std::string e = !doc_.name.empty() && fs::exists(doc_.file()) ? apply_version(doc_.name) : apply_version(kOfficialVersion);
@@ -87,6 +88,7 @@ private:
     }
     void put(const std::string& key, const std::string& value) {
         if (doc_.name.empty()) {
+            doc_.pending = {"unit." + chosen_ + "." + key, value};
             naming_ = true;
             naming_text_ = "my-units";
             win.ui.focus = 98;
@@ -101,18 +103,21 @@ private:
         dirty_ = true;
         rebuild();
     }
-    void save() {
+    bool save() {
         std::string e;
-        if (doc_.name.empty()) return choose_version();
+        if (doc_.name.empty()) return choose_version(), false;
         if (doc_.save(&e)) {
             dirty_ = false;
             status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
         } else {
             status_ = e;
+            return false;
         }
         rebuild();
+        return true;
     }
-    void choose_version() {
+    void choose_version(bool confirmed = false) {
+        if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this] { choose_version(true); })) return;
         std::vector<makers::Pick> items;
         items.push_back({tr("New version"), "+", tr("A copy of the official game with your changes")});
         for (const std::string& v : list_versions())
@@ -124,6 +129,7 @@ private:
                 win.ui.focus = 98;
             } else {
                 doc_.load(v);
+                chosen_.clear(), scroll_ = 0;
                 dirty_ = false;
                 rebuild();
             }
@@ -149,8 +155,7 @@ private:
         Ui& ui = win.ui;
         tip_.clear();
         const bool modal = picker_.active() || naming_;
-        const bool real_clicked = ui.clicked;
-        if (modal) ui.clicked = false;
+        const makers::ModalInput input(ui, modal);
         text(r, 14, 12, tr("Unit maker"), {255, 200, 120}, 2);
         float tx = 14 + text_w(tr("Unit maker"), 2) + 16;
         if (button(r, ui, tx, 8, 320, 28, fit_text(std::format("{}: {}", tr("Game version"), doc_.name.empty() ? tr("(choose one)") : doc_.name), 308), doc_.name.empty())) choose_version();
@@ -160,23 +165,28 @@ private:
         const bool can_use = !doc_.name.empty();
         if (can_use && hover(ui, tx, 8, 170, 28)) tip_ = tr("Practice and hosting then run this version; players who join get it");
         if (button(r, ui, tx, 8, 170, 28, tr("Use it in the game"), false, can_use) && can_use) {
-            save();
+            if (!save()) return;
             win.exit.use_version = doc_.name;
             if (!win.embedded()) status_ = trf("Choose the version {} in the menu of the game", doc_.name);
             else win.leave();
         }
         if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
         // ---- the list
-        const float lw = std::min(380.f, win.w * 0.3f), top = 48, bottom = win.h - 56;
+        const float lw = std::min(380.f, win.w * 0.3f), top = 102, bottom = win.h - 56;
+        const std::string was = search_;
+        text_field(r, ui, 1, 14, 58, lw - 4, search_, tr("Search"));
+        if (search_ != was) scroll_ = 0;
+        const std::string query = loc::fold(search_);
         const SDL_Rect clip{14, int(top), int(lw), int(bottom - top)};
         SDL_SetRenderClipRect(r, &clip);
         if (hover(ui, 14, top, lw, bottom - top)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = top - scroll_;
         for (const std::string& n : tweakable_units()) {
+            if (!query.empty() && !loc::fold(n).contains(query) && !loc::fold(tr(n)).contains(query)) continue;
             if (ly > top - 30 && ly < bottom) {
                 const std::string label = std::format("{}{}", tweak_of(n) ? "* " : "", tr(n));
-                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == n) && hover(ui, 14, top, lw, bottom - top)) chosen_ = n;
+                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == n) && hover(ui, 14, top, lw, bottom - top)) chosen_ = n, edit_scroll_ = 0;
             }
             ly += 30;
         }
@@ -184,13 +194,17 @@ private:
         SDL_SetRenderClipRect(r, nullptr);
         // ---- the chosen one
         const float x = 14 + lw + 16, w = win.w - x - 14;
-        float y = top;
+        const SDL_Rect edit{int(x - 4), 48, int(w + 8), int(bottom - 48)};
+        SDL_SetRenderClipRect(r, &edit);
+        if (hover(ui, x, 48, w, bottom - 48)) edit_scroll_ -= ui.wheel * 52;
+        edit_scroll_ = std::clamp(edit_scroll_, 0.f, edit_limit_);
+        float y = 52 - edit_scroll_;
         if (chosen_.empty()) {
             text_fit(r, x, y + 6, tr("Choose a unit on the left."), w, {200, 200, 215});
         } else {
             static const UnitTweak kUsual{};
             const UnitTweak* t = tweak_of(chosen_);
-            const UnitTweak& v = t ? *t : kUsual;
+            const UnitTweak v = t ? *t : kUsual;  // rebuild() replaces the tweak table mid-frame
             text(r, x, y, fit_text(tr(chosen_), w, 2), {255, 220, 150}, 2);
             y += 32;
             int id = 100;
@@ -313,11 +327,15 @@ private:
                 rebuild();
             }
         }
+        edit_limit_ = std::max(0.f, y + edit_scroll_ + 38 - bottom);
+        SDL_SetRenderClipRect(r, nullptr);
+        makers::scroll_mark(r, x + w + 4, 48, bottom - 48, edit_scroll_, edit_limit_);
+        makers::scroll_mark(r, 14 + lw, top, bottom - top, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
         text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Minions, structures and monsters are bots that use the game's mechanics. It lives in a game version; players who join it get it.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
             fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
             fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
@@ -327,16 +345,17 @@ private:
             if (button(r, ui, dx + 16, dy + 110, 200, 36, tr("OK")) || ui.enter) {
                 naming_ = false;
                 ui.focus = -1;
-                doc_.name = makers::version_folder_name(naming_text_);
-                doc_.others.clear(), doc_.lines.clear();
-                if (fs::exists(doc_.file())) doc_.load(doc_.name);
-                else doc_.others = {"base = official-0.1"};
+                doc_.start(makers::version_folder_name(naming_text_));
                 dirty_ = true;
                 rebuild();
             }
-            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) naming_ = false, ui.focus = -1;
+            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close")) || win.escape) {
+                naming_ = false, ui.focus = -1;
+                doc_.pending = {};
+
+            }
         } else if (picker_.active()) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             picker_.draw(win);
         }
     }

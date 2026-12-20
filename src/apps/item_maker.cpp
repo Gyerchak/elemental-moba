@@ -39,11 +39,14 @@ public:
         const auto all = list_versions();
         for (const std::string& v : all)
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
+                typed_.clear(), scroll_ = list_scroll_ = 0;
         rebuild();
         return true;
     }
     void run() {
-        while (win.begin()) {
+        while (win.begin([this](const SDL_Event& e) {
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !naming_ && !picker_.active()) icon_path_ = e.drop.data;
+        })) {
             frame();
             tour();  // [fin-ui]
             win.dirty = dirty_;
@@ -90,7 +93,8 @@ private:
         }
     }
     void set(const std::string& key, const std::string& value) {
-        if (doc_.name.empty()) {  // the official game stays: the first change asks for a version
+        if (doc_.name.empty()) {
+            doc_.pending = {"item." + item_ + "." + key, value};
             naming_ = true, new_item_ = false;
             naming_text_ = "my-items";
             win.ui.focus = 98;
@@ -104,7 +108,8 @@ private:
         const int i = item_index(item_);
         return i >= 0 ? &kItems[std::size_t(i)] : nullptr;
     }
-    void choose_version() {
+    void choose_version(bool confirmed = false) {
+        if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this] { choose_version(true); })) return;
         std::vector<makers::Pick> items;
         items.push_back({tr("New version"), "+", tr("A copy of the official game with your changes")});
         for (const std::string& v : list_versions())
@@ -116,21 +121,24 @@ private:
                 win.ui.focus = 98;
             } else {
                 doc_.load(v);
+                typed_.clear(), scroll_ = list_scroll_ = 0;
                 dirty_ = false;
                 rebuild();
             }
         });
     }
-    void save() {
+    bool save() {
         std::string e;
-        if (doc_.name.empty()) return choose_version();
+        if (doc_.name.empty()) return choose_version(), false;
         if (doc_.save(&e)) {
             dirty_ = false;
             status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
         } else {
             status_ = e;
+            return false;
         }
         rebuild();
+        return true;
     }
     void take_icon() {
         if (doc_.name.empty() || item_.empty() || icon_path_.empty()) return;
@@ -165,7 +173,7 @@ private:
         const bool can_use = !doc_.name.empty();
         if (can_use && hover(ui, x, 8, 170, 28)) tip_ = tr("Practice and hosting then run this version; players who join get it");
         if (button(r, ui, x, 8, 170, 28, tr("Use it in the game"), false, can_use) && can_use) {
-            save();
+            if (!save()) return;
             win.exit.use_version = doc_.name;
             if (!win.embedded()) status_ = trf("Choose the version {} in the menu of the game", doc_.name);
             else win.leave();
@@ -176,7 +184,9 @@ private:
     void list_panel(float x, float y, float w, float h) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
+        const std::string old = search_;
         text_field(r, ui, 1, x, y + 14, w, search_, tr("Search"));
+        if (search_ != old) list_scroll_ = 0;
         const float top = y + 56, bottom = y + h;
         const SDL_Rect clip{int(x), int(top), int(w), int(bottom - top)};
         SDL_SetRenderClipRect(r, &clip);
@@ -222,7 +232,7 @@ private:
             text_fit(r, x, y + 10, tr("Choose an item on the left, or press New item."), w, {200, 200, 215});
             return;
         }
-        const ItemDef& d = *dp;
+        const ItemDef d = *dp;  // rebuild() replaces the table mid-frame
         if (typed_for_ != item_) typed_.clear(), typed_for_ = item_;
         const SDL_Rect clip{int(x - 4), int(y), int(w + 8), int(h)};
         SDL_SetRenderClipRect(r, &clip);
@@ -455,7 +465,7 @@ private:
         text(r, x, py, tr("Icon (PNG), goes with the version"), {255, 220, 150});
         py += 18;
         if (seen(44)) {
-            text_field(r, ui, 2, x, py + 12, w - 90, icon_path_, tr("Paste a file path, or drop a file on this window"));
+            text_field(r, ui, 2, x, py + 12, w - 90, icon_path_, tr("Paste a file path, or drop a file on this window"), false, 1024);
             if (button(r, ui, x + w - 80, py + 12, 80, 28, tr("Load"))) take_icon();
         }
         py += 44;  // (the icon field)
@@ -468,17 +478,18 @@ private:
         Ui& ui = win.ui;
         tip_.clear();
         const bool modal = picker_.active() || naming_;
-        const bool real_clicked = ui.clicked;
-        if (modal) ui.clicked = false;
+        const makers::ModalInput input(ui, modal);
         toolbar();
         const float list_w = std::min(380.f, win.w * 0.3f);
         list_panel(14, 44, list_w, win.h - 44 - 56);
         edit_panel(14 + list_w + 16, 48, win.w - list_w - 44, win.h - 48 - 56);
+        makers::scroll_mark(r, 14 + list_w, 100, win.h - 156, list_scroll_, list_max_);
+        makers::scroll_mark(r, win.w - 8, 48, win.h - 104, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
         text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("The official game never changes: items live in a game version. Players who join that version get them.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
             fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
             fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
@@ -490,7 +501,7 @@ private:
                 ui.focus = -1;
                 if (new_item_) {
                     std::string nm = naming_text_;
-                    std::erase(nm, '.');
+                    std::erase_if(nm, [](char c) { return std::string_view(".#=/\\").contains(c); });
                     if (doc_.name.empty()) {
                         pending_item_ = nm;
                         naming_ = true, new_item_ = false;
@@ -501,10 +512,7 @@ private:
                         set("cost", "500");
                     }
                 } else {
-                    doc_.name = makers::version_folder_name(naming_text_);
-                    doc_.others.clear(), doc_.lines.clear();
-                    if (fs::exists(doc_.file())) doc_.load(doc_.name);
-                    else doc_.others = {"base = official-0.1"};
+                    doc_.start(makers::version_folder_name(naming_text_));
                     dirty_ = true;
                     if (!pending_item_.empty()) {
                         item_ = pending_item_;
@@ -514,9 +522,13 @@ private:
                     rebuild();
                 }
             }
-            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) naming_ = false, ui.focus = -1;
+            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close")) || win.escape) {
+                naming_ = false, ui.focus = -1;
+                doc_.pending = {};
+                pending_item_.clear();
+            }
         } else if (picker_.active()) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             picker_.draw(win);
         }
     }

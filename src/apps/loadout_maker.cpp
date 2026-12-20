@@ -45,6 +45,7 @@ public:
         doc_.prefix = "setup.";
         for (const std::string& v : list_versions())
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
+                chosen_.clear(), search_.clear(), scroll_ = 0;
         rebuild();
         return true;
     }
@@ -71,7 +72,7 @@ private:
     makers::Picker picker_;
     makers::VersionDoc doc_;
     int kind_ = 0;
-    std::string chosen_, status_, tip_, name_edit_, desc_edit_, impact_edit_, naming_text_, pending_new_;
+    std::string search_, chosen_, status_, tip_, name_edit_, desc_edit_, impact_edit_, naming_text_, pending_new_;
     bool dirty_ = false, naming_ = false, naming_new_ = false;
     float scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
@@ -124,6 +125,7 @@ private:
     }
     void put(const std::string& name, const std::string& key, const std::string& value) {
         if (doc_.name.empty()) {
+            doc_.pending = {std::format("setup.{}.{}.{}", kKinds[kind_], name, key), value};
             naming_ = true, naming_new_ = false;
             naming_text_ = "my-loadouts";
             win.ui.focus = 98;
@@ -133,7 +135,8 @@ private:
         dirty_ = true;
         rebuild();
     }
-    void choose_version() {
+    void choose_version(bool confirmed = false) {
+        if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this] { choose_version(true); })) return;
         std::vector<makers::Pick> items;
         items.push_back({tr("New version"), "+", tr("A copy of the official game with your changes")});
         for (const std::string& v : list_versions())
@@ -145,24 +148,28 @@ private:
                 win.ui.focus = 98;
             } else {
                 doc_.load(v);
+                chosen_.clear(), search_.clear(), scroll_ = 0;
                 dirty_ = false;
                 rebuild();
             }
         });
     }
-    void save() {
-        if (doc_.name.empty()) return choose_version();
+    bool save() {
+        if (doc_.name.empty()) return choose_version(), false;
         std::string e;
         if (doc_.save(&e)) {
             dirty_ = false;
             status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
         } else {
             status_ = e;
+            return false;
         }
         rebuild();
+        return true;
     }
     void add_new(const std::string& name, const std::string& place) {
-        chosen_ = name;
+        chosen_ = name, name_edit_ = name;
+        desc_edit_.clear(), impact_edit_.clear();
         put(name, "place", place);
         if (std::string_view(kKinds[kind_]) != "tree") put(name, "stat", "elemental_power");
     }
@@ -206,7 +213,7 @@ private:
         const bool can_use = !doc_.name.empty();
         if (can_use && hover(ui, x, 8, 170, 28)) tip_ = tr("Practice and hosting then run this version; players who join get it");
         if (button(r, ui, x, 8, 170, 28, tr("Use it in the game"), false, can_use) && can_use) {
-            save();
+            if (!save()) return;
             win.exit.use_version = doc_.name;
             if (!win.embedded()) status_ = trf("Choose the version {} in the menu of the game", doc_.name);
             else win.leave();
@@ -215,7 +222,7 @@ private:
         float tx = 14;
         const float tw = (win.w - 28) / float(std::size(kKinds));
         for (std::size_t i = 0; i < std::size(kKinds); ++i) {
-            if (button(r, ui, tx, 44, tw - 4, 32, fit_text(tr(kKindNames[i]), tw - 14), kind_ == int(i))) kind_ = int(i), chosen_.clear(), scroll_ = 0;
+            if (button(r, ui, tx, 44, tw - 4, 32, fit_text(tr(kKindNames[i]), tw - 14), kind_ == int(i))) kind_ = int(i), chosen_.clear(), search_.clear(), scroll_ = 0;
             tx += tw;
         }
     }
@@ -225,8 +232,7 @@ private:
         Ui& ui = win.ui;
         tip_.clear();
         const bool modal = picker_.active() || naming_;
-        const bool real_clicked = ui.clicked;
-        if (modal) ui.clicked = false;
+        const makers::ModalInput input(ui, modal);
         toolbar();
         const std::vector<Entry> all = entries();
         const float lw = std::min(460.f, win.w * 0.36f), top = 84, bottom = win.h - 56;
@@ -236,13 +242,18 @@ private:
             naming_text_ = tr("New");
             ui.focus = 98;
         }
-        const float lt = top + 34;
+        const std::string old = search_;
+        text_field(r, ui, 4, 14, top + 48, lw - 4, search_, tr("Search"));
+        if (search_ != old) scroll_ = 0;
+        const std::string query = loc::fold(search_);
+        const float lt = top + 84;
         const SDL_Rect clip{14, int(lt), int(lw), int(bottom - lt)};
         SDL_SetRenderClipRect(r, &clip);
         if (hover(ui, 14, lt, lw, bottom - lt)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = lt - scroll_;
         for (const Entry& e : all) {
+            if (!query.empty() && !loc::fold(e.name + " " + e.group + " " + e.desc).contains(query)) continue;
             if (ly > lt - 30 && ly < bottom) {
                 const std::string label = e.group.empty() ? e.name : std::format("{}  ({})", e.name, e.group);
                 if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == e.name) && hover(ui, 14, lt, lw, bottom - lt)) chosen_ = e.name, name_edit_ = e.name, desc_edit_ = e.desc, impact_edit_ = e.impact;
@@ -314,11 +325,12 @@ private:
                 chosen_.clear();
             }
         }
+        makers::scroll_mark(r, 14 + lw, lt, bottom - lt, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
         text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("What players can choose in their setups. It lives in a game version; players who join it get it. A new keystone gives a stat.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
             fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
             fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
@@ -329,7 +341,7 @@ private:
                 naming_ = false;
                 ui.focus = -1;
                 if (naming_new_) {
-                    std::erase(naming_text_, '.');
+                    std::erase_if(naming_text_, [](char c) { return std::string_view(".#=").contains(c); });
                     if (!naming_text_.empty()) {
                         if (doc_.name.empty()) {
                             pending_new_ = naming_text_;
@@ -341,10 +353,7 @@ private:
                         }
                     }
                 } else {
-                    doc_.name = makers::version_folder_name(naming_text_);
-                    doc_.others.clear(), doc_.lines.clear();
-                    if (fs::exists(doc_.file())) doc_.load(doc_.name);
-                    else doc_.others = {"base = official-0.1"};
+                    doc_.start(makers::version_folder_name(naming_text_));
                     dirty_ = true;
                     rebuild();
                     if (!pending_new_.empty()) {
@@ -354,9 +363,13 @@ private:
                     }
                 }
             }
-            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close"))) naming_ = false, ui.focus = -1;
+            if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close")) || win.escape) {
+                naming_ = false, ui.focus = -1;
+                doc_.pending = {};
+                pending_new_.clear();
+            }
         } else if (picker_.active()) {
-            ui.clicked = real_clicked;
+            input.restore(ui);
             picker_.draw(win);
         }
     }
