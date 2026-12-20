@@ -4770,15 +4770,15 @@
    "id": "models3d/asami_sato",
    "kind": "model",
    "path": "models3d/asami_sato.glb",
-   "size": 2980792,
-   "hash": "21a08446f34a4768"
+   "size": 2813256,
+   "hash": "5969798aeb9683c9"
   },
   {
    "id": "models3d/asami_sato_lod",
    "kind": "model",
    "path": "models3d/asami_sato_lod.glb",
-   "size": 1178640,
-   "hash": "9cd429d0781f8fee"
+   "size": 1128460,
+   "hash": "f0759ad8bdd1474c"
   },
   {
    "id": "models3d/azula",
@@ -5050,8 +5050,8 @@
    "id": "models3d/iroh",
    "kind": "model",
    "path": "models3d/iroh.glb",
-   "size": 3602888,
-   "hash": "5923fa7a635c89c8"
+   "size": 3119020,
+   "hash": "4649a9fc4c3a28e3"
   },
   {
    "id": "models3d/iroh__dragon_of_the_west",
@@ -5085,8 +5085,8 @@
    "id": "models3d/iroh_lod",
    "kind": "model",
    "path": "models3d/iroh_lod.glb",
-   "size": 1410816,
-   "hash": "2177e1389784ef38"
+   "size": 1268424,
+   "hash": "1808a4a3df646bd9"
   },
   {
    "id": "models3d/jae",
@@ -5162,15 +5162,15 @@
    "id": "models3d/katara",
    "kind": "model",
    "path": "models3d/katara.glb",
-   "size": 3705756,
-   "hash": "a4acb52fa9161003"
+   "size": 3483916,
+   "hash": "c2746361de4eccaa"
   },
   {
    "id": "models3d/katara_lod",
    "kind": "model",
    "path": "models3d/katara_lod.glb",
-   "size": 1455216,
-   "hash": "4e5961411d8fcb34"
+   "size": 1392356,
+   "hash": "6d850953227ac55a"
   },
   {
    "id": "models3d/korra",
@@ -5673,15 +5673,15 @@
    "id": "models3d/tenzin",
    "kind": "model",
    "path": "models3d/tenzin.glb",
-   "size": 3589208,
-   "hash": "3f8a84d744267ebd"
+   "size": 3141724,
+   "hash": "442e11867e0362d7"
   },
   {
    "id": "models3d/tenzin_lod",
    "kind": "model",
    "path": "models3d/tenzin_lod.glb",
-   "size": 1385500,
-   "hash": "89501c08fd2952a4"
+   "size": 1260956,
+   "hash": "30a9c60d3e4695ce"
   },
   {
    "id": "models3d/tonraq",
@@ -5911,15 +5911,15 @@
    "id": "models3d/zuko",
    "kind": "model",
    "path": "models3d/zuko.glb",
-   "size": 3521124,
-   "hash": "d3b7548ea0cfc909"
+   "size": 3205388,
+   "hash": "7e19f28a3b53b4ef"
   },
   {
    "id": "models3d/zuko_lod",
    "kind": "model",
    "path": "models3d/zuko_lod.glb",
-   "size": 1381080,
-   "hash": "7954531e708fd094"
+   "size": 1309188,
+   "hash": "0d404a8deabb6303"
   },
   {
    "id": "sounds/champions/aang/cast_e",
