@@ -2322,6 +2322,7 @@ int map_main(int argc, char** argv) {
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }
+    load_standalone_content();
     {
         auto maker = std::make_unique<MapMaker>();
         if (!maker->init(open)) {

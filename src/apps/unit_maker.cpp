@@ -50,13 +50,13 @@ public:
         doc_.prefix = "unit.";
         for (const std::string& v : list_versions())
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
-                chosen_.clear(), scroll_ = 0;
         rebuild();
         return true;
     }
     void run() {
         while (win.begin()) {
             frame();
+            doc_.finish_edit(win.ui.drag);
             tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
@@ -78,12 +78,13 @@ private:
 
     void rebuild() {
         const std::string e = !doc_.name.empty() && fs::exists(doc_.file()) ? apply_version(doc_.name) : apply_version(kOfficialVersion);
+        doc_.invalid.clear();
         if (!e.empty()) status_ = e;
         clear_unit_tweaks();
         for (const makers::VersionDoc::Line& l : doc_.lines) {
             const auto d2 = l.key.rfind('.');
             if (d2 == std::string::npos || d2 <= 5) continue;
-            if (const std::string er = apply_unit_line(l.key.substr(5, d2 - 5), l.key.substr(d2 + 1), l.value); !er.empty()) status_ = er;
+            if (const std::string er = apply_unit_line(l.key.substr(5, d2 - 5), l.key.substr(d2 + 1), l.value); !er.empty()) doc_.invalid = status_ = er;
         }
     }
     void put(const std::string& key, const std::string& value) {
@@ -114,7 +115,7 @@ private:
             return false;
         }
         rebuild();
-        return true;
+        return current_version() == doc_.name;
     }
     void choose_version(bool confirmed = false) {
         if (!confirmed && !makers::confirm_switch(win, picker_, dirty_, [this] { choose_version(true); })) return;
@@ -141,13 +142,17 @@ private:
         auto add = [&](const SkillDef& s, std::string_view from) {
             if (s.name.empty() || s.kind == SkillKind::Passive || s.kind == SkillKind::None || std::ranges::find(seen, std::string(s.name)) != seen.end()) return;
             seen.emplace_back(s.name);
-            items.push_back({std::string(s.name), std::string(s.name), std::format("{} - {}", from, tr(s.desc))});
+            items.push_back({tr(s.name), std::string(s.name), std::format("{} - {}", from, tr(s.desc))});
         };
         for (const ChampionDef& c : champions())
-            for (const SkillDef* s : {&c.w, &c.e, &c.r, &c.t, &c.y}) add(*s, c.name);
+            for (const SkillDef* s : {&c.q_own, &c.w, &c.e, &c.r, &c.t, &c.y, &c.f_own, &c.g_own}) add(*s, c.name);
         for (const SkillDef& s : q_options()) add(s, "Q");
         for (const SkillDef& s : specials()) add(s, "F / G");
-        picker_.open(win, tr("A skill it casts by itself"), std::move(items), [this, slot](const std::string& v) { put(std::format("skill{}", slot + 1), v); });
+        picker_.open(win, tr("A skill it casts by itself"), std::move(items), [this, slot](const std::string& v) {
+            const std::string key = std::format("skill{}", slot + 1);
+            if (!v.empty()) put(key, v);
+            else if (!doc_.name.empty()) drop(key);
+        });
     }
 
     void frame() {
@@ -156,23 +161,24 @@ private:
         tip_.clear();
         const bool modal = picker_.active() || naming_;
         const makers::ModalInput input(ui, modal);
-        text(r, 14, 12, tr("Unit maker"), {255, 200, 120}, 2);
-        float tx = 14 + text_w(tr("Unit maker"), 2) + 16;
-        if (button(r, ui, tx, 8, 320, 28, fit_text(std::format("{}: {}", tr("Game version"), doc_.name.empty() ? tr("(choose one)") : doc_.name), 308), doc_.name.empty())) choose_version();
-        tx += 324;
-        if (button(r, ui, tx, 8, 110, 28, dirty_ ? tr("Save *") : tr("Save"), dirty_)) save();
-        tx += 114;
-        const bool can_use = !doc_.name.empty();
-        if (can_use && hover(ui, tx, 8, 170, 28)) tip_ = tr("Practice and hosting then run this version; players who join get it");
-        if (button(r, ui, tx, 8, 170, 28, tr("Use it in the game"), false, can_use) && can_use) {
-            if (!save()) return;
+        const auto action = makers::version_bar(win, tr("Unit maker"), doc_, dirty_, tip_);
+        if (action == makers::Action::Version) choose_version();
+        if (action == makers::Action::History) {
+            dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());
+            ui.focus = ui.drag = ui.num_id = -1;
+            status_.clear();
+            rebuild();
+            edit_scroll_ = 0;
+        }
+        if (action == makers::Action::Save) save();
+        if (action == makers::Action::Use && save()) {
             win.exit.use_version = doc_.name;
             if (!win.embedded()) status_ = trf("Choose the version {} in the menu of the game", doc_.name);
             else win.leave();
         }
-        if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
         // ---- the list
         const float lw = std::min(380.f, win.w * 0.3f), top = 102, bottom = win.h - 56;
+        makers::list_background(win, 44, lw);
         const std::string was = search_;
         text_field(r, ui, 1, 14, 58, lw - 4, search_, tr("Search"));
         if (search_ != was) scroll_ = 0;
@@ -182,7 +188,9 @@ private:
         if (hover(ui, 14, top, lw, bottom - top)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = top - scroll_;
-        for (const std::string& n : tweakable_units()) {
+        const auto units = tweakable_units();
+        if (chosen_.empty() && !units.empty()) chosen_ = units.front();
+        for (const std::string& n : units) {
             if (!query.empty() && !loc::fold(n).contains(query) && !loc::fold(tr(n)).contains(query)) continue;
             if (ly > top - 30 && ly < bottom) {
                 const std::string label = std::format("{}{}", tweak_of(n) ? "* " : "", tr(n));
@@ -192,6 +200,7 @@ private:
         }
         scroll_max_ = std::max(0.f, ly + scroll_ - bottom + 6);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
+        if (ly == top - scroll_) text(r, 18, top + 8, tr("No matches"), {170, 192, 212});
         // ---- the chosen one
         const float x = 14 + lw + 16, w = win.w - x - 14;
         const SDL_Rect edit{int(x - 4), 48, int(w + 8), int(bottom - 48)};
@@ -205,7 +214,25 @@ private:
             static const UnitTweak kUsual{};
             const UnitTweak* t = tweak_of(chosen_);
             const UnitTweak v = t ? *t : kUsual;  // rebuild() replaces the tweak table mid-frame
-            text(r, x, y, fit_text(tr(chosen_), w, 2), {255, 220, 150}, 2);
+            text_fit(r, x, y, tr(chosen_), w - 164, {255, 220, 150}, 2);
+            const auto own = [&](const std::string& unit) {
+                const std::string prefix = "unit." + unit + ".";
+                return std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with(prefix); });
+            };
+            const bool can_copy = std::ranges::any_of(doc_.lines, [&](const auto& l) { return !l.key.starts_with("unit." + chosen_ + "."); });
+            if (button(r, ui, x + w - 155, y, 155, 25, tr("Copy settings from…"), false, can_copy)) {
+                std::vector<makers::Pick> items;
+                for (const auto& source : tweakable_units())
+                    if (source != chosen_ && own(source)) items.push_back({tr(source), source, ""});
+                picker_.open(win, tr("Copy settings from…"), std::move(items), [this](const std::string& source) {
+                    const std::string prefix = "unit." + source + ".";
+                    const auto lines = doc_.lines;
+                    for (const auto& l : lines)
+                        if (l.key.starts_with(prefix)) doc_.set("unit." + chosen_ + "." + l.key.substr(prefix.size()), l.value);
+                    dirty_ = true;
+                    rebuild();
+                });
+            }
             y += 32;
             int id = 100;
             for (const Row& row : kRows) {
@@ -315,13 +342,14 @@ private:
             y += 28;
             for (int i = 0; i < 3; ++i) {
                 const SkillDef* s = v.skills[std::size_t(i)];
-                if (button(r, ui, x, y, w, 28, s ? std::string(s->name) : tr("(none)"))) pick_skill(i);
+                if (s && hover(ui, x, y, w, 28)) tip_ = tr(s->desc);
+                if (button(r, ui, x, y, w, 28, s ? tr(s->name) : tr("(none)"))) pick_skill(i);
                 y += 32;
             }
             y += 6;
             text_fit(r, x, y, tr("It casts what is ready at the nearest enemy it can reach, without paying for it. A monster casts only at who it fights."), w, {170, 170, 190});
             y += 26;
-            if (t && button(r, ui, x, y, 240, 28, tr("Back to the usual"))) {
+            if (own(chosen_) && button(r, ui, x, y, 240, 28, tr("Back to the usual"))) {
                 std::erase_if(doc_.lines, [&](const auto& l) { return l.key.starts_with("unit." + chosen_ + "."); });
                 dirty_ = true;
                 rebuild();
@@ -372,6 +400,7 @@ int unit_main(int, char**) {
         std::println(stderr, "SDL_Init: {}", SDL_GetError());
         return 1;
     }
+    load_standalone_content();
     {
         auto maker = std::make_unique<UnitMaker>();
         if (!maker->init()) {

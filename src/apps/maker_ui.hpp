@@ -15,12 +15,23 @@
 #include <utility>
 #include <vector>
 
+#include "client/custom_champions.hpp"
 #include "client/draw.hpp"
+#include "client/settings.hpp"
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
 #include "game/versions.hpp"
 
 namespace em::makers {
+
+// [U-775] Embedded tools inherit this roster from the game. Standalone
+// tools also need the enabled files and default lobby packs in their lists.
+inline void load_standalone_content() {
+    Settings settings;
+    settings.load();
+    load_custom_champions(settings.custom_champions);
+    (void)apply_version(settings.version);
+}
 
 struct Pick { std::string label, value, note; };
 
@@ -141,6 +152,34 @@ struct VersionDoc {
     std::vector<Line> lines, original;
     Line pending;  // [U-775] first edit made before choosing a version
     bool read_error = false, in_patch = false;
+    std::string invalid;
+    std::vector<std::vector<Line>> undo, redo;
+    std::vector<Line> previous;
+    int last_drag = -1;
+
+    // [U-775] Commit all changes made by one interaction together, even
+    // when a recipe changes several keys or a slider moves for many frames.
+    void finish_edit(int drag) {
+        if (previous != lines) {
+            if (drag < 0 || drag != last_drag) {
+                undo.push_back(std::move(previous));
+                if (undo.size() > 32) undo.erase(undo.begin());
+            }
+            previous = lines;
+            redo.clear();
+            last_drag = drag;
+        } else if (drag < 0) last_drag = -1;
+    }
+    void history(bool forward) {
+        auto& from = forward ? redo : undo;
+        auto& to = forward ? undo : redo;
+        if (from.empty()) return;
+        to.push_back(std::move(lines));
+        lines = std::move(from.back());
+        from.pop_back();
+        previous = lines;
+        last_drag = -1;
+    }
 
     [[nodiscard]] std::filesystem::path file() const { return std::filesystem::path("versions") / name / "version.txt"; }
     void load(const std::string& version) {
@@ -165,7 +204,9 @@ struct VersionDoc {
             if (!in_patch && eq != std::string::npos && cut(t.substr(0, eq)).starts_with(prefix)) lines.push_back({cut(t.substr(0, eq)), cut(t.substr(eq + 1))});
             else others.push_back(l);
         }
-        original = lines;
+        original = previous = lines;
+        last_drag = -1;
+        undo.clear(), redo.clear();
         read_error = !in.eof();
     }
     void start(const std::string& version) {
@@ -183,6 +224,10 @@ struct VersionDoc {
         lines.push_back({key, value});
     }
     [[nodiscard]] bool save(std::string* error) {
+        if (!invalid.empty()) {
+            if (error) *error = invalid;
+            return false;
+        }
         std::error_code ec;
         // A map or another maker may have saved unrelated lines while we were editing.
         if (std::filesystem::exists(file(), ec)) {
@@ -220,10 +265,51 @@ struct VersionDoc {
         }
         std::filesystem::rename(tmp, file(), ec);
         if (ec && error) *error = ec.message();
-        if (!ec) original = lines;
+        if (!ec) {
+            // Compare against the same normalized syntax when saving again.
+            VersionDoc saved;
+            saved.prefix = prefix;
+            saved.load(name);
+            original = saved.read_error ? lines : std::move(saved.lines);
+        }
         return !ec;
     }
 };
+
+// [U-775] Use the space before the embedded Back button. Keep the title,
+// version selector, history and save actions aligned across all makers.
+enum class Action { None, Version, New, Save, Use, History };
+
+inline Action version_bar(tool::Window& win, const std::string& title, VersionDoc& doc, bool dirty, std::string& tip, bool create = false) {
+    using namespace gfx;
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
+    fill_rect(r, 0, 40, win.w, 2, {66, 131, 135});
+    float x = std::min(win.bar_end() * 0.26f, text_w(title, 2) + 32);
+    text_fit(r, 14, 12, title, x - 22, {255, 202, 132}, 2);
+    const float k = std::clamp((win.bar_end() - x - 24) / (create ? 890 : 770), 0.25f, 1.f);
+    auto action = [&](float w, const std::string& label, bool active = false, bool enabled = true) {
+        const float left = x;
+        x += w * k + 4;
+        return button(r, ui, left, 7, w * k, 29, label, active, enabled);
+    };
+    Action result = Action::None;
+    if (action(310, doc.name.empty() ? tr("Choose a game version") : trf("Game version: {}", doc.name), doc.name.empty())) result = Action::Version;
+    if (create && action(120, tr("New item"))) result = Action::New;
+    if (action(86, tr("Undo"), false, !doc.undo.empty())) doc.history(false), result = Action::History;
+    if (action(86, tr("Redo"), false, !doc.redo.empty())) doc.history(true), result = Action::History;
+    if (action(108, dirty ? tr("Save *") : tr("Save"), dirty)) result = Action::Save;
+    if (!doc.name.empty() && hover(ui, x, 7, 180 * k, 29)) tip = tr("Practice and hosting then run this version; players who join get it");
+    if (action(180, tr("Use it in the game"), false, !doc.name.empty())) result = Action::Use;
+    if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
+    return result;
+}
+
+inline void list_background(tool::Window& win, float top, float width) {
+    gfx::fill_rect(win.ren(), 0, top, width + 23, win.h - top - 50, {24, 34, 47});
+    gfx::fill_rect(win.ren(), width + 22, top, 1, win.h - top - 50, {51, 74, 91});
+}
 
 // [U-775] A version switch is destructive only while there are unsaved edits.
 inline bool confirm_switch(tool::Window& win, Picker& picker, bool dirty, std::function<void()> next) {
@@ -244,18 +330,20 @@ public:
         if (py > y0 - 34 && py < y1) {
             SDL_Renderer* r = win.ren();
             Ui& ui = win.ui;
-            const bool hv = hover(ui, x - 4, py, w + 8, 28);
-            fill_rect(r, x - 4, py, w + 8, 28, hv ? Rgba{62, 62, 86, 255} : Rgba{32, 34, 46, 255});
+            const bool hv = ui.my >= y0 && ui.my < y1 && hover(ui, x - 4, py, w + 8, 28);
+            fill_rect(r, x - 4, py, w + 8, 28, hv ? Rgba{49, 74, 91} : it->second ? Rgba{32, 58, 68} : Rgba{29, 42, 56});
+            if (it->second) fill_rect(r, x - 4, py, 3, 28, {99, 209, 195});
             rect(r, x - 4, py, w + 8, 28, changed ? Rgba{255, 190, 110, 255} : Rgba{84, 88, 108, 255});
             const std::string note = changed ? loc::trf("{} set", changed) : std::string();
             const float nw = note.empty() ? 0.f : text_w(note) + 12;
-            text(r, x + 4, py + 7, fit_text(std::string(it->second ? "▾ " : "▸ ") + title, w - 16 - nw, 1.5f), {255, 220, 150}, 1.5f);
+            text_fit(r, x + 4, py + 7, std::string(it->second ? "▾ " : "▸ ") + title, w - 16 - nw, {255, 220, 150}, 1.4f);
             if (!note.empty()) text(r, x + w - nw, py + 10, note, {255, 190, 110});
             if (hv && ui.clicked) ui.clicked = false, it->second = !it->second;
         }
         py += 34;
         return it->second;
     }
+    void expand(const std::string& id) { open_[id] = true; }
     void set_all(bool on) {
         for (auto& [id, o] : open_) o = on;
     }
@@ -267,7 +355,7 @@ private:
 [[nodiscard]] inline std::string version_folder_name(std::string s) {
     for (char& c : s)
         if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')) c = '-';
-    return s.empty() ? std::string("my-version") : s;
+    return s.empty() || s == kOfficialVersion ? std::string("my-version") : s;
 }
 
 }  // namespace em::makers
