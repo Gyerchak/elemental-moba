@@ -101,7 +101,7 @@ const Preset kPresets[] = {
 };
 
 enum class Tool : std::uint8_t { Brush, Rect, Line, Fill, Scatter, Picker, Copy, Stamp };
-constexpr const char* kToolNames[] = {"Brush", "Rectangle", "Line", "Fill", "Scatter", "Pick from map"};
+constexpr const char* kToolNames[] = {"Paintbrush", "Rectangle", "Line", "Fill", "Scatter", "Pick from map"};
 constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "Drag a line (brush size = width)", "Fills the connected area of the same kind", "Paints only some cells: for forests and bushes", "Click a cell: its value becomes the current one"};
 
 // ---- what can be placed

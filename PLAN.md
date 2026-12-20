@@ -394,3 +394,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Vision, light, translation lookup and replay indexing review [U-744]. A direct comparison covered 80 visibility scenes. Replay browsing returned the newest 200 of 206 records. Self haste and empowered attack bleed use independent values.
 - [x] Polish [U-756]. Run `python3 tools/lang_fill.py --check` after rebuilding `dump_content`. The catalog contains 12,608 distinct keys. The scanner checks known UI labels, abilities, templates and format arguments.
 - [x] [Shared skills](src/game/skills/README.md), [template index](src/game/skills/templates/INDEX.md) and [champion file sections](docs/champion-file.md) [U-754]. All eight data exports were identical before and after the layout change.
+
+## 20 December 2026 · Graphics and creators
+
+- [x] [U-772] Local mesh occlusion, bounded near-model refinement, corrected face projections and selected sleeve fits. Existing rigs and gameplay hitboxes retained.
+- [x] [U-773] Terrain materials, atmosphere, moving foliage, projected model shadows, painted trees and ridges, detailed watchtowers and per-pack landscape settings.
+- [x] [U-774] [Review tool](tools/hitbox_atlas/README.md) for a printable atlas and an offline decision sheet. The sheet includes conditional options and blocked Q entries.
+- [x] [U-775] [Creator workflow](docs/creator-workflow.md) with 3D map inspection, terrain stamps, lane and mode editing, version controls, previews and draft protection.
+- [ ] Ability replacement awaits review of the individual diagrams. Preserve all existing abilities until the player decides.
