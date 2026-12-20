@@ -1047,10 +1047,100 @@ def clip_pose(name, spec, t, robe=False):
     return body_pose(spec if spec in GLB_SECONDS else name, t, "", robe)
 
 
+def infer_back_pixels(front, head_bottom):
+    """Extend interior colours near the silhouette's sides across each row."""
+    mask, px = front["mask"], front["px"]
+    gh, gw = mask.shape
+    h, w = px.shape[:2]
+    grid_x = (np.arange(gw + 1) * w / gw).astype(int)
+    grid_y = (np.arange(gh + 1) * h / gh).astype(int)
+    out = np.empty((gh, gw, 4), dtype=np.float32)
+    rows = np.flatnonzero(mask.any(axis=1))
+    cols = np.arange(gw)
+    for r in rows:
+        edges = np.flatnonzero(np.diff(np.r_[False, mask[r], False]))
+        spans = list(zip(edges[::2], edges[1::2]))
+        y0 = min(h - 1, grid_y[r])
+        scan = px[y0:max(y0 + 1, grid_y[r + 1]), :, :3]
+        # Independently colour the torso, arms and other runs of the row.
+        # Extend into their surroundings too, to pad all UV boundaries.
+        start = 0
+        for i, (lo, hi) in enumerate(spans):
+            end = (hi + spans[i + 1][0]) // 2 if i + 1 < len(spans) else gw
+            left = min(w - 1, grid_x[lo])
+            right = max(left + 1, grid_x[hi])
+            width = right - left
+            inset = max(0, round(0.13 * width))
+            strip = max(1, round(0.14 * width))
+            side_l = np.median(scan[:, left + inset:left + inset + strip], axis=(0, 1))
+            side_r = np.median(scan[:, right - inset - strip:right - inset], axis=(0, 1))
+            mix_x = smooth(float(lo), float(hi), cols[start:end] + 0.5)[:, None]
+            out[r, start:end, :3] = side_l * (1.0 - mix_x) + side_r * mix_x
+            start = end
+    # Empty rows, including the margins, borrow the closest painted row.
+    for r in np.flatnonzero(~mask.any(axis=1)):
+        out[r, :, :3] = out[rows[np.argmin(abs(rows - r))], :, :3]
+    # A thin trim line along the front's outside edge should not become
+    # a stripe across the back. Keep the larger horizontal garment breaks.
+    radius = max(1, round(0.012 * (front["bottom"] - front["top"])))
+    padded = np.pad(out[:, :, :3], ((radius, radius), (0, 0), (0, 0)), mode="edge")
+    windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * radius + 1, axis=0)
+    out[:, :, :3] = np.median(windows, axis=-1)
+
+    # Cover the back of the head with its prevalent outer colour. Sampling
+    # the upper sides lets hair, a helmet or bare skin supply this colour.
+    top = front["top"]
+    if head_bottom > top + 3:
+        head_rows = np.arange(top, head_bottom + 1)
+        frac = (head_rows - top) / (head_bottom - top)
+        center = int(np.clip(round(front["mid"]), 0, gw - 1))
+        band = head_rows[(frac > 0.27) & (frac < 0.72) & mask[head_rows, center]]
+        if len(band):
+            swatches = out[band, center, :3]
+            _, bins = np.unique((swatches * 8).astype(int), axis=0, return_inverse=True)
+            dominant = np.bincount(bins.reshape(-1)).argmax()
+            cap = np.median(swatches[bins.reshape(-1) == dominant], axis=0)
+            # Ears can touch both sides of the drawn outline. When their
+            # colour interrupts the cap and its colour resumes below, carry
+            # the cap through that short interruption at the back only.
+            cap_end = top + 0.84 * (head_bottom - top)
+            cap_exit = top + 1.04 * (head_bottom - top)
+            after = min(front["bottom"], head_bottom + round(0.055 * (front["bottom"] - top)))
+            probe = np.arange(int(cap_end), after + 1)
+            differences = np.max(abs(out[probe, center, :3] - cap), axis=1)
+            breaks = np.flatnonzero(differences > 0.25)
+            if len(breaks):
+                resumes = np.flatnonzero((differences < 0.17) & (probe > probe[breaks[0]]))
+                if len(resumes):
+                    cap_end = max(cap_end, float(probe[resumes[0]]))
+                    cap_exit = cap_end + max(2, round(0.02 * (front["bottom"] - top)))
+            for r in range(top, min(gh, int(np.ceil(cap_exit)))):
+                f = (r - top) / (head_bottom - top)
+                if not mask[r, center]:
+                    continue
+                ends = np.flatnonzero(np.diff(np.r_[False, mask[r], False]))
+                left, right = next((lo, hi) for lo, hi in zip(ends[::2], ends[1::2]) if lo <= center < hi)
+                region = out[r, max(0, left - 2):right + 2, :3]
+                cover = smooth(0.12, 0.32, f) * (1.0 - smooth(cap_end, cap_exit, r))
+                region[:] = region * (1.0 - cover) + cap * cover
+    out[:, :, 3] = 1.0
+    return out
+
+
+def inferred_back(front, head_bottom):
+    px = infer_back_pixels(front, head_bottom)
+    img = bpy.data.images.new("inferred rear", width=px.shape[1], height=px.shape[0])
+    img.colorspace_settings.name = front["img"].colorspace_settings.name
+    img.pixels.foreach_set(np.ascontiguousarray(px[::-1]).ravel())
+    img.update()
+    return img
+
+
 def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None, see_through=False):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
-    pictures: name ("front", "back", "side") → (image, a function: corner points → u, v). [avl-art] side_only: these pieces (the
+    pictures: name ("front", "back", "inferred_back", "side") → (image, projection from corner points to UV).
+    [avl-art] side_only: these pieces (the
     mesh's "piece" attribute) take the side picture alone (an animal's legs: in its front and back pictures two legs drawn close
     are one block with the gap between them, and that white was painted on the legs); inset (metres): where such a leg faces
     forward or back, the side picture is read that far inside its outline (the side picture has no front of a leg: read on the
@@ -1113,7 +1203,13 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
             v_side[sh, 1] -= n[sh, 1] * 2 * inset
             w[out] = 0.0
         wf[leg], wb[leg], ws[leg] = 0.0, 0.0, 1.0
-        sel = [{"front": wf, "back": wb, "side": ws}[name] for name in pics]
+        if "inferred_back" in pics:
+            # There is no view-dependent gap between the front and fallback.
+            # At the silhouette use the solid side colour, not the last ink
+            # pixels of the front, and keep the real side photo where it sees.
+            frontward = smooth(0.08, 0.58, -n[:, 1])
+            wf, wb = (1.0 - ws) * frontward, (1.0 - ws) * (1.0 - frontward)
+        sel = [{"front": wf, "back": wb, "inferred_back": wb, "side": ws}[name] for name in pics]
         tot = sum(sel) + 1e-6
         sel = [np.ones(len(v)) for _ in sel] if len(sel) == 1 else [s / tot for s in sel]
         sel = [np.where(lk == li, s, 0.0) for s in sel] + [np.zeros(len(v))] * (3 - len(sel))
@@ -1191,7 +1287,13 @@ def glb_main(job):
     for pic in (front, back, side):  # (the white background must never reach the paint)
         if pic:
             bleed(pic["img"], pic["px"], pic["mask"])
-    pictures = {"front": (front["img"], _proj(front, 0, 1, H)), "back": (back["img"], _proj(back, 0, -1, H)) if back else (front["img"], _proj(front, 0, 1, H))}
+    on_front = _proj(front, 0, 1, H)
+    pictures = {"front": (front["img"], on_front)}
+    if back:
+        pictures["back"] = (back["img"], _proj(back, 0, -1, H))
+    else:
+        head_bottom = int(np.argmin(abs(prof["z"] - J["neck"][0][2])))
+        pictures["inferred_back"] = (inferred_back(front, head_bottom), on_front)
     if side:
         on_side = _proj(side, 1, 1, H)
         pictures["side"] = (side["img"], lambda p: on_side(p + np.array([0.0, shift, 0.0])))  # (the picture where the body was drawn)
