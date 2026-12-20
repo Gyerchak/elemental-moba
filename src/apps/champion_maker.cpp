@@ -934,6 +934,7 @@ struct ModelEdit {
     int near_id = -1, far_id = -1;
     bool loaded = false, from_pack = false, far = false;
     std::optional<Uint32> near_crc, far_crc;
+    std::string result;  // the completed build, independent of the next method selection
     [[nodiscard]] int preview() const { return far ? far_id : near_id; }
 };
 
@@ -1146,7 +1147,7 @@ private:
     int overwrite_armed_ = 0;
     // [U-510] a model built from a picture or a 3D file (Blender, a while)
     SDL_Process* build_proc_ = nullptr;
-    std::string build_output_, build_lod_;
+    std::string build_output_, build_lod_, build_request_;
     int picture_method_ = 0;
     bool build_for_draft_ = false;
     void start_model_build(const std::string& file, bool bind = false);
@@ -1373,6 +1374,7 @@ void Maker::start_model_build(const std::string& file, bool bind) {
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
     build_lod_.clear();
     const bool picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp";
+    build_request_ = bind ? "rig" : "import";
     if (bind || picture) {
         build_lod_ = build_output_.substr(0, build_output_.size() - 4) + "_lod.glb";
         args.insert(args.end(), {"--lod", build_lod_.c_str()});
@@ -1383,7 +1385,8 @@ void Maker::start_model_build(const std::string& file, bool bind) {
         args.insert(args.end(), {"--rig", donor->second.c_str()});
     } else if (picture) {
         static constexpr const char* methods[] = {"auto", "loft", "relief"};
-        args.insert(args.end(), {"--method", methods[picture_method_]});
+        build_request_ = methods[picture_method_];
+        args.insert(args.end(), {"--method", build_request_.c_str()});
         for (const auto& [key, option] : {std::pair{"build_side", "--side"}, std::pair{"build_back", "--back"}}) {
             if (const auto it = picked_.find(key); it != picked_.end()) {
                 args.push_back(option);
@@ -1406,11 +1409,29 @@ void Maker::poll_model_build() {
     if (!build_for_draft_) return;
     build_for_draft_ = false;
     std::error_code ec;
-    if (code != 0 || !fs::is_regular_file(build_output_, ec)) {
-        status_ = tr("the model could not be built from this file");
+    if (code != 0 || !fs::is_regular_file(build_output_, ec) || (!build_lod_.empty() && !fs::is_regular_file(build_lod_, ec))) {
+        if (build_request_ == "rig")
+            status_ = tr("Binding failed. Match the static mesh to the rig's rest pose and facing. Remove props or try a closer rig.");
+        else if (build_request_ == "import")
+            status_ = tr("Import failed. Check the mesh and Blender installation. Open finished GLBs with Load GLB.");
+        else if (build_request_ == "loft")
+            status_ = tr("Fitting failed. Separate the arms from the body and show both feet, or try Automatic.");
+        else
+            status_ = tr("Picture build failed. Check Blender and use a full body against a contrasting background.");
         return;
     }
     load_model(build_output_, build_lod_);
+    if (model_.glb != build_output_) return;  // keep the loader's diagnostic and the last usable preview
+    std::string method;
+    std::ifstream(build_output_ + ".method") >> method;
+    if (method == "loft") model_.result = tr("Fitted");
+    else if (method == "relief")
+        model_.result = build_request_ == "auto" ? tr("Automatic used legacy relief. For a fitted mesh, leave gaps around the arms and legs.")
+                                                 : tr("Legacy relief");
+    else if (method == "rig") model_.result = tr("Bound to rig");
+    else if (method == "import")
+        model_.result = r3d_->model(model_.near_id)->clips.empty() ? tr("Static model imported") : tr("Animated model imported");
+    if (!model_.result.empty()) status_ = model_.result;
 }
 
 // [U-667] a .glb file as the champion's model (the preview reads it now; Save copies it into the pack)
@@ -1432,11 +1453,11 @@ void Maker::load_model(const std::string& glb, const std::string& lod) {
         return;
     }
     build_for_draft_ = false;
-    model_ = {glb, lod, m, far, true, false, false, near_crc, far_crc};
+    model_ = {glb, lod, m, far, true, false, false, near_crc, far_crc, {}};
     fit_model_ = true;
     dirty_ = true;
     anim_key_ = "idle";
-    status_ = tr("model loaded with its animations");
+    status_ = r3d_->model(m)->clips.empty() ? tr("Static model imported") : tr("model loaded with its animations");
 }
 
 // What the champion has already: its own model, else its base's ([U-707] the game draws the base's too until it has its own)
@@ -1457,7 +1478,7 @@ void Maker::load_pack_model() {
             const auto lod = res_->model_file(id, true);
             int far = lod.empty() ? -1 : preview(lod);
             if (far >= 0 && !r3d::matching_lod(*r3d_->model(m), *r3d_->model(far))) far = -1;
-            model_ = {f, far >= 0 ? lod : "", m, far, true, true, false, {}, {}};
+            model_ = {f, far >= 0 ? lod : "", m, far, true, true, false, {}, {}, {}};
             fit_model_ = true;
             anim_key_ = "idle";
             return;
@@ -3354,8 +3375,34 @@ void Maker::tab_model(float x, float& y, float w) {
         if (button(r, ui, x + half + 8, py, half, 30, tr("Use pack model"))) {
             build_for_draft_ = false;
             load_pack_model();
+            status_ = model_.loaded ? tr("Pack model") : tr("No model in this pack.");
         }
-        py += 42;
+        py += 36;
+        if (model_.far_id >= 0) {
+            if (button(r, ui, x, py, half, 26, tr("Near model"), !model_.far)) model_.far = false;
+            if (button(r, ui, x + half + 8, py, half, 26, tr("Far model"), model_.far)) model_.far = true;
+            py += 32;
+        } else if (model_.loaded && !model_.from_pack) {
+            if (button(r, ui, x, py, w, 26, fit_text(tr("Load matching _lod.glb beside this file"), w - 12))) {
+                const fs::path near_file = model_.glb;
+                load_model(model_.glb, (near_file.parent_path() / (near_file.stem().string() + "_lod.glb")).string());
+            }
+            py += 32;
+        }
+        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr) {
+            text_fit(r, x, py, model_.from_pack ? tr("Pack model") : trf("Loaded: {}", fs::path(model_.far ? model_.lod : model_.glb).filename().string()), w, {144, 223, 195});
+            py += 18;
+            text_fit(r, x, py, trf("{} triangles · {} joints · {} clips", md->indices.size() / 3, md->joints.size(), md->clips.size()), w,
+                     {181, 202, 219});
+            py += 22;
+            if (!model_.result.empty()) {
+                for (const auto& line : wrap_lines(model_.result, w)) {
+                    text(r, x, py, line, {235, 201, 140});
+                    py += 16;
+                }
+                py += 6;
+            }
+        }
         text_fit(r, x, py, tr("Build from pictures"), w, {235, 201, 140}, 1.4f);
         py += 22;
         const float third = (w - 12) / 3;
@@ -3387,6 +3434,7 @@ void Maker::tab_model(float x, float& y, float w) {
         py += 36;
         text_fit(r, x, py, tr("Building needs Python 3 and Blender. GLB files also open directly."), w, {161, 185, 198});
         py += 25;
+        if (hover(ui, x, py, w, 26)) tip_ = tr("Choose an animated GLB, then bind a static GLB, glTF, FBX or OBJ in the same pose.");
         if (button(r, ui, x, py, half, 26, fit_text(tr("Choose donor rig"), half - 12))) ask_file("build_rig", true);
         const auto donor = picked_.find("build_rig");
         if (button(r, ui, x + half + 8, py, half, 26, fit_text(tr("Bind static model"), half - 12), false,
@@ -3401,23 +3449,7 @@ void Maker::tab_model(float x, float& y, float w) {
         if (button(r, ui, x + w - 80, py, 80, 28, tr("Load")))
             got_file(SDL_strcasecmp(fs::path(path_text_).extension().string().c_str(), ".glb") == 0 ? "model" : "build", path_text_);
         py += 38;
-        if (model_.far_id >= 0) {
-            if (button(r, ui, x, py, half, 26, tr("Near model"), !model_.far)) model_.far = false;
-            if (button(r, ui, x + half + 8, py, half, 26, tr("Far model"), model_.far)) model_.far = true;
-            py += 32;
-        } else if (model_.loaded && !model_.from_pack) {
-            if (button(r, ui, x, py, w, 26, fit_text(tr("Load matching _lod.glb beside this file"), w - 12))) {
-                const fs::path near_file = model_.glb;
-                load_model(model_.glb, (near_file.parent_path() / (near_file.stem().string() + "_lod.glb")).string());
-            }
-            py += 32;
-        }
         if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr) {
-            text_fit(r, x, py, model_.from_pack ? tr("Pack model") : trf("Loaded: {}", fs::path(model_.far ? model_.lod : model_.glb).filename().string()), w, {144, 223, 195});
-            py += 18;
-            text_fit(r, x, py, trf("{} triangles · {} joints · {} clips", md->indices.size() / 3, md->joints.size(), md->clips.size()), w,
-                     {181, 202, 219});
-            py += 22;
             // [U-536] a special setting: it can put the model out of step with its hitbox, so it is closed at first
             if (hover(ui, x, py, w, 26)) tip_ = tr("Only if the model should look bigger or smaller than its hitbox");
             if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Special: change the size of the model"), model_special_ ? tr("ON") : tr("OFF")), model_special_)) model_special_ = !model_special_;
@@ -3427,8 +3459,10 @@ void Maker::tab_model(float x, float& y, float w) {
                 if (slider(r, ui, id_for("model_scale"), x, py, w, ms, 20, 300, tr("Size of the model %"), -kTyped, kTyped)) set_champ("model_scale", std::to_string(ms));
                 py += 26;
             }
-            text(r, x, py, fit_text(tr("Animations in the file (click: play it)"), w, 2), {255, 220, 150}, 2);
-            py += 26;
+            if (!md->clips.empty()) {
+                text(r, x, py, fit_text(tr("Animations in the file (click: play it)"), w, 2), {255, 220, 150}, 2);
+                py += 26;
+            }
             const float cw = (w - 4) / 3;
             int col = 0;
             for (const r3d::Clip& c : md->clips) {
