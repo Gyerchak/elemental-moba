@@ -84,6 +84,7 @@ private:
     float list_scroll_ = 0, scroll_ = 0, list_max_ = 0, scroll_max_ = 0;  // [fin-ui] (the most each may scroll: its height measured last frame)
     makers::Fold fold_;                         // [U-718] the blocks of keys
     std::map<std::string, std::string> typed_;  // [U-718] the texts being typed (per key) …
+    std::string jump_;
     std::string typed_for_;                     // … of this item
 
     void rebuild() {  // the table = the version as saved + what is being edited
@@ -100,6 +101,11 @@ private:
         }
     }
     void set(const std::string& key, const std::string& value) {
+        if (value.contains('#')) {
+            status_ = tr("Use text without # in a version file.");
+            return;
+        }
+        status_.clear();
         if (doc_.name.empty()) {
             doc_.pending = {"item." + item_ + "." + key, value};
             naming_ = true, new_item_ = false;
@@ -137,6 +143,10 @@ private:
     bool save() {
         std::string e;
         if (doc_.name.empty()) return choose_version(), false;
+        if (const std::string issue = recipe_cycle(); !issue.empty()) {
+            status_ = issue;
+            return false;
+        }
         if (doc_.save(&e)) {
             dirty_ = false;
             status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
@@ -161,6 +171,7 @@ private:
             return;
         }
         item_ = name;
+        icon_path_.clear();
         const std::string prefix = "item." + item_ + ".";
         doc_.set(prefix + "cost", "500");
         if (starter_ == 1) doc_.set(prefix + "health", "150"), doc_.set(prefix + "defence", "10");
@@ -217,6 +228,7 @@ private:
             status_.clear();
             rebuild();
             typed_.clear();
+            icon_path_.clear();
         }
         if (action == makers::Action::New) new_item();
         if (action == makers::Action::Save) save();
@@ -249,7 +261,11 @@ private:
             const bool own = (visible || modified_only_) && std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with(prefix); });
             if (modified_only_ && !own) continue;
             if (visible) {
-                if (button(r, ui, x, ly, w - 4, 35, "", item_ == d.name) && hover(ui, x, top, w, bottom - top)) item_ = std::string(d.name), scroll_ = 0;
+                if (button(r, ui, x, ly, w - 4, 35, "", item_ == d.name) && hover(ui, x, top, w, bottom - top)) {
+                    item_ = std::string(d.name), scroll_ = 0;
+                    ui.focus = ui.num_id = -1;
+                    icon_path_.clear();
+                }
                 icon(d, x + 5, ly + 4, 27);
                 const std::string gold = trf("{} g", d.cost);
                 const float end = x + w - 14 - text_w(gold);
@@ -282,6 +298,101 @@ private:
         return t.empty() ? "0" : t;
     }
 
+    // [U-775] Buying follows a recipe recursively. An edit to one of the
+    // parts can introduce a cycle several levels above that part.
+    std::string recipe_cycle() const {
+        std::map<std::string_view, std::size_t> ids;
+        for (std::size_t i = 0; i < kItems.size(); ++i) ids.try_emplace(kItems[i].name, i);
+        std::vector<unsigned char> mark(kItems.size());
+        auto visit = [&](auto&& self, std::size_t i) -> bool {
+            if (mark[i]) return mark[i] == 1;
+            mark[i] = 1;
+            for (const auto part : kItems[i].from)
+                if (!part.empty())
+                    if (const auto p = ids.find(part); p != ids.end() && self(self, p->second)) return true;
+            mark[i] = 2;
+            return false;
+        };
+        for (std::size_t i = 0; i < kItems.size(); ++i)
+            if (visit(visit, i)) return trf("The recipe for {} loops back to one of its own parts.", tr(kItems[i].name));
+        return {};
+    }
+
+    // Read the same numeric keys as the controls. Keep fractional bonuses
+    // and percentage modifiers visible even when the editor uses whole steps.
+    static std::string bonuses(const ItemDef& d) {
+        std::string line;
+        auto append = [&](const std::string& value) {
+            if (!line.empty()) line += "   ·   ";
+            line += value;
+        };
+        for (const auto& k : kItemKeys) {
+            if (!k.sec || std::string_view(k.sec) != kIkGives) continue;
+            if (k.kind == IKind::Flag && item_key_number(d, k)) append(tr(k.label));
+            if (k.kind != IKind::Num) continue;
+            const auto v = k.i32 ? double(d.*k.i32) / k.scale : double(item_key_number(d, k));
+            if (v != 0) append(trf("{} {}", std::format("{:+g}", v), tr(k.label)));
+        }
+        for (const auto& m : d.more) {
+            if (m.key == StatKey::Count || !m.value) continue;
+            std::string label = kStatKeyNames[int(m.key)];
+            std::ranges::replace(label, '_', ' ');
+            const auto n = std::format("{:+g}", m.value / 100.);
+            if (m.pct) append(trf("{}% of {}", n, tr(label)));
+            else append(stat_is_pct(m.key) ? trf("{}% {}", n, tr(label)) : trf("{} {}", n, tr(label)));
+        }
+        return line;
+    }
+
+    void preview(const ItemDef& d, float x, float y, float w) {
+        auto* r = win.ren();
+        Ui& ui = win.ui;
+        const ItemTier tier = item_tier(d);
+        const auto title = tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary");
+        const auto parts = parts_cost(d), remaining = recipe_cost(d);
+        const Rgba mint{123, 224, 203}, gold{255, 215, 149}, pale{183, 201, 218}, warning{255, 166, 119};
+        const float divider = x + w * .62f;
+        fill_rect(r, x, y, w, 90, {25, 45, 59});
+        fill_rect(r, x, y, 3, 90, mint);
+        icon(d, x + 12, y + 12, 66);
+        const float left = x + 92, avail = divider - left - 12;
+        text_fit(r, left, y + 13, tr(d.name), avail, gold, 1.8f);
+        const std::string stats = bonuses(d);
+        text_fit(r, left, y + 42, stats.empty() ? title : stats, avail, mint, 1.22f);
+        if (!stats.empty() && hover(ui, left, y + 35, avail, 23)) tip_ = stats;
+        std::string effect = title;
+        if (d.active != ItemActive::None) {
+            const auto use = d.active == ItemActive::Skill && !d.skill.empty() ? tr(d.skill) : tr(kItemActiveNames[std::size_t(d.active)]);
+            effect = trf("Use {}   ·   {} s cooldown", use, std::format("{:g}", d.active_cd_ms / 1000.));
+        } else if (d.passive != ItemPassive::None) effect = trf("Passive · {}", tr(kItemPassiveNames[std::size_t(d.passive)]));
+        else if (!d.info.empty()) effect = tr(d.info);
+        else if (stats.empty()) effect = tr("Add stats or choose an active effect.");
+        text_fit(r, left, y + 65, effect, avail, pale);
+        line(r, divider, y + 12, divider, y + 78, {61, 93, 113});
+        const float rx = divider + 15, rw = x + w - rx - 14;
+        text_fit(r, rx, y + 14, trf("Price · {} g", d.cost), rw, gold, 1.45f);
+        fill_rect(r, rx, y + 43, rw, 5, d.cost > 0 ? Rgba{199, 160, 92} : Rgba{61, 83, 106});
+        const float fraction = d.cost > 0 ? std::clamp(float(parts) / float(d.cost), 0.f, 1.f) : parts > 0 ? 1.f : 0.f;
+        if (fraction > 0) fill_rect(r, rx, y + 43, rw * fraction, 5, remaining < 0 ? warning : mint);
+        const std::string split = has_parts(d) ? trf("Parts {} g   ·   Combine {} g", parts, remaining) : tr("Bought directly");
+        text_fit(r, rx, y + 62, split, rw, remaining < 0 ? warning : pale);
+        std::string hint;
+        if (!doc_.invalid.empty()) hint = doc_.invalid;
+        else if (remaining < 0) hint = tr("Parts cost more than the item. Raise its price or change the recipe.");
+        else if (std::ranges::any_of(d.from, [](auto part) { return !part.empty() && item_index(part) < 0; })) hint = tr("A recipe part is missing.");
+        else if (d.active == ItemActive::Skill && d.skill.empty()) hint = tr("Choose the skill this item casts.");
+        else if (d.active == ItemActive::Use && d.use_radius <= 0 && (d.use_damage || d.use_dmg_atk || d.use_slow))
+            hint = tr("Set a positive radius to affect enemies.");
+        else if (d.group == ItemGroup::Boots && d.active != ItemActive::None) hint = tr("The boots slot has no activation key.");
+        else if (d.mod == "removed") hint = tr("Taken off the shop");
+        const float bw = std::min(138.f, .23f * w);
+        text_fit(r, x + 2, y + 105, hint.empty() ? tr("Edit the bonuses or give this item a skill.") : hint,
+                 w - 2 * bw - 16, hint.empty() ? pale : warning);
+        if (button(r, ui, x + w - 2 * bw - 6, y + 97, bw, 26, tr("Edit bonuses"))) jump_ = kIkGives;
+        if (button(r, ui, x + w - bw, y + 97, bw, 26, tr("Edit use"))) jump_ = kIkUse;
+        if (!jump_.empty()) fold_.expand(jump_);
+    }
+
     void edit_panel(float x, float y, float w, float h) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
@@ -292,18 +403,24 @@ private:
         }
         const ItemDef d = *dp;  // rebuild() replaces the table mid-frame
         if (typed_for_ != item_) typed_.clear(), typed_for_ = item_;
+        if (hover(ui, x, y, w, h)) scroll_ -= ui.wheel * 44;
+        // Keep the live numbers in view while working in a long section.
+        const bool pin = h >= 480;
+        if (pin) {
+            preview(d, x, y, w);
+            y += 132;
+            h -= 132;
+        }
         const SDL_Rect clip{int(x - 4), int(y), int(w + 8), int(h)};
         SDL_SetRenderClipRect(r, &clip);
-        if (hover(ui, x, y, w, h)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float py = y + 6 - scroll_;
         const auto seen = [&](float rows = 26) { return py + rows > y - 4 && py < y + h; };
-        icon(d, x + 2, py, 43);
-        text_fit(r, x + 58, py, tr(d.name), w - 66, {255, 220, 150}, 2);
-        py += 28;
-        const ItemTier tier = item_tier(d);
-        text(r, x + 58, py, fit_text(trf("Price {} g, recipe {} g, {}", d.cost, recipe_cost(d), tr(tier == ItemTier::Basic ? "Basic" : tier == ItemTier::Epic ? "Epic" : tier == ItemTier::Mythic ? "Mythic" : "Legendary")), w - 66), {190, 190, 205});
-        py += 22;
+        if (!pin) {
+            if (seen(132)) preview(d, x, py, w);
+            py += 132;
+        }
+        float jump_at = 0;
         // a number: written "=-10" when negative (a bare -10 would subtract); typed numbers may go beyond the bar (lo..hi) up to what the game stores
         auto number = [&](const char* key, const char* label, int v, int lo, int hi, int id, std::int64_t tmin, std::int64_t tmax) {
             if (seen()) {
@@ -398,7 +515,7 @@ private:
             if (seen(28) && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(tr(d.from[i]), pw - 12))) {
                 std::vector<makers::Pick> items{{tr("(none)"), "", ""}};
                 for (const ItemDef& o : kItems)
-                    if (o.name != d.name) items.push_back({tr(o.name), std::string(o.name), trf("{} g", o.cost)});
+                    if (o.name != d.name && !o.name.contains(',')) items.push_back({tr(o.name), std::string(o.name), trf("{} g", o.cost)});
                 picker_.open(win, tr("Made of (parts)"), std::move(items), [this, i](const std::string& v) {
                     const ItemDef* c = cur();
                     if (!c) return;
@@ -409,6 +526,7 @@ private:
                     for (const std::string& p : parts)
                         if (!p.empty()) joined += (joined.empty() ? "" : ", ") + p;
                     set("from", joined);
+                    if (!doc_.name.empty()) status_ = recipe_cycle();
                 });
             }
         }
@@ -426,6 +544,7 @@ private:
         py += 30;
         constexpr const char* kPlain[] = {"Both", "Melee", "Ranged"};  // [U-614]
         for (const char* sec : kItemSections) {
+            if (jump_ == sec) jump_at = py + scroll_ - y;
             if (!fold_.bar(win, sec, tr(sec), x, py, w, y, y + h, changed[sec])) continue;
             // by hand: the keys that name an enum or are more than one number
             if (sec == std::string_view(kIkSold)) {
@@ -533,6 +652,7 @@ private:
         py += 44;  // (the icon field)
         scroll_max_ = std::max(0.f, py + scroll_ - (y + h) + 14);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
+        if (!jump_.empty()) scroll_ = std::min(jump_at, scroll_max_), jump_.clear();
     }
 
     void frame() {
@@ -561,7 +681,7 @@ private:
             rect(r, dx, dy, dw, 240, {255, 190, 110, 255});
             text(r, dx + 16, dy + 12, new_item_ ? tr("Name of the new item") : tr("Name of the new game version"), {255, 220, 150}, 2);
             text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, naming_text_, tr("Name"));
-            const bool available = !new_item_ || (!naming_text_.empty() && naming_text_.find_first_of(".#=/\\:") == std::string::npos &&
+            const bool available = !new_item_ || (!naming_text_.empty() && naming_text_.find_first_of(".#,=/\\:") == std::string::npos &&
                                    naming_text_.front() != ' ' && naming_text_.back() != ' ' && item_index(naming_text_) < 0);
             if (new_item_) {
                 const std::string names[] = {tr("Blank"), tr("Defence"), tr("Attack"), tr("Elemental power"), tr("Sprint")};
