@@ -199,3 +199,37 @@ def build(front, prof, height, joints, torso):
     mesh.section(0, 40, h, a, b, cy[hem:], depth, .89)
     return (np.asarray(mesh.vertices) * height, mesh.faces, np.asarray(mesh.parts),
             J, arms, z[hem] < .25 * torso)
+
+
+def paint_coordinates(vertices, parts, joints, height):
+    """Project the edges of each ring onto cloth inside that same piece.
+
+    The side drawing shows a hanging sleeve in front of the ribs and hips,
+    even for an A-pose. Reserve it for the head and below the fingertips.
+    """
+    points = vertices.copy()
+    h = points[:, 2] / height
+    shoulder = joints["upperarm_R"][0][2] / height
+    neck = joints["neck"][0][2] / height
+    # The arm can hang lower in the profile than it does in the front.
+    cuff = min(shoulder - .43, *(joints["arm" + s][0][2] / height for s in "RL"))
+    upper = np.clip((h - shoulder) / max(.035, neck - shoulder), 0, 1)
+    lower = np.clip((cuff - h) / .04, 0, 1)
+    visible = np.where(parts == 0, upper + lower, (parts >= 3) * lower)
+    for part in np.unique(parts):
+        inside = parts == part
+        # A decimated ring may retain just a few points. Estimate its full
+        # extent from the unmodified horizontal contours wherever possible.
+        _, row = np.unique(h[inside], return_inverse=True)
+        x = points[inside, 0]
+        lo, hi = np.full(row.max() + 1, np.inf), np.full(row.max() + 1, -np.inf)
+        np.minimum.at(lo, row, x)
+        np.maximum.at(hi, row, x)
+        centre = (hi[row] + lo[row]) / 2
+        radius = (hi[row] - lo[row]) / 2
+        # Preserve the centre of the face, clothing and belt pixel for pixel.
+        # At a tangent the neighbouring painted arm or white outline would
+        # otherwise stretch all the way around the torso and inside the legs.
+        limit = .81 if part else .73 + .18 * (upper[inside] + lower[inside])
+        points[inside, 0] = centre + np.clip(x - centre, -limit * radius, limit * radius)
+    return points, visible

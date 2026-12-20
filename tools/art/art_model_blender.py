@@ -1150,7 +1150,7 @@ def inferred_back(front, head_bottom):
     return img
 
 
-def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None, see_through=False):
+def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=None, see_through=False, loft=None):
     """the body's paint: each picture projected along its own axis (front −y, back +y, side ±x), blended by the way the surface faces
     (the side paint only where nothing stands between the surface and that side) → baked into ONE atlas (glb_export.bake_emit).
     pictures: name ("front", "back", "inferred_back", "side") → (image, projection from corner points to UV).
@@ -1179,6 +1179,10 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
     if "piece" in me.attributes:
         me.attributes["piece"].data.foreach_get("value", pc)
     leg = np.isin(pc, side_only) if side_only and "piece" in me.attributes else np.zeros(len(v), bool)
+    projected = v
+    if loft:
+        import loft_body
+        projected, visibility = loft_body.paint_coordinates(v, pc, *loft)
     v_side = v.copy()
     v_side[leg, 1] -= n[leg, 1] * inset  # (front −y: read further back; back: further forward)
     loops = np.empty(len(me.loops), np.int64)
@@ -1194,6 +1198,8 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
         wf, wb, ws = np.maximum(-n[:, 1], 0) ** 3, np.maximum(n[:, 1], 0) ** 3, np.abs(n[:, 0]) ** 3
         if "side" not in pics:
             ws[:] = 0.0
+        elif loft:
+            ws *= visibility
         elif not side_only and not see_through:  # [avl-art] (an animal: its legs beside the body hid its flank, and the front picture stretched along it was a dark band)
             for i in np.nonzero(np.abs(n[:, 0]) > 0.15)[0]:  # (an arm beside the body hides its flank from the side picture)
                 d = Vector((float(np.sign(n[i, 0])), 0.0, 0.0))
@@ -1223,6 +1229,11 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
             # pixels of the front, and keep the real side photo where it sees.
             frontward = smooth(0.08, 0.58, -n[:, 1])
             wf, wb = (1.0 - ws) * frontward, (1.0 - ws) * (1.0 - frontward)
+        elif loft:
+            # At a pure tangent there may be no side picture of this
+            # piece. Crossfade between the two padded garment interiors.
+            frontward = smooth(-.24, .24, -n[:, 1])
+            wf, wb = (1 - ws) * frontward, (1 - ws) * (1 - frontward)
         sel = [{"front": wf, "back": wb, "inferred_back": wb, "side": ws}[name] for name in pics]
         tot = sum(sel) + 1e-6
         sel = [np.ones(len(v)) for _ in sel] if len(sel) == 1 else [s / tot for s in sel]
@@ -1234,7 +1245,7 @@ def paint(ob, pictures, png, tex_px, side_only=(), inset=0.0, seen=None, looks=N
         sep = nt.nodes.new("ShaderNodeSeparateColor")
         nt.links.new(wts.outputs["Color"], sep.inputs[0])
         for ch, (name, (img, fn)) in enumerate(pics.items()):
-            pos = v_side if name == "side" else v
+            pos = v_side if name == "side" else projected
             me.uv_layers.new(name=f"{name}{li}").data.foreach_set("uv", fn(pos[loops]).astype(np.float32).ravel())
             uvn = nt.nodes.new("ShaderNodeUVMap")
             uvn.uv_map = f"{name}{li}"
@@ -1320,6 +1331,8 @@ def glb_main(job):
     if shift:
         v[:, 1] -= shift
         J = {k: tuple((p[0], p[1] - shift, p[2]) for p in hj) for k, hj in J.items()}
+    if method != "relief" and back:
+        back = open_underarm_gaps(back, enclosed=True)
     for pic in (front, back, side):  # (the white background must never reach the paint)
         if pic:
             bleed(pic["img"], pic["px"], pic["mask"])
@@ -1343,7 +1356,8 @@ def glb_main(job):
     if rigid:  # [avl-art6] every corner wholly on its strongest bone; a machine's own walk, blows and fall
         weigh = lambda vv, pc: rigid_weights(skin_weights(vv, pc, J, arms, tw, robe, H))  # noqa: E731
         clips.update({anim: (secs, lambda t, a=anim: narrowed(mech_pose(a, t))) for anim, secs in GLB_SECONDS.items() if anim in MECH_CLIPS})
-    rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS, see_through=rigid)
+    rigged_glb(job, v, faces, piece, pictures, BONES, J, weigh, clips, GLB_TRIS, LOD_TRIS, see_through=rigid,
+               loft=(J, H) if method != "relief" else None)
 
 
 # [avl-art6] THE RIGID-PARTS RIG (job "rigid": a machine, a statue, a golem — model.rig = rigid): the body is made from its pictures
@@ -1451,7 +1465,7 @@ def outward(me):
 
 
 def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod_tris, side_only=(), inset=0.0, seen=None, looks=None,
-               look=None, see_through=False):
+               look=None, see_through=False, loft=None):
     """[U-667] the shared rest of every body made from pictures: the mesh (each vertex's piece), thinned to `tris`, painted from the
     pictures into one atlas, an armature (bones: name → parent; J: name → (head, tail)), skin weights (weigh(vertices, pieces) → bone →
     weight), one action per clip (name → (seconds, pose(t))), the .glb and the far model on `lod_tris` triangles; side_only, inset,
@@ -1481,7 +1495,7 @@ def rigged_glb(job, v, faces, piece, pictures, bones, J, weigh, clips, tris, lod
     ob = glb_export.thinned(ob, tris)  # (thinned where the surface is flat: the outline and the folds keep their detail)
     for p in ob.data.polygons:
         p.use_smooth = True
-    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset, seen, looks, see_through)
+    paint(ob, pictures, os.path.join(job["work"], "atlas.png"), job.get("tex", 2048), side_only, inset, seen, looks, see_through, loft)
     if "look" in ob.data.attributes:
         ob.data.attributes.remove(ob.data.attributes["look"])
 
