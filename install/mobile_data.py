@@ -36,6 +36,13 @@ def plan():
     return files
 
 
+def version_line():
+    return subprocess.run(
+        ["bash", os.path.join(SRC, "install", "version.sh"), "--line"],
+        capture_output=True, check=True, text=True,
+    ).stdout.strip()
+
+
 def verify(package):
     """Check the archive itself, including files an asset filter might have dropped."""
     android = package.endswith(".apk")
@@ -47,13 +54,23 @@ def verify(package):
             if not archive.getinfo(path).file_size:
                 sys.exit(f"Empty file in package: {path}")
         version, *listed = archive.read(root + "files.txt").decode("utf-8").splitlines()
-        expected = {b: os.path.getsize(os.path.join(SRC, a)) for a, b in plan()}
-        if not version or set(listed) != expected.keys() or len(listed) != len(expected):
+        current = version_line()
+        if version != current:
+            sys.exit(f"Wrong version in package: {version!r}, expected {current!r}")
+        expected = {b: os.path.join(SRC, a) for a, b in plan()}
+        if set(listed) != expected.keys() or len(listed) != len(expected):
             sys.exit("The packaged file list does not match the mobile data plan")
-        for path, size in expected.items():
-            if archive.getinfo(root + path).file_size != size:
+        members = archive.namelist()
+        if len(set(members)) != len(members):
+            sys.exit("Duplicate archive entries in package")
+        for path, source in expected.items():
+            if archive.getinfo(root + path).file_size != os.path.getsize(source):
                 sys.exit(f"Wrong size in package: {path}")
-        for path in archive.namelist():
+            with archive.open(root + path) as packaged, open(source, "rb") as original:
+                while chunk := packaged.read(1024 * 1024):
+                    if chunk != original.read(len(chunk)):
+                        sys.exit(f"Wrong bytes in package: {path}")
+        for path in members:
             if path.startswith(root) and not path.endswith("/"):
                 rel = path[len(root):]
                 if (android or rel.partition("/")[0] in {"resourcepacks", "lang", "versions", "custom_emotes", "custom_champions"}) and rel != "files.txt" and rel not in expected:
@@ -75,7 +92,7 @@ def main():
     for a, b in files:
         os.makedirs(os.path.dirname(os.path.join(dest, b)), exist_ok=True)
         shutil.copyfile(os.path.join(SRC, a), os.path.join(dest, b))
-    version = subprocess.run(["bash", os.path.join(SRC, "install", "version.sh"), "--line"], capture_output=True, check=True, text=True).stdout.strip()
+    version = version_line()
     with open(os.path.join(dest, "files.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join([version] + [b for _, b in files]) + "\n")
 

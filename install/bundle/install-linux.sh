@@ -8,7 +8,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${XDG_CACHE_HOME:-$HOME/.cache}/elemental-moba-install"
 mkdir -p "$WORK"
-PKG="$(ls "$HERE"/elemental-moba-*-linux-x86_64.tar.gz 2>/dev/null | tail -n 1 || true)"
+shopt -s nullglob
+packages=("$HERE"/elemental-moba-*-linux-x86_64.tar.gz)
+PKG=""
+if (("${#packages[@]}")); then
+    IFS= read -r -d '' PKG < <(printf '%s\0' "${packages[@]}" | LC_ALL=C sort -zVr)
+fi
 if [ -n "$PKG" ] && [ "$(uname -m)" = x86_64 ]; then
     echo "== ready package: $(basename "$PKG")"
     tar xzf "$PKG" -C "$WORK"
