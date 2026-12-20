@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <format>
 #include <fstream>
+#include <map>
+#include "client/presentation.hpp"
 
 #include "client/app.hpp"
 #include "game/match/maps.hpp"
@@ -17,7 +19,7 @@ using namespace gfx;
 std::string lan_address();  // (champ_select.cpp)
 
 namespace {
-constexpr Rgba kPanel{22, 37, 48}, kAmber{240, 194, 122}, kIvory{245, 239, 223}, kMint{101, 208, 182}, kMuted{162, 185, 197};
+constexpr auto kPanel = chrome::panel, kAmber = chrome::brass, kIvory = chrome::paper, kMint = chrome::jade, kMuted = chrome::soft;
 
 std::pair<std::string, std::uint16_t> split_address(std::string a) {
     while (!a.empty() && a.back() == ' ') a.pop_back();
@@ -84,7 +86,8 @@ void App::multiplayer() {
     static double confirm_until = 0;
     if (now_s_ >= confirm_until || deleting != selected_server_) deleting = -1;
     const float action = std::min(145.f, width * .16f);
-    display_text(ren_, x, 14, tr("Multiplayer"), width - action * 3 - 28, kAmber, 31);
+    chrome::rule(ren_, x, top - 8, width);
+    display_text(ren_, x, 14, tr("Multiplayer"), width - action * 3 - 28, kIvory, 31);
     text_fit(ren_, x, 58, trf("{} servers online", std::ranges::count_if(infos_, &ServerInfo::ok)), width - action * 3 - 20, kMuted, 1.15f);
     if (button(ren_, ui_, x + width - 3 * action - 12, 26, action, 34, tr("Refresh"))) poll_servers(true);
     if (button(ren_, ui_, x + width - 2 * action - 6, 26, action, 34, tr("Add server"))) return open_server_edit(-1);
@@ -137,13 +140,13 @@ void App::multiplayer() {
         }
     }
     SDL_SetRenderClipRect(ren_, nullptr);
-    if (content > height) fill_rect(ren_, x + lw - 4, top + scroll * height / content, 3, height * height / content, kMint);
+    chrome::scroll_mark(ren_, x + lw - 4, top, height, scroll, content - height);
     if (detail) {
         const auto& s = set_.servers[std::size_t(selected_server_)];
         const auto& in = infos_[std::size_t(selected_server_)];
         const auto [fh, fp] = split_address(s.address);
         const float dx = x + lw + 12, dw = width - lw - 12, rx = dx + 16, rw = dw - 32;
-        fill_rect(ren_, dx, top, dw, height, kPanel);
+        chrome::sheet(ren_, dx, top, dw, height);
         text_fit(ren_, rx, top + 14, tr(s.name), rw, kAmber, 1.65f);
         text_fit(ren_, rx, top + 43, s.address, rw, kMuted, 1.1f);
         line(ren_, rx, top + 66, rx + rw, top + 66, {59, 87, 101});
@@ -218,12 +221,13 @@ void App::open_server_replays(const std::string& address, const std::string& pas
 void App::server_replays() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
-    const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
+    const float W = float(w), H = float(h), rw = std::min(W - 44, 1240.f), x = (W - rw) / 2;
     const float k = set_.phone_layout ? 1.6f : 1.f;  // [U-771] the phone layout: all of it bigger (rows, letters, buttons)
-    display_text(ren_, x, 10, tr("Server replays"), rw, kAmber, 29);
+    display_text(ren_, x, 11, tr("Server replays"), rw, kIvory, 32);
+    chrome::rule(ren_, x, 82, rw);
     const auto help = set_.phone_layout ? trf("Swipe to scroll. Tap Watch to play a match from {}.", sreplays_addr_)
                                         : trf("Choose a match from {} to download and watch.", sreplays_addr_);
-    text(ren_, x, 50, fit_text(help, rw, k), {190, 195, 215}, k);
+    text_fit(ren_, x, 53, help, rw, kMuted, 1.1f * k);
     if (sreplays_job_.valid() && sreplays_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) sreplays_ = sreplays_job_.get();
     if (sreplay_fetch_.valid() && sreplay_fetch_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         const auto [path, why] = sreplay_fetch_.get();
@@ -235,43 +239,66 @@ void App::server_replays() {
             status_ = std::format("{}: {}", tr("Not downloaded"), tr_server(why));
         }
     }
-    const float top = 80, bottom = H - 70 * k, row = 64 * k;
-    std::string note = !sreplays_.done ? tr("asking the server…") : !sreplays_.error.empty() ? std::format("{}: {}", tr("No list"), tr_server(sreplays_.error))
-                     : sreplays_.list.empty() ? tr("This server keeps no replays yet.") : std::string();
-    if (!note.empty()) text(ren_, x, top + 4, note, sreplays_.error.empty() ? Rgba{200, 200, 210} : Rgba{255, 160, 120}, 1.2f);
-    if (hover(ui_, 0, top, W, bottom - top)) sreplays_scroll_ -= ui_.wheel * row;
-    sreplays_scroll_ = std::clamp(sreplays_scroll_, 0.f, std::max(0.f, float(sreplays_.list.size()) * row - (bottom - top)));
-    SDL_Rect clip{0, int(top), w, int(bottom - top)};
+    const float top = 94, bottom = H - 65 * k, row = 94 * k;
+    const auto note = !sreplays_.done ? tr("Loading replays…") : !sreplays_.error.empty() ? tr_server(sreplays_.error)
+                    : sreplays_.list.empty() ? tr("This server keeps no replays yet.") : std::string();
+    if (!note.empty()) text_fit(ren_, x, top + 8, note, rw, sreplays_.error.empty() ? kIvory : chrome::vermilion, 1.25f * k);
+    const auto limit = std::max(0.f, float(sreplays_.list.size()) * row - (bottom - top));
+    if (hover(ui_, x, top, rw, bottom - top)) sreplays_scroll_ -= ui_.wheel * row;
+    sreplays_scroll_ = std::clamp(sreplays_scroll_, 0.f, limit);
+    const SDL_Rect clip{int(x), int(top), int(rw), int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     const ServerReplay* watch = nullptr;
-    float y = top - sreplays_scroll_;
-    for (const ServerReplay& e : sreplays_.list) {
-        if (y > top - row && y < bottom) {
-            fill_rect(ren_, x, y, rw, row - 4, kPanel);
-            const std::string& s = e.stem;  // <date>-<time>_<map>: 20261109-222302 → 2026-11-09 22:23
-            const std::string when = s.size() >= 13 ? std::format("{}-{}-{} {}:{}", s.substr(0, 4), s.substr(4, 2), s.substr(6, 2), s.substr(9, 2), s.substr(11, 2)) : s;
-            const int mi = map_index(e.map_id);
-            const std::string won = e.winner == 0 ? tr("Fire Nation won") : e.winner == 1 ? tr("Earth Nation won") : std::string();
-            std::string what = std::format("{} · {}", mi >= 0 ? std::string(maps()[std::size_t(mi)].name) : e.map_id, tr(kGameModeNames[std::min<int>(e.mode, 2)]));
-            if (e.ms > 0) what += std::format(" · {}:{:02}", e.ms / 60'000, e.ms / 1000 % 60);
-            if (!won.empty()) what += " · " + won;
-            text(ren_, x + 10, y + 6, when, {255, 225, 160}, 1.2f * k);
-            text(ren_, x + 170 * k, y + 7, fit_text(what, rw - 330 * k, k), {210, 210, 225}, k);
-            for (int t = 0; t < 2; ++t) {  // each team's champions (and who played them)
-                std::string line;
-                for (const ServerReplay::Champ& c : e.champs)
-                    if (c.team == t) line += std::format("{}{} ({})", line.empty() ? "" : ", ", tr(c.champ), c.player);
-                text(ren_, x + 10, y + (26 + 16 * float(t)) * k, fit_text(line, rw - 170 * k, k), t == 0 ? Rgba{255, 170, 140} : Rgba{170, 220, 150}, k);
-            }
-            const bool plays = e.playable();
-            const bool fetching = sreplay_fetch_.valid();
-            if (button(ren_, ui_, x + rw - 150 * k, y + 8, 140 * k, 30 * k, plays ? (sreplay_stem_ == e.stem ? tr("Downloading…") : tr("Watch")) : tr("another build"), false,
-                       plays && !fetching) && plays && !fetching && hover(ui_, 0, top, W, bottom - top))
-                watch = &e;
+    for (std::size_t n = std::size_t(sreplays_scroll_ / row); n < sreplays_.list.size(); ++n) {
+        const auto& e = sreplays_.list[n];
+        const float y = top + row * float(n) - sreplays_scroll_;
+        if (y >= bottom) break;
+        const chrome::Recording stamp(e.stem);
+        const float height = row - 6, cy = y + height / 2;
+        const float date_w = std::min(132.f * k, rw * .19f);
+        const float bx = x + rw - std::min(162.f * k, rw * .25f), bw = x + rw - bx - 20;
+        const float left = x + date_w + 26, room = bx - left - 12;
+        const bool hot = hover(ui_, x, y, rw - 8, height);
+        fill_rect(ren_, x, y, rw - 8, height, hot ? chrome::raised : n % 2 ? chrome::indigo : chrome::panel);
+        stamp.draw(ren_, x + 14, cy, date_w, k);
+        const int mi = map_index(e.map_id);
+        const auto map = mi >= 0 ? tr(maps()[std::size_t(mi)].name) : e.map_id.empty() ? stamp.map : e.map_id;
+        std::string what = std::format("{}   ·   {}", map, tr(kGameModeNames[std::min<int>(e.mode, 2)]));
+        if (e.ms > 0) what += std::format("   ·   {}:{:02}", e.ms / 60'000, e.ms / 1000 % 60);
+        if (e.winner != 255) what += "   ·   " + trf("{} wins", team_display_name(e.winner));
+        text_fit(ren_, left, cy - 33 * k, what, room, kIvory, 1.24f * k);
+        // Keep multi-team arenas readable too. The two rows contain the
+        // first and second half of a larger field, grouped by team.
+        std::map<int, std::string> teams;
+        for (const auto& seat : e.champs) {
+            auto& names = teams[seat.team];
+            if (!names.empty()) names += ", ";
+            names += std::format("{} ({})", tr(seat.champ), seat.player);
         }
-        y += row;
+        std::string rows[2];
+        Rgba colours[] = {kMuted, kMuted};
+        std::size_t i = 0;
+        for (const auto& [team, names] : teams) {
+            const int line = i++ >= (teams.size() + 1) / 2;
+            if (teams.size() <= 2) colours[line] = mixc(team_colour_for(team, set_.colourblind), kIvory, 51);
+            else {
+                if (!rows[line].empty()) rows[line] += "    ";
+                rows[line] += team_display_name(team) + " · ";
+            }
+            rows[line] += names;
+        }
+        for (int line = 0; line < 2; ++line)
+            text_fit(ren_, left, cy + (line * 20 - 6) * k, rows[line], room, colours[line], k);
+        const bool plays = e.playable(), busy = sreplay_fetch_.valid();
+        const auto label = !plays ? tr("Unavailable") : sreplay_stem_ == e.stem ? tr("Downloading…") : tr("Watch");
+        if (button(ren_, ui_, bx, cy - 28 * k, bw, 30 * k, label, false, plays && !busy)) watch = &e;
+        const auto size = chrome::Recording::size_label(e.bytes);
+        const auto detail = plays ? size : trf("Protocol {}", e.proto);
+        const float padded = std::max(0.f, (bw - text_w(detail, k)) / 2);
+        text_fit(ren_, bx + padded, cy + 14 * k, detail, bw - padded, kMuted, k);
     }
     SDL_SetRenderClipRect(ren_, nullptr);
+    chrome::scroll_mark(ren_, x + rw - 3, top, bottom - top, sreplays_scroll_, limit);
     static bool test_watched = false;  // (a test: EM_SERVER_WATCH=<n> downloads and plays the n-th one, once)
     if (const char* n = SDL_getenv("EM_SERVER_WATCH"); n && !watch && !test_watched && std::size_t(std::atoi(n)) < sreplays_.list.size())
         watch = &sreplays_.list[std::size_t(std::atoi(n))], test_watched = true;
@@ -284,9 +311,10 @@ void App::server_replays() {
             return std::pair{path, why};
         });
     }
-    if (!status_.empty()) text(ren_, x, H - 84 * k, status_, {255, 160, 120}, k);
-    if (button(ren_, ui_, x, H - 52 * k, 200 * k, 36 * k, tr("Back"))) go(back_);
-    if (button(ren_, ui_, x + 210 * k, H - 52 * k, 200 * k, 36 * k, tr("Refresh"), false, !sreplays_job_.valid() && !sreplay_fetch_.valid())) open_server_replays(sreplays_addr_, sreplays_pass_);
+    const float bw = std::min(180 * k, (rw - 20) / 3);
+    if (!status_.empty()) text_fit(ren_, x + bw * 2 + 22, H - 42 * k, status_, rw - bw * 2 - 22, chrome::vermilion, k);
+    if (button(ren_, ui_, x, H - 52 * k, bw, 36 * k, tr("Back"))) go(back_);
+    if (button(ren_, ui_, x + bw + 8, H - 52 * k, bw, 36 * k, tr("Refresh"), false, !sreplays_job_.valid() && !sreplay_fetch_.valid())) open_server_replays(sreplays_addr_, sreplays_pass_);
 }
 
 // add (-1) / edit (its index) a saved server, or direct connect (-2) ([U-771] the phone layout's screens too)
@@ -319,8 +347,8 @@ void App::server_edit() {  // add / edit / direct connect
     const float x = float(w) / 2 - 260;
     const bool direct = edit_index_ == -2;
     const float top = std::max(8.f, (h - (direct ? 450.f : 360.f)) / 2);
-    fill_rect(ren_, x - 24, top, 568, direct ? 450 : 360, kPanel);
-    fill_rect(ren_, x - 24, top, 568, 3, kMint);
+    chrome::sheet(ren_, x - 24, top, 568, direct ? 450 : 360);
+    chrome::rule(ren_, x, top + 66, 520);
     display_text(ren_, x, top + 20, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), 520, kAmber, 31);
     float y = top + 98;
     if (!direct) {
@@ -382,7 +410,7 @@ void App::host(bool dedicated) {
     scroll = std::clamp(scroll, 0.f, limit);
     const SDL_Rect clip{int(x - 10), int(top), int(width + 20), int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
-    fill_rect(ren_, x - 10, top, width + 20, bottom - top, kPanel);
+    chrome::sheet(ren_, x - 10, top, width + 20, bottom - top);
     y = top + 26 - scroll;
     text_field(ren_, ui_, 41, x, y, width - 290, host_name_, tr("Name in the server list"));
     text_field(ren_, ui_, 42, x + width - 272, y, 114, port_, tr("UDP port"));
