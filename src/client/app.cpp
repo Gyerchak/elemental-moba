@@ -91,6 +91,12 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     gfx::init_text(ren_);  // [U-250] font text
     SDL_StopTextInput(win_);  // only on while typing: with an IME (Wayland) letters would never reach the game
     res_.init(ren_, set_.resource_pack);
+    // Start the full-size menu painting before opening the audio device.
+    // The usual texture lookup still performs the upload on this thread.
+    res_.load_async(true);
+    (void)res_.texture("screens/menu.png");
+    if (!set_.phone_layout) (void)res_.texture("screens/stage.png");
+    res_.load_async(false);
     set_item_icon_source([this](int i) { const ItemDef& d = kItems[std::size_t(i)]; return res_.item_icon(d.icon.empty() ? d.name : d.icon); });  // [U-257] ([U-656] or the picture of its other version)
     gfx::set_icon_source([this](const std::string& rel) { return res_.file(rel); });  // [U-626] stat icons in text
     audio_.init();
@@ -710,6 +716,15 @@ int App::run() {
             static double sum = 0, worst = 0, from = now_s_;                // cpu = the processor time of the whole game per frame, all threads)
             static std::clock_t cpu0 = std::clock();
             static int n = 0;
+            static Screen sample_screen = screen_;
+            if (sample_screen != screen_) {
+                // Do not attribute loading samples or an inter-match break to the next game.
+                sample_screen = screen_;
+                n = 0;
+                from = now_s_;
+                sum = worst = 0;
+                cpu0 = std::clock();
+            }
             const double whole = ms(w3 - w0);
             sum += whole, worst = std::max(worst, whole), ++n;
             if (now_s_ - from >= (screen_ == Screen::Loading ? 1 : 5)) {

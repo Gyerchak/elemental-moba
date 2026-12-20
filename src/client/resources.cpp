@@ -324,11 +324,14 @@ const Sound* Resources::load_sound(const std::string& path) {
         const SDL_AudioSpec want{SDL_AUDIO_S16, channels, 44'100};
         Uint8* out = nullptr;
         int out_len = 0;
-        if (SDL_ConvertAudioSamples(&spec, buf, int(len), &want, &out, &out_len)) {
+        // The large looping beds are already in the mixer's format.
+        // Avoid allocating and copying a second full song during conversion.
+        const bool native = spec.channels == channels && spec.format == want.format && spec.freq == want.freq;
+        if (native || SDL_ConvertAudioSamples(&spec, buf, int(len), &want, &out, &out_len)) {
             snd = std::make_unique<Sound>();
             snd->channels = channels;
-            const auto* pcm = reinterpret_cast<const std::int16_t*>(out);
-            snd->samples.assign(pcm, pcm + out_len / 2);
+            const auto* pcm = reinterpret_cast<const std::int16_t*>(native ? buf : out);
+            snd->samples.assign(pcm, pcm + (native ? len : Uint32(out_len)) / sizeof(*pcm));
             SDL_free(out);
         }
         SDL_free(buf);

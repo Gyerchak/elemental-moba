@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <future>
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -368,6 +369,15 @@ private:
     bool preload_started_ = false;  // [U-505] the models of this match are loaded before it is shown
     int preload_total_ = 0;
     double load_from_ = 0;  // [U-639] when the models started loading
+    // [U-778] Keep the first visible frame off the terrain construction path.
+    struct PreparedTerrain {
+        r3d::Terrain mesh;
+        std::vector<r3d::TerrainVertex> vertices;
+    };
+    std::future<PreparedTerrain> terrain_job_;
+    bool terrain_started_ = false, initial_fog_ready_ = false;
+    int scenery_next_ = 0;
+    std::size_t shop_next_ = 0, shop_warmed_ = 0;
     bool first_paint_ = false;
     float preload_shown_ = 0;  // [U-721] the progress shown last (it never goes back)
     int sounds_total_ = 0;     // [U-721] the match's sounds to read
@@ -551,6 +561,8 @@ private:
     std::vector<std::vector<Static3D>> cells3d_;
     std::vector<std::vector<std::pair<int, int>>> walls3d_;
     bool cells3d_trees_ = true;
+    void cells3d_chunk(NetClient& net, int chunk);
+    bool preload_scenery(NetClient& net);
     void cells3d_update(NetClient& net);
     void cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls);
     void statics3d(NetClient& net, double now_s);  // everything that stands besides the units

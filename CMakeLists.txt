@@ -28,6 +28,12 @@ target_include_directories(em_core PUBLIC src)
 file(GLOB_RECURSE EM_GAME_SRC CONFIGURE_DEPENDS src/game/*.cpp)
 add_library(em_game STATIC ${EM_GAME_SRC})
 target_link_libraries(em_game PUBLIC em_core)
+if(ANDROID AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  # NDK r28 inlines hundreds of builders into one static initializer at -O3.
+  # Keep the one-time registration calls separate to bound compiler memory.
+  set_property(SOURCE src/game/skills/templates/registry.cpp APPEND PROPERTY
+    COMPILE_OPTIONS "$<$<CONFIG:Release>:-fno-inline-functions>")
+endif()
 
 add_executable(sim_run tools/sim_run.cpp)
 target_link_libraries(sim_run PRIVATE em_game)
@@ -57,6 +63,8 @@ list(FILTER EM_CLIENT_SRC EXCLUDE REGEX "/(draw|locale|tool_shell|resources|audi
 add_library(em_ui STATIC ${EM_UI_SRC})
 target_link_libraries(em_ui PUBLIC em_game PkgConfig::SDL3 PkgConfig::SDL3TTF)
 if(NOT EM_PHONE)
+  add_executable(check_runtime EXCLUDE_FROM_ALL tools/check_runtime.cpp)
+  target_link_libraries(check_runtime PRIVATE em_game)
   add_executable(check_audio EXCLUDE_FROM_ALL tools/check_audio.cpp)
   target_link_libraries(check_audio PRIVATE em_ui)
 endif()

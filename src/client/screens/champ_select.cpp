@@ -645,7 +645,11 @@ void App::champ_select() {
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
         SDL_SetRenderClipRect(ren_, &sclip);
         // A pack can supply a portrait-format backdrop independently of its menu.
+        // The large pack painting can arrive after joining. Use the already
+        // visible valley as the fallback until its decode is complete.
+        res_.load_async(true);
         SDL_Texture* scene = res_.texture("screens/stage.png");
+        res_.load_async(false);
         if (!scene) scene = res_.texture("screens/menu.png");
         if (scene) {
             float tw = 0, th = 0;

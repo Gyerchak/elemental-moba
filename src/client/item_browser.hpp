@@ -84,6 +84,20 @@ private:
     [[nodiscard]] std::string lock_why(int item, const BuyPlan& plan, int place) const;
     int act(int item, int gold, std::string_view action, const std::function<bool(int)>& can);  // the button / right-click / double-click
     [[nodiscard]] int picked(gfx::Ui& ui, int item, float x, float y, float s);  // a click on an icon: 0 none, 1 select, 2 buy
+    // Cache only catalogue membership and order. Inventory, permission,
+    // gold and cooldowns still use the current snapshot on every draw.
+    struct Catalogue {
+        std::uint64_t revision = 0;
+        unsigned rules = 0;
+        std::uint32_t cats = 0;
+        int role = 0, tier = 0, sort = 0;
+        std::uint16_t features = 0;
+        std::uint8_t ruleset = 0;
+        bool classic = false, reverse = false, recommended = false, build = false;
+        std::string lang, search;
+        std::vector<std::string> stats;
+        std::vector<int> picks, order;
+    } catalogue_;
     int queued_have_ = 0;
     int click_item_ = -1;
     std::uint64_t click_ms_ = 0;

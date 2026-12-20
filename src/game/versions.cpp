@@ -301,6 +301,7 @@ std::string item_key_set(ItemDef& d, const ItemKey& k, const std::string& v) {
 
 std::string item_line(const std::string& name, const std::string& key, const std::string& v) {
     if (name.empty()) return "an item needs a name";
+    ++item_revision;  // [U-778] also covers edits from the embedded item maker
     std::vector<ItemDef>& all = item_store();
     auto it = std::ranges::find_if(all, [&](const ItemDef& d) { return d.name == name; });
     if (it == all.end()) {

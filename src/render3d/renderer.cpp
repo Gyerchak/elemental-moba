@@ -145,7 +145,8 @@ Renderer::~Renderer() {
     if (out_) SDL_DestroyTexture(out_);
     if (!dev_) return;
     fx_.release();
-    for (auto& [k, p] : pipes_) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
+    for (auto& [k, p] : pipes_)
+        if (p) SDL_ReleaseGPUGraphicsPipeline(dev_, p);
     for (SDL_GPUShader* s : sh_)
         if (s) SDL_ReleaseGPUShader(dev_, s);
     for (SDL_GPUSampler* s : {s_repeat_, s_nearest_, s_clamp_})
@@ -172,7 +173,11 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     const SDL_GPUShaderFormat fmts = SDL_GetGPUShaderFormats(dev);
     const bool spirv = fmts & SDL_GPU_SHADERFORMAT_SPIRV, msl = (fmts & SDL_GPU_SHADERFORMAT_MSL) && kShaders[0].msl;
     if (!spirv && !msl) return SDL_SetError("3D: no shaders in a format this GPU driver reads (SPIR-V, or MSL on macOS)");
+    // Keep ownership even on partial shader failure, so the retry releases
+    // every shader we did create. A model preview needs only mesh and skin.
+    dev_ = dev;
     for (int i = 0; i < int(std::size(kShaders)); ++i) {
+        if (stage_ && (i < 4 || i == 7)) continue;
         const ShaderDef& d = kShaders[i];
         SDL_GPUShaderCreateInfo info{};
         if (spirv) {
@@ -184,7 +189,6 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
         sh_[i] = SDL_CreateGPUShader(dev, &info);
         if (!sh_[i] && i != 7) return false;  // [U-773] the shadow pass is optional
     }
-    dev_ = dev;
     color_fmt_ = SDL_GetGPUTextureFormatFromPixelFormat(SDL_PIXELFORMAT_RGBA32);  // (what the renderer's RGBA32 target textures are)
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR, si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR;
@@ -195,6 +199,7 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_NEAREST, si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST, si.max_lod = 0;
     s_nearest_ = gpu::sampler(dev_, si);
     SDL_Surface* w = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_RGBA32);
+    if (!w) return false;
     SDL_FillSurfaceRect(w, nullptr, 0xffffffffu);
     white_ = texture(w, true, false);
     SDL_DestroySurface(w);
@@ -203,10 +208,16 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     ti.type = SDL_GPU_TEXTURETYPE_2D, ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ti.width = ti.height = kGridSize, ti.layer_count_or_depth = 1, ti.num_levels = 1;
     lightmap_ = gpu::texture(dev_, ti);
-    cells_ = gpu::texture(dev_, ti);
     light_px_.assign(std::size_t(kGridSize) * kGridSize, 0);
     light_dirty_.full();
     uploads_.enabled = SDL_getenv("EM_R3D_UPLOAD_STATS") != nullptr;
+    // Both the lobby and the creator render only models over transparent
+    // black. The mesh shader still samples the clear light map.
+    if (stage_) {
+        set_quality(2);
+        return s_repeat_ && s_clamp_ && s_nearest_ && white_ && lightmap_;
+    }
+    cells_ = gpu::texture(dev_, ti);
     // one chunk's triangles; every chunk uses them with its own first vertex
     std::vector<std::uint16_t> idx;
     for (int j = 0; j < kChunkCells; ++j)
@@ -537,7 +548,19 @@ void Renderer::set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, 
     if (!overlay_) overlay_map_[0] = overlay_map_[1] = 0, overlay_map_[2] = overlay_map_[3] = -1;  // (no layer: every uv outside)
 }
 
+// [U-778] Submit the whole first vertex buffer while loading. In case of
+// allocation or submission failure leave every chunk dirty for end() to retry.
+void Renderer::adopt_terrain(Terrain&& built, std::span<const TerrainVertex> vertices) {
+    if (stage_) return;
+    terrain_ = std::move(built);
+    ++uploads_.terrain_updates;
+    if (vertices.size() == kChunks * kChunks * kChunkVerts &&
+        upload({{terrain_vb_, vertices.data(), std::uint32_t(vertices.size_bytes())}}))
+        terrain_.dirty.fill(false);
+}
+
 void Renderer::set_terrain(const Grid& g) {
+    if (stage_) return;
     if (terrain_.update(g)) ++uploads_.terrain_updates;
 }
 
@@ -951,7 +974,7 @@ SDL_Texture* Renderer::end() {
     }
     SDL_PushGPUVertexUniformData(cmd, 0, &fu, sizeof(fu));
     SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
-    if (SDL_GPUGraphicsPipeline* p = ground_ ? pipeline(Pipe::Terrain, true) : nullptr) {
+    if (SDL_GPUGraphicsPipeline* p = ground_ && !stage_ ? pipeline(Pipe::Terrain, true) : nullptr) {
         SDL_BindGPUGraphicsPipeline(rp, p);
         const SDL_GPUBufferBinding vb{terrain_vb_, 0}, ib{terrain_ib_, 0};
         SDL_BindGPUVertexBuffers(rp, 0, &vb, 1);

@@ -32,6 +32,13 @@ struct TerrainVertex {
 
 class Terrain {
 public:
+    // [U-778] A loading worker gets the map's static place mask, never
+    // mutable renderer buffers or the previous match's cell data.
+    [[nodiscard]] Terrain for_new_grid() const {
+        Terrain next;
+        next.place_ = place_;
+        return next;
+    }
     void build(const Grid& g);           // everything new
     bool update(const Grid& g);          // only what changed; true = something did
     // [U-667][U-638] the map's places per cell (kGridSize², 0 / kPlaceSwamp / kPlaceVolcano; empty = none): their own ground looks

@@ -13,6 +13,7 @@
 #include "core/stat_rules.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
+#include "game/match/game_rules.hpp"
 
 namespace em {
 
@@ -335,9 +336,9 @@ struct StatAmount { std::string name; double points; };
 // A stat no such item gives is priced by what is left over in items that give it among stats with a known price.
 [[nodiscard]] double stat_price(const std::string& name) {
     static std::vector<std::pair<std::string, double>> prices;
-    static std::size_t built_for = 0;
-    if (built_for != kItems.size()) {
-        built_for = kItems.size();
+    static std::uint64_t revision = 0;
+    if (revision != item_revision) {
+        revision = item_revision;
         prices.clear();
         auto find = [&](const std::string& n) { return std::ranges::find_if(prices, [&](const auto& p) { return p.first == n; }); };
         for (const ItemDef& d : kItems) {
@@ -411,12 +412,9 @@ const std::vector<const char*>& class_stats(int role) {
 // [U-745] the cache (see Meta above); built again when the item table changes (another game version, a mod)
 const std::vector<Meta>& metas() {
     static std::vector<Meta> m;
-    static const ItemDef* built_for = nullptr;
-    static std::size_t built_n = 0;
-    if (built_for == &kItems[0] && built_n == kItems.size()) return m;
-    built_for = &kItems[0], built_n = kItems.size();
-    std::unordered_map<std::string_view, int> by_name;  // (the first of a name, like item_index)
-    for (std::size_t i = 0; i < kItems.size(); ++i) by_name.emplace(kItems[i].name, int(i));
+    static std::uint64_t revision = 0;
+    if (revision == item_revision) return m;
+    revision = item_revision;
     m.assign(kItems.size(), Meta{});
     for (std::size_t i = 0; i < kItems.size(); ++i) {
         const ItemDef& d = kItems[i];
@@ -425,10 +423,10 @@ const std::vector<Meta>& metas() {
         for (int role = 0; role < 6; ++role)
             if (in_class(d, role)) m[i].classes |= std::uint8_t(1u << role);
         for (std::size_t k = 0; k < d.from.size(); ++k) {
-            const auto it = d.from[k].empty() ? by_name.end() : by_name.find(d.from[k]);
-            if (it == by_name.end()) continue;
-            m[i].parts[k] = std::int16_t(it->second);
-            std::vector<std::int16_t>& into = m[std::size_t(it->second)].into;
+            const int part = d.from[k].empty() ? -1 : item_index(d.from[k]);
+            if (part < 0) continue;
+            m[i].parts[k] = std::int16_t(part);
+            std::vector<std::int16_t>& into = m[std::size_t(part)].into;
             if (std::ranges::find(into, std::int16_t(i)) == into.end()) into.push_back(std::int16_t(i));
         }
     }
@@ -440,26 +438,32 @@ const std::vector<Meta>& metas() {
 const std::string& search_text(int i, std::uint8_t ruleset) {
     static std::vector<std::string> hay;
     static std::string lang;
-    static const ItemDef* built_for = nullptr;
-    static std::size_t built_n = 0;
+    static std::uint64_t revision = 0;
+    static unsigned gen = 0;
     static int built_rules = -1;
-    if (built_for != &kItems[0] || built_n != kItems.size() || lang != loc::current() || built_rules != ruleset) {
-        built_for = &kItems[0], built_n = kItems.size(), lang = loc::current(), built_rules = ruleset;
+    if (revision != item_revision || lang != loc::current() || built_rules != ruleset || gen != rules_gen()) {
+        revision = item_revision;
+        lang = loc::current();
+        built_rules = ruleset;
+        gen = rules_gen();
+        hay.assign(kItems.size(), {});
+    }
+    // Expand descriptions on demand. A search in one class never needs the
+    // disabled versions of its items or other classes' exclusive equipment.
+    auto& entry = hay[std::size_t(i)];
+    if (entry.empty()) {
         const auto initials = [](std::string_view n) {
             std::string s;
             for (std::size_t k = 0; k < n.size(); ++k)
                 if (k == 0 || n[k - 1] == ' ') s += utf8_cut(n.substr(k), 1);
             return s;
         };
-        hay.assign(kItems.size(), {});
-        for (std::size_t k = 0; k < kItems.size(); ++k) {
-            const ItemDef& d = kItems[k];
-            std::string s = std::format("{}\n{}\n{}\n{}", d.name, tr(d.name), initials(d.name), initials(tr(d.name)));
-            for (const std::string& l : item_lines(d)) s += "\n" + l;
-            hay[k] = lower(s);
-        }
+        const ItemDef& d = kItems[std::size_t(i)];
+        std::string s = std::format("{}\n{}\n{}\n{}", d.name, tr(d.name), initials(d.name), initials(tr(d.name)));
+        for (const std::string& l : item_lines(d)) s += "\n" + l;
+        entry = lower(s);
     }
-    return hay[std::size_t(i)];
+    return entry;
 }
 
 // [U-745] the grid's groups in League's order (Starter → Basic → Epic → Legendary; boots and consumables apart)
@@ -505,6 +509,18 @@ void draw_lock(SDL_Renderer* r, float x, float y) {
 std::vector<int> recommended_items(int role, std::uint16_t features, bool classic, std::uint8_t ruleset) {
     // [U-745] like League's tab: starters, consumables and boots first, then the class's best items of each tier (the grid groups them)
     role = std::clamp(role, 0, 5);
+    struct Recommendation {
+        std::uint64_t revision = 0;
+        unsigned gen = 0;
+        std::uint16_t features = 0;
+        bool classic = false;
+        std::uint8_t ruleset = 0;
+        std::vector<int> items;
+    };
+    static std::array<Recommendation,6> choices;
+    auto& choice = choices[std::size_t(role)];
+    if (choice.revision == item_revision && choice.gen == rules_gen() && choice.features == features &&
+        choice.classic == classic && choice.ruleset == ruleset) return choice.items;
     constexpr int kTake[kGCount] = {2, 3, 2, 3, 4, 6, 3};
     std::array<std::vector<std::pair<double, int>>, kGCount> by;
     for (int i = 0; i < int(kItems.size()); ++i) {
@@ -521,6 +537,7 @@ std::vector<int> recommended_items(int role, std::uint16_t features, bool classi
         std::ranges::stable_sort(v, std::greater<>{}, [](const auto& p) { return p.first; });
         for (std::size_t k = 0; k < v.size() && k < std::size_t(kTake[g]); ++k) out.push_back(v[k].second);
     }
+    choice = {item_revision, rules_gen(), features, classic, ruleset, out};
     return out;
 }
 
@@ -743,32 +760,56 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     const float strip_h = match ? 62.f + (has_stash ? 26.f : 0.f) : 8.f;
     const float gh = std::max(1.f, y + h - strip_h - gy);
     // the grid
-    std::vector<int> list;
-    const std::string q = lower(search);
-    const auto found = [&](int i) { return q.empty() || search_text(i, ruleset).find(q) != std::string::npos; };
-    if (recommended_on) {
-        for (const int i : recommended)
-            if (avail(i) && found(i)) list.push_back(i);
-    } else {
-        for (int i = 0; i < int(kItems.size()); ++i) {
-            const ItemDef& d = kItems[std::size_t(i)];
-            if ((role >= 0 && !(M[std::size_t(i)].classes & (1u << role))) || !avail(i) || (tier >= 0 && int(M[std::size_t(i)].tier) != tier)) continue;
-            bool all = true;  // [U-745] every stat filter that is on (League: combined)
-            for (int c = 1; c < int(ItemCategory::Count) && all; ++c)
-                if (cats & (1u << c)) all = in_category(d, ItemCategory(c));
-            if (all && found(i)) list.push_back(i);
-        }
-    }
     const bool grouped = recommended_on ? !recommended_build : sort == 0;  // ([U-745] my own build keeps its order)
-    if (grouped) std::ranges::stable_sort(list, {}, [&](int i) { return std::pair(shop_group(i, ruleset), kItems[std::size_t(i)].cost); });
-    else if (!recommended_on) {
-        if (sort == 1) std::ranges::sort(list, {}, [](int i) { return tr(kItems[std::size_t(i)].name); });  // [fin-lang] by the shown name
-        if (sort == 2) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
-        if (sort == 3) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
-        if (sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });
-        if (sort == 5) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
+    auto& cache = catalogue_;
+    auto& list = cache.order;
+    if (cache.revision != item_revision || cache.rules != rules_gen() || cache.lang != loc::current() ||
+        cache.cats != cats || cache.role != role || cache.tier != tier || cache.sort != sort || cache.reverse != reverse ||
+        cache.classic != classic || cache.features != features || cache.ruleset != ruleset || cache.stats != sort_stats ||
+        cache.search != search || cache.recommended != recommended_on || cache.build != recommended_build ||
+        (recommended_on && cache.picks != recommended)) {
+        cache.revision = item_revision;
+        cache.rules = rules_gen();
+        cache.lang = loc::current();
+        cache.cats = cats;
+        cache.role = role;
+        cache.tier = tier;
+        cache.sort = sort;
+        cache.reverse = reverse;
+        cache.classic = classic;
+        cache.features = features;
+        cache.ruleset = ruleset;
+        cache.stats = sort_stats;
+        cache.search = search;
+        cache.recommended = recommended_on;
+        cache.build = recommended_build;
+        if (recommended_on) cache.picks = recommended;
+        list.clear();
+        const std::string q = lower(search);
+        const auto found = [&](int i) { return q.empty() || search_text(i, ruleset).find(q) != std::string::npos; };
+        if (recommended_on) {
+            for (const int i : recommended)
+                if (i >= 0 && std::size_t(i) < kItems.size() && avail(i) && found(i)) list.push_back(i);
+        } else {
+            for (int i = 0; i < int(kItems.size()); ++i) {
+                const ItemDef& d = kItems[std::size_t(i)];
+                if ((role >= 0 && !(M[std::size_t(i)].classes & (1u << role))) || !avail(i) || (tier >= 0 && int(M[std::size_t(i)].tier) != tier)) continue;
+                bool all = true;  // [U-745] every stat filter that is on (League: combined)
+                for (int c = 1; c < int(ItemCategory::Count) && all; ++c)
+                    if (cats & (1u << c)) all = in_category(d, ItemCategory(c));
+                if (all && found(i)) list.push_back(i);
+            }
+        }
+        if (grouped) std::ranges::stable_sort(list, {}, [&](int i) { return std::pair(shop_group(i, ruleset), kItems[std::size_t(i)].cost); });
+        else if (!recommended_on) {
+            if (sort == 1) std::ranges::sort(list, {}, [](int i) { return tr(kItems[std::size_t(i)].name); });  // [fin-lang] by the shown name
+            if (sort == 2) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
+            if (sort == 3) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
+            if (sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });
+            if (sort == 5) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
+        }
+        if (reverse && !recommended_on) std::ranges::reverse(list);
     }
-    if (reverse && !recommended_on) std::ranges::reverse(list);
     int hovered = -1;
     if (show_grid) {
         const int cols = std::max(1, int((gw-6) / 62));

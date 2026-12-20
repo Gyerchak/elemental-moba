@@ -1,6 +1,7 @@
 // In-match view. See game_view.hpp.
 #include "client/player_label.hpp"
 #include "client/game_view.hpp"
+#include "client/fog_filter.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/mob_looks.hpp"
 #include "client/auto_play.hpp"
@@ -155,6 +156,10 @@ void GameView::reset() {
     sky_seen_once_ = false;
     sky_banners_.clear();
     anim_mem_.clear();
+    terrain_job_ = {};
+    terrain_started_ = initial_fog_ready_ = false;
+    scenery_next_ = 0;
+    shop_next_ = shop_warmed_ = 0;
     preload_started_ = false;
     first_paint_ = false;
     r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_.clear(), walls3d_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
@@ -300,21 +305,19 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
     vis_.compute(net.grid, vs, light_, ambient, &cloud_cells_);  // [U-241] clouds block like walls
     // terrain: what I see now, what I saw before elsewhere [X-92]
     bool changed = force || net.grid_dirty;
-    for (int y = 0; y < kGridSize; ++y)
-        for (int x = 0; x < kGridSize; ++x) {
-            const bool v = vis_.cell(x, y);
-            if (v && net.seen.at(x, y) != net.grid.at(x, y)) {
-                net.seen.at(x, y) = net.grid.at(x, y);
-                changed = true;
-            }
-            const std::size_t i = std::size_t(y) * kGridSize + std::size_t(x);
-            const int lit = std::max(ambient, light_.at(x, y));
-            // [U-237] the comet makes the night reddish; the moon gives a whiter light
-            if (!v) fog_px_[i] = pack({8, 10, 22, 165});
-            else if (lit >= 100) fog_px_[i] = comet ? pack({90, 10, 0, 40}) : 0;
-            else if (light_.at(x, y) > ambient) fog_px_[i] = pack({60, 30, 0, std::uint8_t((100 - lit) * 120 / 100)});
-            else fog_px_[i] = pack(night_tint(std::uint8_t((100 - lit) * 135 / 100)));
+    const auto full_light = comet ? pack({90, 10, 0, 40}) : 0u;
+    const auto moonlight = pack(night_tint(std::uint8_t((100 - ambient) * 135 / 100)));
+    paint_fog(fog_px_, vis_.raw(), pack({8, 10, 22, 165}), [&](int x, int y) {
+        if (net.seen.at(x, y) != net.grid.at(x, y)) {
+            net.seen.at(x, y) = net.grid.at(x, y);
+            changed = true;
         }
+        // [U-237] The comet makes the night reddish, the moon gives a whiter light.
+        const int local = light_.at(x, y);
+        if (local >= 100 || ambient >= 100) return full_light;
+        if (local > ambient) return pack({60, 30, 0, std::uint8_t((100 - local) * 120 / 100)});
+        return moonlight;
+    });
     net.grid_dirty = false;
     terrain_dirty_ = terrain_dirty_ || changed;  // [U-667] the 3D ground follows what my team has seen
     if (changed) {  // [U-257][U-669] the minimap: repaint only the cells that changed; upload only that rectangle
@@ -334,17 +337,7 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
         }
     }
     // [U-204] smooth fog edges: a 3 × 3 blur of the alpha (off in the developer view)
-    if (set_.smooth_fog && !set_.dev_mode) {
-        std::vector<std::uint32_t> tmp = fog_px_;
-        for (int y = 1; y < kGridSize - 1; ++y)
-            for (int x = 1; x < kGridSize - 1; ++x) {
-                int a = 0;
-                for (int dy = -1; dy <= 1; ++dy)
-                    for (int dx = -1; dx <= 1; ++dx) a += int(tmp[std::size_t(y + dy) * kGridSize + std::size_t(x + dx)] >> 24);
-                std::uint32_t& p = fog_px_[std::size_t(y) * kGridSize + std::size_t(x)];
-                p = (p & 0x00ffffffu) | (std::uint32_t(a / 9) << 24);
-            }
-    }
+    if (set_.smooth_fog && !set_.dev_mode) smooth_fog_alpha(fog_px_);
     // [U-290] the fog shown now becomes the start of the fade; the new one is its end (mixed per frame in draw_world)
     const bool first = fog_from_px_.size() != fog_px_.size();
     if (first) fog_from_px_ = fog_px_;
@@ -1040,12 +1033,67 @@ float GameView::preload(NetClient& net, double now_s) {
     }
     const int left = r3d_ ? r3d_->pump(first_paint_ ? 2.0 : kModelMs) : 0;
     if (!preload_started_ || first_paint_) return first_paint_ ? 1.f : 0.f;
+    if (!terrain_started_ && grid_ok && r3d_) {
+        // Copies of the listener's terrain and place mask are owned by the
+        // worker. The game thread remains free to receive new snapshots.
+        terrain_started_ = true;
+        terrain_job_ = std::async(std::launch::async, [terrain = r3d_->terrain().for_new_grid(), grid = net.seen]() mutable {
+            terrain.build(grid);
+            // Pack once, in the same chunk order as the renderer. The main
+            // thread owns the GPU submission and all subsequent updates.
+            std::vector<r3d::TerrainVertex> vertices, chunk;
+            constexpr int count = r3d::kChunks * r3d::kChunks;
+            vertices.reserve(std::size_t(count) * r3d::kChunkVerts);
+            for (int c = 0; c < count; ++c) {
+                terrain.chunk_vertices(c, chunk);
+                vertices.insert(vertices.end(), chunk.begin(), chunk.end());
+            }
+            return PreparedTerrain{std::move(terrain), std::move(vertices)};
+        });
+    }
+    if (terrain_job_.valid() && terrain_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto prepared = terrain_job_.get();
+        r3d_->adopt_terrain(std::move(prepared.mesh), prepared.vertices);
+    }
+
     const int sounds_left = res_.preload_sounds_step(kSoundMs);
-    if (left == 0 && sounds_left == 0 && net.have_snapshot && grid_ok) {  // [U-505] the first full paint of the map also happens behind it
+    // Warm a bounded set of purchasable icons before the first shop visit.
+    // Every lookup still goes through the active version and resource packs.
+    if (!net.spectator && shop_warmed_ < 96 && shop_next_ < kItems.size()) {
+        const auto start = SDL_GetTicksNS();
+        while (shop_next_ < kItems.size() && shop_warmed_ < 96) {
+            const ItemDef& item = kItems[shop_next_++];
+            if (item_available(item, net.features, net.ruleset)) {
+                (void)res_.item_icon(item.icon.empty() ? item.name : item.icon);
+                ++shop_warmed_;
+            }
+            if (SDL_GetTicksNS() - start >= 1'000'000) break;
+        }
+    }
+
+    if (left == 0 && sounds_left == 0 && net.have_snapshot && grid_ok && !terrain_job_.valid()) {
+        if (!initial_fog_ready_) {
+            rebuild_textures(net, net.cur.now_ms, true);
+            initial_fog_ready_ = true;
+            last_fog_ = now_s;
+            if (r3d_) {
+                r3d_->set_terrain(net.seen);
+                terrain_dirty_ = false;
+            }
+            // Let the loading display present before starting the scenery.
+            preload_shown_ = .99f;
+            return preload_shown_;
+        }
+        if (r3d_) {
+            if (!preload_scenery(net)) return preload_shown_;
+            // Public cells may have changed between slices. Do a single
+            // reconciliation against the grid used by the initial mesh.
+            r3d_->set_terrain(net.seen);
+            cells3d_update(net);
+            if (r3d_->pump(0) > 0) return preload_shown_;
+        }
         first_paint_ = true;
         SDL_Log("match loaded in %.2f s: %.0f MiB of 3D models on the GPU, %d sounds", now_s - load_from_, r3d_ ? double(r3d_->vram()) / 1048576.0 : 0.0, sounds_total_);  // [U-639][U-669]
-        rebuild_textures(net, net.cur.now_ms, true);
-        last_fog_ = now_s;
         return 1.f;
     }
     const float m = preload_total_ > 0 ? float(preload_total_ - left) / float(preload_total_) : 1.f;

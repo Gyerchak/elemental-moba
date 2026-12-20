@@ -1091,21 +1091,44 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
     }
 }
 
-void GameView::cells3d_update(NetClient& net) {
-    constexpr int kN = r3d::kChunks, kC = r3d::kChunkCells;
-    const bool all = cells3d_.size() != kN * kN || cells3d_trees_ != set_.tree_models;
-    cells3d_.resize(kN * kN);
-    walls3d_.resize(kN * kN);
-    cells3d_trees_ = set_.tree_models;
-    // [U-778] Terrain::update already compared every visible cell with
-    // the last rendered grid and included neighbours across chunk corners.
-    const auto& dirty = r3d_->terrain().scenery_changed;
-    for (int ch = 0; ch < kN * kN; ++ch) {
-        if (!all && !dirty[std::size_t(ch)]) continue;
-        cells3d_[std::size_t(ch)].clear(), walls3d_[std::size_t(ch)].clear();
-        for (int y = ch / kN * kC; y < (ch / kN + 1) * kC; ++y)
-            for (int x = ch % kN * kC; x < (ch % kN + 1) * kC; ++x) cell3d(net, x, y, cells3d_[std::size_t(ch)], walls3d_[std::size_t(ch)]);
+void GameView::cells3d_chunk(NetClient& net, int chunk) {
+    constexpr int n = r3d::kChunks, cells = r3d::kChunkCells;
+    auto& objects = cells3d_[std::size_t(chunk)];
+    auto& walls = walls3d_[std::size_t(chunk)];
+    objects.clear();
+    walls.clear();
+    const int left = (chunk % n) * cells, top = (chunk / n) * cells;
+    for (int y = top; y < top + cells; ++y)
+        for (int x = left; x < left + cells; ++x)
+            cell3d(net, x, y, objects, walls);
+}
+
+bool GameView::preload_scenery(NetClient& net) {
+    constexpr int count = r3d::kChunks * r3d::kChunks;
+    if (scenery_next_ == 0 || cells3d_trees_ != set_.tree_models) {
+        cells3d_.resize(count);
+        walls3d_.resize(count);
+        cells3d_trees_ = set_.tree_models;
+        scenery_next_ = 0;
     }
+    const auto start = SDL_GetTicksNS();
+    while (scenery_next_ < count) {
+        cells3d_chunk(net, scenery_next_++);
+        if (SDL_GetTicksNS() - start >= 2'000'000) return false;
+    }
+    return true;
+}
+
+void GameView::cells3d_update(NetClient& net) {
+    constexpr int count = r3d::kChunks * r3d::kChunks;
+    const bool all = cells3d_.size() != count || cells3d_trees_ != set_.tree_models;
+    cells3d_.resize(count);
+    walls3d_.resize(count);
+    cells3d_trees_ = set_.tree_models;
+    // Terrain::update also includes neighbours across chunk corners.
+    const auto& dirty = r3d_->terrain().scenery_changed;
+    for (int ch = 0; ch < count; ++ch)
+        if (all || dirty[std::size_t(ch)]) cells3d_chunk(net, ch);
 }
 
 // [U-667] D3: everything that stands on the map besides the units: the cells' trees, grass, rocks, icebergs (cached), the walls raised by

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <unordered_map>
 
 #include "core/elements.hpp"
 #include "core/stats.hpp"
@@ -456,7 +457,13 @@ namespace em {
     static std::vector<ItemDef> v = builtin_items();
     return v;
 }
-inline void restore_items() { item_store() = builtin_items(); }
+// [U-778] A version may replace a field in place or restore the same
+// number of rows. Invalidate derived data on edits, independent of capacity.
+inline std::uint64_t item_revision = 1;
+inline void restore_items() {
+    item_store() = builtin_items();
+    ++item_revision;
+}
 struct ItemTable {
     const ItemDef& operator[](std::size_t i) const { return item_store()[i]; }
     [[nodiscard]] std::size_t size() const { return item_store().size(); }
@@ -469,9 +476,22 @@ inline constexpr std::int32_t kMaxSlowResist = 8'000;     // [U-218] 80 %
 
 // ---------------------------------------------------------------- [U-261] build paths
 [[nodiscard]] inline int item_index(std::string_view name) {
-    for (std::size_t i = 0; i < kItems.size(); ++i)
-        if (kItems[i].name == name) return int(i);
-    return -1;
+    // Item names are stable views for the lifetime of a version. The first
+    // row of a duplicated name wins, exactly as with the linear lookup.
+    struct Lookup {
+        std::uint64_t revision = 0;
+        std::unordered_map<std::string_view, int> names;
+    };
+    thread_local Lookup table;
+    if (table.revision != item_revision) {
+        table.names.clear();
+        table.names.reserve(kItems.size());
+        for (std::size_t i = 0; i < kItems.size(); ++i)
+            table.names.try_emplace(kItems[i].name, int(i));
+        table.revision = item_revision;
+    }
+    const auto it = table.names.find(name);
+    return it == table.names.end() ? -1 : it->second;
 }
 enum class ItemTier : std::uint8_t { Basic, Epic, Legendary, Mythic };  // ([fin-sections] [U-321] Mythic: ItemDef::mythic)
 [[nodiscard]] constexpr bool has_parts(const ItemDef& d) { return !d.from[0].empty(); }
@@ -479,13 +499,13 @@ enum class ItemTier : std::uint8_t { Basic, Epic, Legendary, Mythic };  // ([fin
     if (d.mythic) return ItemTier::Mythic;
     if (!has_parts(d)) return ItemTier::Basic;
     for (std::string_view p : d.from)
-        if (!p.empty() && item_index(p) >= 0 && has_parts(kItems[std::size_t(item_index(p))])) return ItemTier::Legendary;
+        if (const int part = p.empty() ? -1 : item_index(p); part >= 0 && has_parts(kItems[std::size_t(part)])) return ItemTier::Legendary;
     return ItemTier::Epic;
 }
 [[nodiscard]] inline std::int32_t parts_cost(const ItemDef& d) {
     std::int32_t c = 0;
     for (std::string_view p : d.from)
-        if (!p.empty() && item_index(p) >= 0) c += kItems[std::size_t(item_index(p))].cost;
+        if (const int part = p.empty() ? -1 : item_index(p); part >= 0) c += kItems[std::size_t(part)].cost;
     return c;
 }
 [[nodiscard]] inline std::int32_t recipe_cost(const ItemDef& d) { return d.cost - parts_cost(d); }
@@ -518,7 +538,7 @@ inline std::int32_t take(const Bag& bag, std::array<bool, kItemSlots>& used, int
             }
     std::int32_t saved = 0;
     for (std::string_view p : kItems[std::size_t(item)].from)
-        if (!p.empty() && item_index(p) >= 0) saved += take(bag, used, item_index(p), false);
+        if (const int part = p.empty() ? -1 : item_index(p); part >= 0) saved += take(bag, used, part, false);
     return saved;
 }
 }  // namespace detail
