@@ -13,6 +13,8 @@
 
 #include "apps/maker_ui.hpp"
 #include "apps/makers.hpp"
+#include "client/resources.hpp"
+#include <set>
 #include "game/content.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/mobs/monsters.hpp"
@@ -47,6 +49,7 @@ public:
     tool::Window win;
     bool init() {
         if (!win.embedded() && !win.open("Elemental MOBA - Unit maker", 1400, 860)) return false;
+        resources_.init(win.ren(), "_maker");
         doc_.prefix = "unit.";
         for (const std::string& v : list_versions())
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
@@ -70,6 +73,7 @@ public:
     }
 
 private:
+    Resources resources_;
     makers::Picker picker_;
     makers::VersionDoc doc_;
     std::string search_, chosen_, status_, tip_, naming_text_;
@@ -95,6 +99,7 @@ private:
             win.ui.focus = 98;
             return;
         }
+        status_.clear();
         doc_.set("unit." + chosen_ + "." + key, value);
         dirty_ = true;
         rebuild();
@@ -130,7 +135,7 @@ private:
                 win.ui.focus = 98;
             } else {
                 doc_.load(v);
-                chosen_.clear(), scroll_ = 0;
+                chosen_.clear(), search_.clear(), edit_scroll_ = scroll_ = 0;
                 dirty_ = false;
                 rebuild();
             }
@@ -153,6 +158,45 @@ private:
             if (!v.empty()) put(key, v);
             else if (!doc_.name.empty()) drop(key);
         });
+    }
+
+    // [U-775] Show the multipliers actually used by the current map. A
+    // fixed health or attack value would be misleading as waves grow.
+    bool preview(float x, float& y, float w, const UnitTweak& unit) {
+        auto* r = win.ren();
+        const float gap = 5, width = (w - gap * 3) / 4;
+        const int values[] = {unit.hp, unit.attack, unit.defence, unit.attack_speed};
+        constexpr StatKey keys[] = {StatKey::Health, StatKey::Attack, StatKey::Defence, StatKey::AttackSpeed};
+        const std::string labels[] = {tr("Health"), tr("Attack"), tr("Defence"), tr("Attack speed")};
+        for (int i = 0; i < 4; ++i) {
+            const float bx = x + i * (width + gap);
+            fill_rect(r, bx, y, width, 59, {25, 45, 59});
+            float left = bx + 10;
+            if (width > 125) {
+                if (auto* tex = resources_.texture(std::format("icons/stats/{}.png", kStatKeyNames[int(keys[i])]))) {
+                    const SDL_FRect dst{left, y + 10, 36, 36};
+                    SDL_RenderTexture(r, tex, nullptr, &dst);
+                    left += 46;
+                }
+            }
+            const float space = bx + width - left - 8;
+            text_fit(r, left, y + 9, labels[i], space, {174, 202, 224}, 1.05f);
+            const auto ink = values[i] == 100 ? Rgba{225, 233, 239} : values[i] > 100 ? Rgba{121, 227, 188} : Rgba{255, 190, 133};
+            text_fit(r, left, y + 29, std::format("{}%", values[i]), space, ink, 1.65f);
+            // Equal steps for half and double, with 100% in the centre.
+            fill_rect(r, bx, y + 56, width, 3, {66, 92, 111});
+            const float fraction = float(values[i]) / (float(values[i]) + 100);
+            fill_rect(r, bx, y + 56, width * fraction, 3, ink);
+            fill_rect(r, bx + width / 2, y + 53, 1, 6, {230, 235, 245});
+        }
+        y += 66;
+        const auto count = std::ranges::count_if(unit.skills, [](auto* skill) { return skill != nullptr; });
+        const float bw = std::min(w * .32f, 190.f);
+        const auto help = tr("100% keeps the base value. Type a number or drag a slider.");
+        text_fit(r, x, y + 8, help, w - bw - 12, {164, 196, 209}, 1.08f);
+        const bool jump = button(r, win.ui, x + w - bw, y, bw, 26, trf("Auto-cast skills  {}/3", count), count > 0);
+        y += 36;
+        return jump;
     }
 
     void frame() {
@@ -188,13 +232,19 @@ private:
         if (hover(ui, 14, top, lw, bottom - top)) scroll_ -= ui.wheel * 44;
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = top - scroll_;
-        const auto units = tweakable_units();
+        auto units = tweakable_units();
+        // Monster eras can define several rows for one version key.
+        std::set<std::string> seen;
+        std::erase_if(units, [&](const auto& name) { return !seen.insert(name).second; });
         if (chosen_.empty() && !units.empty()) chosen_ = units.front();
         for (const std::string& n : units) {
             if (!query.empty() && !loc::fold(n).contains(query) && !loc::fold(tr(n)).contains(query)) continue;
             if (ly > top - 30 && ly < bottom) {
                 const std::string label = std::format("{}{}", tweak_of(n) ? "* " : "", tr(n));
-                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == n) && hover(ui, 14, top, lw, bottom - top)) chosen_ = n, edit_scroll_ = 0;
+                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == n) && hover(ui, 14, top, lw, bottom - top)) {
+                    chosen_ = n, edit_scroll_ = 0;
+                    ui.focus = ui.num_id = -1;
+                }
             }
             ly += 30;
         }
@@ -207,7 +257,8 @@ private:
         SDL_SetRenderClipRect(r, &edit);
         if (hover(ui, x, 48, w, bottom - 48)) edit_scroll_ -= ui.wheel * 52;
         edit_scroll_ = std::clamp(edit_scroll_, 0.f, edit_limit_);
-        float y = 52 - edit_scroll_;
+        const bool pin = bottom >= 530;
+        float y = pin ? 52 : 52 - edit_scroll_, jump_at = -1;
         if (chosen_.empty()) {
             text_fit(r, x, y + 6, tr("Choose a unit on the left."), w, {200, 200, 215});
         } else {
@@ -222,10 +273,11 @@ private:
             const bool can_copy = std::ranges::any_of(doc_.lines, [&](const auto& l) { return !l.key.starts_with("unit." + chosen_ + "."); });
             if (button(r, ui, x + w - 155, y, 155, 25, tr("Copy settings from…"), false, can_copy)) {
                 std::vector<makers::Pick> items;
-                for (const auto& source : tweakable_units())
+                for (const auto& source : units)
                     if (source != chosen_ && own(source)) items.push_back({tr(source), source, ""});
                 picker_.open(win, tr("Copy settings from…"), std::move(items), [this](const std::string& source) {
                     const std::string prefix = "unit." + source + ".";
+                    status_.clear();
                     const auto lines = doc_.lines;
                     for (const auto& l : lines)
                         if (l.key.starts_with(prefix)) doc_.set("unit." + chosen_ + "." + l.key.substr(prefix.size()), l.value);
@@ -234,6 +286,13 @@ private:
                 });
             }
             y += 32;
+            const bool jump = preview(x, y, w, v);
+            const float fields_top = pin ? y : 52.f;
+            if (pin) {
+                const SDL_Rect fields{int(x - 4), int(y), int(w + 8), int(bottom - y)};
+                SDL_SetRenderClipRect(r, &fields);
+                y -= edit_scroll_;
+            }
             int id = 100;
             for (const Row& row : kRows) {
                 int n = v.*row.field;
@@ -338,7 +397,8 @@ private:
                 text_fit(r, x, y, line, w, {150, 220, 255});
             }
             y += 26;
-            text(r, x, y, tr("Skills it casts by itself"), {255, 220, 150}, 2);
+            if (jump) jump_at = y + edit_scroll_ - fields_top;
+            text_fit(r, x, y, tr("Skills it casts by itself"), w, {255, 220, 150}, 2);
             y += 28;
             for (int i = 0; i < 3; ++i) {
                 const SkillDef* s = v.skills[std::size_t(i)];
@@ -356,6 +416,7 @@ private:
             }
         }
         edit_limit_ = std::max(0.f, y + edit_scroll_ + 38 - bottom);
+        if (jump_at >= 0) edit_scroll_ = std::min(jump_at, edit_limit_);
         SDL_SetRenderClipRect(r, nullptr);
         makers::scroll_mark(r, x + w + 4, 48, bottom - 48, edit_scroll_, edit_limit_);
         makers::scroll_mark(r, 14 + lw, top, bottom - top, scroll_, scroll_max_);
@@ -380,7 +441,6 @@ private:
             if (button(r, ui, dx + 226, dy + 110, 140, 36, tr("Close")) || win.escape) {
                 naming_ = false, ui.focus = -1;
                 doc_.pending = {};
-
             }
         } else if (picker_.active()) {
             input.restore(ui);

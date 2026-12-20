@@ -13,6 +13,8 @@
 
 #include "apps/maker_ui.hpp"
 #include "apps/makers.hpp"
+#include "client/resources.hpp"
+#include "core/numbers.hpp"
 #include "core/stats.hpp"
 #include "game/loadout/loadout.hpp"
 #include "game/versions.hpp"
@@ -42,6 +44,7 @@ public:
     tool::Window win;
     bool init() {
         if (!win.embedded() && !win.open("Elemental MOBA - Loadout maker", 1400, 860)) return false;
+        resources_.init(win.ren(), "_maker");
         doc_.prefix = "setup.";
         for (const std::string& v : list_versions())
             if (v != kOfficialVersion && current_version() == v) doc_.load(v);
@@ -68,6 +71,8 @@ public:
     }
 
 private:
+    Resources resources_;
+    std::string exact_;
     makers::Picker picker_;
     makers::VersionDoc doc_;
     int kind_ = 0;
@@ -75,8 +80,125 @@ private:
     bool dirty_ = false, naming_ = false, naming_new_ = false;
     float edit_scroll_ = 0, edit_limit_ = 0, scroll_ = 0, scroll_max_ = 0;  // [fin-ui] (the list's height measured last frame: it never scrolls past its end)
 
+    // [U-775] Use the setup screen's icon folders. Custom entries without
+    // art inherit the stat graphic or, for keystones, the selected effect.
+    static const KeystoneDef* effect_of(const Entry& e) {
+        if (e.keystone)
+            for (const auto& k : kDefaultKeystones)
+                if (e.effect == kKeystoneEffectNames[std::size_t(k.id)]) return &k;
+        return nullptr;
+    }
+    void icon(std::string_view name, StatKey stat, float x, float y, float side, const KeystoneDef* effect = nullptr) {
+        constexpr const char* folders[] = {"keystones", "loadout", "loadout", "runes", "runes", "runes", "masteries"};
+        auto image = [&](std::string_view id) { return resources_.texture(std::format("icons/{}/{}.png", folders[kind_], Resources::slug(id))); };
+        auto* texture = image(name);
+        if (!texture && effect) texture = image(effect->name);
+        if (!texture && stat < StatKey::Count) texture = resources_.texture(std::format("icons/stats/{}.png", kStatKeyNames[int(stat)]));
+        const SDL_FRect dst{x, y, side, side};
+        if (texture) SDL_RenderTexture(win.ren(), texture, nullptr, &dst);
+        else {
+            fill_rect(win.ren(), x, y, side, side, {31, 62, 76});
+            text(win.ren(), x + side / 2 - 4, y + side / 2 - 4, utf8_cut(name, 1), {131, 223, 201});
+        }
+        rect(win.ren(), x, y, side, side, {91, 135, 148});
+    }
+
+    static std::string stat_name(StatKey key) {
+        if (key == StatKey::Count) return tr("(none)");
+        std::string label = kStatKeyNames[int(key)];
+        std::ranges::replace(label, '_', ' ');
+        return tr(label);
+    }
+    static std::string amount(int value) {
+        return value % 100 == 0 ? std::to_string(value / 100) : std::format("{:.2f}", value / 100.);
+    }
+    static std::string bonus(StatMod m, int copies = 1) {
+        if (m.key == StatKey::Count || !m.value) return tr("No stat bonus");
+        const auto n = std::string(m.value > 0 ? "+" : "") + amount(m.value * copies);
+        if (m.pct) return trf("{}% of {}", n, stat_name(m.key));
+        return stat_is_pct(m.key) ? trf("{}% {}", n, stat_name(m.key)) : trf("{} {}", n, stat_name(m.key));
+    }
+
+    void preview(const Entry& e, int matches, float x, float& y, float w) {
+        auto* r = win.ren();
+        const auto* effect = effect_of(e);
+        const std::string_view kind = kKinds[kind_];
+        const int copies = kind == "rune" ? kClassicSlots : kind == "quint" ? kQuintSlots : std::max(1, e.max_rank);
+        const Rgba mint{126, 223, 206}, gold{255, 213, 144};
+        const bool changed = name_edit_ != e.name || desc_edit_ != e.desc || impact_edit_ != e.impact || (e.has_stat && exact_ != amount(e.mod.value));
+        const bool empty = e.has_stat && !effect && (e.mod.key == StatKey::Count || !e.mod.value);
+        const std::string badge = changed ? tr("Text not applied") : dirty_ ? tr("Unsaved changes") : doc_.name.empty() ? tr("Official") : doc_.name;
+        const float badge_w = std::min(w * .3f, text_w(badge) + 24);
+        fill_rect(r, x, y, w, 94, {25, 45, 59});
+        fill_rect(r, x, y, 3, 94, mint);
+        icon(e.name, e.mod.key, x + 14, y + 13, 68, effect);
+        text_fit(r, x + 96, y + 14, tr(e.name), w - badge_w - 120, gold, 1.85f);
+        fill_rect(r, x + w - badge_w - 10, y + 10, badge_w, 24, {18, 31, 44});
+        text_fit(r, x + w - badge_w, y + 17, badge, badge_w - 16, changed || dirty_ ? gold : mint);
+        const auto group = e.group.empty() ? tr(kKindNames[kind_]) : tr(e.group);
+        text_fit(r, x + 96, y + 43, group, w - 112, {176, 199, 215}, 1.1f);
+        const std::string detail = effect ? tr(effect->desc) : e.has_stat ? bonus(e.mod) : tr(e.desc);
+        text_fit(r, x + 96, y + 65, detail, w - 112, mint, 1.24f);
+        y += 102;
+        if (e.keystone && !e.desc.empty() && (!effect || e.desc != effect->desc)) {
+            text_fit(r, x + 2, y + 3, trf("Description · {}", tr(e.desc)), w - 4, {176, 199, 215});
+            y += 22;
+        }
+        if (e.keystone || copies > 1) {
+            const float cw = (w - 6) / 2;
+            auto tile = [&](float left, const std::string& heading, const std::string& value) {
+                fill_rect(r, left, y, cw, 52, {23, 36, 51});
+                text_fit(r, left + 12, y + 8, heading, cw - 24, {160, 186, 206});
+                text_fit(r, left + 12, y + 28, value, cw - 24, mint, 1.25f);
+            };
+            tile(x, e.keystone ? tr("Stat bonus") : e.max_rank ? tr("Per rank") : tr("One slot"), bonus(e.mod));
+            if (e.keystone) tile(x + cw + 6, tr("Post-game counter"), e.impact.empty() ? tr("(none)") : tr(e.impact));
+            else tile(x + cw + 6, e.max_rank ? trf("Rank {}", copies) : trf("{} matching slots", copies), bonus(e.mod, copies));
+            y += 60;
+        }
+        std::string help;
+        if (!doc_.invalid.empty()) help = doc_.invalid;
+        else if (changed) help = tr("Use Rename or Set to apply the text before saving.");
+        else if (matches > 1) help = trf("This name appears in {} slots. Edits affect all of them.", matches);
+        else if (empty) help = tr("Choose a stat and a nonzero amount to give this entry a bonus.");
+        else if (e.keystone) help = tr("Effect controls gameplay. Keep the description and counter in sync with it.");
+        else if (kind == "tree") help = tr("Choose a node below to edit its bonus. Players pick one node per tier.");
+        else if (e.mod.pct) help = tr("Percentage bonuses apply after flat bonuses.");
+        else help = tr("Use Exact amount for fractions or negative values.");
+        text_fit(r, x + 2, y + 4, help, w - 4, changed || empty || matches > 1 ? gold : Rgba{176, 196, 211}, 1.1f);
+        y += 32;
+    }
+
+    // Jump from a tree to the same entry in the node editor.
+    void tree_preview(const Entry& e, float x, float& y, float w) {
+        const auto& trees = spec_trees();
+        const auto it = std::ranges::find(trees, e.name, &SpecTree::name);
+        if (it == trees.end()) return;
+        const float cw = (w - 6) / 2;
+        for (const auto& tier : it->tiers) {
+            for (std::size_t i = 0; i < tier.size(); ++i) {
+                const auto& node = tier[i];
+                const float bx = x + float(i) * (cw + 6);
+                if (button(win.ren(), win.ui, bx, y, cw, 52, node.name.empty() ? tr("Empty slot") : "", false, !node.name.empty())) {
+                    kind_ = 2;
+                    chosen_ = node.name;
+                    search_.clear();
+                    scroll_ = 0;
+                    choose_current();
+                    win.ui.focus = -1;
+                }
+                if (node.name.empty()) continue;
+                icon(node.name, node.mod.key, bx + 8, y + 8, 36);
+                text_fit(win.ren(), bx + 54, y + 9, tr(node.name), cw - 66, {232, 236, 241}, 1.15f);
+                text_fit(win.ren(), bx + 54, y + 30, bonus(node.mod), cw - 66, {124, 219, 199});
+            }
+            y += 58;
+        }
+    }
+
     void select(const Entry& e) {
         edit_scroll_ = 0;
+        exact_ = amount(e.mod.value);
         chosen_ = name_edit_ = e.name;
         desc_edit_ = e.desc;
         impact_edit_ = e.impact;
@@ -136,6 +258,10 @@ private:
         return out;
     }
     void put(const std::string& name, const std::string& key, const std::string& value) {
+        if (value.contains('#')) {
+            status_ = tr("Use text without # in a version file.");
+            return;
+        }
         if (doc_.name.empty()) {
             doc_.pending = {std::format("setup.{}.{}.{}", kKinds[kind_], name, key), value};
             naming_ = true, naming_new_ = false;
@@ -143,6 +269,7 @@ private:
             win.ui.focus = 98;
             return;
         }
+        status_.clear();
         doc_.set(std::format("setup.{}.{}.{}", kKinds[kind_], name, key), value);
         dirty_ = true;
         rebuild();
@@ -255,7 +382,10 @@ private:
         float tx = 14;
         const float tw = (win.w - 28) / float(std::size(kKinds));
         for (std::size_t i = 0; i < std::size(kKinds); ++i) {
-            if (button(r, ui, tx, 44, tw - 4, 32, fit_text(tr(kKindNames[i]), tw - 14), kind_ == int(i))) kind_ = int(i), chosen_.clear(), search_.clear(), scroll_ = 0;
+            if (button(r, ui, tx, 44, tw - 4, 32, tr(kKindNames[i]), kind_ == int(i)) && kind_ != int(i)) {
+                kind_ = int(i), chosen_.clear(), search_.clear(), scroll_ = 0;
+                ui.focus = ui.num_id = -1;
+            }
             tx += tw;
         }
     }
@@ -268,7 +398,8 @@ private:
         const makers::ModalInput input(ui, modal);
         toolbar();
         const std::vector<Entry> all = entries();
-        if (chosen_.empty() && !all.empty()) select(all.front());
+        resources_.load_budget(12);
+        if (!all.empty() && std::ranges::find(all, chosen_, &Entry::name) == all.end()) select(all.front());
         const float lw = std::min(460.f, win.w * 0.36f), top = 84, bottom = win.h - 56;
         makers::list_background(win, 80, lw);
         // ---- the list
@@ -288,16 +419,34 @@ private:
         scroll_ = std::clamp(scroll_, 0.f, scroll_max_);  // [fin-ui]
         float ly = lt - scroll_;
         for (const Entry& e : all) {
-            if (!query.empty() && !loc::fold(e.name + " " + e.group + " " + e.desc).contains(query)) continue;
-            if (ly > lt - 30 && ly < bottom) {
-                const std::string label = e.group.empty() ? e.name : std::format("{}  ({})", e.name, e.group);
-                if (button(r, ui, 14, ly, lw - 4, 26, fit_text(label, lw - 16), chosen_ == e.name) && hover(ui, 14, lt, lw, bottom - lt)) select(e);
+            if (!query.empty() && !loc::fold(e.name + " " + tr(e.name) + " " + tr(e.group) + " " + tr(e.desc) + " " + stat_name(e.mod.key)).contains(query)) continue;
+            if (ly > lt - 46 && ly < bottom) {
+                if (button(r, ui, 14, ly, lw - 4, 42, "", chosen_ == e.name) && hover(ui, 14, lt, lw, bottom - lt)) {
+                    select(e);
+                    ui.focus = ui.num_id = -1;
+                }
+                const auto* effect = effect_of(e);
+                icon(e.name, e.mod.key, 20, ly + 5, 32, effect);
+                text_fit(r, 62, ly + 6, tr(e.name), lw - 64, {232, 237, 241}, 1.18f);
+                const std::string sub = effect ? tr(effect->impact) : !e.has_stat ? tr(e.desc) : !e.group.empty() ? tr(e.group) : bonus(e.mod);
+                text_fit(r, 62, ly + 25, sub, lw - 64, {147, 205, 200});
             }
-            ly += 30;
+            ly += 46;
         }
         scroll_max_ = std::max(0.f, ly + scroll_ - bottom + 6);  // [fin-ui]
         SDL_SetRenderClipRect(r, nullptr);
         if (ly == lt - scroll_) text(r, 18, lt + 8, tr("No matches"), {170, 192, 212});
+        // Short lists have room to show how many choices this version can hold.
+        const int slots = kind_ == 0 ? kMaxKeystones : kind_ == 1 ? kMaxSpecTrees : kind_ == 5 ? kQuintKinds : 0;
+        if (slots && query.empty() && ly + 104 < bottom) {
+            fill_rect(r, 14, ly + 12, lw - 4, 86, {20, 33, 47});
+            text_fit(r, 26, ly + 24, trf("{} of {} slots used", all.size(), slots), lw - 28, {190, 207, 220}, 1.16f);
+            const float stride = (lw - 24) / slots;
+            for (int i = 0; i < slots; ++i)
+                fill_rect(r, 26 + stride * i, ly + 49, stride - 4, 6, i < int(all.size()) ? Rgba{101, 209, 195} : Rgba{57, 78, 99});
+            const auto hint = kind_ == 0 ? tr("Players pick one keystone.") : kind_ == 1 ? tr("Players pick one tree.") : trf("Players can fill {} slots.", kQuintSlots);
+            text_fit(r, 26, ly + 70, hint, lw - 28, {159, 189, 209});
+        }
         // ---- the chosen one
         const float x = 14 + lw + 16, w = win.w - x - 14;
         const SDL_Rect edit{int(x - 4), int(top), int(w + 8), int(bottom - top)};
@@ -310,11 +459,10 @@ private:
             text_fit(r, x, y + 6, tr("Choose one on the left, or add a new one."), w, {200, 200, 215});
         } else {
             const Entry& e = *it;
-            text(r, x, y, fit_text(e.name, w, 2), {255, 220, 150}, 2);
-            y += 34;
+            preview(e, int(std::ranges::count(all, e.name, &Entry::name)), x, y, w);
             text_field(r, ui, 1, x, y + 12, w - 110, name_edit_, tr("Name"));
             if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Rename"), false, name_edit_ != e.name && !name_edit_.empty()) && name_edit_ != e.name && !name_edit_.empty()) {
-                if (name_edit_.find_first_of(".=#") != std::string::npos || std::ranges::any_of(all, [&](const Entry& a) { return a.name == name_edit_; }))
+                if (name_edit_.front() == ' ' || name_edit_.back() == ' ' || name_edit_.find_first_of(".=#") != std::string::npos || std::ranges::any_of(all, [&](const Entry& a) { return a.name == name_edit_; }))
                     status_ = tr("Choose a different name.");
                 else {
                     put(e.name, "name", name_edit_);
@@ -331,7 +479,8 @@ private:
                 if (hover(ui, x, y, w, 26)) tip_ = tr("The effect the keystone works with in a match (None: it only gives its stat)");
                 if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Effect"), tr(e.effect)))) {
                     std::vector<makers::Pick> items;
-                    for (const char* n : kKeystoneEffectNames) items.push_back({tr(n), n, ""});
+                    for (const auto& k : kDefaultKeystones) items.push_back({tr(k.name), kKeystoneEffectNames[std::size_t(k.id)], tr(k.desc)});
+                    items.push_back({tr("None"), "None", tr("Stat bonus")});
                     const std::string nm = e.name;
                     picker_.open(win, tr("Effect"), std::move(items), [this, nm](const std::string& v) { put(nm, "effect", v); });
                 }
@@ -341,10 +490,10 @@ private:
                 y += 54;
             }
             if (e.has_stat) {
-                const std::string stat = e.mod.key == StatKey::Count ? tr("(none)") : std::string(kStatKeyNames[int(e.mod.key)]);
+                const std::string stat = stat_name(e.mod.key);
                 if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Stat it gives"), stat))) {
                     std::vector<makers::Pick> items;
-                    for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
+                    for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({stat_name(StatKey(k)), std::string(kStatKeyNames[k]), kStatKeyNames[k]});
                     const std::string nm = e.name;
                     picker_.open(win, tr("Stat it gives"), std::move(items), [this, nm](const std::string& v) { put(nm, "stat", v); });
                 }
@@ -352,8 +501,23 @@ private:
                 int v = e.mod.value / 100;
                 const int was = v;
                 // [U-718] also less than nothing (a drawback), and any number the game takes by typing it ("=" sets: a bare minus would subtract)
-                if (slider(r, ui, 10, x, y, w, v, -100, 500, tr("How much"), -100'000, 100'000) && v != was) put(e.name, "value", std::format("={}", v));
-                y += 30;
+                if (slider(r, ui, 10, x, y, w, v, -100, 500, tr("Whole points"), -100'000, 100'000) && v != was) {
+                    exact_ = std::to_string(v);
+                    put(e.name, "value", "=" + exact_);
+                }
+                y += 28;
+                const bool commit = text_field(r, ui, 5, x, y + 12, w - 110, exact_, tr("Exact amount"), false, 16);
+                if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Set")) || commit) {
+                    std::string decimal = exact_;
+                    std::ranges::replace(decimal, ',', '.');
+                    if (decimal.starts_with('+')) decimal.erase(0, 1);
+                    const auto value = parse_num_expr("=" + decimal);
+                    if (value && !value->relative() && value->v >= -100000 && value->v <= 100000) {
+                        exact_ = amount(int(apply_num_expr(*value, 0, 100)));
+                        put(e.name, "value", "=" + exact_);
+                    } else status_ = tr("Enter a number between -100000 and 100000.");
+                }
+                y += 48;
                 if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("A percentage of that stat"), e.mod.pct ? tr("ON") : tr("OFF")), e.mod.pct)) put(e.name, "pct", e.mod.pct ? "0" : "1");
                 y += 32;
             }
@@ -363,6 +527,7 @@ private:
                 if (slider(r, ui, 11, x, y, w, v, 1, 9, tr("Ranks")) && v != was) put(e.name, "max_rank", std::to_string(v));
                 y += 30;
             }
+            if (!e.has_stat) tree_preview(e, x, y, w);
             if (button(r, ui, x, y + 10, 200, 30, tr("Remove it"))) {
                 put(e.name, "removed", "1");
                 chosen_.clear();
@@ -387,8 +552,10 @@ private:
                 naming_ = false;
                 ui.focus = -1;
                 if (naming_new_) {
-                    std::erase_if(naming_text_, [](char c) { return std::string_view(".#=").contains(c); });
-                    if (!naming_text_.empty()) {
+                    if (naming_text_.empty() || naming_text_.find_first_of(".=#") != std::string::npos ||
+                        naming_text_.front() == ' ' || naming_text_.back() == ' ' ||
+                        std::ranges::find(all, naming_text_, &Entry::name) != all.end()) status_ = tr("Choose a different name.");
+                    else {
                         if (doc_.name.empty()) {
                             pending_new_ = naming_text_;
                             naming_ = true, naming_new_ = false;
