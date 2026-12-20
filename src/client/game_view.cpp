@@ -2001,7 +2001,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         rect(r_, mx, my, ms, ms, {140, 140, 160});
         // [U-389] the shop window lies over the minimap on small screens: its clicks belong to the shop
-        const float shop_w = std::min(W - 80, 1100.f), shop_h = std::min(H - 260, 620.f);
+        const float shop_w = std::min(W - 80, 1100.f), shop_h = ItemBrowser::match_height(H);
         const bool over_shop = show_shop_ && hover(ui, shop_x_, shop_y_ - 24, shop_w, shop_h + 24);
         if (!over_shop && hover(ui, mx, my, ms, ms)) {
             const float wx = view_.fx((ui.mx - mx) / sc), wy = view_.fx((ui.my - my) / sc);
@@ -2025,14 +2025,14 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 
     // shop [U-80][U-81][U-113][U-136][U-220][U-245]: the LoL-like browser; buy with the button under the tooltip
     if (show_shop_) {
-        const float sw = std::min(W - 80, 1100.f), sh = std::min(H - 260, 620.f);
+        const float sw = std::min(W - 80, 1100.f), sh = ItemBrowser::match_height(H);
         // [U-342] a title bar: drag it to move the shop (like LoL), X closes it; the window stays on the screen
         if (shop_x_ < 0) shop_x_ = 40, shop_y_ = 80;
         shop_x_ = std::clamp(shop_x_, 0.f, std::max(0.f, W - sw)), shop_y_ = std::clamp(shop_y_, 24.f, std::max(24.f, H - sh));
         const float bar_y = shop_y_ - 24;
-        fill_rect(r_, shop_x_, bar_y, sw, 24, {40, 34, 22, 245});
-        rect(r_, shop_x_, bar_y, sw, 24, {150, 130, 90});
-        text(r_, shop_x_ + 8, bar_y + 8, tr("Shop — drag to move"), {255, 225, 150});
+        fill_rect(r_, shop_x_, bar_y, sw, 24, {12, 22, 32, 249});
+        rect(r_, shop_x_, bar_y, sw, 24, {59, 87, 101});
+        text(r_, shop_x_ + 8, bar_y + 6, tr("Shop — drag to move"), {240, 194, 122});
         if (button(r_, ui, shop_x_ + sw - 26, bar_y + 2, 22, 20, "X")) show_shop_ = false;
         const ChampionDef* my_champ = nullptr;
         if (const SavedSetup* st = my_setup(net, set_, my_champ, &match_setup, match_setup_champ)) {  // [U-620] auto-buy belongs to the item set (setup) I use
@@ -2051,7 +2051,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     }
     if (show_shop_ && chat_open_ && ui.focus == ItemBrowser::kSearchId) ui.focus = -1;  // (the chat has the keys)
     if (show_shop_) {
-        const float sw = std::min(W - 80, 1100.f), sh = std::min(H - 260, 620.f);
+        const float sw = std::min(W - 80, 1100.f), sh = ItemBrowser::match_height(H);
         Bag bag{};
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
         shop_.bag = &bag;
@@ -2182,12 +2182,16 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
 // and also with the panels switched off in the director. At the end the victory screen + post-game stats take over [U-389].
 void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     static const bool score_test = std::getenv("EM_SCORE_OPEN") != nullptr;  // [cmp-lol] (a test: the Tab board stays open, as with Tab held)
-    if ((!show_score_ && !score_test) || net.winner >= 0) return;
+    static int page = 0;
+    if ((!show_score_ && !score_test) || net.winner >= 0) {
+        page = 0;
+        return;
+    }
     const Snapshot& cur = net.cur;
     const auto& me = cur.me;
-    const float W = view_.sw;
-    const float sx = W / 2 - 360, sy = cur.objectives.on ? 168 : 90;  // ([U-689] [sec-epic] room for the objective bar)
-    const int drake_hover = cur.objectives.on ? draw_objective_bar(net, ui, sx, sy - 162, 720) : -1;
+    const float sw = std::min(view_.sw - 24, 1120.f), sx = (view_.sw - sw)/2;
+    const float sy = cur.objectives.on ? 168.f : std::clamp(view_.sh * .12f, 36.f, 104.f);
+    const int drake_hover = cur.objectives.on ? draw_objective_bar(net, ui, sx, sy - 162, sw) : -1;
     // [U-411] epic monster timers at the top (like other MOBAs); Lion Turtle stacks per team
     std::string epics;
     for (const auto& c : cur.camps)
@@ -2197,71 +2201,131 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
         }
     epics += std::format("{} {} / {}", tr("Lion Turtle stacks"), me.lion_stacks[0], me.lion_stacks[1]);
     if (!cur.objectives.on) {  // ([U-689] [sec-epic] the objective bar shows them instead)
-        fill_rect(r_, sx, sy - 26, 720, 22, {0, 0, 0, 220});
-        text(r_, sx + 10, sy - 22, fit_text(epics, 700), {255, 210, 80});
+        fill_rect(r_, sx, sy - 26, sw, 22, {12, 22, 32, 238});
+        text(r_, sx + 10, sy - 22, fit_text(epics, sw-20), {240, 194, 122});
     }
     // [U-585] watching / replays: under each team its average level (two decimals: 6.45 = level 6, 45 % to 7), gold and kills
-    const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);  // ([U-695] a mode may have up to 8)
-    const float bh = 40 + std::max(10 * 22.f, float(cur.scores.size() + (net.spectator ? std::size_t(teams) : 0)) * 20);
-    fill_rect(r_, sx, sy, 720, bh, {0, 0, 0, 220});
-    fill_rect(r_, sx + 724, sy, 236, bh, {0, 0, 0, 220});  // [U-553]
-    text(r_, sx + 732, sy + 8, tr("voice   chat   volume"), {255, 255, 255});
-    if (hover(ui, sx + 724, sy, 236, bh)) mouse_on_hud_ = true;
-    text(r_, sx + 10, sy + 8, tr("Champion            Lvl  K / D / A   CS   items   bounty"), {255, 255, 255});
-    if (allows(Mech::VisionScore)) text(r_, sx + 420, sy + 8, tr("vision"), {190, 220, 255});  // [sec-vision] [U-688]
-    float ry = sy + 28;
+    // [U-776] Share the same measured columns between the headings and their values.
+    const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);
+    const int rows = std::max(1, int(cur.scores.size()) + (net.spectator ? teams : 0));
+    const bool vision = allows(Mech::VisionScore);
+    const float head = 30, available = std::max(20.f, view_.sh - sy - head - 64);
+    const float step = std::clamp(std::floor(available / float(rows)), 20.f, 34.f);
+    const int per = std::max(1, int(available / step)), pages = (rows + per - 1) / per;
+    page = std::clamp(page, 0, pages - 1);
+    const float bh = head + float(std::min(rows, per)) * step + 4;
+    const float audio = std::clamp(sw * .24f, 166.f, 252.f), data = sw - audio, ax = sx + data;
+    const float toggle = std::floor(audio * .235f), track = ax + toggle * 2 + 10, len = audio - 2 * toggle - 51;
+    const float slot = data / (vision ? 1.f : .898f);
+    const float offsets[] = {0, .267f, .34f, .49f, .565f, .65f, .65f + (vision ? .102f : 0.f), .767f + (vision ? .102f : 0.f)};
+    const auto cell = [&](int column, float cy, const std::string& value, Rgba colour, float inset = 0.f) {
+        const float left = sx + slot * offsets[column] + inset;
+        const float end = column == 7 ? ax : sx + slot * offsets[column + 1];
+        const float width = std::max(1.f, end - left - 6);
+        float sc = step >= 28 ? 1.12f : 1.f;
+        while (sc > .82f && text_w(value, sc) > width) sc -= .08f;
+        const auto label = fit_text(value, width, sc);
+        text(r_, left + (column ? (end-left-text_w(label, sc))/2 : 4), cy - 5*sc, label, colour, sc);
+    };
+    fill_rect(r_, sx, sy, sw, bh, {12, 22, 32, 247});
+    fill_rect(r_, sx, sy, sw, head, {28, 46, 58});
+    rect(r_, sx, sy, sw, bh, {59, 87, 101});
+    if (hover(ui, ax, sy, audio, bh)) mouse_on_hud_ = true;
+    const float title_y = sy + head / 2;
+    constexpr Rgba muted{162, 185, 197}, ivory{244, 239, 222}, gold_text{240, 194, 122}, mint{101, 208, 182};
+    if (pages > 1) {
+        const float pg = slot * offsets[1];
+        if (hover(ui, sx, sy, pg, head)) mouse_on_hud_ = true;
+        if (button(r_, ui, sx + 4, sy + 4, 22, 22, "‹", false, page > 0)) --page;
+        if (button(r_, ui, sx + pg - 26, sy + 4, 22, 22, "›", false, page + 1 < pages)) ++page;
+        text_fit(r_, sx + 30, title_y - 5, std::format("{} / {}", page + 1, pages), pg - 60, ivory);
+    } else cell(0, title_y, tr("Player"), ivory, 6);
+    cell(1, title_y, tr("Lvl"), muted);
+    cell(2, title_y, tr("K / D / A"), ivory);
+    cell(3, title_y, tr("CS"), muted);
+    cell(4, title_y, tr("items"), muted);
+    if (vision) cell(5, title_y, tr("vision"), muted);
+    cell(6, title_y, tr("Bounty"), gold_text);
+    cell(7, title_y, tr("respawn"), muted);
+    for (int i = 0; i < 3; ++i) {
+        const float room = (i == 2 ? audio - toggle*2 : toggle) - 6;
+        const auto label = fit_text(tr(i == 0 ? "Voice" : i == 1 ? "Chat" : "Volume"), room);
+        text(r_, ax + float(i)*toggle + 3 + (room-text_w(label))/2, title_y - 5, label, muted);
+    }
+    const auto row_y = [&](int index) { return sy + head + float(index % per) * step; };
+    int index = 0;
     for (int ti = 0; ti < teams; ++ti) {
-        const int team = int(team_of_index(ti));  // (the Team value, as the roster holds it: Fire 0, Earth 1, Team 3 = 3 …)
+        const int team = int(team_of_index(ti));
         int n = 0, kills = 0;
         double levels = 0;
         std::int64_t gold = 0;
         for (const auto& s : cur.scores) {
             const auto r = net.roster.find(s.id);
             if (r == net.roster.end() || r->second.team != team) continue;
-            int items = 0;
-            for (auto i : s.items) items += i >= 0;
-            text(r_, sx + 10, ry, fit_text(r->second.name, 150), team_colour(team));  // [U-389] the name in its own column
-            text(r_, sx + 166, ry, std::format("{:>3}  {:>2} / {:>2} / {:>2}  {:>4}   {:>2}", s.level, s.kills, s.deaths, s.assists, s.cs, items),
-                 team_colour(team));
-            // [U-413] the bounty: gold when it is a shutdown (above 300), grey when lowered by deaths
-            const Rgba bc = s.bounty > 300 ? Rgba{255, 200, 60} : s.bounty < 300 ? Rgba{150, 150, 150} : Rgba{220, 220, 220};
-            const std::string bs = s.bounty > 300 ? std::format("{} g  SHUTDOWN", s.bounty) : std::format("{} g", s.bounty);
-            if (s.bounty > 300) fill_rect(r_, sx + 486, ry - 2, text_w(bs) + 8, 16, {90, 60, 0, 200});
-            text(r_, sx + 490, ry, bs, bc);
-            if (allows(Mech::VisionScore)) text(r_, sx + 420, ry, std::format("{:.1f}", s.vscore / 10.0), {190, 220, 255});  // [sec-vision] [U-688] the vision score
-            if (!s.alive) text(r_, sx + 630, ry, std::format("{} {}s", tr("respawn"), s.respawn_ms / 1000), {200, 200, 200});
             ++n, kills += s.kills, levels += double(s.level) + double(s.xp_pct) / 100.0, gold += std::max(0, s.gold);
-            if (s.id != net.my_unit) {  // [U-553] like other games: each player's voice, chat and volume
-                const std::string& nm = r->second.name;
-                const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
-                if (button(r_, ui, sx + 730, ry - 2, 50, 18, mv ? tr("off") : tr("on"), !mv)) {
-                    if (mv) std::erase(set_.voice_muted, nm);
-                    else set_.voice_muted.push_back(nm);
-                    set_.save();
-                }
-                if (button(r_, ui, sx + 786, ry - 2, 50, 18, mt ? tr("off") : tr("on"), !mt)) {
-                    if (mt) std::erase(set_.text_muted, nm);
-                    else set_.text_muted.push_back(nm);
-                    set_.save();
-                }
-                int g = set_.gain_of(nm);
-                const int was = g;
-                fill_rect(r_, sx + 846, ry + 6, 80, 4, {70, 70, 90, 255});
-                fill_rect(r_, sx + 846 + 80.f * float(g) / 200.f - 3, ry, 6, 16, {240, 240, 240, 255});
-                if (ui.down && hover(ui, sx + 842, ry - 2, 88, 20)) g = std::clamp(int((ui.mx - (sx + 846)) / 80.f * 200.f), 0, 200);
-                text(r_, sx + 930, ry, std::format("{}", g), {220, 220, 230});
-                if (g != was) {
-                    std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
-                    if (g != 100) set_.voice_gain.push_back({nm, g});
+            const int row = index++;
+            if (row / per != page) continue;
+            const float ry = row_y(row), cy = ry + step/2;
+            const bool mine = s.id == net.my_unit;
+            fill_rect(r_, sx+1, ry, sw-2, step-1, mine ? Rgba{33, 65, 66} : (row & 1) ? Rgba{21, 36, 48, 225} : Rgba{16, 29, 41, 225});
+            fill_rect(r_, sx+1, ry, 4, step-1, team_colour(team));
+            const float portrait = step-4;
+            if (r->second.champ >= 0 && std::size_t(r->second.champ) < champions().size())
+                draw_icon(r->second.champ, sx+9, ry+2, portrait, !s.alive);
+            cell(0, cy, r->second.name, mine ? mint : ivory, portrait+10);
+            cell(1, cy, std::to_string(s.level), muted);
+            cell(2, cy, std::format("{} / {} / {}", s.kills, s.deaths, s.assists), ivory);
+            cell(3, cy, std::to_string(s.cs), ivory);
+            cell(4, cy, std::to_string(std::ranges::count_if(s.items, [](int item) { return item >= 0; })), muted);
+            if (vision) cell(5, cy, std::format("{:.1f}", s.vscore / 10.0), muted);
+            const bool shutdown = s.bounty > 300;
+            if (shutdown) fill_rect(r_, sx+slot*offsets[6], ry+2, slot*.117f, step-5, {78, 57, 34});
+            std::string bounty = std::format("{} g", s.bounty);
+            if (shutdown) {
+                const auto full = bounty + " " + tr("SHUTDOWN");
+                if (text_w(full, .8f) < slot*.117f-6) bounty = full;
+                else if (hover(ui, sx+slot*offsets[6], ry, slot*.117f, step)) {
+                    const TipLayer on_top(*this);
+                    const float tx = sx+slot*offsets[6];
+                    fill_rect(r_, tx, ry-25, text_w(full)+16, 23, {12, 22, 32, 251});
+                    text(r_, tx+8, ry-19, full, gold_text);
                 }
             }
-            ry += 20;
+            cell(6, cy, bounty, shutdown ? gold_text : s.bounty < 300 ? muted : ivory);
+            if (!s.alive) cell(7, cy, std::format("{}s", s.respawn_ms / 1000), {255, 156, 142});
+            if (mine) continue;
+            const std::string& nm = r->second.name;
+            const bool mv = set_.muted_voice(nm), mt = set_.muted_text(nm);
+            const float bt = std::min(24.f, step-2);
+            if (button(r_, ui, ax+2, cy-bt/2, toggle-4, bt, mv ? tr("off") : tr("on"), !mv)) {
+                if (mv) std::erase(set_.voice_muted, nm);
+                else set_.voice_muted.push_back(nm);
+                set_.save();
+            }
+            if (button(r_, ui, ax+toggle+2, cy-bt/2, toggle-4, bt, mt ? tr("off") : tr("on"), !mt)) {
+                if (mt) std::erase(set_.text_muted, nm);
+                else set_.text_muted.push_back(nm);
+                set_.save();
+            }
+            int g = set_.gain_of(nm);
+            const int was = g;
+            if (ui.down && hover(ui, track-4, cy-10, len+8, 20)) g = std::clamp(int((ui.mx-track)/len*200.f), 0, 200);
+            const float played = len * float(g) / 200;
+            fill_rect(r_, track, cy-2, len, 4, {59, 87, 101});
+            fill_rect(r_, track, cy-2, played, 4, mv ? muted : mint);
+            fill_circle(r_, track+played, cy, 4, ivory, 12);
+            text_fit(r_, track+len+7, cy-5, std::format("{}%", g), 32, muted);
+            if (g != was) {
+                std::erase_if(set_.voice_gain, [&](const auto& kv) { return kv.first == nm; });
+                if (g != 100) set_.voice_gain.push_back({nm, g});
+            }
         }
         if (net.spectator && n > 0) {
-            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", team_display_name(team), levels / n, gold, team < 2 ? cur.kills[team] : kills);  // (the wire has the team kills of the first two only)
-            fill_rect(r_, sx + 6, ry - 3, 708, 18, mixc(team_colour(team), {0, 0, 0, 255}, 75));
-            text(r_, sx + 10, ry, sum, {255, 255, 255});
-            ry += 20;
+            const int row = index++;
+            if (row / per != page) continue;
+            const std::string sum = trf("{}: average level {:.2f}   gold {}   kills {}", team_display_name(team), levels / n, gold, team < 2 ? cur.kills[team] : kills);
+            fill_rect(r_, sx+1, row_y(row), sw-2, step-1, mixc(team_colour(team), {12, 22, 32}, 78));
+            text_fit(r_, sx+10, row_y(row)+step/2-5, sum, sw-20, ivory);
         }
     }
     // [U-750] every big jungle monster's timer under the table (the bosses here too when the objective bar took the top line)
@@ -2271,24 +2335,24 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     std::ranges::stable_sort(big, {}, [](const net::NetCamp* c) { return c->name_id; });
     if (!big.empty()) {
         float bx = sx + 10 + text_w(tr("Big monsters")) + 14, by = sy + bh + 8;
-        std::vector<std::pair<float, float>> at;  // where each entry goes (wrapped inside 720)
+        std::vector<std::pair<float, float>> at;  // where each entry goes (wrapped inside the panel)
         for (const net::NetCamp* c : big) {
             const std::string nm = tr(net::kMobNames[std::min<int>(c->name_id, int(std::size(net::kMobNames)) - 1)]);
             const std::string t = c->respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c->respawn_s / 60, c->respawn_s % 60);
             const float ew = text_w(nm + " " + t, 0.9f) + 18;
-            if (bx + ew > sx + 712 && !at.empty()) bx = sx + 10 + text_w(tr("Big monsters")) + 14, by += 18;
+            if (bx + ew > sx + sw - 8 && !at.empty()) bx = sx + 10 + text_w(tr("Big monsters")) + 14, by += 18;
             at.push_back({bx, by});
             bx += ew;
         }
         const float top = sy + bh + 4, hgt = by - top + 22;
-        fill_rect(r_, sx, top, 720, hgt, {0, 0, 0, 220});
+        fill_rect(r_, sx, top, sw, hgt, {12, 22, 32, 238});
         text(r_, sx + 10, sy + bh + 8, tr("Big monsters"), {255, 220, 150});
         for (std::size_t i = 0; i < big.size(); ++i) {
             const net::NetCamp& c = *big[i];
             const std::string nm = tr(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
             text(r_, at[i].first, at[i].second, nm, {230, 230, 230}, 0.9f);
             const std::string t = c.respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60);
-            text(r_, at[i].first + text_w(nm + " ", 0.9f), at[i].second, t, c.respawn_s == 0 ? Rgba{140, 255, 140} : Rgba{255, 210, 80}, 0.9f);
+            text(r_, at[i].first + text_w(nm + " ", 0.9f), at[i].second, t, c.respawn_s == 0 ? mint : gold_text, 0.9f);
         }
     }
     if (drake_hover >= 0) draw_drake_tip(cur.objectives, drake_hover, ui.mx + 16, ui.my + 12);  // [U-749] (last: on top of the table)
