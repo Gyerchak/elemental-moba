@@ -19,6 +19,18 @@ from sleeve_fit import Tailor, merge_weights, read
 # the painted arms. Shoulder and elbow radii, lateral offset at elbow; then
 # side seam, shoulder, trim and inner sleeve colours from the original atlas.
 CUT = {
+    'aang__classic': ([113, 215, 430, 680, 815, 960, 1070], [205, 178, 157, 125, 112, 121, 165],
+                      57, 48, 7, 'df9b32 eab540 b87526 e3a342'),
+    'mai': ([432, 550, 690, 894, 1060, 1215, 1350, 1410], [201, 168, 155, 135, 115, 124, 132, 156],
+            65, 53, 12, '77212b 81222c 671622 76212a'),
+    'ming_hua': ([825, 966, 1130, 1290, 1440, 1530], [182, 152, 123, 146, 140, 171],
+                 49, 42, 0, '30363f e9d1c1 89cad3 a5dee0'),
+    'opal': ([500, 787, 1060, 1200, 1380], [560, 610, 610, 610, 520],
+             66, 54, 18, 'cc7221 e86d18 b83112 efb21b'),
+    'pli': ([695, 852, 1010, 1160, 1300, 1420], [170, 143, 111, 121, 127, 150],
+            52, 42, 20, '42141c e6bfaa 3d2429 d7a584'),
+    'toph_beifong__classic': ([391, 480, 610, 716, 790, 877], [181, 155, 133, 149, 166, 192],
+                              62, 42, 8, '1f4120 284d28 f7e3bb 314f34'),
     'korra__classic': ([610, 830, 1100, 1210, 1370, 1490, 1550], [226, 181, 119, 142, 165, 165, 205],
                        67, 55, 0, '263857 9f522e e8ded0 aa562e'),
     'jinora': ([510, 645, 758, 920, 1030, 1130, 1210], [193, 159, 144, 111, 121, 127, 147],
@@ -157,7 +169,13 @@ def seam(name, atlas, uv, p, tri):
         rgb = atlas[row, col].astype(float)
         side = fade((a/half-.72)/.28) * fade((y-heights[0])/100) * fade((heights[-1]-y)/90)
         tint = np.tile(base, (len(x), 1))
-        if name == 'yakone':
+        if name == 'aang__classic':
+            side = fade((abs(x-59)/half-.61)/.36) * fade((y-112)/99) * fade((1068-y)/95)
+            tint[(y > 664) & (y < 713) & (z > 0) & (abs(x-59) < 121)] = [154, 60, 19]
+        elif name == 'mai':
+            side *= fade((371-a)/20)
+            tint[(y > 997) & (y < 1087)] = [39, 19, 24]
+        elif name == 'yakone':
             side = np.maximum(side, fade((a-13)/34) * fade((y-650)/71) * fade((1160-y)/145))
         elif name == 'iroh_ii':
             tint[y < 815] = [41, 35, 38]
@@ -263,16 +281,95 @@ def cuff(mesh, name, el, wrist, fore, radius, color):
                (.61, radius*.64, color), (.76, radius*.38, color), (.79, 3, color)], 14)
 
 
+def shape_rings(mesh, start, points, count):
+    # Refit normals across the circumference of a deformed loft.
+    sides = count//2 if mesh.low else count
+    rings = points.reshape(-1, sides, 3)
+    around = np.roll(rings, -1, axis=1)-np.roll(rings, 1, axis=1)
+    normal = np.cross(around, np.gradient(rings, axis=0)).reshape(-1, 3)
+    mesh.normal[start:] = list(normal/np.linalg.norm(normal, axis=1, keepdims=True))
+    mesh.pos[start:] = list(points)
+
+
+def bell(mesh, base, wrist, fore, sign):
+    # Mai's cuffs flare down past the hand, with the gold border just
+    # inside the opening. Use the same tapered outline in both meshes.
+    start = len(mesh.pos)
+    mesh.tube(base, wrist, fore,
+              [(-.29, 5, '60202a'), (-.18, 54, '712130'), (.03, 67, '852738'),
+               (.11, 72, '622232'), (.13, 74, 'b6813c'), (.19, 76, 'b7843f'),
+               (.21, 76, '5e1624'), (.32, 80, '812739'), (.78, 105, '8e2c36'),
+               (.98, 117, '802633'), (1., 118, 'b2874e'), (1.03, 117, 'b18349'),
+               (1.04, 110, '4c1721'), (1., 59, '4d1822'), (.98, 6, '31131d')], fold=.032)
+    points = np.array(mesh.pos[start:])
+    across = (points[:, 0]-base[0])*sign
+    drop = fade((.040-across)/.095) * fade((base[1]-points[:, 1])/.18)
+    points[:, 1] -= .164*drop
+    points[:, 2] *= .88
+    shape_rings(mesh, start, points, 18)
+
+
+def bare_foot(mesh, bones, side, sign):
+    # The front and rear projections made two heels on the same ankle.
+    # Trace the instep and five toes below the retained trouser cuff.
+    shin, foot = (bones.index(b+side) for b in ('shin_', 'foot_'))
+    ankle = np.array([.158 if sign > 0 else .004, .074, -.009])
+    mesh.tube(ankle+[0, .144, -.012], ankle, shin,
+              [(0, 9, '946029'), (.09, 52, 'ab6a29'), (.23, 55, 'c78336'), (.32, 54, 'aa6221'),
+               (.33, 48, '63351a'), (.35, 38, 'b87452'), (.43, 36, 'edb391'),
+               (.77, 32, 'f9c5a6'), (.91, 37, 'fac097'), (1.11, 33, 'efac88'), (1.14, 6, 'd78960')], 16)
+    axis = np.array([.42*sign, 0, .907])
+    across = np.array([.907*sign, 0, -.42])
+    base = ankle-[0, .036, 0]
+    first = len(mesh.pos)
+    mesh.tube(base-.044*axis, base+.113*axis, foot,
+              [(0, 5, 'ac664b'), (.07, 25, 'de9673'), (.22, 38, 'f3b893'), (.40, 41, 'fac09e'),
+               (.55, 38, 'fec8a4'), (.71, 39, 'f8bf9a'), (.89, 46, 'fbc59e'), (1, 38, 'e09169')], 16, .79)
+    # Lower the instep towards the toes while keeping the sole on the ground.
+    points = np.array(mesh.pos[first:])
+    slope = fade(((points-base) @ axis - .014)/.10)
+    points[:, 1] = .003 + (points[:, 1]-.003)*(1-.59*slope)
+    shape_rings(mesh, first, points, 16)
+    for i, size in enumerate((13, 11, 10, 9, 8)):
+        start = base + .084*axis + (.019*i-.036)*across - [0, .020, 0]
+        mesh.tube(start, start+axis*(.063-.006*i), foot,
+                  [(0, size, 'd98660'), (.49, size, 'f1b18c'), (.85, size*.93, 'ffcdad'),
+                   (1, size*.32, 'c27556')], 8)
+
+
+def staff(mesh, el, wrist, hand, fore):
+    # The supplied front painting shows a staff gripped just below the
+    # folded fins. The baked silhouette had welded its foot to the cloak.
+    grip = wrist + [-.055, -.044, .017]
+    mesh.tube(el, wrist, fore, [(-.27, 21, 'bd7531'), (.03, 45, 'e29c3e'),
+                                (.85, 52, 'e5a545'), (.91, 54, 'ba7030'), (1.14, 53, 'cc853a'),
+                                (1.19, 43, '9f5d28'), (1.20, 6, '5b3220')])
+    mesh.tube(wrist, grip, hand, [(-.18, 20, 'cb855b'), (.28, 29, 'ffcf9c'),
+                                  (.72, 39, 'efb783'), (1.13, 34, 'e4a77b'), (1.29, 15, 'b76a4a')])
+    up = np.array([-.018, 1., 0.])
+    mesh.tube(grip-.81*up, grip+.43*up, hand,
+              [(0, 5, '3d1f15'), (.01, 11, '70402a'), (.52, 11, '8d5832'), (.84, 11, '7e482c'),
+               (.85, 16, '34201c'), (.875, 15, '5f361f'), (.94, 37, '86512a'),
+               (.98, 22, '5e3926'), (1, 4, 'b28351')], 12, fold=.08)
+    for i in range(4):
+        base = grip + [.006, .016*(i-1.5), .011]
+        mesh.tube(base, base+[-.036, -.002, 0], hand,
+                  [(0, 7, 'da996c'), (.38, 9, 'f8bf90'), (.80, 8, 'efb584'), (1, 4, 'aa6348')], 8)
+
+
 def fit(src, dst, name):
     doc, views, p, n, uv, w, j, tri, image, bones, pivots, labels = read(src, pieces=True)
     heights, widths, shoulder, elbow, shift, colors = CUT[name]
     body = labels == np.bincount(labels).argmax()
     atlas = np.array(Image.open(BytesIO(views[image])).convert('RGB'))
-    seam(name, atlas, uv, p, tri[body[tri[:, 0]]])
+    if name != 'opal':
+        seam(name, atlas, uv, p, tri[body[tri[:, 0]]])
     # The outer edge of the front silhouette includes parts of the old
     # hands and sleeves. Compress the excess in a continuous lateral field.
     old = p.copy()
     x, y, z = (p*1000).T
+    if name == 'aang__classic':
+        x -= 59
     half = np.interp(y, heights, widths)
     blend = body * fade((y-heights[0])/90) * fade((heights[-1]-y)/90)
     t = np.maximum(0, abs(x)/half-.74)
@@ -299,12 +396,35 @@ def fit(src, dst, name):
         if name == 'korra__classic':
             fix |= body & (y < 932) & (y > 310)
         repair(name, atlas, uv, old, tri[fix[tri[:, 0]]])
+    if name == 'mai':
+        # Keep the existing detailed knife fans from the painting and
+        # bind them to each wrist. The separate moving pieces are flakes.
+        fans = body & (abs(x) > 382) & (y > 803) & (y < 991)
+        p[fans] = old[fans] + [0, .068, .011]
+        p[fans, 2] *= 1.24
+        tri = tri[np.all(fans[tri], 1) | np.all(~fans[tri], 1)]
+        for sign, side in ((1, 'L'), (-1, 'R')):
+            mask = fans & (x*sign > 0)
+            j[mask] = [bones.index('hand_'+side), 0, 0, 0]
+            w[mask] = [1, 0, 0, 0]
+        arms[:] = False
+    if name == 'aang__classic':
+        # Both separate pieces were sections of cape rather than hands.
+        arms[:] = False
+        # The bottom of the painted staff reached below the cloak.
+        tri = tri[np.all(y[tri] > 170, axis=1)]
+        edge = body * fade((-x-173)/41) * fade((339-y)/97)
+        p[:, 0] += edge*(-.082-p[:, 0])*.93
+        p[:, 1] += edge*fade((239-y)/104)*.069
+    if name in ('pli', 'opal'):
+        # Discard thin, detached strips from the back projection.
+        arms &= np.isin(labels, np.argsort(-np.bincount(labels))[1:3])
     if name == 'hakoda':
         arms &= x < 0
     if name == 'ty_lee':
         p[:, 2] += arms * fade((1060-y)/130) * fade((y-711)/72) * (p[:, 2]+.01)*.15
     if name in ('jinora', 'roku', 'sokka', 'kyoshi'):
-        # The glider is a series of separate islands carried on the back.
+        # Preserve the glider, headpieces and sheathed equipment.
         arms |= ~body
     # A few collapsed triangles in the original headpiece have no surface.
     a, b, c = p[tri].transpose(1, 0, 2)
@@ -319,11 +439,40 @@ def fit(src, dst, name):
         sh, el = pivots[[upper, fore]]
         extra = np.array([sign*shift*.001, 0, 0])
         wrist = pivots[bones.index('hand_'+side)]
-        cuff(mesh, name, el+extra, wrist, fore, elbow, colors.split()[-1])
+        if name == 'aang__classic':
+            bare_foot(mesh, bones, side, sign)
+        if name == 'mai':
+            bell(mesh, el+extra, wrist, fore, sign)
+            tip = pivots[bones.index('arm'+side)]
+            mesh.tube(wrist, tip, bones.index('hand_'+side),
+                      [(-.16, 20, 'dbac98'), (.08, 29, 'fddcbe'), (.34, 39, 'f9d5bd'),
+                       (.61, 34, 'efc6af'), (.92, 14, 'ab6d64'), (1., 5, '905550')], 12)
+        elif name == 'aang__classic' and side == 'L':
+            mesh.tube(el, wrist, fore,
+                      [(-.22, 6, '9c5822'), (-.12, 41, 'd68938'), (.13, 49, 'eca93f'),
+                       (.81, 57, 'e29c3e'), (.84, 58, 'a76326'), (.98, 58, 'c47727'),
+                       (1., 55, '784329'), (1.01, 7, '5a3620')], fold=.039)
+            hand = bones.index('hand_L')
+            tip = pivots[bones.index('armL')]
+            mesh.tube(wrist, tip, hand, [(-.18, 19, 'ce915e'), (.13, 30, 'f8bf95'),
+                                        (.42, 34, 'fdd0a0'), (.54, 28, 'f5bb91'), (.62, 8, 'db9566')], 12, .74)
+            for i, length in enumerate((.39, .48, .50, .43)):
+                base = wrist+(tip-wrist)*.43+[.002, 0, (i-1.5)*.016]
+                mesh.tube(base, base+(tip-wrist)*length+[-.018, 0, 0], hand,
+                          [(0, 8, 'cd855d'), (.29, 9, 'fdd1a6'), (.83, 7, 'efa878'), (1, 3, 'cc8859')], 8)
+            mesh.tube(wrist+[0, -.021, .016], wrist+[-.009, -.070, .037], hand,
+                      [(0, 10, 'efb381'), (.43, 13, 'efb385'), (1, 5, 'e39865')], 8)
+        elif name == 'aang__classic' and side == 'R':
+            staff(mesh, el, wrist, bones.index('hand_R'), fore)
+        else:
+            cuff(mesh, name, el+extra, wrist, fore, elbow, colors.split()[-1])
         mesh.tube(sh+extra*.4, el+extra, upper, profile(name, shoulder, elbow, *colors.split()[1:]), fold=.028)
     pos = np.asarray(mesh.pos, dtype=np.float32)
     a, b, c = pos[np.asarray(mesh.tri)].transpose(1, 0, 2)
     if (not np.isfinite(pos).all() or not np.allclose(np.sum(mesh.weight, axis=1), 1)
+            or not np.allclose(np.linalg.norm(mesh.normal, axis=1), 1, atol=.001)
+            or np.max(mesh.joint) >= len(bones)
+            or abs(np.ptp(pos[:, 1])-np.ptp(old[:, 1])) > .01
             or np.any(np.linalg.norm(np.cross(b-a, c-a), axis=1) < 1e-10)):
         raise ValueError(f'Check geometry or skinning in {src}')
     mesh.save(doc, views, image, dst)
@@ -339,6 +488,8 @@ if __name__ == '__main__':
         parser.error('Choose a separate output directory.')
     args.output.mkdir(parents=True, exist_ok=True)
     for name in args.ids or CUT:
+        if name not in CUT:
+            parser.error(f'No measured fit for {name}')
         for suffix in ('.glb', '_lod.glb'):
             f = name + suffix
             fit(args.models / f, args.output / f, name)
