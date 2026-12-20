@@ -443,7 +443,8 @@ void App::replays_screen() {
     static std::unordered_map<std::string, std::uintmax_t> sizes;
     static std::vector<std::string> terms;
     static std::string language;
-    if (!history_loaded_) {  // read once when the screen opens (the records are small, but not every frame)
+    const bool reload = !history_loaded_;
+    if (reload) {  // read once when the screen opens (the records are small, but not every frame)
         history_loaded_ = true;
         history_.clear(), sizes.clear(), terms.clear();
         std::unordered_map<std::string, std::size_t> by_stem;
@@ -476,6 +477,7 @@ void App::replays_screen() {
     const float search_w = std::min(width * .36f, 356.f);
     const float search_x = x + width - search_w;
     const auto old_query = query;
+    const int old_filter = filter;
     text_field(ren_, ui_, 672, search_x, compact ? 18 : 28, search_w - 70, query, tr("Search"));
     if (button(ren_, ui_, x + width - 64, compact ? 18 : 28, 64, 28, tr("Clear"), false, !query.empty())) query.clear();
     if (query != old_query) replays_scroll_ = 0;
@@ -493,7 +495,8 @@ void App::replays_screen() {
         if (map >= 0) return std::string(tr(maps()[std::size_t(map)].name));
         return id;
     };
-    if (!needle.empty() && (terms.size() != history_.size() || language != loc::current())) {
+    const bool reindex = !needle.empty() && (terms.size() != history_.size() || language != loc::current());
+    if (reindex) {
         language = loc::current();
         terms.clear();
         for (const auto& entry : history_) {
@@ -507,12 +510,16 @@ void App::replays_screen() {
             terms.push_back(fold(words));
         }
     }
-    std::vector<const HistoryEntry*> shown;
-    for (std::size_t i = 0; i < history_.size(); ++i) {
-        const auto& entry = history_[i];
-        if ((filter == 1 && !entry.replay) || (filter == 2 && !entry.record)) continue;
-        if (!needle.empty() && !terms[i].contains(needle)) continue;
-        shown.push_back(&entry);
+    // [U-778] Keep only indices. Files and language can change between visits.
+    static std::vector<std::size_t> shown;
+    if (reload || reindex || old_query != query || old_filter != filter) {
+        shown.clear();
+        for (std::size_t i = 0; i < history_.size(); ++i) {
+            const auto& entry = history_[i];
+            if ((filter == 1 && !entry.replay) || (filter == 2 && !entry.record)) continue;
+            if (!needle.empty() && !terms[i].contains(needle)) continue;
+            shown.push_back(i);
+        }
     }
     const auto count = trf("{} of {} matches", shown.size(), history_.size());
     const float count_w = std::min(width * .32f, text_w(count, 1.14f));
@@ -527,7 +534,7 @@ void App::replays_screen() {
     std::string hover_note;
     res_.load_budget(3);
     list_rows(ren_, ui_, x, top, width, bottom - top, row, int(shown.size()), replays_scroll_, [&](int index, float y) {
-        const auto& e = *shown[std::size_t(index)];
+        const auto& e = history_[shown[std::size_t(index)]];
         const auto& m = e.h;
         const chrome::Recording stamp(e.stem);
         const auto map = map_name(e, stamp);

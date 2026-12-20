@@ -294,7 +294,7 @@ private:
     };
 
     struct UnitBox {
-        float x0, y0, x1, y1, depth;
+        float cx, cy, hx, hy, depth;  // [U-778] centre and half extents
     };
     std::vector<UnitBox> boxes_;
     bool fading_ = false;   // inside add(): the skill's own primitives fade over the bodies
@@ -349,6 +349,7 @@ private:
     std::vector<FxBlend> decal_blend_;
     std::vector<Item> items_;
     std::vector<Group> groups_;
+    std::vector<std::uint32_t> group_order_;
     std::vector<FxLabel> labels_, labels_out_;
     std::vector<Vec3> label_at_;
     std::vector<FxHand> hands_;

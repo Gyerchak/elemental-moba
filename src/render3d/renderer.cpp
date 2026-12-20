@@ -134,6 +134,14 @@ Light sky_light(const SkyState& s) {
 }
 
 Renderer::~Renderer() {
+    if (uploads_.enabled && uploads_.frames) {
+        constexpr double mb = 1.0 / (1024 * 1024);
+        constexpr double full = kGridSize * kGridSize * 4 * mb;
+        SDL_Log("EM_R3D_UPLOAD_STATS %s: %llu frames, light %.3f/%.3f MiB, terrain %.3f/%.3f MiB (actual/full), %llu texture copies, instances+joints %.3f MiB",
+                stage_ ? "stage" : "world", static_cast<unsigned long long>(uploads_.frames),
+                uploads_.light_bytes * mb, uploads_.light_updates * full, uploads_.terrain_bytes * mb, uploads_.terrain_updates * full,
+                static_cast<unsigned long long>(uploads_.copies), uploads_.geometry_bytes * mb);
+    }
     if (out_) SDL_DestroyTexture(out_);
     if (!dev_) return;
     fx_.release();
@@ -197,7 +205,8 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     lightmap_ = gpu::texture(dev_, ti);
     cells_ = gpu::texture(dev_, ti);
     light_px_.assign(std::size_t(kGridSize) * kGridSize, 0);
-    light_dirty_ = true;
+    light_dirty_.full();
+    uploads_.enabled = SDL_getenv("EM_R3D_UPLOAD_STATS") != nullptr;
     // one chunk's triangles; every chunk uses them with its own first vertex
     std::vector<std::uint16_t> idx;
     for (int j = 0; j < kChunkCells; ++j)
@@ -209,7 +218,7 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     terrain_ib_ = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_VERTEX, std::uint32_t(kChunks * kChunks * kChunkVerts * sizeof(TerrainVertex)), 0};
     terrain_vb_ = gpu::buffer(dev_, bi);
-    const bool idx_up = upload(terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2));
+    const bool idx_up = upload({{terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2)}});
     fx_ok_ = fx_.init(dev_, color_fmt_);  // [U-667] (without them: no skill effects, the world still draws)
     if (!fx_ok_) SDL_Log("render3d: no effects (%s)", SDL_GetError());
     set_quality(2);
@@ -259,7 +268,9 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
         SDL_ReleaseGPUTexture(dev_, t);
         return nullptr;
     }
-    for (int y = 0; y < s->h; ++y) std::memcpy(dst + std::size_t(y * s->w * 4), static_cast<const std::uint8_t*>(s->pixels) + std::size_t(y * s->pitch), std::size_t(s->w * 4));
+    if (s->pitch == s->w * 4) std::memcpy(dst, s->pixels, bytes);
+    else for (int y = 0; y < s->h; ++y)
+        std::memcpy(dst + std::size_t(y * s->w * 4), static_cast<const std::uint8_t*>(s->pixels) + std::size_t(y * s->pitch), std::size_t(s->w * 4));
     SDL_UnmapGPUTransferBuffer(dev_, tb);
     const SDL_GPUTextureTransferInfo src{tb, 0, 0, 0};
     SDL_GPUTextureRegion reg{};
@@ -273,9 +284,14 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
     return t;
 }
 
-bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset) {
-    if (!dst || !bytes) return false;
-    SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+// [U-778] One staging allocation and submission for a model's two buffers.
+bool Renderer::upload(std::initializer_list<BufferData> parts) {
+    std::uint32_t total = 0;
+    for (const auto& part : parts) {
+        if (!part.dst || !part.bytes || part.bytes > UINT32_MAX - total) return false;
+        total += part.bytes;
+    }
+    SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, total, 0};
     SDL_GPUTransferBuffer* tb = gpu::transfer(dev_, tbi);
     void* mem = gpu::map(dev_, tb, false);
     SDL_GPUCommandBuffer* cmd = mem ? gpu::commands(dev_) : nullptr;
@@ -286,15 +302,23 @@ bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes,
         if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
         return false;
     }
-    std::memcpy(mem, data, bytes);
+    std::uint32_t offset = 0;
+    for (const auto& part : parts) {
+        std::memcpy(static_cast<std::uint8_t*>(mem) + offset, part.data, part.bytes);
+        offset += part.bytes;
+    }
     SDL_UnmapGPUTransferBuffer(dev_, tb);
-    const SDL_GPUTransferBufferLocation src{tb, 0};
-    const SDL_GPUBufferRegion reg{dst, offset, bytes};
-    SDL_UploadToGPUBuffer(cp, &src, &reg, false);
+    offset = 0;
+    for (const auto& part : parts) {
+        const SDL_GPUTransferBufferLocation src{tb, offset};
+        const SDL_GPUBufferRegion reg{part.dst, 0, part.bytes};
+        SDL_UploadToGPUBuffer(cp, &src, &reg, false);
+        offset += part.bytes;
+    }
     SDL_EndGPUCopyPass(cp);
-    SDL_SubmitGPUCommandBuffer(cmd);
+    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(dev_, tb);
-    return true;
+    return submitted;
 }
 
 int Renderer::fx_picture(const SDL_Surface* s) {
@@ -329,7 +353,7 @@ bool Renderer::make_buffers(GpuModel& g, const ModelData& d) {
     g.vb = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
     g.ib = g.vb ? gpu::buffer(dev_, bi) : nullptr;
-    if (!upload(g.vb, d.vertices.data(), vbytes) || !upload(g.ib, d.indices.data(), ibytes)) {  // [U-670] (nothing half made is kept)
+    if (!upload({{g.vb, d.vertices.data(), vbytes}, {g.ib, d.indices.data(), ibytes}})) {  // [U-670] (nothing half made is kept)
         for (SDL_GPUBuffer** b : {&g.vb, &g.ib})
             if (*b) SDL_ReleaseGPUBuffer(dev_, *b), *b = nullptr;
         return false;
@@ -507,18 +531,33 @@ bool Renderer::set_map_picture(const std::string& png, int pct) {
     return map_pic_ != nullptr;
 }
 
-void Renderer::set_terrain(const Grid& g) { terrain_.update(g); }
-
 void Renderer::set_ground_overlay(SDL_Texture* t, float su, float sv, float ou, float ov) {
     overlay_ = t ? static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(t), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr)) : nullptr;
     overlay_map_[0] = su, overlay_map_[1] = sv, overlay_map_[2] = ou, overlay_map_[3] = ov;
     if (!overlay_) overlay_map_[0] = overlay_map_[1] = 0, overlay_map_[2] = overlay_map_[3] = -1;  // (no layer: every uv outside)
 }
 
+void Renderer::set_terrain(const Grid& g) {
+    if (terrain_.update(g)) ++uploads_.terrain_updates;
+}
+
 void Renderer::set_light_map(std::span<const std::uint32_t> px) {
+    ++uploads_.light_updates;
     if (px.size() == light_px_.size()) std::ranges::copy(px, light_px_.begin());
     else std::ranges::fill(light_px_, 0u);
-    light_dirty_ = true;
+    light_dirty_.full();
+}
+
+void Renderer::update_light_map(std::span<const std::uint32_t> px, std::span<const std::uint32_t> changed) {
+    // [U-778] When the whole map changes at dusk, one contiguous copy wins.
+    if (px.size() != light_px_.size()) return set_light_map(px);
+    ++uploads_.light_updates;
+    if (changed.size() > light_px_.size() / 8) {
+        if (!std::ranges::equal(px, light_px_)) {
+            std::ranges::copy(px, light_px_.begin());
+            light_dirty_.full();
+        }
+    } else light_dirty_.update(light_px_, px, changed);
 }
 
 SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull, bool shadow) {
@@ -634,9 +673,14 @@ void Renderer::add(int model, const Instance& in, std::uint32_t joint_base, bool
     gi.tint[0] = in.tint.x, gi.tint[1] = in.tint.y, gi.tint[2] = in.tint.z, gi.tint[3] = in.tint.w;
     std::memcpy(gi.team, in.team, 4);
     gi.joint_base = joint_base;
-    auto it = std::ranges::find_if(batches_, [&](const Batch& b) { return b.model == model && b.skinned == skinned; });
-    if (it == batches_.end()) batches_.push_back({model, skinned, {}}), it = batches_.end() - 1;
-    it->inst.push_back(gi);
+    // [U-778] The batch list persists and only grows. Keep the first-seen
+    // order, but do not search every earlier batch for every visible instance.
+    int& index = models_[std::size_t(model)].batch[skinned];
+    if (index < 0) {
+        index = int(batches_.size());
+        batches_.push_back({model, skinned, {}});
+    }
+    batches_[std::size_t(index)].inst.push_back(gi);
     ++stats_.instances;
     stats_.triangles += g.tris;
 }
@@ -654,8 +698,9 @@ void Renderer::draw_skinned(int model, const Instance& in, std::span<const Joint
     const GpuModel& g = models_[std::size_t(model)];
     const float scale = length(transform_dir(in.world, {1, 0, 0}));
     if (!frustum_.sphere(transform_point(in.world, g.centre), g.radius * scale)) return void(++stats_.culled);
-    const auto base = std::uint32_t(joints_.size() / 12);
-    for (const JointRows& j : joints) joints_.insert(joints_.end(), &j.r[0][0], &j.r[0][0] + 12);
+    static_assert(sizeof(JointRows) == 12 * sizeof(float));
+    const auto base = std::uint32_t(joints_.size());
+    joints_.insert(joints_.end(), joints.begin(), joints.end());
     add(model, in, base, true);
 }
 
@@ -751,15 +796,20 @@ SDL_Texture* Renderer::end() {
     if (fx_ok_) fx_.prepare(light_);  // [U-667] the effects sorted and in their transfer buffer
     const bool fx_solid = fx_ok_ && fx_.has_solid(), fx_blend = fx_ok_ && fx_.has_blended();
 
-    // ---- what changed since the last frame goes up: the ground's chunks / cells, the light map (rare), the instances and joints (every frame)
-    std::vector<int> chunks;
+    // [U-778] Instances, poses and dirty chunks go first. Both RGBA grids
+    // use 512-byte-aligned offsets and 256-byte-aligned row pitches.
+    std::array<int, kChunks * kChunks> chunk_ids;
+    int count = 0;
     for (int c = 0; c < kChunks * kChunks; ++c)
-        if (terrain_.dirty[std::size_t(c)]) chunks.push_back(c);
-    std::uint32_t inst_n = 0;
-    for (const Batch& b : batches_) inst_n += std::uint32_t(b.inst.size());
-    const std::uint32_t inst_bytes = inst_n * sizeof(GpuInstance), joint_bytes = std::uint32_t(joints_.size() * 4);
-    const std::uint32_t chunk_bytes = kChunkVerts * sizeof(TerrainVertex), grid_bytes = kGridSize * kGridSize * 4;
-    const std::uint32_t once_bytes = std::uint32_t(chunks.size()) * chunk_bytes + (terrain_.cells_dirty ? grid_bytes : 0) + (light_dirty_ ? grid_bytes : 0);
+        if (terrain_.dirty[std::size_t(c)]) chunk_ids[count++] = c;
+    const std::span<const int> chunks(chunk_ids.data(), std::size_t(count));
+    const std::uint32_t inst_bytes = std::uint32_t(stats_.instances * sizeof(GpuInstance));
+    const std::uint32_t joint_bytes = std::uint32_t(joints_.size() * sizeof(JointRows));
+    constexpr std::uint32_t chunk_bytes = kChunkVerts * sizeof(TerrainVertex);
+    const std::uint32_t buffers = inst_bytes + joint_bytes + std::uint32_t(count) * chunk_bytes;
+    const auto cell_bytes = terrain_.cells_dirty.bytes(), light_bytes = light_dirty_.bytes();
+    const auto image_at = (buffers + 511u) & ~511u;
+    const auto frame_bytes = (cell_bytes || light_bytes) ? image_at + cell_bytes + light_bytes : buffers;
     const auto grow = [&](SDL_GPUBuffer*& b, std::uint32_t& cap, std::uint32_t need, SDL_GPUBufferUsageFlags use) {
         if (need <= cap && b) return;
         if (b) SDL_ReleaseGPUBuffer(dev_, b);
@@ -769,7 +819,6 @@ SDL_Texture* Renderer::end() {
     };
     grow(inst_buf_, inst_cap_, std::max(inst_bytes, 80u * 64), SDL_GPU_BUFFERUSAGE_VERTEX);
     grow(joint_buf_, joint_cap_, std::max(joint_bytes, 48u * 64), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
-    const std::uint32_t frame_bytes = inst_bytes + joint_bytes + once_bytes;
     if (frame_bytes > frame_tb_cap_ || !frame_tb_) {
         if (frame_tb_) SDL_ReleaseGPUTransferBuffer(dev_, frame_tb_);
         frame_tb_cap_ = std::max({frame_bytes, frame_tb_cap_ * 2, 4096u});
@@ -788,17 +837,25 @@ SDL_Texture* Renderer::end() {
     if (frame_bytes > 0 || fx_solid || fx_blend) {
         std::uint32_t at = 0;
         if (frame_bytes > 0) {
-            for (const Batch& b : batches_) std::memcpy(dst + at, b.inst.data(), b.inst.size() * sizeof(GpuInstance)), at += std::uint32_t(b.inst.size() * sizeof(GpuInstance));
-            std::memcpy(dst + at, joints_.data(), joint_bytes), at += joint_bytes;
-            std::vector<TerrainVertex> tv;
-            for (const int c : chunks) terrain_.chunk_vertices(c, tv), std::memcpy(dst + at, tv.data(), chunk_bytes), at += chunk_bytes;
-            if (terrain_.cells_dirty) std::memcpy(dst + at, terrain_.cell_pixels().data(), grid_bytes), at += grid_bytes;
-            if (light_dirty_) std::memcpy(dst + at, light_px_.data(), grid_bytes);
+            for (const Batch& b : batches_)
+                if (!b.inst.empty()) {
+                    const auto n = std::uint32_t(b.inst.size() * sizeof(GpuInstance));
+                    std::memcpy(dst + at, b.inst.data(), n);
+                    at += n;
+                }
+            if (joint_bytes) std::memcpy(dst + at, joints_.data(), joint_bytes);
+            at += joint_bytes;
+            for (const int c : chunks) {
+                terrain_.chunk_vertices(c, chunk_vertices_);
+                std::memcpy(dst + at, chunk_vertices_.data(), chunk_bytes);
+                at += chunk_bytes;
+            }
+            if (cell_bytes) terrain_.cells_dirty.pack(dst + image_at, terrain_.cell_pixels().data());
+            if (light_bytes) light_dirty_.pack(dst + image_at + cell_bytes, light_px_.data());
             SDL_UnmapGPUTransferBuffer(dev_, frame_tb_);
         }
         SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(cmd);
         if (!cp) return SDL_CancelGPUCommandBuffer(cmd), nullptr;
-        for (const int c : chunks) terrain_.dirty[std::size_t(c)] = false;  // (on their way up now)
         at = 0;
         const auto buf = [&](SDL_GPUBuffer* b, std::uint32_t off, std::uint32_t n, bool cycle) {
             if (!n) return;
@@ -807,18 +864,23 @@ SDL_Texture* Renderer::end() {
             SDL_UploadToGPUBuffer(cp, &src, &reg, cycle);
             at += n;
         };
-        const auto tex = [&](SDL_GPUTexture* t) {
-            const SDL_GPUTextureTransferInfo src{frame_tb_, at, 0, 0};
-            SDL_GPUTextureRegion reg{};
-            reg.texture = t, reg.w = reg.h = kGridSize, reg.d = 1;
-            SDL_UploadToGPUTexture(cp, &src, &reg, false);
-            at += grid_bytes;
-        };
         buf(inst_buf_, 0, inst_bytes, true);
         buf(joint_buf_, 0, joint_bytes, true);
         for (const int c : chunks) buf(terrain_vb_, std::uint32_t(c) * chunk_bytes, chunk_bytes, false);
-        if (terrain_.cells_dirty) tex(cells_), terrain_.cells_dirty = false;
-        if (light_dirty_) tex(lightmap_), light_dirty_ = false;
+        at = image_at;
+        const auto tex = [&](SDL_GPUTexture* t, const GridUpload& changes) {
+            changes.regions([&](int x, int y, int w, int h) {
+                const SDL_GPUTextureTransferInfo src{frame_tb_, at, Uint32(w), Uint32(h)};
+                SDL_GPUTextureRegion reg{};
+                reg.texture = t, reg.x = Uint32(x), reg.y = Uint32(y), reg.w = Uint32(w), reg.h = Uint32(h), reg.d = 1;
+                // Keep untouched texels on the same backing texture.
+                SDL_UploadToGPUTexture(cp, &src, &reg, false);
+                at += Uint32(w * h * 4);
+                ++uploads_.copies;
+            });
+        };
+        if (cell_bytes) tex(cells_, terrain_.cells_dirty);
+        if (light_bytes) tex(lightmap_, light_dirty_);
         if (fx_solid || fx_blend) fx_.upload(cp);
         SDL_EndGPUCopyPass(cp);
     }
@@ -919,7 +981,15 @@ SDL_Texture* Renderer::end() {
             SDL_EndGPURenderPass(rp2);
         }
     }
-    SDL_SubmitGPUCommandBuffer(cmd);
+    if (!SDL_SubmitGPUCommandBuffer(cmd)) return nullptr;
+    // [U-778] A failed frame retains all pending regions for a retry.
+    for (int c : chunks) terrain_.dirty[std::size_t(c)] = false;
+    terrain_.cells_dirty.clear();
+    light_dirty_.clear();
+    ++uploads_.frames;
+    uploads_.light_bytes += light_bytes;
+    uploads_.terrain_bytes += cell_bytes;
+    uploads_.geometry_bytes += inst_bytes + joint_bytes;
     return out_;
 }
 

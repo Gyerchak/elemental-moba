@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
+#include <memory>
 #include <map>
 #include <sstream>
 #include <format>
@@ -35,6 +38,31 @@ inline void load_standalone_content() {
     (void)apply_version(settings.version);
     load_custom_champions(settings.custom_champions);
 }
+
+// [U-778] SDL can call back after the document or editor is gone.
+// Each request owns its result, including cancellation (an empty path).
+class FileChoice {
+    std::future<std::string> result_;
+    std::string target_;
+    static void SDLCALL finish(void* data, const char* const* list, int) {
+        std::unique_ptr<std::promise<std::string>> reply(static_cast<std::promise<std::string>*>(data));
+        reply->set_value(list && *list ? *list : "");
+    }
+
+public:
+    void open(SDL_Window* window, const std::string& target, const SDL_DialogFileFilter* filter) {
+        auto reply = std::make_unique<std::promise<std::string>>();
+        target_ = target;
+        result_ = reply->get_future();
+        SDL_ShowOpenFileDialog(finish, reply.release(), window, filter, 1, nullptr, false);
+    }
+    explicit operator bool() const { return result_.valid(); }
+    void poll(auto receive) {
+        if (!result_.valid() || result_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const auto path = result_.get();
+        if (!path.empty()) receive(target_, path);
+    }
+};
 
 struct Pick { std::string label, value, note; };
 

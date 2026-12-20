@@ -11,7 +11,6 @@
 #include <functional>
 #include <iterator>
 #include <memory>
-#include <mutex>
 #include <print>
 #include <queue>
 #include <string>
@@ -295,12 +294,7 @@ private:
     bool saving_ = false;
     std::string save_name_;
     int overwrite_armed_ = 0;
-    static void SDLCALL on_files(void* self, const char* const* list, int);
-    struct FileChoice {
-        std::mutex lock;
-        std::string path, target;
-    };
-    std::shared_ptr<FileChoice> file_choice_;
+    makers::FileChoice file_choice_;
     void ask_file(const std::string& what, bool picture);
     void got_file(const std::string& what, const std::string& path);
     // work
@@ -319,7 +313,7 @@ private:
     [[nodiscard]] static Cell border_cell();
     [[nodiscard]] int play_lo() const;             // first cell of the playable square (0 = the whole grid)
     void set_play_size(int size);
-    int play_lo_ = 0;
+    int play_lo_ = 0, checked_border_ = 0;
     bool sizing_ = false;
     [[nodiscard]] int value_of(Cell c) const;
     void brush(int x, int y);
@@ -426,15 +420,15 @@ void MapMaker::reset_editor() {
     view_turn_ = lane_ = overwrite_armed_ = 0;
     scroll_ = scroll_max_ = 0;
     level_ = 0;
-    file_choice_.reset();
+    file_choice_ = {};
     shown_valid_ = false;
     last_setting_ = -1;
     rules_ui_.reset();
-    play_lo_ = play_lo();
     win.ui.focus = win.ui.drag = win.ui.num_id = -1;
     tex_dirty_ = true, fitted_ = false;
     cam_x_ = cam_y_ = float(N) / 2;
     check_map();
+    play_lo_ = checked_border_;
 }
 
 void MapMaker::choose_map(bool create, bool confirmed) {
@@ -1072,7 +1066,7 @@ void MapMaker::check_map() {
     const bool no_structures = std::ranges::all_of(d_.lane_structs, bare);  // [U-718] (no lane has any: the Arena-like maps)
     for (std::size_t i = 0; i < d_.lanes.size(); ++i) {
         for (const CellPt& p : d_.lanes[i])
-            if (!reached[idx(p.first, p.second)]) {
+            if (!Grid::in_bounds(p.first, p.second) || !reached[idx(p.first, p.second)]) {
                 err(trf("Lane {}: a point cannot be reached on foot", i + 1), p);
                 break;
             }
@@ -1099,6 +1093,7 @@ void MapMaker::check_map() {
         for (const auto& [c, n] : d_.epics) if (!open_cell(c)) warn(trf("{} stands on a blocked cell", n), c);
     {  // [U-577] everything must stand inside the playable square
         const int lo = play_lo();
+        checked_border_ = lo;
         auto outside = [&](CellPt c) { return c != kNoCell && (c.first < lo || c.second < lo || c.first >= N - lo || c.second >= N - lo); };
         bool out = outside(d_.base) || outside(d_.fountain) || outside(d_.nexus);
         for (const auto& l : d_.lanes) for (const CellPt& c : l) out |= outside(c);
@@ -1185,20 +1180,10 @@ void MapMaker::overwrite() {
     write_file(file_id_);
 }
 
-void SDLCALL MapMaker::on_files(void* self, const char* const* list, int) {
-    // SDL can deliver this result after the editor or its map was closed.
-    std::unique_ptr<std::shared_ptr<FileChoice>> ticket(static_cast<std::shared_ptr<FileChoice>*>(self));
-    if (!list || !*list) return;
-    const std::scoped_lock lock((*ticket)->lock);
-    (*ticket)->path = *list;
-}
-
 void MapMaker::ask_file(const std::string& what, bool picture) {
-    file_choice_ = std::make_shared<FileChoice>();
-    file_choice_->target = what;
     static const SDL_DialogFileFilter kPic[] = {{"PNG", "png"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
-    SDL_ShowOpenFileDialog(on_files, new std::shared_ptr<FileChoice>(file_choice_), win.win(), picture ? kPic : kWav, 1, nullptr, false);
+    file_choice_.open(win.win(), what, picture ? kPic : kWav);
 }
 
 // A texture or music file goes into the map's own resource pack (tried first while the map is played).
@@ -1970,6 +1955,10 @@ void MapMaker::tab_settings(float x, float y0, float w) {
     };
     for (const Tex& t : kTex) {  // ([U-326] the last: one picture for the whole map; how much of the ground it covers is the slider under the list)
         anchor(tr(t.label), y, t.file);
+        if (y + 28 < y0 || y > win.h - 56) {  // [U-778] skip disk lookups for hidden rows
+            y += 28;
+            continue;
+        }
         if (button(r, ui, x, y, 240, 24, tr(t.label))) ask_file(t.file, t.pic);
         std::error_code ec;
         const bool has = !d_.pack.empty() && fs::exists(fs::path("resourcepacks") / d_.pack / t.file, ec);
@@ -2595,19 +2584,8 @@ void MapMaker::frame() {
     Ui& ui = win.ui;
     tip_.clear();
     if (!ui.down) sizing_ = false;
-    if (!stroke_ && !sizing_) play_lo_ = play_lo();  // [U-577]
-    if (file_choice_) {
-        std::string got;
-        {
-            const std::scoped_lock lock(file_choice_->lock);
-            got.swap(file_choice_->path);
-        }
-        if (!got.empty()) {
-            const std::string what = file_choice_->target;
-            file_choice_.reset();
-            got_file(what, got);
-        }
-    }
+    if (!stroke_ && !sizing_) play_lo_ = checked_border_;  // [U-778] reuse the last validation
+    file_choice_.poll([this](const auto& what, const auto& path) { got_file(what, path); });
     if (inspection_ || (inspect_requested_ && !picker_.active() && !saving_)) {
         if (inspect()) return;
         inspection_.reset();

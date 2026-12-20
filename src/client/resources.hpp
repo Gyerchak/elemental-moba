@@ -78,19 +78,28 @@ public:
     void load_async(bool on) { async_ = on; }
 
 private:
-    [[nodiscard]] std::string find(const std::string& relative) const;  // pack first, then default
-    [[nodiscard]] std::string find_image(const std::string& relative) const;  // .png or .bmp
+    [[nodiscard]] const std::string& find(const std::string& relative) const;  // pack first, then default
+    [[nodiscard]] const std::string& find_image(std::string_view relative) const;  // .png or .bmp
     SDL_Texture* load_texture(const std::string& path);
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
     std::vector<std::string> lobby_;  // [U-698]
     std::string lobby_text_;
-    [[nodiscard]] std::vector<std::string> search_dirs() const;  // full paths, in order
+    [[nodiscard]] const std::vector<std::string>& search_dirs() const;  // full paths, in order
     // [U-636] where each asked file was found ("" = nowhere) for this search order: the champion select asked the disk ~400
     // times a frame. Forgotten when the order changes (pack, version, map) and every few seconds (a file added meanwhile).
-    [[nodiscard]] const std::string* remembered(const std::string& key) const;
+    // [U-778] Keep separate keys for file paths, image stems and champion ids.
+    struct PathHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view path) const noexcept { return std::hash<std::string_view>{}(path); }
+    };
     mutable std::unordered_map<std::string, std::string> found_;
+    mutable std::unordered_map<std::string, std::string, PathHash, std::equal_to<>> images_;
+    mutable std::unordered_map<std::string, std::vector<std::string>> skins_;
+    mutable std::string pack_key_;
+    mutable std::vector<std::string> installed_;
+    mutable std::uint64_t refresh_packs_ = 0;
     mutable std::vector<std::string> found_dirs_;
     mutable std::uint64_t found_ms_ = 0;
     mutable unsigned found_gen_ = 0;  // [U-698] (rules_gen: the variant keys)

@@ -193,18 +193,26 @@ const std::string& tr_server(std::string_view line) {
 
 // [fin-lang] see locale.hpp
 std::string fold(std::string_view s) {
-    // two-byte letters of Polish, upper and lower case, in the order of "aceelnoszz"
+    // Two-byte letters of Polish, upper and lower case, in the order of kBase.
     static constexpr std::string_view kPl[] = {"ą", "ć", "ę", "ł", "ń", "ó", "ś", "ź", "ż"}, kUp[] = {"Ą", "Ć", "Ę", "Ł", "Ń", "Ó", "Ś", "Ź", "Ż"};
     static constexpr char kBase[] = "acelnoszz";
     std::string out;
+    out.reserve(s.size());
     for (std::size_t i = 0; i < s.size();) {
-        bool hit = false;
-        for (std::size_t k = 0; k < 9 && !hit; ++k)
-            for (std::string_view p : {kPl[k], kUp[k]})
-                if (s.compare(i, p.size(), p) == 0) out += kBase[k], i += p.size(), hit = true;
-        if (hit) continue;
-        const unsigned char c = static_cast<unsigned char>(s[i++]);
+        // [U-778] ASCII and continuation bytes never match the Polish table.
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (c >= 0xC3 && c <= 0xC5) {
+            const auto pair = s.substr(i, 2);
+            std::size_t k = 0;
+            while (k < std::size(kPl) && pair != kPl[k] && pair != kUp[k]) ++k;
+            if (k < std::size(kPl)) {
+                out += kBase[k];
+                i += 2;
+                continue;
+            }
+        }
         out += c < 0x80 ? char(std::tolower(c)) : char(c);
+        ++i;
     }
     return out;
 }

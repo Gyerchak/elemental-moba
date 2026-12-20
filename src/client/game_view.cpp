@@ -157,7 +157,7 @@ void GameView::reset() {
     anim_mem_.clear();
     preload_started_ = false;
     first_paint_ = false;
-    r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_raw_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
+    r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_.clear(), walls3d_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
     sent_companion_ = -1;
     my_emotes_ = load_own_emotes();  // [U-414]
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again

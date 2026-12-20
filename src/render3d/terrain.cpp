@@ -126,12 +126,14 @@ void Terrain::build(const Grid& g) {
     corner_heights(g, 0, 0, kGridSize, kGridSize);
     for (int c = 0; c < kChunks * kChunks; ++c) chunk_range(c, lo_[std::size_t(c)], hi_[std::size_t(c)]);
     dirty.fill(true);
-    cells_dirty = true;
+    scenery_changed.fill(true);
+    cells_dirty.full();
 }
 
 bool Terrain::update(const Grid& g) {
     if (raw_.empty()) return build(g), true;
     bool any = false;
+    scenery_changed.fill(false);
     // [U-776] Finish writing all layer IDs before filtering. A bit per cell
     // merges overlapping changes without scanning between distant edits.
     static_assert(kGridSize % 64 == 0);
@@ -144,6 +146,11 @@ bool Terrain::update(const Grid& g) {
             if (now == was) continue;
             any = true;
             raw_[i] = now.raw();
+            // [U-778] Trees and rocks depend on their neighbours, including
+            // those on the other side of a shared corner.
+            for (int cy = std::max(y - 1, 0) / kChunkCells; cy <= std::min(y + 1, kGridSize - 1) / kChunkCells; ++cy)
+                for (int cx = std::max(x - 1, 0) / kChunkCells; cx <= std::min(x + 1, kGridSize - 1) / kChunkCells; ++cx)
+                    scenery_changed[std::size_t(chunk_of(cx, cy))] = true;
             auto* px = &cell_px_[i * 4];
             const unsigned old_flags = px[1], old_layer = px[0];
             cell_look(now, place_of(i), px);
@@ -153,8 +160,10 @@ bool Terrain::update(const Grid& g) {
                 for (int j = std::max(0, y - 3); j <= std::min(kGridSize - 1, y + 3); ++j)
                     for (int k = std::max(0, x - 3); k <= std::min(kGridSize - 1, x + 3); ++k)
                         borders[(j * kGridSize + k) / 64] |= std::uint64_t(1) << (k % 64);
-            } else px[1] |= old_flags & (FOutcrop | FBank);
-            cells_dirty = true;
+            }
+            // [U-778] A change of walkability or vision alone need not touch the renderer.
+            if (old_layer != px[0] || (old_flags & ~(FOutcrop | FBank)) != px[1]) cells_dirty.mark(x, y);
+            px[1] |= old_flags & (FOutcrop | FBank);
             if (now.effective_elevation() == was.effective_elevation()) continue;
             corner_heights(g, x, y, x + 1, y + 1);
             // The normals reach one corner past the cell, including the shared
@@ -166,7 +175,11 @@ bool Terrain::update(const Grid& g) {
     for (std::size_t i = 0; i < borders.size(); ++i)
         for (auto bits = borders[i]; bits; bits &= bits - 1) {
             const int cell = int(i * 64) + std::countr_zero(bits);
+            const auto* px = &cell_px_[std::size_t(cell) * 4];
+            const auto flags = px[1], support = px[2], shade = px[3];
             border_pixels(g, cell % kGridSize, cell / kGridSize);
+            if (flags != px[1] || support != px[2] || shade != px[3])
+                cells_dirty.mark(cell % kGridSize, cell / kGridSize);
         }
     for (std::size_t i = 0; i < changed.size(); ++i)
         if (changed[i]) {

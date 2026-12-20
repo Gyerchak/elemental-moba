@@ -10,6 +10,7 @@
 
 #include "core/grid.hpp"
 #include "render3d/math3d.hpp"
+#include "render3d/grid_upload.hpp"
 
 namespace em::r3d {
 
@@ -41,7 +42,8 @@ public:
     [[nodiscard]] Vec3 chunk_hi(int chunk) const;
     [[nodiscard]] const std::vector<std::uint8_t>& cell_pixels() const { return cell_px_; }  // RGBA per cell
     std::array<bool, kChunks * kChunks> dirty{};  // chunks to upload again
-    bool cells_dirty = false;
+    std::array<bool, kChunks * kChunks> scenery_changed{};  // [U-778] affected by the latest grid update
+    GridUpload cells_dirty;  // [U-778] pending bands of the cell texture
 
 private:
     [[nodiscard]] float corner(int i, int j) const { return h_[std::size_t(j) * (kGridSize + 1) + std::size_t(i)]; }
