@@ -26,6 +26,8 @@ EM_PERF_FILE="$PWD/frames.csv" EM_FRAME_STATS=1 EM_R3D_UPLOAD_STATS=1 EM_TIME_GR
 
 Play a match, then exit normally to finish the CSV and renderer summaries. To measure a replay of the same match, add `--replay` and the recorded file. Compare the same camera at the same time. For uncapped testing use `EM_NO_VSYNC=1` and disable the frame limit in an isolated profile.
 
+For a menu transition, repeat the same click at the same time after launch. The client prepares up to six common characters per menu, champion selection or loading frame for the first 168 such frames. A direct launch into practice or a replay has fewer opportunities to do that work. Compare both paths and include one run with the player's usual frame cap.
+
 | Column | Meaning |
 | --- | --- |
 | `seconds` | Elapsed time in the client loop |
@@ -34,7 +36,7 @@ Play a match, then exit normally to finish the CSV and renderer summaries. To me
 | `input_ms` | Work before polling the network, including event processing and previous frame diagnostics |
 | `network_ms` | Client time spent polling and processing messages. This is separate from network round-trip latency. |
 | `draw_ms` | Updating the screen and scheduling rendering, including any synchronous asset loads |
-| `finish_ms` | Presentation, screenshot work and intentional FPS limiting |
+| `finish_ms` | Presentation, screenshot work, text cache maintenance and intentional FPS limiting |
 | `snapshots` | New accepted snapshots during this frame |
 
 The first 120,000 frames stay in memory until normal exit. The CSV omits account data, chat and addresses. Use the 95th and 99th percentiles to see uneven frames. Include the maximum and a count over your frame budget to catch single stalls. `EM_R3D_UPLOAD_STATS` reports actual texture transfer volume and the equivalent full-grid volume for the same update calls. It does not measure total GPU bandwidth.

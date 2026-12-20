@@ -72,7 +72,7 @@ void ring_arc(SDL_Renderer* r, float cx, float cy, float rad, float progress, Rg
     }
     return std::string(s.substr(0, std::min(i, s.size())));
 }
-void end_frame_text();            // once per frame: drops strings not drawn for a while
+void end_frame_text(bool prepare_menu = false);  // drop unused labels, optionally prime common menu sizes
 // [U-626] small pictures inside text (stat icons): icon_tag("icons/stats/attack.png") = two private-use characters that
 // text() draws as that picture (square, text height, two character cells wide, so monospace columns stay in line);
 // text_w / fit_text / wrap_lines count it the same way. `fallback` = the picture to use when the first one is missing.

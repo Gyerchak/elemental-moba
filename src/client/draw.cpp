@@ -202,13 +202,13 @@ struct Cached {
     TTF_Text* t = nullptr;
     std::uint32_t used = 0;
     int w = -1, h = 0;
-    bool measure() { return w >= 0 || TTF_GetTextSize(t, &w, &h); }
 };
 struct TextState {
     TTF_TextEngine* engine = nullptr;
     std::unordered_map<int, TTF_Font*> fonts;  // pixel size → font
     DrawCache<int, Cached> cache;
     std::uint32_t frame = 0;
+    std::size_t next_glyph = 0;
     bool ok = false;
 } g_text;
 
@@ -231,16 +231,28 @@ TTF_Font* font_px(int px) {
     g_text.fonts[px] = f;
     return f;
 }
-Cached* cached_px(std::string_view s, int px) {
+enum class TextUse { Draw, Measure };
+Cached* cached_px(std::string_view s, int px, TextUse use = TextUse::Draw) {
     auto it = g_text.cache.find(DrawKey{s, px});
-    if (it == g_text.cache.end()) {
+    if (it == g_text.cache.end())
+        it = g_text.cache.try_emplace(DrawKey{std::string(s), px}).first;
+    auto& entry = it->second;
+    entry.used = g_text.frame;
+    if (use == TextUse::Measure) {
+        // [U-778] A fitting pass can try several sizes. Only the chosen size
+        // should populate the GPU atlas. Measure with the same font and hinting.
+        if (entry.w < 0) {
+            int w = 0, h = 0;
+            TTF_Font* f = font_px(px);
+            if (!f || !TTF_GetStringSize(f, s.data(), s.size(), &w, &h)) return nullptr;
+            entry.w = w;
+            entry.h = h;
+        }
+    } else if (!entry.t) {
         TTF_Font* f = font_px(px);
-        if (!f) return nullptr;
-        TTF_Text* t = TTF_CreateText(g_text.engine, f, s.data(), s.size());
-        it = g_text.cache.emplace(DrawKey{std::string(s), px}, Cached{t, g_text.frame}).first;
+        if (!f || !(entry.t = TTF_CreateText(g_text.engine, f, s.data(), s.size()))) return nullptr;
     }
-    it->second.used = g_text.frame;
-    return it->second.t ? &it->second : nullptr;
+    return &entry;
 }
 
 // ---------------------------------------------------------------- [U-626] icons inside text
@@ -416,23 +428,37 @@ float display_text(SDL_Renderer* r, float x, float y, std::string_view s, float 
     int px = std::max(10, int(std::lround(height)));
     if (g_text.ok) {
         for (int pass = 0; pass < 3; ++pass) {
-            auto* entry = cached_px(s, -px);
-            if (!entry || !entry->measure()) break;
-            const auto& [t, used, w, h] = *entry;
-            if (float(w) > max_w) {
-                px = std::max(10, int(float(px) * max_w / float(w)));
+            auto* entry = cached_px(s, -px, TextUse::Measure);
+            if (!entry) break;
+            if (float(entry->w) > max_w) {
+                px = std::max(10, int(float(px) * max_w / float(entry->w)));
                 continue;
             }
+            if (!cached_px(s, -px)) break;
+            auto* t = entry->t;
             TTF_SetTextColor(t, color.r, color.g, color.b, color.a);
-            TTF_DrawRendererText(t, std::round(x), std::round(y + (height - float(h)) * .5f));
-            return float(w);
+            TTF_DrawRendererText(t, std::round(x), std::round(y + (height - float(entry->h)) * .5f));
+            return float(entry->w);
         }
     }
     return text_fit(r, x, y, s, max_w, color, height / 12.f);
 }
 
-void end_frame_text() {
+void end_frame_text(bool prepare_menu) {
     ++g_text.frame;
+    // [U-778] The roster, shop and loading cards share these sizes. Spread
+    // their first glyph uploads across menu frames. Uncommon glyphs and
+    // language-specific letters still load normally when requested.
+    if (prepare_menu && g_text.ok) {
+        constexpr std::string_view chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. :,";
+        constexpr int sizes[] = {13, 14, 16, 20, 17, 15, 12, 10, 11, 22, 24, 19, -24, -23};
+        auto& next = g_text.next_glyph;
+        if (next < chars.size() * std::size(sizes)) {
+            const auto part = chars.substr(next % chars.size(), 6);
+            if (auto* entry = cached_px(part, sizes[next / chars.size()])) TTF_UpdateText(entry->t);
+            next += part.size();
+        }
+    }
     if (g_text.frame % 120 != 0 && g_text.cache.size() < 8192) return;
     const unsigned keep = g_text.cache.size() >= 8192 ? 3 : 180;
     std::erase_if(g_text.cache, [keep](auto& kv) {
@@ -447,8 +473,8 @@ float text_w(std::string_view s, float scale) {
     float w = 0;
     if (split_icons(s, [&](const Piece& p) { w += p.icon >= 0 ? icon_cell(scale) : text_w(p.text, scale); })) return w;
     if (!g_text.ok) return float(s.size()) * 8 * scale;
-    auto* entry = cached_px(s, px_of(scale));
-    return entry && entry->measure() ? float(entry->w) : 0;
+    auto* entry = cached_px(s, px_of(scale), TextUse::Measure);
+    return entry ? float(entry->w) : 0;
 }
 
 std::string fit_text(std::string s, float max_w, float scale) {

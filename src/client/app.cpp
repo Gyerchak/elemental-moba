@@ -699,7 +699,7 @@ int App::run() {
             quit_ = true;
         }
         SDL_RenderPresent(ren_);
-        gfx::end_frame_text();
+        gfx::end_frame_text(screen_ == Screen::Menu || screen_ == Screen::ChampSelect || screen_ == Screen::Loading);
         if (set_.fps_limit > 0) {  // [U-488] FPS limit: wait out the rest of the frame
             static auto next = clock::now();
             next += std::chrono::nanoseconds(1'000'000'000LL / set_.fps_limit);
