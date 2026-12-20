@@ -19,6 +19,7 @@
 
 #include "client/locale.hpp"
 #include "apps/maker_ui.hpp"
+#include "apps/map_inspection.hpp"
 #include "apps/makers.hpp"
 #include "apps/rules_ui.hpp"  // [U-718]
 #include "client/tool_shell.hpp"
@@ -196,7 +197,7 @@ public:
     void run() {
         std::string drop;
         while (win.begin([&](const SDL_Event& e) {
-            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !picker_.active() && !saving_) drop = e.drop.data;
+            if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !picker_.active() && !saving_ && !inspection_) drop = e.drop.data;
             if (e.type == SDL_EVENT_KEY_DOWN) hotkey(e.key);
         })) {
             if (!drop.empty()) {
@@ -216,7 +217,7 @@ public:
               [&](std::size_t i) { return std::format("map{}", i); });
     }
     void take_drop(const std::string& path, bool confirmed = false);
-    void start_at(int tab) { tab_ = std::clamp(tab, 0, 4); }
+    void start_at(int tab, bool preview) { tab_ = std::clamp(tab, 0, 4), inspect_requested_ = preview; }
     tool::Window win;
 
 private:
@@ -233,6 +234,9 @@ private:
     }
     void add_point(CellPt at);
     void view_bar();
+    std::unique_ptr<makers::MapInspection> inspection_;  // [U-775]
+    bool inspect_requested_ = false;
+    bool inspect();
     void panel(float x, float y, float w);
     int tab_ = 0;
     std::string tip_, status_;
@@ -830,6 +834,7 @@ void MapMaker::history(bool redo) {
 }
 
 void MapMaker::hotkey(const SDL_KeyboardEvent& key) {
+    if (inspection_ || inspect_requested_) return;
     if (picker_.active() || saving_ || stroke_ || drag_ != Obj::None || win.ui.focus >= 0) return;
     if (key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) {
         if (key.key == SDLK_Z) history((key.mod & SDL_KMOD_SHIFT) != 0);
@@ -838,6 +843,7 @@ void MapMaker::hotkey(const SDL_KeyboardEvent& key) {
         if (tab_ == 0 && key.key == SDLK_V && !stamp_.empty()) tool_ = Tool::Stamp;
         return;
     }
+    if (key.key == SDLK_V && !key.repeat && !sizing_ && !file_choice_) inspect_requested_ = true;
     if (key.key == SDLK_HOME) fitted_ = false;
     if (tab_ != 0) return;
     if (key.key == SDLK_LEFTBRACKET) size_ = std::max(1, size_ - 1);
@@ -2242,7 +2248,7 @@ void MapMaker::view_bar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     const float gap = 4;
-    const int count = view_turn_ == 0 ? 6 : 8;
+    const int count = view_turn_ == 0 ? 7 : 9;
     const float unit = std::min(106.f, (vw_ + gap) / float(count));
     float x = vx_;
     auto action = [&](const std::string& label, bool active = false, bool enabled = true, int units = 1) {
@@ -2257,7 +2263,9 @@ void MapMaker::view_bar() {
     if (action(tr("Turn left"))) turn_view(-1);
     if (action(tr("Turn right"))) turn_view(1);
     if (action(tr("Markers"), markers_, tab_ == 0 || tab_ == 3)) markers_ = !markers_;
-    if (count == 8) {
+    if (hover(ui, x, 44, unit, 32)) tip_ = tr("V opens the 3D preview at the centre of this view.");
+    if (action(tr("3D preview"), false, !stroke_ && !sizing_ && drag_ == Obj::None && !file_choice_)) inspect_requested_ = true;
+    if (count == 9) {
         if (hover(ui, x, 44, unit * 2, 32)) tip_ = tr("The map itself is turned this way: everyone starts with this view");
         if (action(tr("Make this view the map's default"), true, true, 2)) {
             view_turn_ = 0;
@@ -2267,6 +2275,163 @@ void MapMaker::view_bar() {
     }
     const float space = vx_ + vw_ - x - 8;
     if (space > 58) text_fit(r, x + 5, 54, d_.name, space, {127, 216, 208}, 1.3f);
+}
+
+// [U-775] Inspect the draft as it would be saved, including unsaved edits.
+// No worker or GPU allocations survive returning to the flat editor.
+bool MapMaker::inspect() {
+    using Inspection = makers::MapInspection;
+    Ui& ui = win.ui;
+    SDL_Renderer* r = win.ren();
+    if (!inspection_) {
+        inspect_requested_ = false;
+        if (d_.cells.size() != std::size_t(N) * N) return false;
+        MapDoc draft = d_;
+        rotate_doc(draft, -view_turn_);
+        inspection_ = std::make_unique<Inspection>(draft);
+        const auto [x, z] = Inspection::turn(cam_x_, cam_y_, -view_turn_);
+        inspection_->focus(x, z);
+        inspection_->yaw -= view_turn_ * Inspection::quarter;
+        panning_ = false;
+        ui.focus = ui.drag = ui.num_id = -1;
+        if (tex_dirty_) rebuild_texture();
+    }
+    Inspection& scene = *inspection_;
+    const bool modal = picker_.active();
+    const makers::ModalInput input(ui, modal);
+    const float panel = std::min(win.w * .34f, 392.f), w = panel - 28;
+    const SDL_FRect view{panel, 46, std::max(1.f, win.w - panel - 6), std::max(1.f, win.h - 102)};
+    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
+    fill_rect(r, 0, 42, panel - 5, win.h - 94, {24, 34, 47});
+    fill_rect(r, 0, 42, panel - 5, 2, {88, 174, 170});
+    const float cmd = std::min(190.f, win.bar_end() * .32f);
+    const bool back = button(r, ui, 10, 7, cmd, 29, tr("Back to editor"));
+    const bool paint = button(r, ui, 15 + cmd, 7, cmd, 29, tr("Edit here"), true);
+    if (back || paint || (win.escape && !modal)) {
+        if (paint) {
+            const auto [cx, cy] = Inspection::turn(scene.x, scene.z, view_turn_);
+            cam_x_ = cx, cam_y_ = cy;
+            zoom_ = std::clamp(std::max(zoom_, 6.f), 6.f, 24.f);
+            fitted_ = true;
+            tab_ = 0, scroll_ = scroll_max_ = 0;
+        }
+        win.escape = false;
+        return false;
+    }
+    text_fit(r, 28 + cmd * 2, 15, d_.name, win.bar_end() - 34 - cmd * 2, {254, 211, 140}, 1.65f);
+    text_fit(r, 12, 58, tr("3D preview"), w, {255, 215, 151}, 2.f);
+    float y = 110;
+    const float size = std::min(w, win.h - 398);
+    const SDL_FRect mini{12 + (w - size) / 2, y, size, size};
+    if (size >= 60) {
+        text_fit(r, 12, 84, tr("Click the map to move the camera."), w, {192, 219, 232}, 1.28f);
+        SDL_RenderTexture(r, tex_, nullptr, &mini);
+        rect(r, mini.x, mini.y, size, size, {91, 158, 163});
+        // Small targets on the overview snap to their actual cell centres.
+        const bool pick = ui.clicked && hover(ui, mini.x, mini.y, size, size);
+        auto [cx, cz] = Inspection::turn((ui.mx - mini.x) * N / size, (ui.my - mini.y) * N / size, -view_turn_);
+        float best = 6;
+        for (const auto& [at, id] : scene.landmarks()) {
+            const auto [sx, sy] = Inspection::turn(at.first + .5f, at.second + .5f, view_turn_);
+            const float dx = mini.x + sx * size / N, dy = mini.y + sy * size / N;
+            circle(r, dx, dy, 3, {12, 20, 32});
+            circle(r, dx, dy, 2, id.ends_with("_fire") ? Rgba{253, 157, 97} : Rgba{152, 229, 188});
+            if (const float d = std::hypot(dx - ui.mx, dy - ui.my); pick && d < best) {
+                best = d;
+                cx = at.first + .5f, cz = at.second + .5f;
+            }
+        }
+        if (pick) {
+            scene.focus(cx, cz);
+            ui.clicked = false;
+        }
+        y += size + 12;
+    }
+    const bool over = hover(ui, view.x, view.y, view.w, view.h);
+    if (over) {
+        if (ui.wheel) scene.zoom(ui.wheel);
+        if (ui.clicked) panning_ = true, pan_mx_ = ui.mx, pan_my_ = ui.my, ui.clicked = false;
+    }
+    if (!ui.down || !over) panning_ = false;
+    if (panning_) {
+        const float dx = ui.mx - pan_mx_, dy = ui.my - pan_my_;
+        if (SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_SPACE]) {
+            const float scale = scene.distance / (view.h * kCellUnits), across = dx * scale, along = dy * scale / std::sin(scene.pitch);
+            scene.focus(scene.x + std::sin(scene.yaw) * across + std::cos(scene.yaw) * along,
+                        scene.z - std::cos(scene.yaw) * across + std::sin(scene.yaw) * along);
+        } else {
+            scene.yaw -= dx * .008f;
+            scene.pitch = std::clamp(scene.pitch + dy * .006f, .43f, 1.47f);
+        }
+        pan_mx_ = ui.mx, pan_my_ = ui.my;
+    }
+    const float third = (w - 8) / 3;
+    auto row = [&](int i, const std::string& name, bool on = false, bool enabled = true) {
+        return button(r, ui, 12 + i * (third + 4), y, third, 28, name, on, enabled);
+    };
+    if (row(0, tr("Turn left"))) scene.yaw -= Inspection::quarter * .5f;
+    if (row(1, tr("Reset view"))) {
+        scene.yaw = -(view_turn_ + 1) * Inspection::quarter;
+        scene.pitch = .87f, scene.distance = 2200;
+        const auto [cx, cz] = Inspection::turn(cam_x_, cam_y_, -view_turn_);
+        scene.focus(cx, cz);
+    }
+    if (row(2, tr("Turn right"))) scene.yaw += Inspection::quarter * .5f;
+    y += 34;
+    if (row(0, tr("Zoom out"))) scene.zoom(-1);
+    if (row(1, tr("Scenery"), scene.scenery)) scene.scenery = !scene.scenery;
+    if (row(2, tr("Zoom in"))) scene.zoom(1);
+    y += 40;
+    if (row(0, tr("Noon"), scene.light == 0)) scene.light = 0;
+    if (row(1, tr("Dusk"), scene.light == 1)) scene.light = 1;
+    if (row(2, tr("Night"), scene.light == 2)) scene.light = 2;
+    y += 36;
+    if (button(r, ui, 12, y, w, 28, trf("Preview pack · {}", scene.pack))) {
+        std::vector<Pick> packs;
+        const std::string own = d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack;
+        if (Inspection::folder(own)) packs.push_back({tr("Map pack"), own, own});
+        for (const std::string& name : pack_folders())
+            if (Inspection::folder(name) && name != own) packs.push_back({name, name, {}});
+        if (packs.empty()) packs.push_back({"default", "default", {}});
+        picker_.open(win, tr("Preview only · missing files use default"), std::move(packs),
+                     [this](const std::string& pack) { inspection_->select_pack(pack); });
+    }
+    y += 34;
+    if (button(r, ui, 12, y, w, 28, trf("Map picture · {}%", d_.ground_picture), scene.picture && d_.ground_picture > 0, d_.ground_picture > 0))
+        scene.picture = !scene.picture;
+    y += 40;
+    if (size >= 60) {
+        const auto [cx, cy] = Inspection::turn(scene.x, scene.z, view_turn_);
+        const float mx = mini.x + cx * size / N, my = mini.y + cy * size / N;
+        const float a = scene.yaw + view_turn_ * Inspection::quarter;
+        circle(r, mx, my, 7, {13, 30, 43}, 24);
+        circle(r, mx, my, 6, {255, 231, 125}, 24);
+        line(r, mx, my, mx + 15 * std::cos(a), my + 15 * std::sin(a), {255, 231, 125});
+    }
+    SDL_Texture* image = scene.render(r, view.w, view.h, win.now_s);
+    if (!image || !SDL_RenderTexture(r, image, nullptr, &view)) {
+        SDL_Log("map maker 3D: %s", SDL_GetError());
+        status_ = tr("3D preview unavailable. You can keep editing in 2D.");
+        return false;
+    }
+    rect(r, view.x, view.y, view.w, view.h, {88, 139, 154});
+    const float mx = view.x + view.w / 2, my = view.y + view.h / 2;
+    circle(r, mx, my, 5, {10, 17, 26, 220}, 20);
+    circle(r, mx, my, 4, {255, 235, 155, 230}, 20);
+    const auto [cx, cy] = Inspection::turn(scene.x, scene.z, view_turn_);
+    text_fit(r, 12, y, trf("Cell {}, {} · height {}", int(cx), int(cy), scene.elevation()), w, {230, 235, 228}, 1.3f);
+    const std::string material = scene.material();
+    text_fit(r, 12, y + 22, material.empty() ? tr("Missing ground texture") : material, w, {120, 213, 203}, 1.12f);
+    fill_rect(r, 0, win.h - 50, win.w, 50, {16, 20, 29});
+    text_fit(r, 12, win.h - 42, tr("Drag to turn and tilt · Space + drag to move · Wheel to zoom · Esc to return"), win.w - 24, {230, 230, 208}, 1.25f);
+    const std::string note = scene.picture_missing ? tr("Map picture missing or unreadable. Showing ground materials.") :
+        scene.pending ? tr("Loading scenery…") : tr("Preview only · nearby scenery and buildings · no units or match effects");
+    text_fit(r, 12, win.h - 21, note, win.w - 24, {131, 215, 205});
+    if (picker_.active()) {
+        input.restore(ui);
+        picker_.draw(win);
+    }
+    return true;
 }
 
 // [U-775] Scroll and clip all five tabs, including small windows. Keep
@@ -2399,6 +2564,14 @@ void MapMaker::frame() {
             got_file(what, got);
         }
     }
+    if (inspection_ || (inspect_requested_ && !picker_.active() && !saving_)) {
+        if (inspect()) return;
+        inspection_.reset();
+        picker_ = {};  // the GPU may have become unavailable with the pack chooser open
+        ui.focus = ui.drag = ui.num_id = -1;
+        panning_ = ui.clicked = ui.rclicked = false;
+        ui.wheel = 0;
+    }
     const bool modal = picker_.active() || saving_;
     const makers::ModalInput input(ui, modal);
     const float panel = panel_w();
@@ -2456,9 +2629,11 @@ int map_main(int argc, char** argv) {
     tool::go_to_game_folder();
     std::string open;
     int start_tab = 0;
+    bool preview = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--tab" && i + 1 < argc) start_tab = std::atoi(argv[++i]);
+        else if (a == "--preview") preview = true;
         else open = a;
     }
     loc::load(tool::language_of_game());
@@ -2473,7 +2648,7 @@ int map_main(int argc, char** argv) {
             SDL_Quit();
             return 1;
         }
-        maker->start_at(start_tab);
+        maker->start_at(start_tab, preview);
         maker->run();
     }
     SDL_Quit();
