@@ -31,6 +31,49 @@ float teardrop(vec2 p, float r, float len, float w, float px) {
     float d = p.x <= 0.0 ? length(p) - r : p.x >= len ? 1.0 : abs(y) - half_w;
     return clamp(0.5 - d / px, 0.0, 1.0);
 }
+// [U-773] Angular noise is sampled on a circle rather than along an unwrapped
+// panorama. The three ridges therefore join cleanly when the camera turns.
+float cloudNoise(vec2 p) {
+    ivec2 i=ivec2(floor(p));
+    vec2 k=fract(p);
+    k=k*k*(3.0-2.0*k);
+    return mix(mix(h01(ivec3(i,0),37u),h01(ivec3(i+ivec2(1,0),0),37u),k.x),
+               mix(h01(ivec3(i+ivec2(0,1),0),37u),h01(ivec3(i+ivec2(1,1),0),37u),k.x),k.y);
+}
+float ridge(vec2 v) {
+    return 0.63*cloudNoise(v) + 0.24*cloudNoise(v*2.7+6.1) +
+           0.10*cloudNoise(v*6.9) + 0.03*cloudNoise(v*22.2);
+}
+vec3 skyPaint(vec3 dir, vec3 base, float dark, float t, float pixel) {
+    float y = dir.y;
+    if (y < -0.07 || y > 0.94) return base;
+    vec2 az = normalize(dir.xz);
+    // Warm cloud banks. Two value steps define the shelf and the sunlit edge.
+    if (y > 0.0) {
+        vec2 p = dir.xz * (2.3/(0.44+y)) + vec2(t*0.004,0.0);
+        float mass = ridge(p*1.6)+0.05*cloudNoise(p*30.0);
+        vec3 clouds = mix(s.horizon.rgb*vec3(0.82,0.86,0.96),mix(vec3(1.0,0.935,0.818),s.horizon.rgb,0.55),smoothstep(0.56,0.615,mass)*(1.0-dark));
+        base = mix(base, clouds, 0.8*smoothstep(0.506,0.558,mass)*smoothstep(0.01,0.11,y)*(1.0-smoothstep(0.60,0.94,y)));
+    }
+    if (y < 0.32) {
+        float aa = max(pixel*1.2,0.001);
+        for (int j=0; j<3; ++j) {
+            float nearK = float(j)*0.5;
+            vec2 p = az*(6.3+nearK*4.4) + float(j)*13.2;
+            float peak = ridge(p);
+            float top = 0.026 + (0.25-0.155*nearK)*smoothstep(0.14,0.84,peak) - 0.025*nearK;
+            float mask = (1.0-smoothstep(top-aa,top+aa,y))*smoothstep(-0.057,-0.022,y);
+            float face = smoothstep(0.47,0.54,cloudNoise(p*8.0+vec2(y*1.3,-y*4.2)) + (peak-0.54)*0.65);
+            vec3 ink = mix(vec3(0.084,0.180,0.245),vec3(0.026,0.102,0.112),nearK) * (0.85 + face*0.30);
+            ink *= 1.0-0.84*dark;
+            vec3 hills = mix(s.horizon.rgb,ink,(0.34+0.54*nearK)*smoothstep(-0.064,0.038,y));
+            float mist = (1.0-smoothstep(0.0,0.060,abs(y-0.018-0.011*cloudNoise(p*7.0))))*0.27;
+            base = mix(base, mix(hills,s.horizon.rgb,mist),mask);
+        }
+    }
+    return base;
+}
+
 void main() {
     vec4 a = s.inv_view_proj * vec4(v_ndc, 1.0, 1.0), b = s.inv_view_proj * vec4(v_ndc, 0.5, 1.0);
     vec3 dir = normalize(b.xyz / b.w - a.xyz / a.w);
@@ -41,6 +84,7 @@ void main() {
     float dark = s.night.x, moon_k = s.night.y, t = s.night.z, comet = s.night.w;
     // below the horizon: the sea around the map, in the same light (the classic camera looks down onto it beyond the map's edge)
     col = mix(col, to_linear(mix(vec3(0.18, 0.408, 0.627), vec3(0.055, 0.157, 0.329), dark)), 1.0 - smoothstep(-0.04, 0.0, dir.y));
+    col = skyPaint(dir,col,dark,t,px);
     // ---- the stars: one may sit in each small cell of directions, away from its borders; a slow twinkle; fainter in moonlight
     if (dark > 0.02) {
         ivec3 c = ivec3(floor(dir * 80.0));

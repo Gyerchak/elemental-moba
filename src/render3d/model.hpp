@@ -20,7 +20,7 @@ struct Vertex {
     std::int8_t nrm[4];       // normal, snorm (w unused)
     float uv[2];
     std::uint8_t col[4];      // vertex colour × the material's base colour (sRGB)
-    std::uint8_t extra[4];    // x = team mask, y = glow, z = local occlusion, w unused
+    std::uint8_t extra[4];    // x = team mask, y = glow, z = local occlusion, w = wind weight
     std::uint8_t joints[4];   // skinned: joint indices (≤ 256 joints)
     std::uint8_t weights[4];  // skinned: weights (sum 255)
 };

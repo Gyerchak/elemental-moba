@@ -73,9 +73,10 @@ vec3 river(vec2 p, vec3 base, float water, float deep, float coast, float swamp,
     vec3 view = normalize(f.eye.xyz-v_world);
     float fresnel = pow(1.0-abs(view.y),3.0);
     wash = mix(wash,f.haze_col.rgb,(0.028+0.36*fresnel)*(1.0-0.76*swamp));
-    float crest = smoothstep(0.735,0.806,wave)*speed;
+    float strand = noise(q*vec2(0.39,3.8) + ripple*0.6);
+    float crest = smoothstep(0.63,0.78,wave)*smoothstep(0.55,0.80,strand)*speed;
     float rim = (1.0-smoothstep(0.005,0.12,abs(water-0.61 + 0.16*(flow-0.5)))) * smoothstep(0.24,0.65,ripple);
     float plume = 1.0-smoothstep(0.018,0.063,abs(coast-0.415-0.10*(wave-0.5)-0.055*sin(speed*t*1.17+dye.z*5.0)));
-    float foam = 0.78*rim + plume*smoothstep(0.48,0.70,flow)*0.44 + 0.46*crest;
+    float foam = 0.78*rim + plume*smoothstep(0.48,0.70,flow)*0.44 + 0.37*crest;
     return mix(wash,vec3(0.55,0.87,0.89),clamp(foam*(1.0-0.84*swamp),0.0,1.0));
 }

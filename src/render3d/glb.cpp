@@ -362,6 +362,19 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
     const Json* asset = d.list("asset");
     const Json* extras = asset ? asset->get("extras") : nullptr;
     if (!extras || !extras->get("surfaceDetail") || extras->get("surfaceDetail")->boolean()) detail::finish_surface(*m, refine);
+    // [U-773] Anchor vegetation at ground level. Only the known scenery slots
+    // receive sway weights; arbitrary imported actors stay untouched.
+    const std::string_view leaf = std::string_view(path).substr(path.find_last_of("/\\") + 1);
+    const bool canopy = leaf == "tree.glb" || leaf == "tree_lod.glb" || leaf == "tree_1.glb" || leaf == "tree_1_lod.glb" ||
+                        leaf == "tree_2.glb" || leaf == "tree_2_lod.glb" || leaf.starts_with("swamp_tree_");
+    if (!m->skinned() && (canopy || leaf.starts_with("shrub_") || leaf == "bush.glb")) {
+        const float h = m->hi.y-m->lo.y;
+        if (h > 0.001f && h < 100.f)
+            for (Vertex& v : m->vertices) {
+                const float weight = std::clamp((v.pos[1] - m->lo.y) / h, 0.f, 1.f);
+                v.extra[3] = to_u8(weight * weight * (canopy ? 1.f : 0.58f));
+            }
+    }
     return m;
 }
 

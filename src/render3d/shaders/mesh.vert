@@ -22,6 +22,12 @@ layout(location = 6) out vec4 v_team;
 void main() {
     vec4 p = vec4(a_pos, 1.0), n = vec4(a_nrm.xyz, 0.0);
     v_world = vec3(dot(i_m0, p), dot(i_m1, p), dot(i_m2, p));
+    if (a_extra.w > 0.0 && f.mappic.z > 0.5) {
+        vec2 root = vec2(i_m0.w,i_m2.w);
+        float phase = dot(root,vec2(0.005,0.008));
+        float gust = sin(phase+f.eye.w*1.07) + 0.37*sin(phase*2.8+f.eye.w*1.94);
+        v_world.xz += f.landscape.y * a_extra.w * vec2(gust*2.55,0.95*sin(f.eye.w*1.41+phase));
+    }
     v_nrm = vec3(dot(i_m0, n), dot(i_m1, n), dot(i_m2, n));
     v_uv = a_uv, v_col = a_col, v_extra = a_extra, v_tint = i_tint, v_team = i_team;
     gl_Position = vertexPosition(f, v_world);

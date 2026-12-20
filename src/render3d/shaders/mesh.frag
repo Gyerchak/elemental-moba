@@ -48,6 +48,10 @@ void main() {
     lit += (0.055+albedo*0.28)*vec3(1.0,0.87,0.67)*rim*f.sun_col.rgb*(1.0-cover);
     // Keep fine ink edges legible where a rounded surface turns away.
     lit *= mix(vec3(0.58,0.62,0.69),vec3(1.0),smoothstep(0.01,0.17,facing));
+    if (v_extra.w > 0.0) {
+        float gild = sin(v_world.x*0.0047+v_world.z*0.0030)*0.5+0.5;
+        lit *= mix(vec3(1.0),mix(vec3(0.67,0.89,0.98),vec3(1.16,0.98,0.73),gild),v_extra.w*f.landscape.y);
+    }
     vec3 col = shoulder(lit) + albedo * v_extra.y * 2.5;
     col *= v_tint.rgb;
     o_color = vec4(to_srgb(place_light(f, col, v_world, u_light)), clamp(v_tint.a, 0.0, 1.0));

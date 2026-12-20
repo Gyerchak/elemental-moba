@@ -111,6 +111,7 @@ Light sky_light(const SkyState& s) {
         day *= std::clamp(std::abs(k), 0.f, 1.f);
     }
     l.planets = s.planetary_alignment, l.stars = 1 - day, l.moon_light = float(s.moon_light_pct) / 100.f;
+    l.haze = (1.f + 0.50f * (1.f - day)) / 25000.f;  // [U-773] aerial perspective
     const float moon = float(s.moon_light_pct) / 100.f;
     const Vec3 sun = normalize(Vec3{std::cos(a), std::sin(a), 0.45f});
     const float low = std::clamp(1 - sun.y * 3, 0.f, 1.f);  // near the horizon: orange
