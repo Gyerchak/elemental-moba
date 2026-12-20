@@ -96,10 +96,11 @@ P wobbled(P p, double amount) {  // a point pushed aside a little: straight line
     return {p.x + (smooth_noise(p.x, p.y, 30, 31) - 0.5) * amount, p.y + (smooth_noise(p.x, p.y, 30, 32) - 0.5) * amount};
 }
 
-std::pair<int, int> canonical(int x, int y) {
-    const int mx = M - x, my = M - y;
-    if (y > x || (y == x && x <= mx)) return {x, y};
-    return {mx, my};
+// [U-778] Use the same exact distance for cells near a feature. Outside
+// its padded bounds even the nearest point cannot affect this cell.
+bool near_segment(P p, Seg s, double radius) {
+    return p.x >= std::min(s.a.x,s.b.x)-radius && p.x <= std::max(s.a.x,s.b.x)+radius &&
+           p.y >= std::min(s.a.y,s.b.y)-radius && p.y <= std::max(s.a.y,s.b.y)+radius;
 }
 
 Cell make_cell(int cx, int cy) {
@@ -116,11 +117,14 @@ Cell make_cell(int cx, int cy) {
     // 1. Jungle [U-544]: forests with natural edges, thick along the lanes, a clearing around every camp, paths with bushes beside them, rocks at the corners.
     const P curved = wobbled(p, 9);
     double path_d = 1e9;
-    for (Seg sg : kForestPaths) path_d = std::min(path_d, dist_to_segment(curved, sg));
+    for (Seg sg : kForestPaths)
+        if (near_segment(curved,sg,kPathHalfWidth+3.5)) path_d = std::min(path_d, dist_to_segment(curved,sg));
     if (lane_d > kLaneHalfWidth + 3 && base_d > kBaseSand + 4 && pole_d > kPoleRadius + 4) {
         const double f = forest_noise(p), edge = lane_d - kLaneHalfWidth;
         double clear_d = 1e9;
-        for (P camp : kClearings) clear_d = std::min(clear_d, dist(p, camp) - kClearingRadius);
+        for (P camp : kClearings)
+            if (std::abs(p.x-camp.x) <= kClearingRadius+1.5 && std::abs(p.y-camp.y) <= kClearingRadius+1.5)
+                clear_d = std::min(clear_d, dist(p, camp) - kClearingRadius);
         const double want = edge < 9 ? 0.46 : 0.54;  // (the forest closes in along the lanes) [U-611] fewer trees
         const bool open = clear_d <= 0 || path_d <= kPathHalfWidth + 1;
         if (!open && f > want && hash(cx, cy, 2) % 100 < 80) c.set_tree(Tree::Alive);
@@ -134,10 +138,18 @@ Cell make_cell(int cx, int cy) {
             c.set_vision_fog(SenseBlock::Full);
             c.set_skill_fog(SenseBlock::Full);
         };
-        if (path_d > kPathHalfWidth + 2 && clear_d > 1.5)
-            for (const Ridge& rg : kRidges)
-                if (dist_to_segment(wobbled(p, 3), rg.s) + (smooth_noise(p.x, p.y, 3, 39) - 0.5) * 1.2 < rg.half) make_rock();
+        if (path_d > kPathHalfWidth + 2 && clear_d > 1.5) {
+            const P ridge = wobbled(p,3);
+            for (const Ridge& rg : kRidges) {
+                if (!near_segment(ridge,rg.s,rg.half+.61)) continue;
+                if (dist_to_segment(ridge,rg.s) + (smooth_noise(p.x,p.y,3,39)-.5)*1.2 < rg.half) {
+                    make_rock();
+                    break;
+                }
+            }
+        }
         for (const Rock& rk : kRocks) {
+            if (std::abs(p.x-rk.at.x) > rk.core+3.01 || std::abs(p.y-rk.at.y) > rk.core+3.01) continue;
             const double d = dist(p, rk.at) + (smooth_noise(p.x, p.y, 3, 33) - 0.5) * 1.6;
             if (d < rk.core) {
                 make_rock();
@@ -156,12 +168,17 @@ Cell make_cell(int cx, int cy) {
     // 3. Mid land bridge [U-86] (tropical land, a bit wider than the lane).
     if (mid_d < kLaneHalfWidth + 6 && sea_d < kSeaHalfWidth + kBeach) c.set_surface(Surface::Land);
     // 4. Ponds and shallow rivers [U-88][U-89].
-    bool river = false;
-    for (P pond : kPonds) river |= dist(p, pond) + (smooth_noise(p.x, p.y, 5, 37) - 0.5) * 4 < kPondRadius;
-    for (Seg s : kRivers) river |= dist_to_segment(wobbled(p, 11), s) < kRiverHalfWidth;
+    bool river = false, bank = false;
+    for (P pond : kPonds) {
+        if (std::abs(p.x-pond.x)>kPondRadius+4.5 || std::abs(p.y-pond.y)>kPondRadius+4.5) continue;
+        const double d = dist(p,pond);
+        river |= d + (smooth_noise(p.x,p.y,5,37)-.5)*4 < kPondRadius;
+        bank |= d < kPondRadius+4.5 && smooth_noise(p.x,p.y,4,38)>.42;
+    }
+    const P bent = wobbled(p,11);
+    for (Seg s : kRivers)
+        if (near_segment(bent,s,kRiverHalfWidth) && dist_to_segment(bent,s) < kRiverHalfWidth) river = true;
     // [U-527][U-544] mud on the banks of the ponds
-    bool bank = false;
-    for (P pond : kPonds) bank |= dist(p, pond) < kPondRadius + 4.5 && smooth_noise(p.x, p.y, 4, 38) > 0.42;
     if (bank && !river && c.wall() == Wall::None && c.surface() == Surface::Land) {
         c.set_surface(Surface::Mud);
         c.set_tree(Tree::None);
@@ -233,11 +250,15 @@ Cell make_cell(int cx, int cy) {
 
 Grid make_default_map() {
     Grid g;
-    for (int y = 0; y < N; ++y)
-        for (int x = 0; x < N; ++x) {
-            const auto [cx, cy] = canonical(x, y);
-            g.at(x, y) = make_cell(cx, cy);
+    // One point-symmetric pair per evaluation. The diagonal is split
+    // at its midpoint, just as in the original canonical-coordinate rule.
+    for (int y = 0; y < N; ++y) {
+        const int stop = y + int(y <= M-y);
+        for (int x = 0; x < stop; ++x) {
+            const Cell cell = make_cell(x,y);
+            g.at(x,y) = g.at(M-x,M-y) = cell;
         }
+    }
     return g;
 }
 

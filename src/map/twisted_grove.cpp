@@ -93,12 +93,11 @@ Cell make_cell(int cx, int cy) {
 
 Grid make_twisted_grove() {
     Grid g;
+    // Fire half = west. Its point mirror has the same unmodified cells.
+    static_assert(N % 2 == 0);
     for (int y = 0; y < N; ++y)
-        for (int x = 0; x < N; ++x) {
-            // Fire half = west (x < 256); the east half is the point mirror
-            const bool west = x < 256;
-            g.at(x, y) = make_cell(west ? x : M - x, west ? y : M - y);
-        }
+        for (int x = 0; x < N/2; ++x)
+            g.at(x,y) = g.at(M-x,M-y) = make_cell(x,y);
     return g;
 }
 

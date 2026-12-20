@@ -1056,3 +1056,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 ## 20 December 2026 · Shared art direction and sound
 
 - [U-777] Bring the base game, including music, sound, scenery, equipment, menus and creators, into one illustrated world. Draw on the visual language of the three eras the player named. Compose original music. Keep U-776's hold on individual skill replacements and their art and animation.
+
+## 20 December 2026 · Performance and reliability
+
+- [U-778] Find and fix lag and bugs throughout the project. Preserve the existing game design, simulation rules and engine architecture. Verify changes with measurements, including working interactions and deterministic simulation comparisons.

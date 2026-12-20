@@ -242,10 +242,8 @@ public:
     double accept_at = 0;
     bool pick_timeout_ends = true;                       // [U-623] the server ends the champion select when the pick time is over
     void use_map(int index);
-    void build_grid(const char* where);  // grid = the map's start grid, now (lobby: the map the server names; EM_TIME_GRID=1 times it)
-    // [leftovers] the match's start grid is built on a worker behind the loading screen (it took 85-210 ms in the frame the MatchStart
-    // came in): grid / seen are this match's once grid_ready() says so (the loading screen asks every frame; the first paint waits for it);
-    // terrain changes that come meanwhile wait in cells_wait_
+    // [U-778] grid and seen are available to the first paint after
+    // MatchStart and grid_ready(). Earlier cell updates queue in cells_wait_.
     bool grid_ready();
     void start_match_grid();
     // [U-414] other players' own emotes: unit → 4 × (PNG, WAV)

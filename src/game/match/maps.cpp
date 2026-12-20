@@ -120,13 +120,23 @@ void add_smite_modes(std::vector<MapDef>& m) {
     }
 }
 
+// [U-778] Only fixed, rule-independent terrain is reusable. All built-in
+// variants of the same generator share one lazy, immutable source (1 MiB).
+// Each match receives its own deep copy before placing structures or units.
+// File-backed maps continue to use the current cells from their MapDef.
+template <Grid (*Generate)()>
+Grid built_in_terrain() {
+    static const Grid source = Generate();
+    return source;
+}
+
 std::vector<MapDef> make_maps() {
     std::vector<MapDef> m;
     // ---- the original map: 3 lanes, sea along the diagonal, poles with portals, epic sea islands [X-07]
     m.push_back(MapDef{
         .id = "elemental_world", .name = "Elemental World",
         .desc = "5 v 5, three lanes, the sea between the nations, poles with spirit portals, epic monsters on sea islands",
-        .make = make_default_map, .team_size = 5, .pack = "map_elemental_world",
+        .make = built_in_terrain<make_default_map>, .team_size = 5, .pack = "map_elemental_world",
         .base = {40, 471}, .fountain = {18, 493}, .nexus = {46, 465},
         .pole = {28, 28}, .portal = {10, 10}, .spirit_island = {256, 256},
         .lanes = {{{40, 450}, {28, 400}, {28, 250}, {28, 100}, {50, 50}, {100, 28}, {250, 28}, {400, 28}, {450, 40}},
@@ -169,7 +179,7 @@ std::vector<MapDef> make_maps() {
     m.push_back(MapDef{
         .id = "foggy_swamp", .name = "Foggy Swamp",
         .desc = "3 v 3, two lanes around the swamp; the great banyan's roots ring the pit of the Swamp Monster",
-        .make = make_twisted_grove, .team_size = 3, .pack = "map_foggy_swamp",
+        .make = built_in_terrain<make_twisted_grove>, .team_size = 3, .pack = "map_foggy_swamp",
         .base = {52, 256}, .fountain = {28, 256}, .nexus = {64, 256},
         .lanes = {{{72, 236}, {100, 168}, {170, 150}, {256, 146}, {342, 150}, {412, 168}, {440, 236}},
                   {{72, 275}, {99, 343}, {169, 361}, {255, 365}, {341, 361}, {411, 343}, {439, 275}}},
@@ -193,7 +203,7 @@ std::vector<MapDef> make_maps() {
     m.push_back(MapDef{
         .id = "seal_ring", .name = "Seal Ring",
         .desc = "5 v 5 round a ring track; a walled middle with four aisles to the centre (made for Spirit Crossing)",
-        .make = make_seal_ring, .team_size = 5, .pack = "map_seal_ring",
+        .make = built_in_terrain<make_seal_ring>, .team_size = 5, .pack = "map_seal_ring",
         .base = {44, 256}, .fountain = {26, 256}, .nexus = {58, 256},
         .lanes = {{{60, 256}, {82, 222}, {104, 168}, {168, 104}, {256, 80}, {344, 104}, {408, 168}, {430, 222}, {451, 255}},
                   {{60, 256}, {82, 290}, {104, 344}, {168, 408}, {256, 432}, {344, 408}, {408, 344}, {430, 290}, {451, 255}}},
@@ -205,7 +215,7 @@ std::vector<MapDef> make_maps() {
     m.push_back(MapDef{
         .id = "howling_gorge", .name = "Howling Gorge",
         .desc = "5 v 5 on one wide frozen lane between icy cliffs (made for Frostbridge Brawl)",
-        .make = make_howling_gorge, .team_size = 5, .pack = "map_howling_gorge",
+        .make = built_in_terrain<make_howling_gorge>, .team_size = 5, .pack = "map_howling_gorge",
         .base = {40, 471}, .fountain = {20, 491}, .nexus = {52, 459},
         .lanes = {{{64, 447}, {100, 411}, {150, 361}, {256, 255}, {361, 150}, {411, 100}, {447, 64}}},
         .lane_structs = {{{164, 348}, {112, 400}, kNoCell, {90, 422}}},
@@ -216,7 +226,7 @@ std::vector<MapDef> make_maps() {
     m.push_back(MapDef{
         .id = "ember_pit", .name = "Ember Pit",
         .desc = "Four round pits over lava, eight team platforms, stone bridges between them (made for the Ember Pit bouts)",
-        .make = make_ember_pit, .team_size = 2, .pack = "map_ember_pit",
+        .make = built_in_terrain<make_ember_pit>, .team_size = 2, .pack = "map_ember_pit",
         .base = {40, 256}, .fountain = {34, 256}, .nexus = {48, 256},
         .lanes = {{{52, 256}, {150, 256}, {256, 256}, {362, 256}, {459, 255}}},
         .lane_structs = {{{120, 256}, {90, 256}, kNoCell, {70, 256}}},
@@ -228,7 +238,7 @@ std::vector<MapDef> make_maps() {
     m.push_back(MapDef{
         .id = "crescent_hollow", .name = "Crescent Hollow",
         .desc = "3 v 3, two lanes round a moonlit hollow: Spirit Altars on both sides of a glade held by two crescent ponds, the Web Mother's pit above it",
-        .make = make_crescent_hollow, .team_size = 3, .pack = "map_crescent_hollow",
+        .make = built_in_terrain<make_crescent_hollow>, .team_size = 3, .pack = "map_crescent_hollow",
         .base = {50, 256}, .fountain = {26, 256}, .nexus = {62, 256},
         .lanes = {{{74, 238}, {96, 196}, {130, 160}, {180, 138}, {256, 130}, {331, 138}, {381, 160}, {415, 196}, {437, 238}},
                   {{74, 273}, {96, 315}, {130, 351}, {180, 373}, {256, 381}, {331, 373}, {381, 351}, {415, 315}, {437, 273}}},

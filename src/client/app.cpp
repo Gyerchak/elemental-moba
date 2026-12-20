@@ -3,6 +3,7 @@
 #include "game/versions.hpp"
 #include "game/packs.hpp"
 #include "client/app.hpp"
+#include "client/frame_profile.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include <fstream>
@@ -348,6 +349,7 @@ int App::run() {
         else status_ = err;
     }
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
+    FrameProfile frame_profile;
     bool menu_was = false;
     while (!quit_) {
         apply_ui_scale();  // [U-771]
@@ -518,6 +520,7 @@ int App::run() {
             else SDL_StopTextInput(win_);
         }
         // [U-469] watchdog: a frame over 200 ms is written to logs/slow_frames.txt (network / drawing / present)
+        const unsigned snap_count = net_.good_snapshots;
         const auto w0 = clock::now();
         if (!sim_frames) net_.poll(now_s_);
         const auto w1 = clock::now();
@@ -701,6 +704,7 @@ int App::run() {
         auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
         const auto w3 = clock::now();
         frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
+        frame_profile.push(int(screen_), now_s_, net_.good_snapshots >= snap_count ? net_.good_snapshots - snap_count : net_.good_snapshots, w0, w3, frame_parts_ms_);
         // [U-721] the loading screen too, every second (its frames must stay short while the match loads behind it)
         if ((screen_ == Screen::Game || screen_ == Screen::Loading) && SDL_getenv("EM_FRAME_STATS")) {  // [U-637] (a test: the mean and the worst whole frame of every 5 s, to stderr;
             static double sum = 0, worst = 0, from = now_s_;                // cpu = the processor time of the whole game per frame, all threads)
@@ -725,6 +729,7 @@ int App::run() {
                                   ms(w1 - w0), ms(w2 - w1), ms(w3 - w2), net_.cur.fx.size(), net_.cur.units.size());
         }
     }
+    frame_profile.save();
     return exit_code_;
 }
 

@@ -31,30 +31,20 @@ namespace em {
 
 using namespace net;
 
-// [leftovers] the map's start grid: its cells, then the rules' places ([U-638] …). EM_TIME_GRID=1 logs what it costs (the hitch at the match start)
-void NetClient::build_grid(const char* where) {
-    static const bool timed = std::getenv("EM_TIME_GRID") != nullptr;
-    grid_job_ = {}, cells_wait_.clear();  // (a match grid still being built is dropped: this one replaces it)
-    const auto t0 = std::chrono::steady_clock::now();
-    grid = map_grid(cur_map());
-    const auto t1 = std::chrono::steady_clock::now();
-    prepare_match_grid(grid);
-    if (timed) {
-        const auto t2 = std::chrono::steady_clock::now();
-        std::fprintf(stderr, "grid %-10s map_grid %6.1f ms  prepare_match_grid %6.1f ms  total %6.1f ms\n", where, std::chrono::duration<double, std::milli>(t1 - t0).count(),
-                     std::chrono::duration<double, std::milli>(t2 - t1).count(), std::chrono::duration<double, std::milli>(t2 - t0).count());
-    }
-}
-
-// [leftovers] the MatchStart: the grid of this match is made on a worker thread. Safe there: map_grid() only reads the MapDef (its `make`
-// is a plain function of the map, own maps copy their cells) — the rules-dependent part (prepare_match_grid: allows(), the places) runs
-// in grid_ready() on this thread, as before.
+// [U-778] The lobby uses the map metadata and pack only. Generate the
+// authoritative terrain once at MatchStart. Keep the two terrain sources
+// alive independently of map reloads while the worker is in flight.
 void NetClient::start_match_grid() {
     static const bool timed = std::getenv("EM_TIME_GRID") != nullptr;
     grid_job_ = {}, cells_wait_.clear();
-    const MapDef& m = cur_map();  // (the maps never move: cur_map() references stay good)
+    const MapDef& m = cur_map();
     grid_started_ = std::chrono::steady_clock::now();
-    grid_job_ = std::async(std::launch::async, [&m] { return map_grid(m); });
+    grid_job_ = std::async(std::launch::async, [make=m.make,cells=m.cells] {
+        MapDef terrain;
+        terrain.make = make;
+        terrain.cells = cells;
+        return map_grid(terrain);
+    });
     if (timed) std::fprintf(stderr, "grid MatchStart   started on a worker (the frame's share: %.2f ms)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - grid_started_).count());
 }
 
@@ -89,15 +79,9 @@ void NetClient::apply_cell(const CellChange& c) {
 void NetClient::use_map(int index) {
     set_map(index);
     map = cur_map().id;
-    build_grid("use_map");
-    seen = grid;
-    grid_dirty = true;
 }
 
-NetClient::NetClient() : grid(make_default_map()) {
-    prepare_match_grid(grid);
-    seen = grid;
-}
+NetClient::NetClient() = default;
 
 NetClient::~NetClient() { disconnect(); }
 
@@ -127,8 +111,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     allow_skins_ = allow_skins;
     client_version = std::move(version);
     state = State::Connecting;
-    build_grid("connect");
-    seen = grid;
+    map = {};
     have_snapshot = false;
     forget_bases();  // [U-572]
     pos_hist.clear();  // [U-338]
