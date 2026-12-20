@@ -123,6 +123,22 @@ The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the fram
   rest pose ≠ bind pose, no idle, idle / walk that do not loop, a body flying apart. Exit code 1 on any.
   `em_view3d --lineup` stands every model in rows (3 m each, the moving ones walking) to look at them.
 
+- **`em_view3d --studio DIR`** exports one `DIR/<basename>.png` per GLB in `<pack>/models3d`.
+  Each sheet shows front, 45°, profile and back at one scale, fitted to that model's posed geometry.
+  The stage uses neutral lighting, no team tint and the same skinning as champion select.
+  The default pose is the start of `idle`, or rest if absent. For a held pose, pass a single
+  `--anim` name and `--pose` as a fraction of that clip's duration (0 to 1).
+  `--size 2560x960` is the default **whole sheet** size. Use a width divisible by four.
+  `--quality 2` requests 4× MSAA. The log gives the actual sample count and clip time.
+  Omit `--only` for the whole pack, or pass comma-separated basenames and prefix patterns.
+  A missing selection, requested clip, unreadable model or failed write stops the batch with exit code 1.
+  Use separate output folders for comparisons as matching PNG names are overwritten.
+
+  ```sh
+  build/em_view3d --studio build/stills --pack resourcepacks/avatar_legends --only 'ozai*'
+  build/em_view3d --studio build/poses --pack resourcepacks/avatar_legends --only ozai,ozai__phoenix_king --anim idle --pose 0.25
+  ```
+
 ### Destroyed structures, the map's one picture, skill cues
 - [U-310] A destroyed turret / inhibitor / nexus sinks (1.2 s, out of sight); from 55 % of the sinking its rubble model (`<kind>_rubble_<nation>`,
   else `structure_rubble`) rises out of the ground and stays until the structure lives again (`unit3d`).

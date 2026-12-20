@@ -3,6 +3,8 @@
 //
 //   em_view3d [--units N] [--trees N] [--quality 0..3] [--cam 0..4] [--size WxH] [--hour H] [--fog] [--novsync] [--at X,Y] [--zoom Z]
 //             [--frames N] [--shot file.png] [--pack resourcepacks/default] [--champ <file.glb>] [--lineup]
+//   em_view3d --studio DIR [--pack PATH] [--only NAME,NAME,...] [--anim NAME] [--pose 0..1] [--size 2560x960]
+//             one NAME.png per model, showing the same pose from the front, three quarters, side and back
 //   em_view3d --check [--pack …]   every <pack>/models3d/*.glb read by the renderer's reader (no window): triangles, joints,
 //             animations and what breaks the asset rules (docs/RENDER3D.md "Asset format"); exit code 1 when a file has a problem
 //
@@ -83,6 +85,159 @@ std::vector<std::filesystem::path> glb_files(const std::string& dir) {
     return out;
 }
 
+// [U-667] CPU equivalent of skin.vert for both --check and --studio.
+Vec3 posed_point(const Vertex& v, std::span<const JointRows> rows) {
+    if (rows.empty()) return {v.pos[0], v.pos[1], v.pos[2]};
+    Vec3 p{};
+    for (int k = 0; k < 4; ++k) {
+        const JointRows& r = rows[v.joints[k]];
+        const float w = float(v.weights[k]) / 255.f;
+        p = p + Vec3{r.r[0][0] * v.pos[0] + r.r[0][1] * v.pos[1] + r.r[0][2] * v.pos[2] + r.r[0][3],
+                     r.r[1][0] * v.pos[0] + r.r[1][1] * v.pos[1] + r.r[1][2] * v.pos[2] + r.r[1][3],
+                     r.r[2][0] * v.pos[0] + r.r[2][1] * v.pos[1] + r.r[2][2] * v.pos[2] + r.r[2][3]} * w;
+    }
+    return p;
+}
+
+// [U-667] Four orthographic views of one held pose. Use the actual posed vertices
+// for framing so a raised prop or a long tail fits at every angle.
+bool studio_sheet(SDL_Renderer* ren, Renderer& stage, const std::filesystem::path& file,
+                  const std::filesystem::path& output, const std::string& action, float pose, int w, int h) {
+    std::string error;
+    auto model = load_glb(file.string(), &error);
+    if (!model) return SDL_SetError("%s", error.c_str());
+    if (std::ranges::any_of(model->images, [](const auto& image) { return !image; }))
+        return SDL_SetError("Unreadable embedded texture");
+    const int clip = model->clip(action.empty() ? "idle" : action);
+    if (clip < 0 && !action.empty()) return SDL_SetError("Missing clip %s", action.c_str());
+    const int id = stage.add_model(std::move(model));
+    if (id < 0) return false;
+    const ModelData& md = *stage.model(id);
+    if (std::ranges::any_of(md.images, [](const auto& image) { return bool(image); }))
+        return SDL_SetError("Texture upload failed");
+    std::vector<JointRows> rows(md.joints.size());
+    const float time = clip < 0 ? 0 : pose * md.clips[std::size_t(clip)].duration;
+    if (md.skinned()) {
+        AnimState state;
+        state.play(clip, 0, false, 1, 0);
+        evaluate(md, state, time, rows);
+    }
+    constexpr float tilt = .045f;
+    const float c = std::cos(tilt), s = std::sin(tilt);
+    std::array<Instance, 4> views{};
+    std::array<float, 4> left{}, right{};
+    left.fill(1e30f);
+    right.fill(-1e30f);
+    float bottom = 1e30f, top = -1e30f;
+    constexpr std::array angles{0.f, 45.f, 90.f, 180.f};
+    for (int i = 0; i < 4; ++i)
+        views[i].world = place({}, angles[i] * 3.14159265f / 180.f, kUnitsPerMetre);
+    for (const Vertex& v : md.vertices) {
+        const Vec3 point = posed_point(v, rows);
+        for (int i = 0; i < 4; ++i) {
+            const Vec3 p = transform_point(views[i].world, point);
+            const float y = p.y * c - p.z * s;
+            left[i] = std::min(left[i], p.x), right[i] = std::max(right[i], p.x);
+            bottom = std::min(bottom, y), top = std::max(top, y);
+        }
+    }
+    float width = 0;
+    for (int i = 0; i < 4; ++i) width = std::max(width, right[i] - left[i]);
+    if (!(width > 0 && top > bottom && std::isfinite(width + top - bottom))) return SDL_SetError("Invalid bounds");
+    CamInput ci;
+    ci.tilt = tilt;
+    ci.zoom = .92f * std::min(float(w) / width, float(h) / (top - bottom));
+    Light light;
+    light.sun_dir = {-.36f, .48f, .8f};
+    light.sun_col = {.86f, .86f, .86f};
+    light.sky_col = {.45f, .45f, .45f};
+    light.ground_col = {.24f, .24f, .24f};
+    if (!SDL_SetRenderDrawColor(ren, 108, 111, 116, 255) || !SDL_RenderClear(ren)) return false;
+    for (int i = 0; i < 4; ++i) {
+        ci.focus = {(left[i] + right[i]) * .5f, (top + bottom) * .5f / c, 0};
+        stage.begin(make_camera(CamMode::Classic, ci, float(w), float(h)), light, time);
+        if (md.skinned()) stage.draw_skinned(id, views[i], rows);
+        else stage.draw(id, views[i]);
+        SDL_Texture* pic = stage.end();
+        const SDL_FRect dst{float(i * w), 0, float(w), float(h)};
+        if (!pic || !SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED) ||
+            !SDL_RenderTexture(ren, pic, nullptr, &dst) || !SDL_FlushRenderer(ren)) return false;
+        if (!stage.stats().draws) return SDL_SetError("No model drawn");
+    }
+    SDL_Surface* sheet = SDL_RenderReadPixels(ren, nullptr);
+    if (!sheet) return false;
+    const bool saved = SDL_SavePNG(sheet, output.string().c_str());
+    SDL_DestroySurface(sheet);
+    if (saved) {
+        std::println("{}  {} {:.3f}s  MSAA {}x", output.string(), clip < 0 ? "rest" : md.clips[std::size_t(clip)].name, time, stage.samples());
+        std::fflush(stdout);
+    }
+    return saved;
+}
+
+int studio(int argc, char** argv, const std::string& dir, int quality) {
+    const std::string out = arg(argc, argv, "--studio"), only = arg(argc, argv, "--only"), action = arg(argc, argv, "--anim");
+    int w{}, h{};
+    float pose{};
+    char extra;
+    if ((flag(argc, argv, "--size") && arg(argc, argv, "--size").empty()) ||
+        (flag(argc, argv, "--pose") && arg(argc, argv, "--pose").empty()) ||
+        out.empty() || out.starts_with("--") || (flag(argc, argv, "--only") && only.empty()) ||
+        (flag(argc, argv, "--anim") && action.empty()) ||
+        std::sscanf(arg(argc, argv, "--size", "2560x960").c_str(), "%dx%d%c", &w, &h, &extra) != 2 ||
+        w < 256 || w > 16384 || w % 4 || h < 64 || h > 8192 ||
+        std::sscanf(arg(argc, argv, "--pose", "0").c_str(), "%f%c", &pose, &extra) != 1 || !(pose >= 0 && pose <= 1))
+        return std::println(stderr, "--studio DIR [--only NAME,...] [--anim NAME] [--pose 0..1] [--size 2560x960]"), 1;
+    auto files = glb_files(dir);
+    if (files.empty()) return std::println(stderr, "No .glb files in {}", dir), 1;
+    if (!only.empty()) {
+        std::vector<std::filesystem::path> selected;
+        for (const auto part : std::views::split(only, ',')) {
+            const std::string_view key(part);
+            bool found = false;
+            for (const auto& file : files) {
+                const auto name = file.stem().string();
+                if (key.ends_with('*') ? name.starts_with(key.substr(0, key.size() - 1)) : name == key) {
+                    if (!std::ranges::contains(selected, file)) selected.push_back(file);
+                    found = true;
+                }
+            }
+            if (!found) return std::println(stderr, "No model matching '{}' in {}", key, dir), 1;
+        }
+        files = std::move(selected);
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(out, ec);
+    if (ec) return std::println(stderr, "{}: {}", out, ec.message()), 1;
+    if (!SDL_Init(SDL_INIT_VIDEO)) return std::println(stderr, "SDL: {}", SDL_GetError()), 1;
+#if !defined(__APPLE__)
+    SDL_SetHint(SDL_HINT_GPU_DRIVER, "vulkan");
+#endif
+    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> win(SDL_CreateWindow("studio", 64, 64, SDL_WINDOW_HIDDEN), SDL_DestroyWindow);
+    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> ren(win ? SDL_CreateRenderer(win.get(), "gpu") : nullptr, SDL_DestroyRenderer);
+    if (!ren) return std::println(stderr, "GPU renderer: {}", SDL_GetError()), 1;
+    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> sheet(
+        SDL_CreateTexture(ren.get(), SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, w, h), SDL_DestroyTexture);
+    if (!sheet || !SDL_SetRenderTarget(ren.get(), sheet.get())) return std::println(stderr, "Studio target: {}", SDL_GetError()), 1;
+    // The stage owns its models until destruction. Release them in small batches.
+    std::unique_ptr<Renderer> stage;
+    int count = 0;
+    for (const auto& file : files) {
+        SDL_PumpEvents();
+        if (!stage || count == 6 || stage->vram() > 192 * 1024 * 1024) {
+            stage = std::make_unique<Renderer>();
+            if (!stage->init(ren.get(), true)) return std::println(stderr, "Studio: {}", SDL_GetError()), 1;
+            stage->set_quality(quality);
+            count = 0;
+        }
+        const auto output = std::filesystem::path(out) / (file.stem().string() + ".png");
+        if (!studio_sheet(ren.get(), *stage, file, output, action, pose, w / 4, h))
+            return std::println(stderr, "{} -> {}: {}", file.string(), output.string(), SDL_GetError()), 1;
+        ++count;
+    }
+    return 0;
+}
+
 // [U-667] --check: one line per model + its animations + its problems against the asset rules. Returns the files with problems.
 int check_models(const std::string& dir) {
     const std::vector<std::filesystem::path> files = glb_files(dir);
@@ -129,14 +284,7 @@ int check_models(const std::string& dir) {
                 evaluate(*m, st, double(t), rows);
                 lo = {1e30f, 1e30f, 1e30f}, hi = {-1e30f, -1e30f, -1e30f};
                 for (const Vertex& v : m->vertices) {
-                    Vec3 p{};
-                    for (int k = 0; k < 4; ++k) {
-                        const JointRows& r = rows[v.joints[k]];
-                        const float w = float(v.weights[k]) / 255.f;
-                        p = p + Vec3{r.r[0][0] * v.pos[0] + r.r[0][1] * v.pos[1] + r.r[0][2] * v.pos[2] + r.r[0][3],
-                                     r.r[1][0] * v.pos[0] + r.r[1][1] * v.pos[1] + r.r[1][2] * v.pos[2] + r.r[1][3],
-                                     r.r[2][0] * v.pos[0] + r.r[2][1] * v.pos[1] + r.r[2][2] * v.pos[2] + r.r[2][3]} * w;
-                    }
+                    const Vec3 p = posed_point(v, rows);
                     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}, hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                 }
             };
@@ -287,6 +435,11 @@ int main(int argc, char** argv) {
     int quality = std::stoi(arg(argc, argv, "--quality", "2")), mode = std::stoi(arg(argc, argv, "--cam", "0"));
     const int frames = std::stoi(arg(argc, argv, "--frames", "0"));
     const std::string shot = arg(argc, argv, "--shot"), pack = arg(argc, argv, "--pack", "resourcepacks/default");
+    if (flag(argc, argv, "--studio")) {
+        const int result = studio(argc, argv, pack + "/models3d", quality);
+        SDL_Quit();
+        return result;
+    }
     if (flag(argc, argv, "--check")) return check_models(pack + "/models3d") > 0 ? 1 : 0;  // [U-667] (no window)
     if (const std::string rec = arg(argc, argv, "--fx-record"); !rec.empty()) return record_fx(rec, std::stod(arg(argc, argv, "--minutes", "3")));  // (no window)
     // [U-667] the effects' scenes
