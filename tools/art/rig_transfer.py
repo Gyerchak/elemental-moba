@@ -75,15 +75,8 @@ class Template:
         area[area.sum(1) < 1e-14] = 1
         return np.einsum("nt,ntj->nj", area / area.sum(1)[:, None], self.weights[triangles])
 
-    def separate_arms(self, pts, f, w):
-        """Reproject detached sleeves and body onto their own donor regions."""
-        names = [self.doc["nodes"][j].get("name", "").lower() for j in self.doc["skins"][0]["joints"]]
-        arm = np.array([name.startswith(("upperarm", "forearm", "hand")) for name in names])
-        if not arm.any():
-            return
-
-        # Connected components after welding UV seams. Use complete arm
-        # components as evidence before excluding hands from the robe.
+    def regions(self, pts, f, strength):
+        """Measure connected regions after welding UV seams."""
         parent = np.arange(len(pts))
         a, b = f.ravel(), np.roll(f, 1, axis=1).ravel()
         while True:
@@ -98,10 +91,35 @@ class Template:
         np.minimum.at(low, ids, pts[:, 1])
         np.maximum.at(high, ids, pts[:, 1])
         span = (high - low) / self.height
-        share = np.bincount(ids, weights=w[:, arm].sum(1)) / counts
-        sleeves = (share > .55) & (span > .22)
-        if sleeves.sum() < 2:
+        share = np.bincount(ids, weights=strength) / counts
+        return ids, span, share
+
+    def separate_arms(self, pts, f, w):
+        """Reproject sleeves and body onto their own donor regions."""
+        names = [self.doc["nodes"][j].get("name", "").lower() for j in self.doc["skins"][0]["joints"]]
+        arm = np.array([name.startswith(("upperarm", "forearm", "hand")) for name in names])
+        if not arm.any():
             return
+
+        strength = w[:, arm].sum(1)
+        ids, span, share = self.regions(pts, f, strength)
+        sleeves = (share > .55) & (span > .22)
+        blend = None
+        if sleeves.sum() < 2:
+            # Temporarily omit the shoulders from the connectivity graph.
+            # Below the armpits an upright scan has two hanging sleeves,
+            # even if hands and cloth are closer than the sampling error.
+            height = (pts[:, 1] - self.xyz[:, 1].min()) / self.height
+            for cut in (.69, .65, .61):
+                below = f[height[f].max(1) < cut]
+                ids, span, share = self.regions(pts, below, strength)
+                sleeves = (share > .6) & (span > .16)
+                centers = np.bincount(ids, weights=pts[:, 0]) / np.bincount(ids)
+                if (centers[sleeves] < 0).any() and (centers[sleeves] > 0).any():
+                    blend = np.clip((cut - height) / .07, 0, 1)
+                    break
+            else:
+                return
 
         # Restrict both the search triangles and the final influences. This
         # still allows the elbow and wrist to bend within each arm.
@@ -116,7 +134,24 @@ class Template:
             hits = [tree.find_nearest(p) for p in pts[rows]]
             values = self.project(hits, faces)
             values[:, ~allowed] = 0
-            w[rows] = values / values.sum(1)[:, None]
+            values /= values.sum(1)[:, None]
+            if blend is not None:
+                # Restore the original shoulder mix gradually at the cut.
+                values = w[rows] + blend[rows, None] * (values - w[rows])
+            w[rows] = values
+        if blend is not None and "hips" in names:
+            # Detect a continuous hem crossing between the shins, not two
+            # separate legs. Support its centre from the waist to avoid a
+            # sharp change of swinging leg at the middle of the cloth.
+            x = pts[:, 0] / self.height
+            cloth = body[ids] & (height < .38) & (height > .06)
+            crosses = (x[f].min(1) < 0) & (x[f].max(1) >= 0)
+            if np.any(crosses & cloth[f].all(1)):
+                rows = body[ids] & (height < .48)
+                support = .65 * np.clip(1 - (x[rows] / .14)**2, 0, 1)**2
+                support *= np.clip((.48 - height[rows]) / .16, 0, 1)
+                w[rows] *= 1 - support[:, None]
+                w[rows, names.index("hips")] += support
 
     def transfer(self, xyz, faces):
         # UV and material boundaries must not split open during animation.
