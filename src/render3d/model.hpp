@@ -20,7 +20,7 @@ struct Vertex {
     std::int8_t nrm[4];       // normal, snorm (w unused)
     float uv[2];
     std::uint8_t col[4];      // vertex colour × the material's base colour (sRGB)
-    std::uint8_t extra[4];    // x = team mask, y = glow, z w unused
+    std::uint8_t extra[4];    // x = team mask, y = glow, z = local occlusion, w unused
     std::uint8_t joints[4];   // skinned: joint indices (≤ 256 joints)
     std::uint8_t weights[4];  // skinned: weights (sum 255)
 };
@@ -77,6 +77,8 @@ struct ModelData {
 
 // reads a binary glTF (.glb); nullptr + `err` when it cannot. Only what the game's models use: triangles, base colour (+ texture,
 // PNG inside the file), one skin, translation / rotation / scale animations (linear / step).
-[[nodiscard]] std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err = nullptr);
+// [U-772] refine: round curved edges of near skinned meshes. Set asset.extras.surfaceDetail = false
+// in the GLB to leave that model's geometry and lighting masks exactly as authored at every quality.
+[[nodiscard]] std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err = nullptr, bool refine = true);
 
 }  // namespace em::r3d

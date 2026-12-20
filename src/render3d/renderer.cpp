@@ -373,7 +373,7 @@ int Renderer::load_model_async(const std::string& path, int max_tex) {
                         m = std::move(to_read_.front());
                         to_read_.pop_front();
                     }
-                    m.data = load_glb(m.path, &m.err);
+                    m.data = load_glb(m.path, &m.err, m.max_tex == 0);
                     for (std::size_t k = 0; m.data && m.max_tex > 0 && k < m.data->images.size(); ++k)  // (smaller pictures: less GPU memory)
                         if (SDL_Surface* im = m.data->images[k].get(); im && std::max(im->w, im->h) > m.max_tex) {
                             const float f = float(m.max_tex) / float(std::max(im->w, im->h));

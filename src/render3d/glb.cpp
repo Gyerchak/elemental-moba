@@ -9,6 +9,7 @@
 
 #include "core/json.hpp"
 #include "render3d/model.hpp"
+#include "render3d/model_detail.hpp"
 
 namespace em::r3d {
 
@@ -105,7 +106,7 @@ bool fail(std::string* err, std::string why) {
 
 }  // namespace
 
-std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err) {
+std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, bool refine) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return fail(err, "cannot open " + path), nullptr;
     const std::vector<std::uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -357,6 +358,10 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err) {
             }
             if (!c.channels.empty()) m->clips.push_back(std::move(c));
         }
+    // [U-772] A model with artist-baked occlusion or deliberately angular surfaces can opt out.
+    const Json* asset = d.list("asset");
+    const Json* extras = asset ? asset->get("extras") : nullptr;
+    if (!extras || !extras->get("surfaceDetail") || extras->get("surfaceDetail")->boolean()) detail::finish_surface(*m, refine);
     return m;
 }
 
