@@ -447,9 +447,16 @@ void App::options(bool in_game) {
             break;
         }
         case 6: {  // language [U-239]
+            // [U-778] Share one directory scan between text and voice selectors.
+            static std::vector<std::string> codes;
+            static Uint64 refresh = 0;
+            if (const auto now = SDL_GetTicks(); now >= refresh) {
+                codes = loc::languages();
+                refresh = now + 1'000;
+            }
             text(ren_, x, y + 6, tr("Text language:"), {200, 200, 210});
             float lx = x + 200;
-            for (const std::string& code : loc::languages()) {
+            for (const std::string& code : codes) {
                 if (button(ren_, ui_, lx, y, 90, 26, code, set_.language == code)) {
                     set_.language = code;
                     loc::load(code);
@@ -462,7 +469,7 @@ void App::options(bool in_game) {
             if (!set_.voice_follows_text) {
                 text(ren_, x, y + 6, tr("Voice language:"), {200, 200, 210});
                 float vx = x + 200;
-                for (const std::string& code : loc::languages()) {
+                for (const std::string& code : codes) {
                     if (button(ren_, ui_, vx, y, 90, 26, code, set_.voice_language == code)) set_.voice_language = code, changed = true;
                     vx += 96;
                 }

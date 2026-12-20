@@ -32,6 +32,25 @@ void panel(SDL_Renderer* r, float x, float y, float w, float h) {  // a box of i
     fill_rect(r, x, y, w, h, chrome::indigo);
     rect(r, x, y, w, h, chrome::line);
 }
+
+// [U-778] Built-ins include loadouts read from the installed packs.
+// Rebuild at once for player edits and poll for external pack edits.
+const std::vector<GameLoadout>& setup_presets(const std::vector<std::string>& saved) {
+    static std::vector<GameLoadout> all;
+    static std::vector<std::string> prior;
+    static Uint64 refresh = 0;
+    static unsigned gen = 0;
+    const auto now = SDL_GetTicks();
+    if (now >= refresh || gen != rules_gen() || saved != prior) {
+        all = builtin_game_loadouts();
+        for (const auto& line : saved)
+            if (GameLoadout g; parse_game_loadout(line, g)) all.push_back(std::move(g));
+        prior = saved;
+        gen = rules_gen();
+        refresh = now + 1'000;
+    }
+    return all;
+}
 }  // namespace
 
 void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
@@ -59,10 +78,8 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
 
     // ---- the ready combinations: built-in first (Elemental-Moba, 3v3, the sections, the mode presets), then my own. A list of equal
     // rows that scrolls in its box; under it what the row under the mouse is, then saving the current one as mine
-    std::vector<GameLoadout> all = builtin_game_loadouts();
-    for (const std::string& l : set_.game_loadouts)
-        if (GameLoadout g; parse_game_loadout(l, g)) all.push_back(std::move(g));
     const auto presets = [&](float px, float py, float pw, float ph) {
+        const auto& all = setup_presets(set_.game_loadouts);
         panel(ren_, px, py, pw, ph);
         text_fit(ren_, px + 10, py + 10, trf("Presets ({})", all.size()), pw - 20, kTitle, 1.35f);
         // the save row(s): the name and the button side by side, or one under the other on a narrow box; the description of the row
@@ -90,10 +107,11 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 if (chrome::choice(ren_, ui_, lx, ry, bw, kRow - 4, tr(g.name), net_.lobby_loadout == g.name, can && seen) || test_pick) {
                     // version / map / mode: the first of "a/b" that exists here; an empty map: the mode's own (the server brings it)
                     std::string ver;
-                    for (std::string_view v = g.version; !v.empty();) {
+                    const auto versions = list_versions();
+                    for (std::string_view v = g.version; !v.empty() && ver.empty();) {
                         const std::size_t c = v.find('/');
-                        const std::string one(v.substr(0, c));
-                        if (ver.empty() && std::ranges::contains(list_versions(), one)) ver = one;
+                        const auto one = v.substr(0, c);
+                        if (std::ranges::contains(versions, one)) ver = one;
                         v = c == std::string_view::npos ? std::string_view{} : v.substr(c + 1);
                     }
                     const std::string mode = first_existing(g.mode.empty() ? "normal" : g.mode, false);
@@ -181,14 +199,25 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             cy += wl.size() > 1 ? 70 : 54;
             return delta;
         };
+        // [U-778] Hashing a local version reads every file. The server
+        // normally supplies its id. Only compute the fallback if needed.
+        struct VersionInfo {
+            std::string version, desc, fallback;
+            unsigned gen = 0;
+            Uint64 refresh = 0;
+            bool pack = false;
+        };
+        static VersionInfo info;
         {  // 1 the version
-            const auto vs = list_versions();
-            const std::string cur = net_.lobby_version.empty() ? current_version() : net_.lobby_version;
-            static std::map<std::string, std::string> desc;  // (read from its file once)
-            if (!desc.contains(cur)) desc[cur] = version_description(cur);
-            const int d = step(tr("1 Version"), std::format("{}  ({})", cur, net_.lobby_version_id.empty() ? version_id(cur) : net_.lobby_version_id),
-                               desc[cur] + (net_.lobby_versions || net_.practice ? "" : "  — " + tr("this server keeps its version")), true);
-            if (d && !vs.empty()) {
+            const auto& cur = net_.lobby_version.empty() ? current_version() : net_.lobby_version;
+            const auto now = SDL_GetTicks();
+            if (info.version != cur || info.gen != rules_gen() || now >= info.refresh)
+                info = {cur, version_description(cur), {}, rules_gen(), now + 5'000, !version_pack_dir().empty()};
+            if (net_.lobby_version_id.empty() && info.fallback.empty()) info.fallback = version_id(cur);
+            const int d = step(tr("1 Version"), std::format("{}  ({})", cur, net_.lobby_version_id.empty() ? info.fallback : net_.lobby_version_id),
+                               info.desc + (net_.lobby_versions || net_.practice ? "" : "  — " + tr("this server keeps its version")), true);
+            if (d) {
+                const auto vs = list_versions();  // always contains the official version
                 auto it = std::ranges::find(vs, cur);
                 const std::ptrdiff_t i = it == vs.end() ? 0 : it - vs.begin();
                 const std::string next = vs[std::size_t((i + d + std::ptrdiff_t(vs.size())) % std::ptrdiff_t(vs.size()))];
@@ -203,18 +232,18 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         {  // 3 the resource packs: mine (the first wins), then the lobby's, the version's, the map's, the default
             std::string order;
             auto add = [&](const std::string& p) { order += (order.empty() ? "" : "  >  ") + p; };
-            for (const std::string& p : Resources::split_packs(set_.resource_pack)) add(p);
+            auto mine = Resources::split_packs(set_.resource_pack);
+            for (const std::string& p : mine) add(p);
             for (const std::string& p : res_.lobby_packs()) add(tr("lobby:") + " " + p);
-            if (!version_pack_dir().empty()) add(tr("version pack"));
+            if (info.pack) add(tr("version pack"));
             if (!version_linked_pack().empty()) add(version_linked_pack());
             add(std::string(cur_map().pack)), add("default");
             step(tr("3 Resource packs"), order, tr("only pictures, models, sounds; the first pack that has a file wins (Options: the order of mine)"), false);
             float bx = vx;  // the packs as buttons, wrapped in rows: a click puts one into my list at the end or takes it out
             for (const std::string& p : res_.packs()) {
                 if (p == "default") continue;
-                auto mine = Resources::split_packs(set_.resource_pack);
                 const bool on = std::ranges::contains(mine, p);
-                const std::string label = p;
+                const std::string& label = p;
                 const float bw = std::min(vw, text_w(label) + 16);
                 if (bx + bw > px + pw && bx > vx) bx = vx, cy += 26;
                 if (button(ren_, ui_, bx, cy, bw, 22, fit_text(label, bw - 8), on, inside(cy, 22))) {
@@ -306,28 +335,30 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
 
     // ---- the lists in their own panel: the priority and every active value with where it came from, or where each file comes from
     // (cached per change); each scrolls in its box, rows of one height
-    struct Cache {
-        unsigned gen = 0;
-        std::string version;
-        std::vector<TraceRow> rows;
-    };
-    static Cache tc;
-    if (setup_section_ == 2 && (tc.gen != rules_gen() || tc.version != current_version())) {
-        tc.gen = rules_gen(), tc.version = current_version(), tc.rows.clear();
-        for (TraceRow& r : pipeline_trace())
-            if (r.level != Level::Map || !r.under.empty()) tc.rows.push_back(std::move(r));  // (the map's own base settings: in the map maker)
-    }
-    static std::string files_key;
-    static std::vector<std::pair<std::string, std::string>> files;
-    static std::string counts;
-    if (setup_section_ == 3 && files_key != res_.pack()) {
-        files_key = res_.pack(), files = res_.sources();
-        std::map<std::string, int> n;
-        for (const auto& f : files) ++n[f.second];
-        counts.clear();
-        for (const auto& [d, k] : n) counts += std::format("{}{} {}", counts.empty() ? "" : "  ·  ", std::filesystem::path(d).filename().string() == "pack" ? d : std::filesystem::path(d).filename().string(), k);
-    }
     const auto lists = [&](float px, float py, float pw, float ph) {
+        // [U-778] Populate the selected tab after processing the click.
+        // Otherwise the filter can cache indices from the previous data.
+        struct Cache {
+            unsigned gen = 0;
+            std::string version;
+            std::vector<TraceRow> rows;
+        };
+        static Cache tc;
+        if (!show_sources_ && (tc.gen != rules_gen() || tc.version != current_version())) {
+            tc.gen = rules_gen(), tc.version = current_version(), tc.rows.clear();
+            for (TraceRow& r : pipeline_trace())
+                if (r.level != Level::Map || !r.under.empty()) tc.rows.push_back(std::move(r));  // (the map's own base settings: in the map maker)
+        }
+        static std::string files_key;
+        static std::vector<std::pair<std::string, std::string>> files;
+        static std::string counts;
+        if (show_sources_ && files_key != res_.pack()) {
+            files_key = res_.pack(), files = res_.sources();
+            std::map<std::string, int> n;
+            for (const auto& f : files) ++n[f.second];
+            counts.clear();
+            for (const auto& [d, k] : n) counts += std::format("{}{} {}", counts.empty() ? "" : "  ·  ", std::filesystem::path(d).filename().string() == "pack" ? d : std::filesystem::path(d).filename().string(), k);
+        }
         float cy = py;
         panel(ren_, px, cy, pw, py + ph - cy);
         cy += 6;

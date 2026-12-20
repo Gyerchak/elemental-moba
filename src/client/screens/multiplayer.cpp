@@ -41,12 +41,16 @@ std::string platforms_text(std::uint8_t p) {
 void App::poll_servers(bool again) {
     // [U-506] the public server (SERVER.txt in the game folder) is always in the list
     static bool added = false;
-    if (std::ifstream pub("SERVER.txt"); pub && !added) {
-        added = true;
+    static Uint64 retry = 0;
+    if (!added && (again || SDL_GetTicks() >= retry)) {  // [U-778] avoid opening the same file every frame
+        retry = SDL_GetTicks() + 1'000;
+        std::ifstream pub("SERVER.txt");
         std::string addr;
-        pub >> addr;
-        if (!addr.empty() && std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
-            set_.servers.push_back({"Public test server", addr, ""});
+        if (pub >> addr) {
+            added = true;
+            if (std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
+                set_.servers.push_back({"Public test server", addr, ""});
+        }
     }
     if (again || infos_.size() != set_.servers.size()) {
         pings_.clear();
