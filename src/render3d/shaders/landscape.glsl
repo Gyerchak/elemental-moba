@@ -80,3 +80,40 @@ vec3 river(vec2 p, vec3 base, float water, float deep, float coast, float swamp,
     float foam = 0.78*rim + plume*smoothstep(0.48,0.70,flow)*0.44 + 0.37*crest;
     return mix(wash,vec3(0.55,0.87,0.89),clamp(foam*(1.0-0.84*swamp),0.0,1.0));
 }
+
+// The courtyard is arranged in alternating strips of pale stone and slate.
+// Thin brass inlays articulate the intersections without outlining a gameplay area.
+vec3 court(vec2 p, vec3 base, vec3 dye, float footprint) {
+    vec2 grid = p/2.6;
+    vec2 d = abs(fract(grid)-0.5);
+    float aa = clamp(footprint/2.6,0.004,0.085);
+    float mortar = smoothstep(0.484-aa,0.489+aa,max(d.x,d.y));
+    float warm = hash(floor(grid));
+    vec3 slabs = mix(vec3(0.239,0.246,0.233),vec3(0.394,0.363,0.280),0.2+0.58*warm);
+    slabs = mix(slabs,base,0.32)*(0.77+0.24*dye.y+0.12*dye.z);
+    vec2 gap = abs(fract(grid/4.0+0.5)-0.5)*4.0;
+    float seam = min(gap.x,gap.y);
+    float corner = gap.x+gap.y;
+    float frame = 1.0-smoothstep(0.104-aa,0.104+aa,seam);
+    float medallion = 1.0-smoothstep(0.46-aa,0.46+aa,corner);
+    float diamond = abs(corner-0.31);
+    float linework = mix(abs(seam-0.064),diamond,medallion);
+    float trim = (1.0-smoothstep(0.009,0.014+aa,linework))*(1.0-smoothstep(0.025,0.097,aa));
+    vec3 tile = mix(slabs,slabs*vec3(0.46,0.56,0.61),max(frame,medallion));
+    tile = mix(tile,vec3(0.55,0.336,0.115)*(0.73+dye.y*0.42),trim*0.70);
+    return tile * (1.0 - mortar*0.30);
+}
+
+vec3 timber(vec2 cell, vec3 base, float footprint) {
+    vec2 p = vec2(cell.x*1.6,cell.y*0.18);
+    p.y += hash(vec2(floor(p.x),0.0));
+    vec2 edge = 0.5 - abs(fract(p)-0.5);
+    float seed = hash(floor(p));
+    float groove = min(edge.x*0.625,edge.y*5.55);
+    float seam = 1.0-smoothstep(0.008,0.021+footprint*0.42,groove);
+    float peg = length(vec2((edge.x-0.18)*0.625, (edge.y-0.037)*5.55));
+    float grain = noise(vec2(p.x*7.0+0.20*sin(p.y*6.28),p.y*2.0));
+    vec3 tint = mix(vec3(0.184,0.087,0.054),vec3(0.415,0.235,0.116),seed);
+    vec3 deck = mix(base,tint,0.58)*(0.83+0.30*grain);
+    return deck*(1.0-0.46*seam)*(0.46+0.54*smoothstep(0.021,0.035+footprint*0.18,peg));
+}

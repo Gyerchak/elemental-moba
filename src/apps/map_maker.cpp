@@ -2053,7 +2053,7 @@ void MapMaker::draw_objects() {
     for (const ObjSlotAt& o : d_.objective_slots) mark(o.cell, look_of(Obj::Objective), 6, kObjSlotIds[std::size_t(o.slot)], false);  // [U-718]
     for (const CellPt& c : d_.storms) {  // [U-562] with how far it reaches (and at the mirror point)
         mark(c, look_of(Obj::Storm));
-        for (const CellPt p : {c, mirror(c)})
+        for (const CellPt& p : {c, mirror(c)})
             circle(r, sxf(float(p.first) + 0.5f), syf(float(p.second) + 0.5f), float(d_.storm_radius) * (syf(1.f) - syf(0.f)), look_of(Obj::Storm).col, 40);
     }
     // [U-638] swamps and volcanoes: how far they reach (the map's rules: their size; the ones past "how many" are dim), a volcano's mountain
@@ -2063,7 +2063,7 @@ void MapMaker::draw_objects() {
             const CellPt c = (*list)[n];
             const Rgba col = n < std::size_t(used) ? look_of(kind).col : with_alpha(look_of(kind).col, 70);
             mark(c, look_of(kind));
-            for (const CellPt p : {c, mirror(c)}) {
+            for (const CellPt& p : {c, mirror(c)}) {
                 circle(r, sxf(float(p.first) + 0.5f), syf(float(p.second) + 0.5f), float(size) * (syf(1.f) - syf(0.f)), col, 40);
                 if (kind == Obj::Volcano)
                     fill_circle(r, sxf(float(p.first) + 0.5f), syf(float(p.second) + 0.5f), float(kMountainDepth) * float(size) * (syf(1.f) - syf(0.f)), with_alpha(col, 60), 24);
@@ -2291,6 +2291,7 @@ bool MapMaker::inspect() {
         inspection_ = std::make_unique<Inspection>(draft);
         const auto [x, z] = Inspection::turn(cam_x_, cam_y_, -view_turn_);
         inspection_->focus(x, z);
+        inspection_->styling = SDL_getenv("EM_MAP_STYLE") != nullptr;  // [U-775] preview check
         inspection_->yaw -= view_turn_ * Inspection::quarter;
         panning_ = false;
         ui.focus = ui.drag = ui.num_id = -1;
@@ -2319,9 +2320,55 @@ bool MapMaker::inspect() {
         return false;
     }
     text_fit(r, 28 + cmd * 2, 15, d_.name, win.bar_end() - 34 - cmd * 2, {254, 211, 140}, 1.65f);
-    text_fit(r, 12, 58, tr("3D preview"), w, {255, 215, 151}, 2.f);
+    const float toggle = std::min(w * .46f, 148.f);
+    text_fit(r, 12, 58, tr("3D preview"), w - toggle - 10, {255, 215, 151}, 2.f);
+    if (button(r, ui, 12+w-toggle, 51, toggle, 26, scene.styling ? tr("Overview") : tr("Map style"), scene.styling))
+        scene.styling = !scene.styling, scene.confirm_until = 0;
     float y = 110;
-    const float size = std::min(w, win.h - 398);
+    const float size = scene.styling ? 0.f : std::min(w, win.h - 398);
+    if (scene.styling) {
+        const auto previous = scene.appearance;
+        const std::string own = d_.pack.empty() ? "map_" + map_id_of(d_.name) : d_.pack;
+        const bool can_save = own.starts_with("map_") && own.size() > 4 && Inspection::folder(own);
+        const auto path = fs::path("resourcepacks") / own / "textures/landscape.txt";
+        text_fit(r, 12, 86, tr("Preview changes live. Save separately from the map."), w, {172, 212, 221});
+        constexpr const char* labels[] = {"Terrain paint", "Foliage motion", "Water motion", "Cast shadows"};
+        for (int i = 0; i < 4; ++i) {
+            slider(r, ui, 59400 + i, 12, y, w, scene.appearance[std::size_t(i)], 0, 100, tr(labels[i]));
+            y += 26;
+        }
+        const float col = (w-6)/2;
+        if (button(r, ui, 12, y, col, 27, tr("Revert style"))) scene.appearance = scene.initial;
+        if (button(r, ui, 18+col, y, col, 27, tr("Copy style")))
+            scene.feedback = SDL_SetClipboardText(scene.settings_text().c_str()) ? tr("Style copied") : tr("Copy failed");
+        if (previous != scene.appearance) scene.feedback.clear(), scene.confirm_until = 0;
+        y += 33;
+        const bool armed = win.now_s < scene.confirm_until;
+        if (button(r, ui, 12, y, w, 28, armed ? tr("Confirm style replacement") : tr("Save map style"), armed, can_save)) {
+            std::error_code ec;
+            if (fs::exists(path, ec) && !armed) {
+                scene.confirm_until = win.now_s + 4;
+                scene.feedback = path.generic_string();
+            } else {
+                scene.confirm_until = 0;
+                fs::create_directories(path.parent_path(), ec);
+                const fs::path tmp = path.string() + ".tmp-" + std::to_string(SDL_GetTicksNS());
+                std::ofstream out(tmp, std::ios::binary);
+                out << scene.settings_text();
+                out.close();
+                if (out && !ec) fs::rename(tmp, path, ec);
+                if (out && !ec) {
+                    if (d_.pack.empty()) d_.pack = own, dirty_ = true;
+                    if (own == scene.pack) scene.initial = scene.appearance;
+                    scene.feedback = trf("Style saved to {}", path.generic_string());
+                } else scene.feedback = trf("could not write {}", path.generic_string());
+            }
+        }
+        y += 35;
+        const std::string info = !scene.feedback.empty() ? scene.feedback : can_save ? path.generic_string() : tr("Use Copy style for a shared pack.");
+        text_fit(r, 12, y, info, w, {148, 212, 208});
+        y += 24;
+    }
     const SDL_FRect mini{12 + (w - size) / 2, y, size, size};
     if (size >= 60) {
         text_fit(r, 12, 84, tr("Click the map to move the camera."), w, {192, 219, 232}, 1.28f);

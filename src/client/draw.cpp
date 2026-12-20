@@ -715,12 +715,16 @@ bool pad_focus(Ui& ui, int dx, int dy) {  // [U-771]
 }
 
 bool slider(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, int& value, int lo, int hi, std::string_view label, int type_lo, int type_hi) {
-    text(r, x, y + 7, fit_text(std::string(label), 292), {210, 210, 220});  // [U-592] a long label ran under its bar (e.g. the champion maker's rule values)
-    return slider_bar(r, ui, id, x + 300, y, w - 360, 54, value, lo, hi, type_lo, type_hi);
+    // [U-775] Leave room to drag even in narrow inspector sidebars.
+    const float label_w = std::clamp(w * .43f, 16.f, 300.f);
+    const float number_w = std::clamp(w * .18f, 30.f, 54.f);
+    text(r, x, y + 7, fit_text(std::string(label), label_w - 8), {210, 210, 220});
+    return slider_bar(r, ui, id, x + label_w, y, std::max(1.f, w - label_w - number_w - 6), number_w, value, lo, hi, type_lo, type_hi);
 }
 
 bool slider_bar(SDL_Renderer* r, Ui& ui, int id, float sx, float y, float sw, float nw, int& value, int lo, int hi, int type_lo, int type_hi) {
     const float h = 22;
+    if (sw <= 0.f) return false;
     fill_rect(r, sx, y + 9, sw, 4, {60, 60, 80, 255});
     const float f = std::clamp(float(value - lo) / float(std::max(1, hi - lo)), 0.f, 1.f);  // ([U-718] a typed number may lie beyond the bar)
     fill_rect(r, sx, y + 9, sw * f, 4, {255, 190, 90, 255});

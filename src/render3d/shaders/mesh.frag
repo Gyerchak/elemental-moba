@@ -36,14 +36,15 @@ void main() {
     vec3 view = normalize(f.eye.xyz - v_world);
     float facing = max(dot(n,view),0.0);
     float nl = dot(n,f.sun_dir.xyz);
-    float penumbra = max(0.075, min(0.22, fwidth(nl)));
+    float penumbra = clamp(fwidth(nl)*1.25,0.125,0.32);
     float light = mix(0.02,0.47,smoothstep(0.02-penumbra,0.02+penumbra,nl))
                 + 0.37*smoothstep(0.56-penumbra,0.56+penumbra,nl) + 0.14*max(nl,0.0);
     float ao = clamp(v_extra.z,0.0,1.0);
     float cover = castShade(f, v_world, u_shadow, 2.8 + (1.0-abs(nl))*f.shadow.w*1.7);
     vec3 bounce = mix(f.ground_col.rgb*vec3(1.14,1.09,1.16),f.sky_col.rgb*vec3(1.16,1.12,1.13),0.5+n.y*0.5);
-    vec3 diffuse = bounce*(1.0-0.60*ao) + f.sun_col.rgb*light*f.sun_dir.w*(1.0-0.70*cover);
-    vec3 lit = albedo*diffuse;
+    vec3 diffuse = bounce*(1.0-0.49*ao) + f.sun_col.rgb*light*f.sun_dir.w*(1.0-0.59*cover);
+    // A broad fill light avoids a hard dark band across rounded faces at noon.
+    vec3 lit = albedo * mix(diffuse, bounce + f.sun_col.rgb * (0.32 + 0.34*max(nl,0.0)), 0.14);
     float rim = (1.0 - smoothstep(0.06,0.39,facing))*smoothstep(-0.15,0.8,nl);
     lit += (0.055+albedo*0.28)*vec3(1.0,0.87,0.67)*rim*f.sun_col.rgb*(1.0-cover);
     // Keep fine ink edges legible where a rounded surface turns away.

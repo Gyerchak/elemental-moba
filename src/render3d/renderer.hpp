@@ -8,6 +8,7 @@
 // (anim.hpp evaluate, sampled at render time) and are skinned on the GPU.
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <condition_variable>
 #include <deque>
 #include <map>
@@ -73,6 +74,10 @@ public:
                                      // [U-647] stage: models alone (no sky, a clear background, the models' alpha kept: premultiplied)
     [[nodiscard]] bool ready() const { return dev_ != nullptr; }
     void set_models_hidden(bool hidden) { models_hidden_ = hidden; }  // [U-685] draw() / draw_skinned() draw nothing (the developer view)
+    using Landscape = std::array<int, 4>;
+    static constexpr const char* landscape_keys[] = {"paint", "foliage", "waves", "shadows"};
+    void set_landscape_values(const Landscape& values);
+    [[nodiscard]] Landscape landscape_values() const;
     void set_scene_shadows(bool on) { scene_shadows_ = on; }
     void set_landscape(const std::string& path);  // [U-773] optional resource pack art settings
     void set_quality(int q);         // 0 … 3 → MSAA 1 / 2 / 4 / 8 (as far as the GPU allows), anisotropic filtering from 2

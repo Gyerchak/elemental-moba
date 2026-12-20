@@ -33,7 +33,7 @@ vec3 shade(Frame f, vec3 albedo, vec3 n) {
 vec3 place_light(Frame f, vec3 col, vec3 world, sampler2D light_map) {
     vec4 l = texture(light_map, world.xz * f.map.x);
     col *= mix(vec3(1.0), to_linear(l.rgb), l.a);
-    float d = length(world - f.eye.xyz);
+    float d = max(0.0,length(world - f.eye.xyz) - 1000.0);
     return mix(col, f.haze_col.rgb, 1.0 - exp(-d * f.haze_col.w));
 }
 

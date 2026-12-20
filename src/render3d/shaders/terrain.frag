@@ -40,7 +40,7 @@ void main() {
     vec2 uv = v_world.xz / f.map.w;
     vec3 col = vec3(0.0);
     float wsum=0.0, water=0.0, lava=0.0, shade_k=0.0, dent=0.0, murky=0.0, snow=0.0;
-    float grass=0.0, road=0.0, sand=0.0, earth=0.0, deep=0.0, coast=0.0, occlusion=0.0;
+    float stone=0.0, wood=0.0, grass=0.0, road=0.0, sand=0.0, earth=0.0, deep=0.0, coast=0.0, occlusion=0.0;
     // The layer IDs are the texture array order in terrain.cpp.
     for (int k = 0; k < 4; ++k) {
         ivec2 o = ivec2(k & 1, k >> 1);
@@ -60,6 +60,8 @@ void main() {
         murky += w*float((flags>>4)&1), snow += w*float((flags>>5)&1);
         grass += w*float(layer==0 || layer==13);
         road += w*float(layer==9);
+        stone += w*float(layer==5);
+        wood += w*float(layer==6);
         sand += w*float(layer==4);
         earth += w*float(layer==1 || layer==10 || layer==11 || layer==14);
         deep += w*float(layer==7);
@@ -73,6 +75,8 @@ void main() {
     float grain = noise(cell*2.15);
     vec3 art = col;
     if (grass>0.001) art = mix(art,meadow(cell,col,dye,occlusion,grain,footprint),grass);
+    if (stone>0.001) art = mix(art,court(cell,col,dye,footprint),stone/wsum);
+    if (wood>0.001) art = mix(art,timber(cell,col,footprint),wood/wsum);
     if (road>0.001) art = mix(art,paving(cell,col,dye.x,footprint),road);
     art *= 1.0 - 0.19*earth + earth*(dye.y-0.42)*0.4;
     art = mix(art,vec3(0.47,0.315,0.154)*(0.72+0.48*dye.y),0.34*earth);

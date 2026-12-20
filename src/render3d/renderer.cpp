@@ -672,10 +672,19 @@ void Renderer::set_landscape(const std::string& path) {
         std::string name;
         int value = 0;
         if (!(row >> name >> value)) continue;
-        constexpr const char* keys[] = {"paint", "foliage", "waves", "shadows"};
-        for (std::size_t k = 0; k < std::size(keys); ++k)
-            if (name == keys[k]) landscape_[k] = float(std::clamp(value, 0, 100)) / 100.f;
+        for (std::size_t k = 0; k < std::size(landscape_keys); ++k)
+            if (name == landscape_keys[k]) landscape_[k] = float(std::clamp(value, 0, 100)) / 100.f;
     }
+}
+
+void Renderer::set_landscape_values(const Landscape& values) {
+    for (std::size_t i = 0; i < values.size(); ++i) landscape_[i] = std::clamp(values[i], 0, 100) * .01f;
+}
+
+Renderer::Landscape Renderer::landscape_values() const {
+    Landscape result{};
+    for (std::size_t i = 0; i < result.size(); ++i) result[i] = int(std::lround(landscape_[i] * 100.f));
+    return result;
 }
 
 bool Renderer::shadow_targets(int side) {

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -23,6 +24,16 @@ public:
     float x = 256, z = 256, yaw = -quarter, pitch = .87f, distance = 2200;
     bool scenery = true, picture = true, picture_missing = false;
     int light = 0, pending = 0;
+    bool styling = false;
+    r3d::Renderer::Landscape appearance{100, 100, 100, 100}, initial = appearance;
+    std::string feedback;
+    double confirm_until = 0;
+    [[nodiscard]] std::string settings_text() const {
+        std::string text;
+        for (std::size_t i = 0; i < appearance.size(); ++i)
+            text += std::format("{} = {}\n", r3d::Renderer::landscape_keys[i], appearance[i]);
+        return text;
+    }
     std::string pack;
     // The mini-map follows the editor's orientation. The renderer and the map picture use file coordinates.
     static std::pair<float, float> turn(float x, float z, int steps) {
@@ -87,6 +98,9 @@ public:
             renderer_ = std::make_unique<r3d::Renderer>();
             if (!renderer_->init(r)) return nullptr;
             renderer_->set_landscape(file("textures/landscape", ".txt"));
+            appearance = initial = renderer_->landscape_values();
+            confirm_until = 0;
+            feedback.clear();
             sources_.clear();
             if (!renderer_->set_ground([&](std::string_view layer) {
                 std::string path = file("textures/" + std::string(layer), ".png");
@@ -103,6 +117,7 @@ public:
             const std::string path = pct > 0 ? file("textures/map_picture", ".png") : "";
             picture_missing = !renderer_->set_map_picture(path, pct) || (pct > 0 && path.empty());
         }
+        renderer_->set_landscape_values(appearance);
         pending = renderer_->pump(3);
         r3d::CamInput camera;
         camera.focus = {x * kCellUnits, renderer_->terrain().height(x * kCellUnits, z * kCellUnits), z * kCellUnits};
