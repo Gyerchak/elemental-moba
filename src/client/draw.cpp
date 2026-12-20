@@ -179,14 +179,35 @@ void line(SDL_Renderer* r, float x0, float y0, float x1, float y1, Rgba c) {
 }
 
 namespace {
+// [U-778] Probe using views of the label and its size (or the icon and
+// fallback). Only a cache miss needs owning strings.
+template<class Name, class Detail>
+struct DrawKey {
+    Name name;
+    Detail detail;
+    template<class N, class D>
+    bool operator==(const DrawKey<N, D>& other) const { return detail == other.detail && name == other.name; }
+};
+struct DrawHash {
+    using is_transparent = void;
+    template<class N, class D>
+    std::size_t operator()(const DrawKey<N, D>& k) const noexcept {
+        return std::hash<std::string_view>{}(k.name) ^ (std::hash<D>{}(k.detail) * 0x9e3779b9u);
+    }
+};
+template<class Detail, class Value>
+using DrawCache = std::unordered_map<DrawKey<std::string, Detail>, Value, DrawHash, std::equal_to<>>;
+
 struct Cached {
     TTF_Text* t = nullptr;
     std::uint32_t used = 0;
+    int w = -1, h = 0;
+    bool measure() { return w >= 0 || TTF_GetTextSize(t, &w, &h); }
 };
 struct TextState {
     TTF_TextEngine* engine = nullptr;
     std::unordered_map<int, TTF_Font*> fonts;  // pixel size → font
-    std::unordered_map<std::string, Cached> cache;  // size + '\x1f' + string
+    DrawCache<int, Cached> cache;
     std::uint32_t frame = 0;
     bool ok = false;
 } g_text;
@@ -210,19 +231,16 @@ TTF_Font* font_px(int px) {
     g_text.fonts[px] = f;
     return f;
 }
-TTF_Text* cached_px(std::string_view s, int px) {
-    std::string key = std::to_string(px);
-    key += '\x1f';
-    key += s;
-    auto it = g_text.cache.find(key);
+Cached* cached_px(std::string_view s, int px) {
+    auto it = g_text.cache.find(DrawKey{s, px});
     if (it == g_text.cache.end()) {
         TTF_Font* f = font_px(px);
         if (!f) return nullptr;
         TTF_Text* t = TTF_CreateText(g_text.engine, f, s.data(), s.size());
-        it = g_text.cache.emplace(std::move(key), Cached{t, g_text.frame}).first;
+        it = g_text.cache.emplace(DrawKey{std::string(s), px}, Cached{t, g_text.frame}).first;
     }
     it->second.used = g_text.frame;
-    return it->second.t;
+    return it->second.t ? &it->second : nullptr;
 }
 
 // ---------------------------------------------------------------- [U-626] icons inside text
@@ -235,9 +253,9 @@ struct InlineIcon {
     bool looked = false;
 };
 std::vector<InlineIcon> g_icons;
-std::unordered_map<std::string, int> g_icon_ids;  // picture + '\n' + fallback → id
+DrawCache<std::string, int> g_icon_ids;
 std::function<std::string(const std::string&)> g_icon_find;
-std::unordered_map<std::string, SDL_Texture*> g_icon_tex;  // file + '\x1f' + pixel size
+DrawCache<int, SDL_Texture*> g_icon_tex;
 
 void put_utf8(std::string& s, char32_t c) {  // (only the 3-byte range is used here)
     s += char(0xE0 | (c >> 12)), s += char(0x80 | ((c >> 6) & 0x3F)), s += char(0x80 | (c & 0x3F));
@@ -249,14 +267,20 @@ char32_t tag_char(std::string_view s, std::size_t i) {
                        char32_t(static_cast<unsigned char>(s[i + 2]) & 0x3F);
     return c >= kTagLead && c <= kTagLast ? c : 0;
 }
+// [U-778] Keep both halves of an inline icon together at a line break.
+std::size_t next_character(std::string_view s, std::size_t i) {
+    if (tag_char(s, i) == kTagLead && tag_char(s, i + 3) >= kTagBase) return i + 6;
+    ++i;
+    while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) ++i;
+    return i;
+}
 struct Piece {
     std::string_view text;
     int icon = -1;
 };
 // splits text and icons; false (and nothing done) when the string has no tag characters
-bool split_icons(std::string_view s, std::vector<Piece>& out) {
+bool split_icons(std::string_view s, auto visit) {
     if (s.find('\xEE') == std::string_view::npos && s.find('\xEF') == std::string_view::npos) return false;
-    out.clear();
     std::size_t start = 0, i = 0;
     bool any = false;
     while (i < s.size()) {
@@ -266,18 +290,17 @@ bool split_icons(std::string_view s, std::vector<Piece>& out) {
             continue;
         }
         any = true;
-        if (i > start) out.push_back({s.substr(start, i - start)});
+        if (i > start) visit(Piece{s.substr(start, i - start)});
         const char32_t n = c == kTagLead ? tag_char(s, i + 3) : 0;
-        if (n >= kTagBase && int(n - kTagBase) < int(g_icons.size())) out.push_back({{}, int(n - kTagBase)}), i += 6;
+        if (n >= kTagBase && int(n - kTagBase) < int(g_icons.size())) visit(Piece{{}, int(n - kTagBase)}), i += 6;
         else i += 3;  // a lone half
         start = i;
     }
-    if (start < s.size()) out.push_back({s.substr(start)});
+    if (any && start < s.size()) visit(Piece{s.substr(start)});
     return any;
 }
-std::string icon_file(int id) {
+const std::string& icon_file(int id) {
     InlineIcon& ic = g_icons[std::size_t(id)];
-    if (!g_icon_find) return {};
     if (!ic.looked || g_text.frame - ic.found_at > 120) {  // looked up again now and then: a pack may change
         ic.file = g_icon_find(ic.picture);
         if (ic.file.empty() && !ic.fallback.empty()) ic.file = g_icon_find(ic.fallback);
@@ -287,10 +310,10 @@ std::string icon_file(int id) {
 }
 // the picture made for this pixel size (halved step by step: a clean small icon, not a sparkly one)
 SDL_Texture* icon_texture(SDL_Renderer* r, int id, int px) {
-    const std::string file = icon_file(id);
+    if (!g_icon_find) return nullptr;
+    const auto& file = icon_file(id);
     if (file.empty()) return nullptr;
-    const std::string key = file + '\x1f' + std::to_string(px);
-    if (auto it = g_icon_tex.find(key); it != g_icon_tex.end()) return it->second;
+    if (auto it = g_icon_tex.find(DrawKey{std::string_view(file), px}); it != g_icon_tex.end()) return it->second;
     SDL_Texture* t = nullptr;
     if (SDL_Surface* s0 = file.ends_with(".png") ? SDL_LoadPNG(file.c_str()) : SDL_LoadBMP(file.c_str())) {
         SDL_Surface* s = SDL_ConvertSurface(s0, SDL_PIXELFORMAT_RGBA32);
@@ -311,7 +334,7 @@ SDL_Texture* icon_texture(SDL_Renderer* r, int id, int px) {
             if (t) SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
         }
     }
-    g_icon_tex[key] = t;  // failures too (no retry every frame)
+    g_icon_tex.emplace(DrawKey{file, px}, t);  // failures too (no retry every frame)
     return t;
 }
 float icon_cell(float scale) { return g_text.ok ? float(px_of(scale)) * 1.2f : 16 * scale; }  // two cells of the monospace font
@@ -334,13 +357,10 @@ void draw_inline_icon(SDL_Renderer* r, int id, float x, float y, float scale, Rg
 }  // namespace
 
 std::string icon_tag(std::string_view picture, std::string_view fallback) {
-    std::string key(picture);
-    key += '\n';
-    key += fallback;
-    auto it = g_icon_ids.find(key);
+    auto it = g_icon_ids.find(DrawKey{picture, fallback});
     if (it == g_icon_ids.end()) {
         if (g_icons.size() > std::size_t(kTagLast - kTagBase)) return {};
-        it = g_icon_ids.emplace(std::move(key), int(g_icons.size())).first;
+        it = g_icon_ids.emplace(DrawKey{std::string(picture), std::string(fallback)}, int(g_icons.size())).first;
         g_icons.push_back({std::string(picture), std::string(fallback)});
     }
     std::string s;
@@ -348,20 +368,23 @@ std::string icon_tag(std::string_view picture, std::string_view fallback) {
     put_utf8(s, kTagBase + char32_t(it->second));
     return s;
 }
-void set_icon_source(std::function<std::string(const std::string&)> find) { g_icon_find = std::move(find); }
+void set_icon_source(std::function<std::string(const std::string&)> find) {
+    g_icon_find = std::move(find);
+    for (auto& icon : g_icons) icon.looked = false;
+}
 bool tag_picture(SDL_Renderer* r, std::string_view tag, float x, float y, float size, bool dim) {
-    std::vector<Piece> pieces;
-    if (!split_icons(tag, pieces)) return false;
-    for (const Piece& p : pieces)
-        if (p.icon >= 0)
-            if (SDL_Texture* t = icon_texture(r, p.icon, std::max(4, int(std::lround(size))))) {
-                const SDL_FRect d{x, y, size, size};
-                if (dim) SDL_SetTextureColorMod(t, 110, 110, 110);
-                SDL_RenderTexture(r, t, nullptr, &d);
-                if (dim) SDL_SetTextureColorMod(t, 255, 255, 255);
-                return true;
-            }
-    return false;
+    bool drawn = false;
+    split_icons(tag, [&](const Piece& p) {
+        if (drawn || p.icon < 0) return;
+        if (SDL_Texture* t = icon_texture(r, p.icon, std::max(4, int(std::lround(size))))) {
+            const SDL_FRect d{x, y, size, size};
+            if (dim) SDL_SetTextureColorMod(t, 110, 110, 110);
+            SDL_RenderTexture(r, t, nullptr, &d);
+            if (dim) SDL_SetTextureColorMod(t, 255, 255, 255);
+            drawn = true;
+        }
+    });
+    return drawn;
 }
 
 void init_text(SDL_Renderer* r) {
@@ -393,9 +416,9 @@ float display_text(SDL_Renderer* r, float x, float y, std::string_view s, float 
     int px = std::max(10, int(std::lround(height)));
     if (g_text.ok) {
         for (int pass = 0; pass < 3; ++pass) {
-            TTF_Text* t = cached_px(s, -px);
-            int w = 0, h = 0;
-            if (!t || !TTF_GetTextSize(t, &w, &h)) break;
+            auto* entry = cached_px(s, -px);
+            if (!entry || !entry->measure()) break;
+            const auto& [t, used, w, h] = *entry;
             if (float(w) > max_w) {
                 px = std::max(10, int(float(px) * max_w / float(w)));
                 continue;
@@ -421,15 +444,11 @@ void end_frame_text() {
 
 float text_w(std::string_view s, float scale) {
     if (s.empty()) return 0;
-    if (std::vector<Piece> pieces; split_icons(s, pieces)) {  // [U-626] text and icons
-        float w = 0;
-        for (const Piece& p : pieces) w += p.icon >= 0 ? icon_cell(scale) : text_w(p.text, scale);
-        return w;
-    }
+    float w = 0;
+    if (split_icons(s, [&](const Piece& p) { w += p.icon >= 0 ? icon_cell(scale) : text_w(p.text, scale); })) return w;
     if (!g_text.ok) return float(s.size()) * 8 * scale;
-    int w = 0, h = 0;
-    if (TTF_Text* t = cached_px(s, px_of(scale))) TTF_GetTextSize(t, &w, &h);
-    return float(w);
+    auto* entry = cached_px(s, px_of(scale));
+    return entry && entry->measure() ? float(entry->w) : 0;
 }
 
 std::string fit_text(std::string s, float max_w, float scale) {
@@ -448,7 +467,9 @@ std::string fit_text(std::string s, float max_w, float scale) {
             n = std::min(n, s.size());
             while (n && n < s.size() && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
             s.resize(n);
-            if (text_w(s + "…", scale) <= max_w) return s + "…";
+            s += "…";
+            if (text_w(s, scale) <= max_w) return s;
+            s.resize(n);
         }
     }
     while (!s.empty()) {
@@ -456,7 +477,9 @@ std::string fit_text(std::string s, float max_w, float scale) {
         while (n && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) --n;
         if (n >= 3 && tag_char(s,n) >= kTagBase && tag_char(s,n-3) == kTagLead) n -= 3;
         s.resize(n);
-        if (text_w(s + "…", scale) <= max_w) return s + "…";
+        s += "…";
+        if (text_w(s, scale) <= max_w) return s;
+        s.resize(n);
     }
     return "…";
 }
@@ -464,37 +487,49 @@ std::string fit_text(std::string s, float max_w, float scale) {
 float text_fit(SDL_Renderer* r, float x, float y, std::string_view s, float max_w, Rgba c, float scale, float min_scale) {
     float sc = scale;
     while (sc > min_scale && text_w(s, sc) > max_w) sc = std::max(min_scale, sc - 0.07f);
-    text(r, x, y + (scale - sc) * 4, fit_text(std::string(s), max_w, sc), c, sc);  // (centred on the line of the full size)
+    std::string fitted;
+    if (sc <= min_scale && text_w(s, sc) > max_w) {
+        fitted = fit_text(std::string(s), max_w, sc);
+        s = fitted;
+    }
+    text(r, x, y + (scale - sc) * 4, s, c, sc);  // (centred on the line of the full size)
     return sc;
 }
 
 std::vector<std::string> wrap_lines(const std::string& s, float max_w) {
     std::vector<std::string> out;
-    std::string cur, word;
-    auto flush_word = [&] {
-        if (word.empty()) return;
-        if (!cur.empty() && text_w(cur + " " + word) > max_w) out.push_back(cur), cur.clear();
-        // [U-737] a word wider than the whole line (a long name, a link) is cut over rows, whole UTF-8 letters only
-        while (cur.empty() && word.size() > 1 && text_w(word) > max_w) {
-            std::size_t n = 1, cut = 0;
-            for (;; ++n) {
-                const std::string head = utf8_cut(word, n);
-                if (head.size() == word.size() || (cut && text_w(head) > max_w)) break;
-                cut = head.size();
-            }
-            if (!cut) break;
-            out.push_back(word.substr(0, cut));
-            word.erase(0, cut);
+    std::string cur;
+    // [U-778] Borrow each word from the source and build only one candidate line.
+    std::string_view rest = s;
+    while (!rest.empty()) {
+        const auto start = rest.find_first_not_of(' ');
+        if (start == rest.npos) break;
+        rest.remove_prefix(start);
+        auto word = rest.substr(0, rest.find(' '));
+        rest.remove_prefix(word.size());
+        if (!cur.empty()) {
+            const auto prior = cur.size();
+            cur.push_back(' ');
+            cur.append(word);
+            if (text_w(cur) <= max_w) continue;
+            out.emplace_back(cur, 0, prior);
+            cur.clear();
         }
-        cur += (cur.empty() ? "" : " ") + word;
-        word.clear();
-    };
-    for (char c : s) {
-        if (c == ' ') flush_word();
-        else word += c;
+        // [U-737] A word wider than the whole line splits at a character boundary.
+        while (word.size() > 1 && text_w(word) > max_w) {
+            std::size_t cut = next_character(word, 0);
+            if (cut == word.size()) break;
+            for (;;) {
+                const auto n = next_character(word, cut);
+                if (n == word.size() || text_w(word.substr(0, n)) > max_w) break;
+                cut = n;
+            }
+            out.emplace_back(word.substr(0, cut));
+            word.remove_prefix(cut);
+        }
+        cur.assign(word);
     }
-    flush_word();
-    if (!cur.empty()) out.push_back(cur);
+    if (!cur.empty()) out.push_back(std::move(cur));
     return out;
 }
 
@@ -562,13 +597,10 @@ void text(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, float s
         g_later.push_back({x, y, std::string(s), c, scale});
         return;
     }
-    if (std::vector<Piece> pieces; split_icons(s, pieces)) {  // [U-626] text and icons, left to right
-        for (const Piece& p : pieces) {
+    if (split_icons(s, [&](const Piece& p) {
             if (p.icon >= 0) draw_inline_icon(r, p.icon, x, y, scale, c), x += icon_cell(scale);
             else text(r, x, y, p.text, c, scale), x += text_w(p.text, scale);
-        }
-        return;
-    }
+        })) return;
     if (!g_text.ok) {  // fallback: SDL debug font (ASCII only)
         float sx = 1, sy = 1;
         SDL_GetRenderScale(r, &sx, &sy);
@@ -579,10 +611,11 @@ void text(SDL_Renderer* r, float x, float y, std::string_view s, Rgba c, float s
         SDL_SetRenderScale(r, sx, sy);
         return;
     }
-    TTF_Text* t = cached_px(s, px_of(scale));
-    if (!t) return;
-    // Place the cap centre on the legacy logical line, consistently at all scales.
     const auto px = px_of(scale);
+    auto* entry = cached_px(s, px);
+    if (!entry) return;
+    TTF_Text* t = entry->t;
+    // Place the cap centre on the legacy logical line, consistently at all scales.
     const float ty = std::round(y + 4.f * scale + .36f * float(px) - float(TTF_GetFontAscent(font_px(px)))), tx = std::round(x);
     TTF_SetTextColor(t, 0, 0, 0, std::uint8_t(c.a * 9 / 16));  // outline for contrast on the map
     TTF_DrawRendererText(t, tx + 1, ty + 1);
@@ -750,8 +783,14 @@ bool button(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::st
     float sc = h >= 40 ? 1.85f : h >= 32 ? 1.60f : h >= 24 ? 1.29f : h >= 20 ? 1.13f : 1.f;
     while (sc > 1 && text_w(label, sc) > w - 10) sc = sc > 1.6f ? 1.6f : sc > 1.3f ? 1.3f : 1.f;  // [fin-ui] (a long Polish label: a smaller big size first, not at once the small one)
     while (sc <= 1.f && sc > 0.7f && text_w(label, sc) > w - 8) sc = std::max(0.7f, sc - 0.07f);  // [fin-lang] smaller before cutting
-    const std::string fitted = fit_text(std::string(label), w - 8, sc);
-    text(r, x + (w - text_w(fitted, sc)) / 2, y + (h - 8 * sc) / 2, fitted,
+    std::string fitted;
+    float width = text_w(label, sc);
+    if (width > w - 8) {
+        fitted = fit_text(std::string(label), w - 8, sc);
+        label = fitted;
+        width = text_w(label, sc);
+    }
+    text(r, x + (w - width) / 2, y + (h - 8 * sc) / 2, label,
          !enabled ? hex(0x8398a4) : active ? hex(0xc8f3e5) : hv ? hex(0xffefd2) : hex(0xe4e9e9), sc);
     return control(r, ui, x, y, w, h, enabled);
 }
@@ -873,10 +912,13 @@ bool text_field(SDL_Renderer* r, Ui& ui, int id, float x, float y, float w, std:
     }
     const bool blink = (SDL_GetTicks() / 500) % 2 == 0;
     std::string shown = (masked ? std::string(value.size(), '*') : value) + (f && blink ? "_" : "");  // ([U-103] a password: stars)
-    while (shown.size() > 1 && text_w(shown, 2 * scale) > w - 12 * scale)  // [U-718] a long text shows its end (whole letters)
-        do shown.erase(0, 1);
-        while (shown.size() > 1 && (static_cast<unsigned char>(shown[0]) & 0xC0) == 0x80);
-    text(r, x + 6 * scale, y + 6 * scale, shown, {240, 240, 240}, 2 * scale);
+    std::string_view tail = shown;
+    while (tail.size() > 1 && text_w(tail, 2 * scale) > w - 12 * scale) {  // [U-718] a long text shows its end (whole letters)
+        const auto n = next_character(tail, 0);
+        if (n == tail.size()) break;
+        tail.remove_prefix(n);
+    }
+    text(r, x + 6 * scale, y + 6 * scale, tail, {240, 240, 240}, 2 * scale);
     return enter;
 }
 
