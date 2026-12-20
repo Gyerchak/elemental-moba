@@ -53,7 +53,7 @@ anywhere: heavy flame, lightning and a collapsing roar.
 - Pictures looked at: the front, the portrait, the splash, the six skill icons, the back and side views and the skin's pictures (the first
   Phoenix King robe came out as red as the Fire Lord's own: its words were made darker and it was drawn again); a lineup of the models at
   the real size next to Sozin, Iroh, Zuko and Azula (`em_view3d --lineup`, idle and the ultimate's cast).
-- The client (`EM_PACKS=avatar_legends … elemental_moba --autotest 4 --manual --champ 117` with `EM_CAST` casting W, R, T, Y and
+- The client (`./build/elemental_moba --practice-champion Ozai --autotest 4 --manual --shot ozai.bmp` with `EM_CAST` casting W, R, T, Y and
   `EM_SHOT_EVERY`): his portrait and skill icons on the HUD, the sweeping line, the star of fire, the two-cast lightning, the ultimate's
   buffs. The ultimate's first text (364 letters) ran off the screen in the skill tooltip (it does not wrap long lines): it is 262 now.
-- Not done: a GCC build (no C++ changed), a full client match played by hand.
+- The numbered slot from the original batch changed when the old built-in roster was retired. Use the name above. In a seven-minute match with Ozai, Clang and GCC produced identical state at all 42 checkpoints. A full client match played by hand remains unverified.

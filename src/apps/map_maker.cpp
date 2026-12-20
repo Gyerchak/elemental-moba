@@ -248,7 +248,12 @@ public:
     // [fin-ui] (EM_MAKER_TOUR: the five tabs; the Settings tab also scrolled to its end; [U-696] and to its match rules)
     void tour() {
         static tool::Tour t;
-        t.run(win, 7, [&](std::size_t i) { tab_ = i < 4 ? int(i) : i != 5 ? 3 : 4, scroll_ = i == 4 ? 1e6f : i == 6 ? rules_at_ : 0.f; if (i == 5) check_map(); },
+        t.run(win, 8, [&](std::size_t i) {
+                  placements_ = i == 7;
+                  tab_ = placements_ ? 1 : i < 4 ? int(i) : i == 5 ? 4 : 3;
+                  scroll_ = i == 4 ? 1e6f : i == 6 ? rules_at_ : 0.f;
+                  if (i == 5) check_map();
+              },
               [&](std::size_t i) { return std::format("map{}", i); });
     }
     void take_drop(const std::string& path, bool confirmed = false);

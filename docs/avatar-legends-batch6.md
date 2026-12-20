@@ -158,11 +158,11 @@ Badgermole's tunnel uses `allow.portals` (on since batch 3); E5, momentum, the r
   2 951 - 7 319, La 4 585 - 7 072); Tui healed 198 and 759. Appa's Warm Fur does not show in the sims' `healed` column: it counts
   the heals of skills, not of passives (as before; the World check above saw it heal).
 
-## Open: the roster is full
+## Roster capacity
 
-The network sends champion numbers as int8, so the roster holds at most 127 champions (`kMaxChampions`). 73 built-in + 71 of this
-pack = 144: when every pack champion loads, the last 17 files by name (Szeto … Zuko, with Tui, Wei and Wing of this batch, and Toph,
-Zuko, Yangchen) do not register. It needs a decision outside this batch: wider champion numbers on the wire (a protocol change), or
-a lobby that loads only the pack champions it picked.
+The original batch exceeded the old 127-slot limit. Champion IDs now use a signed 16-bit field and the game allows 1,000 entries. The old built-in roster was retired under U-769. All 72 Avatar Legends files fit in the default lobby. See [the current roster](avatar-legends.md) for the name-based practice shortcut.
+
+## Portrait notes
+
 - La's portrait was a frontal catfish with a spike on its head (its dorsal fin seen end on): `avatar_b6.ICON_WORDS_B6` gives it words of its
   own (a koi in three-quarter profile, a round pale eye, swirl markings, whiskers) and `ICON_SEED_B6` the seed (16 of six tried).

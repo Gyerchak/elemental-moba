@@ -402,3 +402,13 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] [U-774] [Review tool](tools/hitbox_atlas/README.md) for a printable atlas and an offline decision sheet. The sheet includes conditional options and blocked Q entries.
 - [x] [U-775] [Creator workflow](docs/creator-workflow.md) with 3D map inspection, terrain stamps, lane and mode editing, version controls, previews and draft protection.
 - [ ] Ability replacement awaits review of the individual diagrams. Preserve all existing abilities until the player decides.
+
+## 20 December 2026 · Follow-up on earlier work [U-779]
+
+- [x] [U-770] The existing Ozai and Phoenix King skin are in Avatar Legends. Search titles, names or moves in Collection → Champions, switch skins and choose **Test in practice**. The client resolves names after the server sends the roster. Single-file checks no longer try to register an active pack file twice.
+- [x] [U-718, U-775] Copies of all 19 maps retain the temple, alternate camps, breakable props, ritual sites and teleporters. [The editor](docs/creator-workflow.md) can manipulate these markers and distinguishes an explicit game default from inheritance. Unknown records survive the normal open/edit/save path.
+- [x] [U-573, U-752] Bots use the mode's recall restrictions, walk within reach of actual pickups, and respect team vision for the Dota-style threat checks. [Decision checks](docs/bot-checks.md) cover ten targeted scenarios.
+- [x] [U-771] Touch release and centering, menu and focus transitions, first stick input and the spectator scoreboard use the active input state. Android and iOS archive verification compares the version and actual bytes of every planned asset.
+- [x] [U-593] Linux packaging starts in a fresh staging directory, including retries. The USB installer picks the most recent version numerically.
+- [x] [U-778] [Client and simulation measurements](docs/performance.md) cover frame times, texture upload volume, map copies, shop data and fog. Retain the watchdogs while investigating the old intermittent freeze.
+- [ ] Keep skill changes pending the hitbox review. Real-device, two-machine and public deployment checks still need the corresponding hardware or release session.

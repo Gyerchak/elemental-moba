@@ -45,3 +45,14 @@ The first argument caps the simulated match length in minutes. The second select
 The Expert vs Master command above also checks a route past a stone ridge. Before the path retry change, one champion stopped at cell (359, 295) for 183.8 seconds. The route kept starting with the same step along the wall. A retry now favors a step toward open ground and still allows a narrow passage when it is the only exit.
 
 Read both movement counters. The `stuck: bots` line samples an unmoving bot with a move or attack-move order after one second. It now runs in ordinary matches as well as presets. The `stuck champions` line counts attempted walks with at most 24 units of net movement over half a second, including sliding and congestion. The `stuck places` coordinates mark the centers of eight-by-eight groups of cells. To find the exact cell, set `EM_TRACE` to the champion's name and `EM_TRACE_MORE=1` for the same match.
+
+## Focused decisions
+
+Run the following from the game directory with the default champion pack installed.
+
+```sh
+cmake --build build --target check_bot_decisions -j4
+./build/check_bot_decisions
+```
+
+These checks use real mode rules. They cover shop and low-health decisions under two no-recall modes, ordinary recall and companion refill. They also check that bots walk into pickup range, keep the separate rally distance for epic monsters and respond only to threats the team can see for Dota-style buyback and building protection. The program fails on a mismatched decision even in a Release build.

@@ -279,7 +279,11 @@ void App::champ_select() {
         } else {
             status_ = trf("Cannot pick {} in this lobby. Check the packs and mode.", pending_practice_name_);
             SDL_Log("%s", status_.c_str());
-            if (opt_.autotest_s > 0) { quit_ = true; return; }
+            if (opt_.autotest_s > 0) {
+                quit_ = true;
+                exit_code_ = 1;
+                return;
+            }
         }
         pending_practice_name_.clear();
     }

@@ -63,6 +63,8 @@ list(FILTER EM_CLIENT_SRC EXCLUDE REGEX "/(draw|locale|tool_shell|resources|audi
 add_library(em_ui STATIC ${EM_UI_SRC})
 target_link_libraries(em_ui PUBLIC em_game PkgConfig::SDL3 PkgConfig::SDL3TTF)
 if(NOT EM_PHONE)
+  add_executable(check_bot_decisions EXCLUDE_FROM_ALL tools/check_bot_decisions.cpp)
+  target_link_libraries(check_bot_decisions PRIVATE em_game)
   add_executable(check_runtime EXCLUDE_FROM_ALL tools/check_runtime.cpp)
   target_link_libraries(check_runtime PRIVATE em_game)
   add_executable(check_audio EXCLUDE_FROM_ALL tools/check_audio.cpp)
