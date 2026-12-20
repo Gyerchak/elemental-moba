@@ -21,6 +21,7 @@ public:
     // Draws the blocks from y on (y moves below them); only what lies between top and bottom is drawn. tip: the line of help under
     // the window, status: what went wrong (a bad unit line).
     void draw(tool::Window& win, const OpenPick& pick, MapRules& rules, float x, float& y, float w, float top, float bottom, std::string& tip, std::string& status);
+    std::vector<std::pair<std::string, float>> sections;  // [U-775] current scroll destinations
     void reset() { typed_.clear(); }  // (another map, another level: the texts being typed are not these rules')
 
 private:
