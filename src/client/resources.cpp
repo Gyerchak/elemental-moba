@@ -196,6 +196,26 @@ const std::string& Resources::find(const std::string& relative) const {
     return out;
 }
 
+std::string Resources::model_file(const std::string& id, bool far_mesh) const {
+    std::string near_path = file("models3d/" + id + ".glb");
+    if (near_path.empty()) near_path = file("champions/" + id.substr(0, id.find("__")) + "/" + id + ".glb");
+    if (!far_mesh || near_path.empty()) return near_path;
+
+    // [U-781] Resolving the two names independently could change the outfit
+    // to the next pack's default while zooming out. Only accept siblings.
+    const fs::path selected(near_path);
+    const auto stem = selected.stem().string();
+    const auto sibling = [&](const std::string& name) {
+        std::error_code ec;
+        const auto path = selected.parent_path() / (name + ".glb");
+        return fs::is_regular_file(path, ec) ? path.string() : std::string{};
+    };
+    auto lod = sibling(stem + "_lod");
+    // Older packs use the level variant suffix after "_lod".
+    if (lod.empty() && stem.starts_with(id + "_")) lod = sibling(id + "_lod" + stem.substr(id.size()));
+    return lod;
+}
+
 std::vector<std::string> Resources::packs() const {
     // [U-778] Settings and setup ask every frame, even when idle.
     const auto now = SDL_GetTicks();

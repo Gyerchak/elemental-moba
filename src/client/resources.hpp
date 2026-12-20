@@ -58,6 +58,8 @@ public:
     SDL_Texture* item_icon(std::string_view item_name);            // icons/items/<slug>.png [U-257]
     [[nodiscard]] static std::string slug(std::string_view name);  // "Fire Lord's Mantle" → "fire_lords_mantle"
     [[nodiscard]] std::string file(const std::string& relative) const { return find(relative); }  // path in the pack (or default), "" = none
+    // A far mesh belongs to the selected full-size variant in the same folder.
+    [[nodiscard]] std::string model_file(const std::string& id, bool far_mesh = false) const;
     SDL_Texture* texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes);  // network skins
     const Sound* sound_from_wav(std::uint32_t key, const std::vector<std::uint8_t>& bytes);     // [U-414] network emotes
     [[nodiscard]] std::vector<std::uint8_t> skin_upload(int champ, const std::string& skin) const;  // [U-200]

@@ -937,12 +937,6 @@ struct ModelEdit {
     [[nodiscard]] int preview() const { return far ? far_id : near_id; }
 };
 
-bool matching_rig(const r3d::ModelData& a, const r3d::ModelData& b) {
-    return std::ranges::equal(a.joints, b.joints, [](const auto& x, const auto& y) {
-               return x.name == y.name && x.parent == y.parent;
-           }) && std::ranges::is_permutation(a.clips, b.clips, {}, &r3d::Clip::name, &r3d::Clip::name);
-}
-
 // ================================================================ the app
 class Maker {
 public:
@@ -1327,7 +1321,7 @@ void Maker::ask_file(const std::string& what, bool picture) {
     static const SDL_DialogFileFilter kPic[] = {{"PNG / BMP", "png;bmp"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
     static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;bmp;glb;gltf;fbx;obj"}};
-    static const SDL_DialogFileFilter kStatic[] = {{"GLB / OBJ", "glb;obj"}};
+    static const SDL_DialogFileFilter kStatic[] = {{"GLB / glTF / FBX / OBJ", "glb;gltf;fbx;obj"}};
     static const SDL_DialogFileFilter kView[] = {{"PNG / JPG / WebP / BMP", "png;jpg;jpeg;webp;bmp"}};
     static const SDL_DialogFileFilter kGlb[] = {{"3D model (glTF binary)", "glb"}};
     file_choice_.open(win.win(), what, what == "build" ? kModel : what == "bind" ? kStatic :
@@ -1433,8 +1427,8 @@ void Maker::load_model(const std::string& glb, const std::string& lod) {
     }
     const int far = lod.empty() ? -1 : r3d_->load_model(lod);
     const auto near_crc = model_crc(glb), far_crc = lod.empty() ? std::nullopt : model_crc(lod);
-    if (!near_crc || (!lod.empty() && (!far_crc || far < 0 || !matching_rig(*r3d_->model(m), *r3d_->model(far))))) {
-        status_ = tr("Check both GLBs. Their joints and animation names must match.");
+    if (!near_crc || (!lod.empty() && (!far_crc || far < 0 || !r3d::matching_lod(*r3d_->model(m), *r3d_->model(far))))) {
+        status_ = tr("Check both GLBs. Joints, animation names and durations must match.");
         return;
     }
     build_for_draft_ = false;
@@ -1450,7 +1444,7 @@ void Maker::load_pack_model() {
     model_ = {};
     for (const std::string& id : {id_of(d_.name), id_of(d_.base)}) {
         if (id.empty() || !r3d_) continue;
-        const auto f = res_->file("models3d/" + id + ".glb");
+        const auto f = res_->model_file(id);
         if (f.empty()) continue;
         const auto preview = [&](const std::string& path) {
             if (const auto it = preview_models_.find(path); it != preview_models_.end()) return it->second;
@@ -1460,9 +1454,9 @@ void Maker::load_pack_model() {
         };
         const int m = preview(f);
         if (m >= 0) {
-            const auto lod = (fs::path(f).parent_path() / (id + "_lod.glb")).string();
-            std::error_code ec;
-            const int far = fs::is_regular_file(lod, ec) ? preview(lod) : -1;
+            const auto lod = res_->model_file(id, true);
+            int far = lod.empty() ? -1 : preview(lod);
+            if (far >= 0 && !r3d::matching_lod(*r3d_->model(m), *r3d_->model(far))) far = -1;
             model_ = {f, far >= 0 ? lod : "", m, far, true, true, false, {}, {}};
             fit_model_ = true;
             anim_key_ = "idle";
@@ -3395,7 +3389,7 @@ void Maker::tab_model(float x, float& y, float w) {
         py += 25;
         if (button(r, ui, x, py, half, 26, fit_text(tr("Choose donor rig"), half - 12))) ask_file("build_rig", true);
         const auto donor = picked_.find("build_rig");
-        if (button(r, ui, x + half + 8, py, half, 26, fit_text(tr("Bind static GLB or OBJ"), half - 12), false,
+        if (button(r, ui, x + half + 8, py, half, 26, fit_text(tr("Bind static model"), half - 12), false,
                    donor != picked_.end() && !build_proc_)) ask_file("bind", true);
         py += 32;
         if (donor != picked_.end()) {

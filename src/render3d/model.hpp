@@ -75,6 +75,9 @@ struct ModelData {
     }
 };
 
+// The maker and the live renderer must agree which meshes can change at the same animation time.
+[[nodiscard]] bool matching_lod(const ModelData& detailed, const ModelData& reduced);
+
 // reads a binary glTF (.glb); nullptr + `err` when it cannot. Only what the game's models use: triangles, base colour (+ texture,
 // PNG inside the file), one skin, translation / rotation / scale animations (linear / step).
 // [U-772] refine: round curved edges of near skinned meshes. Set asset.extras.surfaceDetail = false

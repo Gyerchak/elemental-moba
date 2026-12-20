@@ -224,10 +224,10 @@ int GameView::model3d(const std::string& id) {
     if (const std::string_view like = look_alike(id); !like.empty() && res_.file("models3d/" + id + ".glb").empty())  // [U-695]
         return m3d_[id] = model3d(std::string(like));
     int m = -1;
-    std::string champ = id.substr(0, id.find("__"));
-    if (champ.ends_with("_lod")) champ.resize(champ.size() - 4);
-    std::string f = res_.file("models3d/" + id + ".glb");
-    if (f.empty()) f = res_.file("champions/" + champ + "/" + id + ".glb");
+    const bool far_mesh = id.ends_with("_lod");
+    const auto full = far_mesh ? id.substr(0, id.size() - 4) : id;
+    const auto champ = full.substr(0, full.find("__"));
+    const auto f = res_.model_file(full, far_mesh);
     if (!f.empty() && r3d_) {  // [U-669] read in the background (the placeholder, or its far model, until it is ready)
         // [U-669] GPU memory: the champions keep their pictures' full size (Low / Medium: 1024 px), everything else the far models' 1024 px
         bool hero = false;
@@ -259,12 +259,8 @@ const GameView::Lod3D& GameView::lod3d(int model) {
     const r3d::ModelData* ld = r3d_->model(lod);
     if (!md || (lod >= 0 && !ld)) return kNone;  // ([U-669] one of them still on the way: asked again next frame)
     auto [it, fresh] = lod3d_.try_emplace(model);
-    if (!ld || md->joints.size() != ld->joints.size()) return it->second;
-    for (const r3d::Clip& c : md->clips) {
-        const int lc = ld->clip(c.name);
-        if (lc < 0) return it->second = {};
-        it->second.clips.push_back(lc);
-    }
+    if (!ld || !r3d::matching_lod(*md, *ld)) return it->second;
+    for (const r3d::Clip& c : md->clips) it->second.clips.push_back(ld->clip(c.name));
     it->second.lod = lod;
     return it->second;
 }
@@ -705,7 +701,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
                 if (champions()[c].name == b) model = model3d(Resources::champion_id(int(c)));
     if (model >= 0 && !r3d_->model(model))  // [U-669] still on the way: its far model meanwhile, if that is here
         if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
-            if (const int lod = model3d(mid->second.substr(0, mid->second.find("__")) + "_lod"); r3d_->model(lod)) model = lod;
+            if (const int lod = model3d(mid->second + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
     Unit3D& s = u3d_[u.id];
     s.mdl = model;
@@ -1235,25 +1231,24 @@ bool GameView::lobby3d_ready(double now_s) {
 int GameView::lobby_load3d(int champ, const std::string& skin) {
     const auto roster = champions();
     if (champ < 0 || std::size_t(champ) >= roster.size()) return -1;
-    const auto load = [&](const std::string& id, const std::string& folder) {
+    const auto load = [&](const std::string& id) {
         // [U-776] The lobby may send its pack list after the first selection.
         // Never cache a miss, or reuse a previous pack's model with the same id.
-        auto file = res_.file("models3d/" + id + ".glb");
-        if (file.empty()) file = res_.file("champions/" + folder + "/" + id + ".glb");
+        auto file = res_.model_file(id);
         if (file.empty()) return -1;
         auto [it, fresh] = lobby_m3d_.try_emplace(std::move(file), -1);
         if (fresh) it->second = lobby3d_->load_model_async(it->first);
         return it->second;
     };
     const std::string base = Resources::champion_id(champ);
-    const int own = skin.empty() ? -1 : load(base + "__" + skin, base);
-    int plain = load(base, base);
+    const int own = skin.empty() ? -1 : load(base + "__" + skin);
+    int plain = load(base);
     // [U-775] As in the match, a new copy uses its base model until it has one of its own.
     if (plain < 0 && !roster[std::size_t(champ)].based_on.empty()) {
         const auto it = std::ranges::find(roster, roster[std::size_t(champ)].based_on, &ChampionDef::name);
         if (it != roster.end()) {
             const auto parent = Resources::champion_id(int(it - roster.begin()));
-            plain = load(parent, parent);
+            plain = load(parent);
         }
     }
     return own >= 0 && (lobby3d_->model(own) || !lobby3d_->model(plain)) ? own : plain;

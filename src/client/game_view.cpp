@@ -1024,7 +1024,10 @@ float GameView::preload(NetClient& net, double now_s) {
                 (void)model3d(cid), (void)model3d(cid + "_lod");
                 net::NetUnit as_seen{};  // ([U-721] before the first snapshot: the skin goes by the roster)
                 as_seen.id = id, as_seen.team = r.team, as_seen.champ = r.champ;
-                if (const std::string sk = skin3d(net, as_seen); !sk.empty()) (void)model3d(cid + "__" + sk);
+                if (const std::string sk = skin3d(net, as_seen); !sk.empty()) {
+                    const auto skin = cid + "__" + sk;
+                    if (model3d(skin) >= 0) (void)model3d(skin + "_lod");
+                }
             }
             std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator("resourcepacks/default/models3d", ec))

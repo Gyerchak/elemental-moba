@@ -1,5 +1,7 @@
 // [U-667] The .glb reader (see model.hpp): a small JSON parser, the accessors, meshes → one vertex list, the skin, the animations.
 // No outside library: the file is the glTF 2.0 binary container (a JSON chunk + a BIN chunk).
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -14,6 +16,17 @@
 #include "render3d/model_detail.hpp"
 
 namespace em::r3d {
+
+bool matching_lod(const ModelData& detailed, const ModelData& reduced) {
+    if (!std::ranges::equal(detailed.joints, reduced.joints, [](const Joint& a, const Joint& b) {
+            return a.name == b.name && a.parent == b.parent;
+        })) return false;
+    for (const Clip& clip : detailed.clips) {
+        const int index = reduced.clip(clip.name);
+        if (index < 0 || !(std::abs(reduced.clips[std::size_t(index)].duration - clip.duration) <= 0.001f)) return false;
+    }
+    return true;
+}
 
 namespace {
 
