@@ -18,7 +18,7 @@ using namespace gfx;
 namespace {
 
 constexpr const char* kKeyNames[] = {"P", "Q", "W", "E", "R", "T", "Y"};
-constexpr Rgba kGold{255, 220, 140}, kGrey{150, 150, 165}, kText{220, 220, 230};
+constexpr Rgba kGold{240, 194, 122}, kGrey{162, 185, 197}, kText{243, 236, 222}, kAccent{101, 208, 182};
 constexpr Rgba kKindColour[] = {{230, 120, 70, 255}, {220, 190, 80, 255}, {110, 190, 230, 255}, {150, 220, 120, 255}, {200, 140, 230, 255}};
 
 
@@ -57,9 +57,9 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
     for (int sec = 0; sec < kClassicSections; ++sec) {
         int used = 0;
         for (auto n : lo.classic[std::size_t(sec)]) used += n;
-        text(c.r, x, y + 2, std::format("{}   {}/{}", tr(kClassicSectionNames[sec]), used, kClassicSlots), kGold);
+        text_fit(c.r, x, y + 2, std::format("{}   {}/{}", tr(kClassicSectionNames[sec]), used, kClassicSlots), w - 172, kGold, 1.2f);
         // the nine slots of the page, coloured by the kind that fills them
-        float sx = x + 270;
+        const float sx = x + w - kClassicSlots * 18;
         int slot = 0;
         for (int k = 0; k < kClassicKinds; ++k)
             for (int n = 0; n < lo.classic[std::size_t(sec)][std::size_t(k)]; ++n, ++slot) fill_rect(c.r, sx + float(slot) * 18, y, 15, 15, kKindColour[k]);
@@ -73,12 +73,12 @@ float tab_runes(Ctx& c, float x, float y, float w, Loadout& lo) {
             ++at;
             std::uint8_t& n = lo.classic[std::size_t(sec)][std::size_t(k)];
             const bool hv = hover(c.ui, cx, cy, cw, 46);
-            fill_rect(c.r, cx, cy, cw, 46, n ? Rgba{70, 50, 30, 235} : hv ? Rgba{60, 60, 80, 235} : Rgba{34, 34, 46, 225});
-            rect(c.r, cx, cy, cw, 46, n ? kKindColour[k] : Rgba{100, 100, 130});
+            fill_rect(c.r, cx, cy, cw, 46, n ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243});
+            rect(c.r, cx, cy, cw, 46, n ? kKindColour[k] : Rgba{59, 87, 101});
             fill_rect(c.r, cx, cy, 4, 46, kKindColour[k]);
             const float ic = c.icon("runes", d.name, d.mod.key, cx + 7, cy + 3, 40, n == 0);  // [U-432]
             text(c.r, cx + 9 + ic, cy + 5, fit_text(tr(d.name), cw - 44 - ic), {235, 235, 240});
-            text(c.r, cx + 9 + ic, cy + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {170, 210, 170});
+            text(c.r, cx + 9 + ic, cy + 24, fit_text(fmt_mod(d.mod), cw - 14 - ic), {138, 217, 198});
             if (n) text(c.r, cx + cw - 30, cy + 5, std::format("x{}", n), {255, 220, 120});
             if (c.left(cx, cy, cw, 46) && used < kClassicSlots) ++n, c.changed = true, c.ui.clicked = false;
             if (c.right(cx, cy, cw, 46) && n > 0) --n, c.changed = true, c.ui.rclicked = false;
@@ -151,12 +151,12 @@ float tab_masteries(Ctx& c, float x, float y, float w, Loadout& lo, int& tree) {
                         line(c.r, nx + nw / 2, y + nh, x + lw + float(c2) * (nw + 8) + nw / 2, y + nh + gap, rank ? Rgba{200, 150, 70, 200} : Rgba{70, 70, 85, 160});
             }
             const bool hv = hover(c.ui, nx, y, nw, nh);
-            Rgba bg = !open ? Rgba{24, 24, 28, 230} : rank ? Rgba{75, 52, 28, 235} : hv ? Rgba{62, 62, 84, 235} : Rgba{40, 40, 56, 230};
+            Rgba bg = !open ? Rgba{24, 24, 28, 230} : rank ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243};
             fill_rect(c.r, nx, y, nw, nh, bg);
-            rect(c.r, nx, y, nw, nh, !open ? Rgba{55, 55, 62} : rank ? Rgba{255, 190, 90} : Rgba{110, 110, 140});
+            rect(c.r, nx, y, nw, nh, !open ? Rgba{55, 55, 62} : rank ? Rgba{255, 190, 90} : Rgba{59, 87, 101});
             const float ic = c.icon("masteries", d.name, d.mod.key, nx + 4, y + 4, 38, !open || rank == 0);  // [U-432]
             text_fit(c.r, nx + 6 + ic, y + 5, tr(d.name), nw - 56 - ic, open ? Rgba{235, 235, 240} : Rgba{100, 100, 108});  // [fin-lang] smaller, not cut
-            text_fit(c.r, nx + 6 + ic, y + 26, fmt_mod(d.mod), nw - 60 - ic, open ? Rgba{170, 210, 170} : Rgba{90, 100, 90});
+            text_fit(c.r, nx + 6 + ic, y + 26, fmt_mod(d.mod), nw - 60 - ic, open ? Rgba{138, 217, 198} : Rgba{90, 100, 90});
             for (int p = 0; p < d.max_rank; ++p) {  // pips + the number
                 const float px = nx + nw - 8 - float(d.max_rank - p) * 9;
                 fill_rect(c.r, px, y + 27, 7, 7, p < rank ? Rgba{255, 210, 90} : Rgba{50, 50, 60});
@@ -280,7 +280,7 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
     if (!fixed) {
         if (button(c.r, c.ui, x, y, 28, 24, "<")) champ = (champ + int(roster.size()) - 1) % int(roster.size()), note.clear();
         fill_rect(c.r, x + 32, y, 220, 24, {34, 34, 46, 235});
-        rect(c.r, x + 32, y, 220, 24, {100, 100, 130});
+        rect(c.r, x + 32, y, 220, 24, {59, 87, 101});
         text(c.r, x + 40, y + 7, fit_text(tr(roster[std::size_t(champ)].name), 204), {235, 235, 240});
         if (button(c.r, c.ui, x + 256, y, 28, 24, ">")) champ = (champ + 1) % int(roster.size()), note.clear();
         cx0 = x + 296;
@@ -312,7 +312,7 @@ float tab_aspects(Ctx& c, float x, float y, float w, int& champ, bool fixed, std
             }
         const bool hv = hover(c.ui, cx, cy, cw, ch);
         fill_rect(c.r, cx, cy, cw, ch, picked ? Rgba{70, 50, 30, 240} : hv ? Rgba{56, 56, 76, 235} : Rgba{32, 32, 44, 228});
-        rect(c.r, cx, cy, cw, ch, picked ? Rgba{255, 200, 100} : clash >= 0 ? Rgba{140, 90, 90} : Rgba{100, 100, 130});
+        rect(c.r, cx, cy, cw, ch, picked ? Rgba{255, 200, 100} : clash >= 0 ? Rgba{140, 90, 90} : Rgba{59, 87, 101});
         if (a.group) fill_rect(c.r, cx, cy, 5, ch, kKindColour[(a.group - 1) % 5]);
         // the key it changes (an ultimate in red)
         fill_rect(c.r, cx + 10, cy + 8, 26, 26, a.ultimate ? Rgba{120, 30, 30, 255} : Rgba{46, 46, 66, 255});
@@ -363,7 +363,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     // [U-596] each tab as wide as its name; all of them left of the summary panel (narrower together when the room is small)
     float tab_w[kTabCount], sum = 0;
     for (int t = 0; t < kTabCount; ++t) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30;
-    const float room = w - 270 - 12 - float(kTabCount - 1) * 6, k = std::min(1.f, room / sum);
+    const float panel_w = std::clamp(w * .22f, 160.f, 270.f);
+    const float room = w - panel_w - 12 - float(kTabCount - 1) * 6, k = std::min(1.45f, room / sum);
     float tx = x;
     for (int t = 0; t < kTabCount; ++t) {
         if (button(ren_, ui_, tx, y, tab_w[t] * k, 28, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false, setup_scroll_ = 0;
@@ -373,14 +374,14 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     h -= 38;
     const float top = y;  // [U-636] (the Build / Levelling tabs move y down: the summary used to slide down with it, off the screen)
     const bool wide = build_adding_ && setup_tab_ == 3;  // the item browser takes the whole width
-    const float panel_w = 270, cw = wide ? w : w - panel_w - 12;
+    const float cw = wide ? w : w - panel_w - 12;
     Loadout& lo = s.loadout;
     const Loadout before = lo;
     SDL_Rect clip{int(x - 4), int(y - 2), int(cw + 8), int(h + 2)};
     if (!wide) SDL_SetRenderClipRect(ren_, &clip);
     // [fin-ui] a tab taller than the window scrolls (wheel): the Runes tab ran off the bottom of the Setups screen (two columns of cards) with no way
     // to reach the rest. Clamped before the layout, to the height of the last frame (U-673); a click outside the window takes nothing under it.
-    const bool scrollable = !wide && (setup_tab_ <= 2 || setup_tab_ == 5);
+    const bool scrollable = !wide;
     const bool in_tab = hover(ui_, x - 4, y - 2, cw + 8, h + 2);
     if (scrollable && in_tab) setup_scroll_ -= ui_.wheel * 40;
     setup_scroll_ = scrollable ? std::clamp(setup_scroll_, 0.f, setup_max_) : 0.f;
@@ -388,6 +389,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     const bool saved_click = ui_.clicked, saved_rclick = ui_.rclicked;
     if (scrollable && !in_tab) ui_.clicked = ui_.rclicked = false;
     if (scrollable) y -= setup_scroll_;
+    const float start_y = y;
     switch (setup_tab_) {
         case 0: used = tab_runes(c, x, y, cw, lo); break;
         case 1: used = tab_masteries(c, x, y, cw, lo, mastery_tree_); break;
@@ -421,22 +423,28 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                 if (added >= 0 && int(s.build.size()) < kMaxBuildSteps) s.build.push_back({std::int16_t(added), ""}), build_sel_ = int(s.build.size()) - 1, c.changed = true;
                 break;
             }
-            text(ren_, x, y + 2, tr("Step by step, in buying order. Auto-buy buys it when you stand in the shop."), kGrey);
+            text_fit(ren_, x, y + 2, tr("Step by step, in buying order. Auto-buy buys it when you stand in the shop."), cw, kGrey);
             y += 20;
-            if (button(ren_, ui_, x, y, 190, 26, tr("Add an item"), false, int(s.build.size()) < kMaxBuildSteps)) build_adding_ = true;
-            int total = 0;
-            for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
-            text(ren_, x + 200, y + 8, std::format("{}: {}   ·   {}: {}", tr("Steps"), s.build.size(), tr("Total gold"), total), {255, 215, 80});
-            if (button(ren_, ui_, x + cw - 230, y, 230, 26, std::format("{}: {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF")), s.auto_buy)) s.auto_buy = !s.auto_buy, c.changed = true;  // [U-620]
+            if (button(ren_, ui_, x, y, std::min(172.f, cw * .29f), 26, tr("Add an item"), false, int(s.build.size()) < kMaxBuildSteps)) build_adding_ = true;
+            std::int64_t total = 0;
+            for (const BuildStep& st : s.build) if (std::size_t(st.item) < kItems.size()) total += kItems[std::size_t(st.item)].cost;
+            const float edge = std::min(172.f, cw * .29f);
+            text_fit(ren_, x + edge + 8, y + 8, std::format("{}: {}   ·   {}: {}", tr("Steps"), s.build.size(), tr("Total gold"), total), cw - 2 * edge - 16, kGold);
+            if (button(ren_, ui_, x + cw - edge, y, edge, 26, std::format("{}: {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF")), s.auto_buy)) s.auto_buy = !s.auto_buy, c.changed = true;  // [U-620]
             y += 32;
             build_sel_ = std::min(build_sel_, int(s.build.size()) - 1);
             int del = -1, swap_with = -1;
             for (int i = 0; i < int(s.build.size()); ++i, y += 31) {
                 BuildStep& st = s.build[std::size_t(i)];
+                if (std::size_t(st.item) >= kItems.size()) {
+                    text_fit(ren_, x + 6, y + 8, tr("Item unavailable in this version"), cw - 60, kGrey);
+                    if (button(ren_, ui_, x + cw - 28, y + 3, 24, 23, "✕")) del = i;
+                    continue;
+                }
                 const ItemDef& d = kItems[std::size_t(st.item)];
                 const bool sel = build_sel_ == i;
-                fill_rect(ren_, x, y, cw, 29, sel ? Rgba{70, 50, 30, 235} : Rgba{34, 34, 46, 225});
-                rect(ren_, x, y, cw, 29, sel ? Rgba{255, 170, 80} : Rgba{90, 90, 120});
+                fill_rect(ren_, x, y, cw, 29, sel ? Rgba{28, 62, 66, 245} : Rgba{22, 37, 48, 243});
+                rect(ren_, x, y, cw, 29, sel ? Rgba{255, 170, 80} : Rgba{59, 87, 101});
                 draw_item_icon(ren_, st.item, x + 30, y + 2, 25);
                 text(ren_, x + 8, y + 10, std::format("{}", i + 1), kGold);
                 text(ren_, x + 62, y + 3, fit_text(std::string(d.name), cw - 62 - 120), {235, 235, 240});
@@ -456,11 +464,12 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                 const std::string old = t;
                 text_field(ren_, ui_, 120, x, y, std::min(cw, 640.f), t, std::format("{} {}", tr("Text for step"), build_sel_ + 1));
                 if (t != old) c.changed = true;
+                y += 34;
             }
             break;
         }
         default: {  // auto-levelling [U-324]
-            text(ren_, x, y + 2, tr("The skill points are spent by this order when auto-levelling is on (Options → Game)."), kGrey);
+            text_fit(ren_, x, y + 2, tr("The skill points are spent by this order when auto-levelling is on (Options → Game)."), cw, kGrey);
             y += 22;
             if (button(ren_, ui_, x, y, 200, 26, tr("Priority list"), s.level_mode == 0)) s.level_mode = 0, c.changed = true;
             if (button(ren_, ui_, x + 206, y, 200, 26, tr("Exact 18 steps"), s.level_mode == 1)) s.level_mode = 1, c.changed = true;
@@ -488,8 +497,8 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
                     const float bx = x + float(i % 6) * (bw + 6), by = y + float(i / 6) * 34;
                     std::int8_t& v = s.level_exact[std::size_t(i)];
                     const bool hv = hover(ui_, bx, by, bw, 28);
-                    fill_rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{70, 50, 30, 235} : hv ? Rgba{60, 60, 80, 235} : Rgba{34, 34, 46, 225});
-                    rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{255, 170, 80} : Rgba{100, 100, 130});
+                    fill_rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{28, 62, 66, 245} : hv ? Rgba{33, 56, 71, 245} : Rgba{22, 37, 48, 243});
+                    rect(ren_, bx, by, bw, 28, v >= 0 ? Rgba{255, 170, 80} : Rgba{59, 87, 101});
                     text(ren_, bx + 6, by + 10, std::format("{}", i + 1), kGrey);
                     text(ren_, bx + bw / 2 - 4, by + 10, v >= 0 ? kKeyNames[v] : "-", {235, 235, 240});
                     if (c.left(bx, by, bw, 28)) v = std::int8_t(v >= 6 ? -1 : v + 1), c.changed = true, ui_.clicked = false;
@@ -510,7 +519,11 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         }
     }
     if (scrollable) {
-        setup_max_ = std::max(0.f, used + setup_scroll_ - (h - 4));
+        // [U-776] Each tab reports a height, not an absolute position.
+        // Adding scroll again let the list scroll past its last entry.
+        if (setup_tab_ == 3 || setup_tab_ == 4) used = y - start_y + 36;
+        setup_max_ = std::max(0.f, used - (h - 4));
+        if (setup_max_ > 0) fill_rect(ren_, x + cw + 1, top + h * setup_scroll_ / (setup_max_ + h), 3, h * h / (setup_max_ + h), kAccent);
         if (!in_tab) ui_.clicked = saved_click, ui_.rclicked = saved_rclick;
     }
     if (!wide) SDL_SetRenderClipRect(ren_, nullptr);
@@ -519,18 +532,22 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     // ---- summary: what the whole setup gives
     if (!wide) {
         const float px = x + w - panel_w, py = top - 38;
-        fill_rect(ren_, px, py, panel_w, h + 38, {16, 16, 24, 235});
-        rect(ren_, px, py, panel_w, h + 38, {90, 90, 120});
-        float ly = py + 8;
-        text(ren_, px + 10, ly, tr("Gives in total"), kGold, 1.5f);
-        ly += 22;
+        fill_rect(ren_, px, py, panel_w, h + 38, {22, 37, 48, 245});
+        rect(ren_, px, py, panel_w, h + 38, {59, 87, 101});
+        text_fit(ren_, px + 12, py + 10, tr("Gives in total"), panel_w - 24, kGold, 1.5f);
+        static float offset = 0, limit = 0;
+        if (hover(ui_, px, top, panel_w, h)) offset -= ui_.wheel * 40;
+        offset = std::clamp(offset, 0.f, limit);
+        const SDL_Rect summary_clip{int(px), int(top), int(panel_w), int(h)};
+        SDL_SetRenderClipRect(ren_, &summary_clip);
+        float ly = top - offset;
         const std::vector<std::string> gives = loadout_stat_lines(lo);  // [U-586] (the same sum the match shows for any player)
         for (const std::string& g : gives) {
-            for (const std::string& part : wrap_lines(g, panel_w - 20)) text(ren_, px + 10, ly, part, {170, 230, 170}), ly += 14;  // [fin-lang] wrapped, not cut
+            for (const std::string& part : wrap_lines(g, panel_w - 20)) text(ren_, px + 10, ly, part, {170, 230, 170}), ly += 18;  // [fin-lang] wrapped, not cut
         }
         if (gives.empty()) text(ren_, px + 10, ly, tr("nothing yet"), kGrey), ly += 14;
         ly += 8;
-        line(ren_, px + 10, ly, px + panel_w - 10, ly, {90, 90, 120});
+        line(ren_, px + 10, ly, px + panel_w - 10, ly, {59, 87, 101});
         ly += 8;
         int marks = 0;
         for (const auto& sec : lo.classic)
@@ -539,15 +556,15 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         for (auto q : lo.quints) quints += q >= 0;
         auto row = [&](const std::string& s2, Rgba col = kText) {
             bool first = true;
-            for (const std::string& part : wrap_lines(s2, panel_w - 20)) text(ren_, px + 10 + (first ? 0 : 10), ly, part, col), ly += 15, first = false;  // [fin-lang]
+            for (const std::string& part : wrap_lines(s2, panel_w - 30)) text(ren_, px + 10 + (first ? 0 : 10), ly, part, col), ly += 19, first = false;  // [fin-lang]
         };
         row(std::format("{}: {}/{} + {}/{} {}", tr("Classic runes"), marks, kClassicSections * kClassicSlots, quints, kQuintSlots, tr("quints")));
         row(std::format("{}: {}/{} {}", tr("Masteries"), mastery_points(lo), kMasteryPoints, tr("points")));
         row(std::format("{}: {}", tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none")));  // ([U-636] in the language)
         row(std::format("{}: {}", tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none")), {255, 230, 150});
         if (&s == &match_setup_) row(std::format("{}: {}", tr("Aspects"), aspects_text(aspect_champ_, lo.aspects)), {200, 190, 255});  // [U-680] [fin-aspects]
-        int total = 0;
-        for (const BuildStep& st : s.build) total += kItems[std::size_t(st.item)].cost;
+        std::int64_t total = 0;
+        for (const BuildStep& st : s.build) if (std::size_t(st.item) < kItems.size()) total += kItems[std::size_t(st.item)].cost;
         row(std::format("{}: {} {} · {} g", tr("Build"), s.build.size(), tr("steps"), total));
         std::string lv = s.level_mode == 0 ? std::string(tr("priority")) + " " : std::string(tr("exact order"));
         if (s.level_mode == 0)
@@ -555,10 +572,13 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         row(std::format("{}: {}", tr("Levelling"), lv));
         row(std::format("{} {} · {} {}", tr("Auto-buy"), s.auto_buy ? tr("ON") : tr("OFF"), tr("auto-level"), set_.auto_level ? tr("ON") : tr("OFF")), kGrey);
         row(tr("(auto-level: Options → Game)"), kGrey);
+        limit = std::max(0.f, ly + offset - top - h + 8);
+        if (limit > 0) fill_rect(ren_, px + panel_w - 5, top + h * offset / (h + limit), 3, h * h / (h + limit), kAccent);
+        SDL_SetRenderClipRect(ren_, nullptr);
     }
 
     // ---- tooltip last, next to the mouse, kept on the screen
-    if (!c.tip.empty()) {
+    if (in_tab && !c.tip.empty()) {
         float tw = 0;
         for (const std::string& l : c.tip) tw = std::max(tw, text_w(l));
         tw = std::min(tw + 16, 420.f);
