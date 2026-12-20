@@ -2,7 +2,9 @@
 // [U-518] Own maps: custom_maps/<id>.emap = one file with everything a map is: the settings as text lines, then every cell of
 // the terrain (run-length coded). The map maker (em_map_maker) writes them, the game and servers read them; a server sends its
 // maps to everyone who joins. A file with the id of a built-in map replaces that map; removing the file brings the original back.
+#include <bitset>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -11,6 +13,19 @@
 #include "game/match/maps.hpp"
 
 namespace em {
+
+// [U-718] Only documents need to distinguish a written default from an inherited number.
+// The running game keeps its regular MapRules and the same order of overrides.
+struct MapRuleDoc : MapRules {
+    std::bitset<std::size_t(MK::Count)> explicit_defaults{};
+    bool read_rule(std::string_view key, std::string_view value);
+    [[nodiscard]] bool has_number(std::size_t k) const { return explicit_defaults[k] || mode.v[k] != kModeKeys[k].def; }
+    void set_number(std::size_t k, std::optional<int> value) {
+        mode.v[k] = value.value_or(kModeKeys[k].def);
+        explicit_defaults[k] = value && *value == kModeKeys[k].def;
+    }
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>> lines() const;
+};
 
 struct MapDoc {
     std::string id = "new_map", name = "New map", desc, pack;
@@ -39,7 +54,7 @@ struct MapDoc {
     DotaSpots dota;               // [sec-dota] [U-692]
     int storm_radius = 12, storm_every_ms = 7'000;
     std::vector<CellPt> swamps, volcanoes;  // [U-638]
-    MapRules rules;  // [U-574][U-578]
+    MapRuleDoc rules;  // [U-574][U-578]
     MinionWaves minions;
     std::uint16_t features = 0;
     int ground_picture = 0;  // [U-326] how much of the map's one picture (textures/map_picture.png in its pack) covers the ground: 0 = none … 100 = instead of the surfaces' textures

@@ -105,6 +105,24 @@ std::string map_id_of(std::string_view name) {
     return id.empty() ? std::string("map") : id.substr(0, 40);
 }
 
+bool MapRuleDoc::read_rule(std::string_view key, std::string_view value) {
+    if (!set_map_rule(*this, key, value)) return false;
+    for (std::size_t k = 0; k < std::size(kModeKeys); ++k)
+        if (key == kModeKeys[k].key) {
+            explicit_defaults[k] = mode.v[k] == kModeKeys[k].def;
+            break;
+        }
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>> MapRuleDoc::lines() const {
+    auto out = map_rule_lines(*this);
+    if (explicit_defaults.any())
+        for (std::size_t k = 0; k < std::size(kModeKeys); ++k)
+            if (explicit_defaults[k] && mode.v[k] == kModeKeys[k].def) out.emplace_back(kModeKeys[k].key, std::to_string(mode.v[k]));
+    return out;
+}
+
 MapDoc doc_of(const MapDef& m) {
     MapDoc d;
     // [U-775] The runtime map omits unrecognised lines. Reopen its exact document when available.
@@ -132,7 +150,7 @@ MapDoc doc_of(const MapDef& m) {
     d.objective_slots = m.objective_slots;  // [U-689] [sec-epic]
     d.dota = m.dota;        // [sec-dota]
     d.minions = m.minions;
-    d.rules = m.rules;  // [U-574][U-578]
+    d.rules = MapRuleDoc{m.rules};  // [U-574][U-578]
     d.features = m.features;
     d.ground_picture = m.ground_picture;  // [U-326]
     const Grid g = map_grid(m);
@@ -183,7 +201,7 @@ std::string doc_to_blob(const MapDoc& d) {
     for (const auto& p : d.smite_sites) line_pt(t, "place.smite_site", p);
     for (const auto& p : d.teleporters) line_pt(t, "place.teleporter", p);
     t += std::format("epic_islands {}\nexact_terrain {}\nturn_for_team {}\n", d.epic_islands ? 1 : 0, d.exact_terrain ? 1 : 0, d.turn_for_team ? 1 : 0);
-    for (const auto& [k, v] : map_rule_lines(d.rules)) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
+    for (const auto& [k, v] : d.rules.lines()) t += std::format("{} {}\n", k, v);  // [U-574][U-578]
     t += std::format("melee {}\nranged {}\nsiege_every {}\nfirst_ms {}\nperiod_ms {}\nfeatures {}\n", d.minions.melee, d.minions.ranged, d.minions.siege_every, d.minions.first_ms,
                      d.minions.period_ms, d.features);
     if (d.ground_picture > 0) t += std::format("ground_picture {}\n", d.ground_picture);  // [U-326]
@@ -305,7 +323,7 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
         else if (key == "period_ms") { in >> d.minions.period_ms; d.minions.period_ms = std::clamp<std::int64_t>(d.minions.period_ms, 5'000, 300'000); }
         else if (key == "ground_picture") { in >> d.ground_picture; d.ground_picture = std::clamp(d.ground_picture, 0, 100); }  // [U-326]
         else if (key == "features") { int f = 0; in >> f; d.features = std::uint16_t(f); }
-        else if (set_map_rule(d.rules, key, rest)) {}  // [U-574][U-578] the map's rules ([U-638] any of them: the list missed skills_hit_structures)
+        else if (d.rules.read_rule(key, rest)) {}  // [U-574][U-578] the map's rules ([U-638] any of them: the list missed skills_hit_structures)
         else if (key == "cells") {
             std::size_t n = 0;
             in >> n;

@@ -119,6 +119,54 @@ void map_copies() {
     std::printf("%zu map copies preserved placements and opaque lines after editing\n", originals.size());
 }
 
+// [U-718] A selected default overrides a different lower value. An absent key inherits it.
+void mode_overrides() {
+    auto d = doc_of(maps().front());
+    d.rules = {};
+    const auto untouched = doc_to_blob(d);
+    for (std::size_t k = 0; k < std::size(kModeKeys); ++k) {
+        require(!d.rules.has_number(k), "An untouched map acquired a mode override");
+        d.rules.set_number(k, kModeKeys[k].def);
+    }
+    MapDoc loaded;
+    require(doc_from_blob(doc_to_blob(d), loaded).empty(), "Failed to read mode defaults");
+    for (std::size_t k = 0; k < std::size(kModeKeys); ++k) {
+        require(loaded.rules.has_number(k) && loaded.rules.mode.v[k] == kModeKeys[k].def, "Lost explicit mode default");
+        loaded.rules.set_number(k, std::nullopt);
+    }
+    require(doc_to_blob(loaded) == untouched, "Unsetting map defaults left overrides behind");
+
+    constexpr auto gold = std::size_t(MK::StartGold);
+    const auto &info = kModeKeys[gold];
+    loaded.rules.set_number(gold, 900);
+    set_custom_maps({doc_to_blob(loaded)});
+    set_map(map_index(loaded.id));
+    MapRuleDoc all, one;
+    auto check = [&](int expected) {
+        std::vector<MapOverride> overrides;
+        auto append = [&](const std::string &id, const MapRuleDoc &level) {
+            for (const auto &[key, value] : level.lines())
+                if (key == info.key) overrides.push_back({id, key, value});
+        };
+        append("*", all);
+        append(loaded.id, one);
+        set_map_overrides(std::move(overrides));
+        require(cur_rules().mode[MK::StartGold] == expected, "Wrong mode value after changing version overrides");
+    };
+    check(900);
+    require(all.read_rule(info.key, std::to_string(info.def)), "Failed to read version default");
+    check(info.def);
+    all.set_number(gold, 700);
+    one.set_number(gold, info.def);
+    check(info.def);
+    one.set_number(gold, std::nullopt);
+    check(700);
+    all.set_number(gold, std::nullopt);
+    check(900);
+    set_custom_maps({});
+    std::printf("%zu mode defaults and both version override levels passed\n", std::size(kModeKeys));
+}
+
 // The old linear scan is a simple independent reference for the fast name lookup.
 int first_index(std::string_view name) {
     for (std::size_t i = 0; i < kItems.size(); ++i)
@@ -158,6 +206,7 @@ int main() {
         fog();
         terrain();
         map_copies();
+        mode_overrides();
         catalogue();
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Runtime check failed: %s\n", e.what());

@@ -31,8 +31,10 @@ share a name, such as `colour` and `vis.colour`, are checked by prefix as well).
    `place.smite_site x y` and `place.teleporter x y`. Each group accepts up to 64 entries. Mirroring is 0 or 1. Prop kinds 0–3 are pot, vase, crate and stash.
    Older readers ignore these lines. Maps previously saved without the objects stay as saved. Unknown lines and `balance.<champion>` rows survive editing,
    including repeated keys. Only mode presets apply balance rows.
-4. Map, version levels: a mode number written equal to its default drops its line (so it cannot force the default over a LOWER level's non-default value);
-   lines inside a `patch` block of a version file are read as top-level lines by the maker's version document.
+4. Mode numbers on maps and both version levels now distinguish explicit values from inheritance. **Set** writes the displayed game default, even when
+   a lower level sets a different value. Editing a number also sets it. **Unset** removes the line and restores inheritance. For example, a map can grant
+   900 starting gold and a version can override that with the game default of 500. Unsetting the version override brings back 900.
+   Conditional `[patch …]` blocks stay separate from the version controls.
 5. Loadout: `aspect.<champion>.<aspect id>.<key>`, `champion.*` and `skill.*` version lines are patches of the champions in the roster ([U-769] none is built in): they belong to no one of the five makers.
 6. Item: the `info` text cannot contain `#`; numbers beyond a key's own limit are clamped by the game as before (the widgets show the limit).
 
