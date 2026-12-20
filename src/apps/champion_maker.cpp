@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <print>
 #include <sstream>
 #include <string>
@@ -915,12 +916,32 @@ const std::vector<ChampField>& champ_fields() {
 }
 
 // ================================================================ [U-667] the champion's 3D model (a .glb; copied into the pack on Save)
+// Keep Save tied to the exact files inspected, even if a converter rewrites a source in place.
+std::optional<Uint32> model_crc(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::array<char, 65536> bytes;
+    Uint32 crc = 0;
+    while (in) {
+        in.read(bytes.data(), bytes.size());
+        crc = SDL_crc32(crc, bytes.data(), std::size_t(in.gcount()));
+    }
+    if (!in.eof() || in.bad()) return {};
+    return crc;
+}
+
 struct ModelEdit {
-    std::string glb;      // the picked (or built) file
-    int model = -1;       // the preview renderer's model
-    bool loaded = false;
-    bool from_pack = false;
+    std::string glb, lod;
+    int near_id = -1, far_id = -1;
+    bool loaded = false, from_pack = false, far = false;
+    std::optional<Uint32> near_crc, far_crc;
+    [[nodiscard]] int preview() const { return far ? far_id : near_id; }
 };
+
+bool matching_rig(const r3d::ModelData& a, const r3d::ModelData& b) {
+    return std::ranges::equal(a.joints, b.joints, [](const auto& x, const auto& y) {
+               return x.name == y.name && x.parent == y.parent;
+           }) && std::ranges::is_permutation(a.clips, b.clips, {}, &r3d::Clip::name, &r3d::Clip::name);
+}
 
 // ================================================================ the app
 class Maker {
@@ -1131,11 +1152,12 @@ private:
     int overwrite_armed_ = 0;
     // [U-510] a model built from a picture or a 3D file (Blender, a while)
     SDL_Process* build_proc_ = nullptr;
-    std::string build_output_;
+    std::string build_output_, build_lod_;
+    int picture_method_ = 0;
     bool build_for_draft_ = false;
-    void start_model_build(const std::string& file);
+    void start_model_build(const std::string& file, bool bind = false);
     void poll_model_build();
-    void load_model(const std::string& glb);
+    void load_model(const std::string& glb, const std::string& lod = {});
     void load_pack_model();
     // ---- drawing
     void toolbar();
@@ -1305,9 +1327,11 @@ void Maker::ask_file(const std::string& what, bool picture) {
     static const SDL_DialogFileFilter kPic[] = {{"PNG / BMP", "png;bmp"}};
     static const SDL_DialogFileFilter kWav[] = {{"WAV", "wav"}};
     static const SDL_DialogFileFilter kModel[] = {{"Picture / 3D", "png;jpg;jpeg;webp;bmp;glb;gltf;fbx;obj"}};
+    static const SDL_DialogFileFilter kStatic[] = {{"GLB / OBJ", "glb;obj"}};
     static const SDL_DialogFileFilter kView[] = {{"PNG / JPG / WebP / BMP", "png;jpg;jpeg;webp;bmp"}};
     static const SDL_DialogFileFilter kGlb[] = {{"3D model (glTF binary)", "glb"}};
-    file_choice_.open(win.win(), what, what == "build" ? kModel : what == "model" ? kGlb : what.starts_with("build_") ? kView : picture ? kPic : kWav);
+    file_choice_.open(win.win(), what, what == "build" ? kModel : what == "bind" ? kStatic :
+                      (what == "model" || what == "build_rig") ? kGlb : what.starts_with("build_") ? kView : picture ? kPic : kWav);
 }
 
 void Maker::got_file(const std::string& what, const std::string& path) {
@@ -1318,6 +1342,7 @@ void Maker::got_file(const std::string& what, const std::string& path) {
     }
     if (what == "model") return load_model(path);
     if (what == "build") return start_model_build(path);
+    if (what == "bind") return start_model_build(path, true);
     picked_[what] = path;
     if (what.starts_with("build_")) {
         status_ = trf("picked {}", fs::path(path).filename().string());
@@ -1341,7 +1366,7 @@ void Maker::got_file(const std::string& what, const std::string& path) {
 }
 
 // [U-510][U-667] Blender makes the 3D model (.glb) in the background; the tool stays usable
-void Maker::start_model_build(const std::string& file) {
+void Maker::start_model_build(const std::string& file, bool bind) {
     if (build_proc_) {
         status_ = tr("a model is being built already");
         return;
@@ -1352,7 +1377,19 @@ void Maker::start_model_build(const std::string& file) {
     std::vector<const char*> args{"python3", "tools/art/model_from_file.py", file.c_str(), build_output_.c_str()};
     std::string ext = fs::path(file).extension().string();
     for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
-    if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp") {
+    build_lod_.clear();
+    const bool picture = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || ext == ".bmp";
+    if (bind || picture) {
+        build_lod_ = build_output_.substr(0, build_output_.size() - 4) + "_lod.glb";
+        args.insert(args.end(), {"--lod", build_lod_.c_str()});
+    }
+    if (bind) {
+        const auto donor = picked_.find("build_rig");
+        if (donor == picked_.end()) return;
+        args.insert(args.end(), {"--rig", donor->second.c_str()});
+    } else if (picture) {
+        static constexpr const char* methods[] = {"auto", "loft", "relief"};
+        args.insert(args.end(), {"--method", methods[picture_method_]});
         for (const auto& [key, option] : {std::pair{"build_side", "--side"}, std::pair{"build_back", "--back"}}) {
             if (const auto it = picked_.find(key); it != picked_.end()) {
                 args.push_back(option);
@@ -1379,18 +1416,29 @@ void Maker::poll_model_build() {
         status_ = tr("the model could not be built from this file");
         return;
     }
-    load_model(build_output_);
+    load_model(build_output_, build_lod_);
 }
 
 // [U-667] a .glb file as the champion's model (the preview reads it now; Save copies it into the pack)
-void Maker::load_model(const std::string& glb) {
+void Maker::load_model(const std::string& glb, const std::string& lod) {
+    std::error_code ec;
+    if (!lod.empty() && !fs::is_regular_file(lod, ec)) {
+        status_ = trf("file not found: {}", lod);
+        return;
+    }
     const int m = r3d_ ? r3d_->load_model(glb) : -1;
     if (m < 0) {
         status_ = trf("this file could not be read as a 3D model: {}", r3d_ ? std::string(SDL_GetError()) : std::string("no 3D"));
         return;
     }
+    const int far = lod.empty() ? -1 : r3d_->load_model(lod);
+    const auto near_crc = model_crc(glb), far_crc = lod.empty() ? std::nullopt : model_crc(lod);
+    if (!near_crc || (!lod.empty() && (!far_crc || far < 0 || !matching_rig(*r3d_->model(m), *r3d_->model(far))))) {
+        status_ = tr("Check both GLBs. Their joints and animation names must match.");
+        return;
+    }
     build_for_draft_ = false;
-    model_ = {glb, m, true, false};
+    model_ = {glb, lod, m, far, true, false, false, near_crc, far_crc};
     fit_model_ = true;
     dirty_ = true;
     anim_key_ = "idle";
@@ -1404,16 +1452,90 @@ void Maker::load_pack_model() {
         if (id.empty() || !r3d_) continue;
         const auto f = res_->file("models3d/" + id + ".glb");
         if (f.empty()) continue;
-        const auto cached = preview_models_.find(f);
-        const int m = cached == preview_models_.end() ? r3d_->load_model(f) : cached->second;
+        const auto preview = [&](const std::string& path) {
+            if (const auto it = preview_models_.find(path); it != preview_models_.end()) return it->second;
+            const int m = r3d_->load_model(path);
+            if (m >= 0) preview_models_[path] = m;
+            return m;
+        };
+        const int m = preview(f);
         if (m >= 0) {
-            preview_models_[f] = m;
-            model_ = {f, m, true, true};
+            const auto lod = (fs::path(f).parent_path() / (id + "_lod.glb")).string();
+            std::error_code ec;
+            const int far = fs::is_regular_file(lod, ec) ? preview(lod) : -1;
+            model_ = {f, far >= 0 ? lod : "", m, far, true, true, false, {}, {}};
             fit_model_ = true;
             anim_key_ = "idle";
             return;
         }
     }
+}
+
+// [U-667] Stage both models before replacing either. Keep displaced files out of the
+// active pack, including an old far model when switching to a single imported GLB.
+std::string publish_models(const ModelEdit& model, const fs::path& folder, const std::string& id,
+                           const fs::path& tmp, const fs::path& target, bool overwrite) {
+    struct File {
+        fs::path source, dest;
+        std::optional<Uint32> crc;
+        bool skip = false, backed_up = false, installed = false;
+    };
+    File files[] = {{model.glb, folder / (id + ".glb"), model.near_crc},
+                    {model.lod, folder / (id + "_lod.glb"), model.far_crc}};
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (ec) return trf("could not write {}", folder.generic_string());
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now);
+    const fs::path work = fs::path("resourcepacks/_maker/backups") / std::format("{}-{}", now, SDL_GetTicksNS());
+    // A direct re-open of the installed near model leaves its sibling alone.
+    if (model.lod.empty() && fs::equivalent(files[0].source, files[0].dest, ec)) files[1].skip = true;
+    for (auto& f : files) {
+        if (f.skip) continue;
+        const auto state = fs::symlink_status(f.dest, ec);
+        if (state.type() != fs::file_type::not_found && (!overwrite || !fs::is_regular_file(state)))
+            return trf("Cannot replace {}. Choose a different name.", f.dest.generic_string());
+        if (f.source.empty()) {
+            f.skip = !fs::exists(state);
+            continue;
+        }
+        if (!f.crc || model_crc(f.source) != f.crc)
+            return trf("Could not verify {}. Reload the model before saving.", f.source.generic_string());
+        f.skip = fs::exists(state) && model_crc(f.dest) == f.crc;
+    }
+    if (!files[0].skip || !files[1].skip) {
+        if (!fs::create_directories(work / "new", ec)) return trf("could not write {}", work.generic_string());
+    }
+    for (auto& f : files) {
+        if (f.skip || f.source.empty()) continue;
+        const fs::path staged = work / "new" / f.dest.filename();
+        if (!fs::copy_file(f.source, staged, ec) || model_crc(staged) != f.crc)
+            return trf("Could not verify {}. Reload the model before saving.", f.source.generic_string());
+    }
+    const auto rollback = [&](const fs::path& failed) {
+        for (auto& f : files) {
+            if (f.installed) fs::rename(f.dest, work / "new" / f.dest.filename(), ec);
+            if (f.backed_up) fs::rename(work / f.dest.filename(), f.dest, ec);
+        }
+        return trf("Could not write {}. Check backups in {}.", failed.generic_string(), work.generic_string());
+    };
+    for (auto& f : files) {
+        if (f.skip) continue;
+        if (fs::exists(f.dest, ec)) {
+            if (!overwrite) return rollback(f.dest);
+            fs::rename(f.dest, work / f.dest.filename(), ec);
+            if (ec) return rollback(f.dest);
+            f.backed_up = true;
+        }
+        if (!f.source.empty()) {
+            fs::rename(work / "new" / f.dest.filename(), f.dest, ec);
+            if (ec) return rollback(f.dest);
+            f.installed = true;
+        }
+    }
+    fs::rename(tmp, target, ec);
+    if (ec) return rollback(target);
+    return {};
 }
 
 bool Maker::save() {
@@ -1440,6 +1562,16 @@ bool Maker::save() {
     Draft output = d_;
     const std::string id = id_of(d_.name);
     const fs::path pack = "resourcepacks/default";
+    const bool publish = model_.loaded && !model_.from_pack;
+    const bool replace = publish && !file_.empty() && id_of(draft_from_text(original_text_).name) == id;
+    if (publish && !replace) {
+        for (const auto& name : {id + ".glb", id + "_lod.glb"}) {
+            if (fs::exists(pack / "models3d" / name, ec)) {
+                status_ = trf("Cannot replace {}. Choose a different name.", name);
+                return false;
+            }
+        }
+    }
     const auto copy = [&](const fs::path& src, const fs::path& dst) {
         if (fs::equivalent(src, dst, ec)) return true;
         fs::create_directories(dst.parent_path(), ec);
@@ -1447,7 +1579,6 @@ bool Maker::save() {
         status_ = trf("could not write {}", dst.generic_string());
         return false;
     };
-    if (model_.loaded && !model_.from_pack && !copy(model_.glb, pack / "models3d" / (id + ".glb"))) return false;
     for (const auto& [what, path] : picked_) {
         if (what.starts_with("sound_")) {
             const auto wav = what == "sound_death" ? "death.wav" : "cast_" + what.substr(6) + ".wav";
@@ -1472,7 +1603,15 @@ bool Maker::save() {
     std::ofstream out(tmp, std::ios::binary);
     out << text;
     out.close();
-    if (out && !ec) fs::rename(tmp, target, ec);
+    if (out && !ec && publish) {
+        const fs::path folder = pack / "models3d";
+        if (const auto issue = publish_models(model_, folder, id, tmp, target, replace); !issue.empty()) {
+            fs::remove(tmp, ec);
+            status_ = issue;
+            return false;
+        }
+        for (const auto& name : {id + ".glb", id + "_lod.glb"}) preview_models_.erase((folder / name).string());
+    } else if (out && !ec) fs::rename(tmp, target, ec);
     if (!out || ec) {
         status_ = trf("could not write {}", target.generic_string());
         return false;
@@ -3218,10 +3357,20 @@ void Maker::tab_model(float x, float& y, float w) {
     if (section("m.model", tr("Model: a 3D model (.glb) with its skeleton and animations."), x, py, w, changed_in([](std::string_view k) { return k == "model_scale"; }) + (model_.loaded && !model_.from_pack))) {
         const float half = (w - 8) * .5f;
         if (button(r, ui, x, py, half, 30, tr("Load GLB"))) ask_file("model", true);
-        if (button(r, ui, x + half + 8, py, half, 30, tr("Use pack model"))) load_pack_model();
+        if (button(r, ui, x + half + 8, py, half, 30, tr("Use pack model"))) {
+            build_for_draft_ = false;
+            load_pack_model();
+        }
         py += 42;
         text_fit(r, x, py, tr("Build from pictures"), w, {235, 201, 140}, 1.4f);
         py += 22;
+        const float third = (w - 12) / 3;
+        const char* methods[] = {"Automatic", "Fitted", "Legacy relief"};
+        for (int i = 0; i < 3; ++i) {
+            if (button(r, ui, x + i * (third + 6), py, third, 26, fit_text(tr(methods[i]), third - 8), picture_method_ == i))
+                picture_method_ = i;
+        }
+        py += 32;
         for (const auto& line : wrap_lines(tr("Optional views go first. Match the pose and face left in the side view."), w)) {
             text(r, x, py, line, {178, 200, 212});
             py += 16;
@@ -3244,11 +3393,33 @@ void Maker::tab_model(float x, float& y, float w) {
         py += 36;
         text_fit(r, x, py, tr("Building needs Python 3 and Blender. GLB files also open directly."), w, {161, 185, 198});
         py += 25;
+        if (button(r, ui, x, py, half, 26, fit_text(tr("Choose donor rig"), half - 12))) ask_file("build_rig", true);
+        const auto donor = picked_.find("build_rig");
+        if (button(r, ui, x + half + 8, py, half, 26, fit_text(tr("Bind static GLB or OBJ"), half - 12), false,
+                   donor != picked_.end() && !build_proc_)) ask_file("bind", true);
+        py += 32;
+        if (donor != picked_.end()) {
+            text_fit(r, x, py + 6, trf("Use animations from {}", fs::path(donor->second).filename().string()), w - 90, {170, 240, 180});
+            if (button(r, ui, x + w - 80, py, 80, 24, tr("Clear"))) picked_.erase(donor);
+            py += 30;
+        }
         text_field(r, ui, 11, x, py, w - 90, path_text_, tr("or paste a file path (or drop a file on this window)"));
-        if (button(r, ui, x + w - 80, py, 80, 28, tr("Load"))) got_file(path_text_.ends_with(".glb") ? "model" : "build", path_text_);
+        if (button(r, ui, x + w - 80, py, 80, 28, tr("Load")))
+            got_file(SDL_strcasecmp(fs::path(path_text_).extension().string().c_str(), ".glb") == 0 ? "model" : "build", path_text_);
         py += 38;
-        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {
-            text_fit(r, x, py, model_.from_pack ? tr("Pack model") : trf("Loaded: {}", fs::path(model_.glb).filename().string()), w, {144, 223, 195});
+        if (model_.far_id >= 0) {
+            if (button(r, ui, x, py, half, 26, tr("Near model"), !model_.far)) model_.far = false;
+            if (button(r, ui, x + half + 8, py, half, 26, tr("Far model"), model_.far)) model_.far = true;
+            py += 32;
+        } else if (model_.loaded && !model_.from_pack) {
+            if (button(r, ui, x, py, w, 26, fit_text(tr("Load matching _lod.glb beside this file"), w - 12))) {
+                const fs::path near_file = model_.glb;
+                load_model(model_.glb, (near_file.parent_path() / (near_file.stem().string() + "_lod.glb")).string());
+            }
+            py += 32;
+        }
+        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr) {
+            text_fit(r, x, py, model_.from_pack ? tr("Pack model") : trf("Loaded: {}", fs::path(model_.far ? model_.lod : model_.glb).filename().string()), w, {144, 223, 195});
             py += 18;
             text_fit(r, x, py, trf("{} triangles · {} joints · {} clips", md->indices.size() / 3, md->joints.size(), md->clips.size()), w,
                      {181, 202, 219});
@@ -3405,7 +3576,7 @@ void Maker::preview(float x, float y, float w, float h) {
     const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
     const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
     // [U-775] Frame the loaded mesh without rescaling its body or changing the skill workspace.
-    const auto* md_preview = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr;
+    const auto* md_preview = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr;
     const bool studio = md_preview && !show_skill && !draw_mode_;
     const float scene_scale = kUnitsPerMetre * float(both_pct * cur_.model_scale / 100) / 100.f;
     float height = 0;
@@ -3472,7 +3643,7 @@ void Maker::preview(float x, float y, float w, float h) {
             c.add({std::int32_t(bx), std::int32_t(by), kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))].hit});
             outline_shape(r, v, c, {120, 200, 255, 255}, 1.5f);
         }
-        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
+        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
             const float yaw = tab_ == 2 ? r3d::yaw_to(float(std::cos(dir_a)), float(std::sin(dir_a))) : r3d::yaw_to(float(aim.x), float(aim.y));
             r3d::CamInput ci;
             ci.focus = {cwx, 0, v.wy(y + h / 2)}, ci.zoom = v.zoom, ci.tilt = std::asin(std::clamp(v.gy, 0.05f, 1.f));
@@ -3490,9 +3661,9 @@ void Maker::preview(float x, float y, float w, float h) {
             if (md->skinned()) {
                 std::vector<r3d::JointRows> rows(md->joints.size());
                 r3d::evaluate(*md, st, win.now_s, rows);
-                r3d_->draw_skinned(model_.model, in, rows);
+                r3d_->draw_skinned(model_.preview(), in, rows);
             } else {
-                r3d_->draw(model_.model, in);
+                r3d_->draw(model_.preview(), in);
             }
             if (SDL_Texture* pic = r3d_->end()) {
                 SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
@@ -3857,7 +4028,11 @@ void Maker::toolbar() {
     }
     x += 156 * k + 4;
     const bool can_over = !file_.empty();
-    if (can_over && hover(ui, x, 8, 162 * k, 28)) tip_ = trf("Writes over {}", file_);
+    if (can_over && hover(ui, x, 8, 162 * k, 28)) {
+        if (model_.loaded && !model_.from_pack)
+            tip_ = trf("Save {} and replace its models. Previous files go to resourcepacks/_maker/backups.", file_);
+        else tip_ = trf("Writes over {}", file_);
+    }
     if (button(r, ui, x, 8, 162 * k, 28, overwrite_armed_ > 0 ? tr("Click again to overwrite") : tr("Overwrite"), overwrite_armed_ > 0, can_over)) {
         if (overwrite_armed_ > 0) overwrite_armed_ = 0, overwrite();
         else overwrite_armed_ = 240;
