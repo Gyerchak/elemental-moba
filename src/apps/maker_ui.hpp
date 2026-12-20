@@ -17,6 +17,7 @@
 
 #include "client/custom_champions.hpp"
 #include "client/draw.hpp"
+#include "client/presentation.hpp"
 #include "client/settings.hpp"
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
@@ -55,11 +56,53 @@ struct ModalInput {
     }
 };
 
-inline void scroll_mark(SDL_Renderer* r, float x, float y, float h, float scroll, float max_scroll) {
-    if (max_scroll <= 0 || h <= 0) return;
-    const float thumb = std::min(h, std::max(16.f, h * h / (h + max_scroll)));
-    gfx::fill_rect(r, x, y, 4, h, {52, 65, 78});
-    gfx::fill_rect(r, x, y + (h - thumb) * std::clamp(scroll / max_scroll, 0.f, 1.f), 4, thumb, {110, 203, 195});
+using chrome::scroll_mark;
+
+// [U-777] The makers keep the same bar height in a standalone window and
+// inside the game. Reserve the right end for language and return controls.
+inline float editor_header(tool::Window& win, std::string_view title) {
+    auto* r = win.ren();
+    const float end = std::min(win.bar_end() * .28f, std::max(176.f, gfx::text_w(title, 2) + 60));
+    gfx::fill_rect(r, 0, 0, win.w, 42, chrome::indigo);
+    chrome::rule(r, 12, 41, win.w - 24);
+    const bool mark = end > 155;
+    if (mark) {
+        // A brass pen nib and the short stroke it leaves on the page.
+        const auto pen = chrome::brass;
+        gfx::line(r, 13, 30, 17, 18, pen);
+        gfx::line(r, 17, 18, 30, 12, pen);
+        gfx::line(r, 30, 12, 34, 16, pen);
+        gfx::line(r, 34, 16, 28, 26, pen);
+        gfx::line(r, 28, 26, 13, 30, pen);
+        gfx::line(r, 13, 30, 23, 22, pen);
+        gfx::line(r, 25, 15, 31, 21, pen);
+        gfx::fill_circle(r, 23, 22, 1.8f, pen, 12);
+        gfx::line(r, 18, 32, 34, 32, chrome::jade);
+    }
+    const float start = mark ? 46 : 10;
+    gfx::display_text(r, start, 8, title, end - start - 10, chrome::paper, 23);
+    return end;
+}
+
+inline void editor_footer(tool::Window& win, std::string_view tip, std::string_view status, std::string_view context = {}, bool error = false) {
+    auto* r = win.ren();
+    const float y = win.h - 50;
+    gfx::fill_rect(r, 0, y, win.w, 50, chrome::indigo);
+    gfx::line(r, 0, y, win.w, y, chrome::line);
+    const float reserved = context.empty() ? 0.f : std::min(win.w * .38f, gfx::text_w(context, 1.08f) + 20);
+    const bool both = !tip.empty() && !status.empty();
+    chrome::diamond(r, 16, y + (both ? 15 : 25), 3.5f, error ? chrome::vermilion : chrome::brass);
+    const float room = win.w - 44 - reserved;
+    gfx::text_fit(r, 28, y + (both ? 9 : 19), tip.empty() ? status : tip, room, error ? chrome::vermilion : chrome::paper, 1.18f);
+    if (both) gfx::text_fit(r, 28, y + 29, status, room, chrome::soft, 1.06f);
+    if (!context.empty()) gfx::text_fit(r, win.w - reserved, y + 20, context, reserved - 12, chrome::jade, 1.08f);
+}
+
+inline void dialog(tool::Window& win, float x, float y, float w, float h, std::string_view title) {
+    auto* r = win.ren();
+    gfx::fill_rect(r, 0, 0, win.w, win.h, {4, 10, 19, 192});
+    chrome::sheet(r, x, y, w, h);
+    gfx::display_text(r, x + 16, y + 11, title, w - 32, chrome::paper, 24);
 }
 
 class Picker {
@@ -78,11 +121,7 @@ public:
         Ui& ui = win.ui;
         const float pw = std::min(880.f, win.w - 60), ph = std::min(win.h - 84, std::max(310.f, 162 + 36.f * float(items_.size())));
         const float x = (win.w - pw) / 2, y = (win.h - ph) / 2;
-        fill_rect(r, 0, 0, win.w, win.h, {4, 9, 17, 200});
-        fill_rect(r, x, y, pw, ph, {22, 32, 45});
-        rect(r, x, y, pw, ph, {72, 111, 130});
-        fill_rect(r, x, y, pw, 3, {103, 207, 194});
-        text_fit(r, x + 18, y + 16, title_, pw - 150, {255, 220, 150}, 1.7f);
+        dialog(win, x, y, pw, ph, title_);
         const std::string old = search_;
         text_field(r, ui, 99, x + 18, y + 60, pw - 150, search_, tr("Search"));
         if (button(r, ui, x + pw - 116, y + 58, 98, 30, tr("Close")) || win.escape) {
@@ -286,10 +325,7 @@ inline Action version_bar(tool::Window& win, const std::string& title, VersionDo
     using namespace gfx;
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
-    fill_rect(r, 0, 0, win.w, 40, {15, 23, 35});
-    fill_rect(r, 0, 40, win.w, 2, {66, 131, 135});
-    float x = std::min(win.bar_end() * 0.26f, text_w(title, 2) + 32);
-    text_fit(r, 14, 12, title, x - 22, {255, 202, 132}, 2);
+    float x = editor_header(win, title);
     const float k = std::clamp((win.bar_end() - x - 24) / (create ? 890 : 770), 0.25f, 1.f);
     auto action = [&](float w, const std::string& label, bool active = false, bool enabled = true) {
         const float left = x;
@@ -313,8 +349,8 @@ inline Action version_bar(tool::Window& win, const std::string& title, VersionDo
 }
 
 inline void list_background(tool::Window& win, float top, float width) {
-    gfx::fill_rect(win.ren(), 0, top, width + 23, win.h - top - 50, {24, 34, 47});
-    gfx::fill_rect(win.ren(), width + 22, top, 1, win.h - top - 50, {51, 74, 91});
+    gfx::fill_rect(win.ren(), 0, top, width + 23, win.h - top - 50, chrome::indigo);
+    gfx::fill_rect(win.ren(), width + 22, top, 1, win.h - top - 50, chrome::line);
 }
 
 // [U-775] A version switch is destructive only while there are unsaved edits.
@@ -334,10 +370,10 @@ inline void section_header(tool::Window& win, float x, float y, float w, float t
     auto& ui = win.ui;
     const bool inside = ui.my >= top && ui.my < bottom;
     const bool hot = inside && hover(ui, x, y, w, 28);
-    if (inside && control(r, ui, x, y, w, 28)) expanded = !expanded;
-    fill_rect(r, x, y, w, 28, hex(hot ? 0x254652 : expanded ? 0x194248 : 0x162936));
-    fill_rect(r, x, y+27, w, 1, hex(0x334c59));
-    const auto accent = hex(!note.empty() ? 0xf2c580 : expanded ? 0x79dabe : 0x8db3c2);
+    if (control(r, ui, x, y, w, 28) && inside) expanded = !expanded;
+    fill_rect(r, x, y, w, 28, hot ? chrome::raised : expanded ? chrome::selected : chrome::panel);
+    fill_rect(r, x, y+27, w, 1, chrome::line);
+    const auto accent = !note.empty() ? chrome::brass : expanded ? chrome::jade : chrome::soft;
     if (expanded || !note.empty()) fill_rect(r, x, y, 3, 27, accent);
     const float dx = x+17, dy = y+14;
     if (expanded) {
@@ -348,7 +384,7 @@ inline void section_header(tool::Window& win, float x, float y, float w, float t
         line(r, dx+3, dy, dx-2, dy+5, accent);
     }
     const float badge = note.empty() ? 0.f : std::min(w*.4f, text_w(note)+20);
-    text_fit(r, x+32, y+8, title, w-44-badge, hex(expanded ? 0xc3f6e5 : 0xe7eeed), 1.36f);
+    text_fit(r, x+32, y+8, title, w-44-badge, expanded ? chrome::jade : chrome::paper, 1.36f);
     if (badge > 0) text_fit(r, x+w-badge, y+10, note, badge-8, accent);
 }
 

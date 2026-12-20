@@ -12,6 +12,7 @@
 #include <map>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/game_view.hpp"  // team_colour_for, team_display_name
 #include "client/locale.hpp"
 
@@ -50,8 +51,8 @@ constexpr Kind kKinds[] = {
 constexpr int kNumKinds = int(std::size(kKinds));
 
 // [U-776] Keep data colours reserved for the series and the player's own row.
-constexpr Rgba kText{244, 239, 222}, kMine{240, 194, 122}, kDimText{162, 185, 197};
-constexpr Rgba kSurface{12, 22, 32, 247}, kPanel{22, 37, 48, 246}, kEdge{59, 87, 101}, kActive{101, 208, 182};
+constexpr auto kText = chrome::paper, kMine = chrome::brass, kDimText = chrome::soft;
+constexpr auto kSurface = chrome::ink, kPanel = chrome::panel, kEdge = chrome::line, kActive = chrome::jade;
 constexpr float kMarker = 9;  // px (at least 8)
 
 double stat_of(const net::NetTimeline& q, Qty s) {
@@ -280,8 +281,6 @@ Chart build_chart(const NetClient& net, const Kind& kind, bool by_team, bool col
 
 // [U-755] a team's line / bar colour is team_colour_for; this screen's rectangle is (x, y, w, h): the picker, then the chart and its legend
 void App::post_graphs(float x, float y, float w, float h) {
-    // ---- the picker: a button for each graph, wrapped to the width (the switch between players and whole teams last); on a small screen
-    // (the buttons would take over a third of the height) one row: previous / next with the name of the graph
     const float kBtn = h < 320 ? 23.f : 27.f;
     const std::string teams_label = graph_teams_ ? tr("Whole teams") : tr("Each player");
     // Older records may contain only the final rows. Offer the real totals
@@ -294,46 +293,52 @@ void App::post_graphs(float x, float y, float w, float h) {
         do graph_kind_ = (graph_kind_ + delta + kNumKinds) % kNumKinds;
         while (!visible(graph_kind_));
     };
-    float need = 0;
-    int rows_needed = 1;
-    for (int k = 0; k <= kNumKinds; ++k) {
-        if (k < kNumKinds && !visible(k)) continue;
-        const float bw = text_w(k < kNumKinds ? tr(kKinds[k].name) : teams_label) + 18;
-        if (need + bw > w && need > 0) need = 0, ++rows_needed;
-        need += bw + 4;
-    }
-    const bool compact = float(rows_needed) * (kBtn + 4) > h * 0.3f;
-    float bx = x, by = y;
-    auto flow = [&](const std::string& label, bool active) {
-        const float bw = text_w(label) + 18;
-        if (!compact && bx + bw > x + w && bx > x) bx = x, by += kBtn + 4;
-        const bool hit = button(ren_, ui_, bx, by, bw, kBtn, label, active);
-        bx += bw + 4;
-        return hit;
-    };
+    // [U-777] Keep the inline chart picker on one line. The dedicated view
+    // separates totals, rates, leads and single hits before choosing a metric.
+    const bool compact = post_view_ != 3 || h < 326 || w < 740;
+    const float team_w = std::min(w * .25f, std::max(120.f, text_w(teams_label, 1.18f) + 32));
     graph_kind_ = std::clamp(graph_kind_, 0, kNumKinds - 1);
     if (!visible(graph_kind_)) graph_kind_ = 0;
+    float by = y;
     if (compact) {
-        float name_w = 0;
-        for (const Kind& k : kKinds) name_w = std::max(name_w, text_w(tr(k.name)));
-        name_w = std::min(name_w, std::max(40.f, w-text_w(teams_label)-120));
-        if (button(ren_, ui_, bx, by, 30, kBtn, "‹")) advance(-1);
-        fill_rect(ren_, bx + 34, by, name_w + 16, kBtn, kPanel);
-        rect(ren_, bx + 34, by, name_w + 16, kBtn, kActive);
-        const auto name = fit_text(tr(kKinds[graph_kind_].name), name_w);
-        text(ren_, bx + 42 + (name_w-text_w(name))/2, by + (kBtn-10)/2, name, kText);
-        bx += 34 + name_w + 16 + 4;
-        if (button(ren_, ui_, bx, by, 30, kBtn, "›")) advance(1);
-        bx += 34;
+        const float span = std::min(364.f, w - team_w - 12);
+        if (button(ren_, ui_, x, by, 32, kBtn, "‹")) advance(-1);
+        if (button(ren_, ui_, x + span - 32, by, 32, kBtn, "›")) advance(1);
+        const auto name = tr(kKinds[graph_kind_].name);
+        const float label = std::min(span - 80, text_w(name, 1.28f));
+        text_fit(ren_, x + (span - label) / 2, by + kBtn / 2 - 5, name, label, kText, 1.28f);
+        chrome::rule(ren_, x + span + 18, by + kBtn / 2, w - team_w - span - 36);
     } else {
-        for (int k = 0; k < kNumKinds; ++k)
-            if (visible(k) && flow(tr(kKinds[k].name), graph_kind_ == k)) graph_kind_ = k;
+        const std::string groups[] = {tr("Totals"), tr("Per minute"), tr("Team leads"), tr("Best hits")};
+        const float group_w = std::min(158.f, (w - team_w - 22) / (totals_only ? 2 : 4));
+        float left = x;
+        for (auto form : {Form::Total, Form::PerMin, Form::Lead, Form::Bars}) {
+            const auto first = std::ranges::find(kKinds, form, &Kind::form);
+            if (first == std::end(kKinds) || !visible(int(first - std::begin(kKinds)))) continue;
+            const bool on = kKinds[graph_kind_].form == form;
+            if (chrome::tab(ren_, ui_, left, by, group_w - 4, kBtn, groups[std::size_t(form)], on) && !on)
+                graph_kind_ = int(first - std::begin(kKinds));
+            left += group_w;
+        }
+        const auto selected = kKinds[graph_kind_].form;
+        float natural = 0;
+        for (int i = 0; i < kNumKinds; ++i)
+            if (visible(i) && kKinds[i].form == selected) natural += text_w(tr(kKinds[i].name), 1.18f) + 36;
+        by += kBtn + 8;
+        left = x;
+        for (int i = 0; i < kNumKinds; ++i) {
+            if (!visible(i) || kKinds[i].form != selected) continue;
+            const auto& name = tr(kKinds[i].name);
+            const float size = (text_w(name, 1.18f) + 36) * std::min(1.38f, w / natural);
+            if (button(ren_, ui_, left, by, size - 4, kBtn, name, graph_kind_ == i)) graph_kind_ = i;
+            left += size;
+        }
     }
     const Kind& kind = kKinds[graph_kind_];
-    if (kind.form != Form::Lead && flow(teams_label, graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
+    if (kind.form != Form::Lead && button(ren_, ui_, x + w - team_w, y, team_w, kBtn, teams_label, graph_teams_)) graph_teams_ = !graph_teams_;
     const float top = by + kBtn + 15, area_h = y + h - top - 7;
     if (area_h < 70 || w < 200) return;
-    fill_rect(ren_, x - 4, top - 9, w + 8, area_h + 14, kPanel);  // (the labels and the legend stay readable over the screen's picture)
+    chrome::sheet(ren_, x - 4, top - 9, w + 8, area_h + 14, kPanel);  // (the labels and the legend stay readable over the screen's picture)
     // ---- the single values: a sorted bar list
     if (kind.form == Form::Bars || totals_only) {
         struct Bar {
@@ -380,25 +385,31 @@ void App::post_graphs(float x, float y, float w, float h) {
         if (bars.empty()) return;
         double vmax = 1;
         for (const Bar& b : bars) vmax = std::max(vmax, b.v);
-        const int cols = (float(bars.size()) * 12 > area_h - 8) ? 2 : 1;  // (many players on a small screen: two columns)
+        const int cols = std::clamp(int(std::ceil(float(bars.size()) * 15 / (area_h - 8))), 1, std::max(1, int(w / 180)));  // (many players on a small screen: two columns)
         const int per_col = int((bars.size() + std::size_t(cols) - 1) / std::size_t(cols));
-        const float cw = (w - 16 - float(cols - 1) * 16) / float(cols), row = std::min(24.f, (area_h - 8) / float(per_col));
+        const float cw = (w - 16 - float(cols - 1) * 16) / float(cols), row = std::min(40.f, (area_h - 8) / float(per_col));
+        const float inset = std::min(26.f, (area_h - row * per_col) / 2);
+        const float sc = std::clamp(row / 20.f, .85f, 1.3f);
         float name_w = 0;
-        for (const Bar& b : bars) name_w = std::max(name_w, text_w(b.name));
+        for (const Bar& b : bars) name_w = std::max(name_w, text_w(b.name, sc));
         name_w = std::min(name_w + 8, cw * 0.35f);
         float val_w = 32.f;
-        for (const Bar& b : bars) val_w = std::max(val_w, text_w(std::format("{}", std::int64_t(b.v)))+12);
+        for (const Bar& b : bars) val_w = std::max(val_w, text_w(std::format("{}", std::int64_t(b.v)), sc)+12);
         for (std::size_t i = 0; i < bars.size(); ++i) {
             const Bar& b = bars[i];
-            const float bx0 = x + 8 + float(int(i) / per_col) * (cw + 16), by0 = top + 4 + float(int(i) % per_col) * row;
+            const float bx0 = x + 8 + float(int(i) / per_col) * (cw + 16), by0 = top + inset + float(int(i) % per_col) * row;
             const float full = std::max(1.f, cw - name_w - val_w - 4), len = std::max(2.f, full * float(b.v / vmax));
             const Rgba col = graph_teams_ ? team_colour_for(b.team, set_.colourblind) : shade(team_colour_for(b.team, set_.colourblind), b.idx, b.n);
             const float bh = std::clamp(row*.45f, 3.f, 12.f), cy = by0 + row/2;
-            text_fit(ren_, bx0, cy-5, b.name, name_w-4, b.mine ? kMine : kText);
+            if (b.mine) fill_rect(ren_, bx0 - 4, by0 + 1, cw + 8, row - 2, with_alpha(chrome::selected, 130));
+            text_fit(ren_, bx0, cy - 4 * sc, b.name, name_w - 4, b.mine ? kMine : kText, sc);
             fill_rect(ren_, bx0+name_w, cy-bh/2, full, bh, kPanel);
-            if (b.v > 0) fill_rect(ren_, bx0+name_w, cy-bh/2, len, bh, col);
+            if (b.v > 0) {
+                fill_rect(ren_, bx0+name_w, cy-bh/2, len, bh, col);
+                fill_rect(ren_, bx0+name_w+len-2, cy-bh/2, 2, bh, mixc(col, kText, 55));
+            }
             const auto value = std::to_string(std::int64_t(b.v));
-            text(ren_, bx0+cw-text_w(value), cy-5, value, b.mine ? kMine : kText);
+            text(ren_, bx0+cw-text_w(value, sc), cy-4*sc, value, b.mine ? kMine : kText, sc);
         }
         return;
     }
@@ -560,9 +571,7 @@ void App::post_graphs(float x, float y, float w, float h) {
         const float tw = rw*float(tcols)+4, th = 26+float(per)*pitch;
         const float tx = std::clamp(X(snap)+tw+12 > x+w ? X(snap)-12-tw : X(snap)+12, x+2, x+w-tw-2);
         const float ty = py0+2;
-        fill_rect(ren_, tx, ty, tw, th, kSurface);
-        rect(ren_, tx, ty, tw, th, kEdge);
-        fill_rect(ren_, tx, ty, tw, 2, kActive);
+        chrome::sheet(ren_, tx, ty, tw, th, kSurface, kActive);
         text(ren_, tx+8, ty+7, clock, kMine);
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const float rx = tx+4+float(int(i)/per)*rw, ry = ty+24+float(int(i)%per)*pitch;

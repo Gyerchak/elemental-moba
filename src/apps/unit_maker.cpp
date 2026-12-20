@@ -170,7 +170,7 @@ private:
         const std::string labels[] = {tr("Health"), tr("Attack"), tr("Defence"), tr("Attack speed")};
         for (int i = 0; i < 4; ++i) {
             const float bx = x + i * (width + gap);
-            fill_rect(r, bx, y, width, 59, {25, 45, 59});
+            fill_rect(r, bx, y, width, 59, chrome::panel);
             float left = bx + 10;
             if (width > 125) {
                 if (auto* tex = resources_.texture(std::format("icons/stats/{}.png", kStatKeyNames[int(keys[i])]))) {
@@ -265,7 +265,7 @@ private:
             static const UnitTweak kUsual{};
             const UnitTweak* t = tweak_of(chosen_);
             const UnitTweak v = t ? *t : kUsual;  // rebuild() replaces the tweak table mid-frame
-            text_fit(r, x, y, tr(chosen_), w - 164, {255, 220, 150}, 2);
+            display_text(r, x, y, tr(chosen_), w - 164, chrome::brass, 22);
             const auto own = [&](const std::string& unit) {
                 const std::string prefix = "unit." + unit + ".";
                 return std::ranges::any_of(doc_.lines, [&](const auto& l) { return l.key.starts_with(prefix); });
@@ -420,16 +420,12 @@ private:
         SDL_SetRenderClipRect(r, nullptr);
         makers::scroll_mark(r, x + w + 4, 48, bottom - 48, edit_scroll_, edit_limit_);
         makers::scroll_mark(r, 14 + lw, top, bottom - top, scroll_, scroll_max_);
-        fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
-        text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save unit settings in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
+        makers::editor_footer(win, tip_, status_.empty() ? tr("Save unit settings in a custom version. Players receive the changes when they join.") : status_,
+                              dirty_ ? tr("Unsaved changes") : doc_.name, !doc_.invalid.empty());
         if (naming_) {
             input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;
-            fill_rect(r, 0, 0, win.w, win.h, {0, 0, 0, 170});
-            fill_rect(r, dx, dy, dw, 170, {30, 32, 44, 255});
-            rect(r, dx, dy, dw, 170, {255, 190, 110, 255});
-            text(r, dx + 16, dy + 12, tr("Name of the new game version"), {255, 220, 150}, 2);
+            makers::dialog(win, dx, dy, dw, 170, tr("Name of the new game version"));
             text_field(r, ui, 98, dx + 16, dy + 62, dw - 32, naming_text_, tr("Name"));
             if (button(r, ui, dx + 16, dy + 110, 200, 36, tr("OK")) || ui.enter) {
                 naming_ = false;

@@ -556,6 +556,8 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     comet_update(sky.real_ms);  // [U-565] (in the sky of the turning cameras; the classic view: effects3d)
     r3d::Light light = scene_light(sky);
     light.comet = cam3_.ortho ? 0.f : comet_q_;
+    // [U-777] A director can bypass post-processing. The stage and map maker have no bloom pass.
+    light.bloom = screen && dir_.post && post_.ready() && !set_.dev_mode && set_.fx_bloom;
     r3d_->begin(rc, light, now_s);
     r3d_->set_models_hidden(set_.dev_mode);  // [U-685] the developer view draws no models: the hitboxes on the ground layer are all of it
     // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers

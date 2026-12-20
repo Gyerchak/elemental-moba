@@ -10,6 +10,7 @@
 #include <print>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
 #include "game/match/maps.hpp"
 #include "game/packs.hpp"  // [U-769] default_lobby_packs
@@ -142,8 +143,8 @@ void App::send_pick() {
 
 // [U-182] a chat box for one channel (team = champion-select chat, lobby = server chat); "/w name text" = friend
 void App::draw_chat_box(float x, float y, float w, float h, net::Chat channel) {
-    fill_rect(ren_, x, y, w, h, {10, 10, 16, 220});
-    rect(ren_, x, y, w, h, {80, 80, 100});
+    fill_rect(ren_, x, y, w, h, chrome::ink);
+    rect(ren_, x, y, w, h, chrome::line);
     // [U-737] the server's system messages: shown or muted (muted by default in the game; the server app shows them), kept in settings
     // (a thin row: at 1280 × 720 the box is small)
     if (button(ren_, ui_, x + 3, y + 3, w - 6, 17, set_.chat_system ? tr("System messages: shown") : tr("System messages: muted"), set_.chat_system))
@@ -293,7 +294,8 @@ void App::champ_select() {
                 if (s.champ < 0) rerolls_used_ = 0;
                 if (s.champ < 0 && now_s_ - pick_sent_at_ > 1.0) send_pick();  // (asks the server to draw one)
             }
-    fill_rect(ren_, 0, 0, W, 56, {12, 22, 32, 235});
+    fill_rect(ren_, 0, 0, W, 56, with_alpha(chrome::ink, 244));
+    chrome::rule(ren_, 12, 55, W - 24);
     fill_rect(ren_, 10, 58, 262, H - 64, {14, 26, 37, 228});
     fill_rect(ren_, W - 272, 58, 262, H - 64, {14, 26, 37, 228});
     const std::string title = lobby_tab_ == 1 ? tr("Game loadout")  // [U-698]
@@ -303,8 +305,8 @@ void App::champ_select() {
                               : random_god   ? tr("RANDOM CHAMPIONS — the server draws yours; you may reroll")
                                              : tr("Choose a champion");
     // [U-698][U-700] the lobby's tabs: the game loadout (version, map, packs, mode, rules) and the champion select
-    if (button(ren_, ui_, 16, 10, 124, 28, tr("Game loadout"), lobby_tab_ == 1)) lobby_tab_ = 1;
-    if (button(ren_, ui_, 144, 10, 122, 28, tr("Champions"), lobby_tab_ == 0)) lobby_tab_ = 0;
+    if (chrome::tab(ren_, ui_, 16, 8, 124, 30, tr("Game loadout"), lobby_tab_ == 1)) lobby_tab_ = 1;
+    if (chrome::tab(ren_, ui_, 144, 8, 122, 30, tr("Champions"), lobby_tab_ == 0)) lobby_tab_ = 0;
     const float heading_w = W - (net_.lobby_timer_s > 0 ? 576 : 304);
     display_text(ren_, 288, 4, title, heading_w, banning ? Rgba{244, 139, 117} : Rgba{240, 194, 122}, 24);
     if (!gs_small || !setup_open) {
@@ -826,8 +828,8 @@ void App::champ_select() {
     }
 
     // ---- chat (team = champion-select chat; lobby = server chat) [U-182]
-    if (button(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team, chat_log_.scroll = 0;
-    if (button(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby, chat_log_.scroll = 0;
+    if (chrome::tab(ren_, ui_, 16, chat_y - 26, 120, 22, tr("Team chat"), chat_channel_ == net::Chat::Team)) chat_channel_ = net::Chat::Team, chat_log_.scroll = 0;
+    if (chrome::tab(ren_, ui_, 140, chat_y - 26, 126, 22, tr("Lobby chat"), chat_channel_ == net::Chat::Lobby)) chat_channel_ = net::Chat::Lobby, chat_log_.scroll = 0;
     // (room for the companion button [U-429]; [cmp-lol] and for the League position picker: the chat box covered it, so nobody saw it)
     draw_chat_box(16, chat_y, 250, H - chat_y - (positions_allowed() && !net_.spectator ? 202 : 92), chat_channel_);
 
@@ -937,8 +939,7 @@ void App::champ_select() {
         if (in_overlay && !accept_open)  // [U-636][U-668] (its own)
             ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         const float ox = lox, oy = loy, ow = low, oh = loh;
-        fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {12, 22, 32, 255});  // [fin-ui] fully opaque: the stage champion showed ~4 % through it (as the other full panels)
-        rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {59, 87, 101});
+        chrome::sheet(ren_, ox - 6, oy - 30, ow + 12, oh + 36, chrome::ink);
 
         bool all_parts = true;  // [U-698] the parts this match does not use are cleared when it starts (loadout.parts)
         for (int lp = 0; lp < int(LoadoutPart::Count); ++lp) all_parts = all_parts && loadout_part_on(LoadoutPart(lp));
@@ -967,9 +968,8 @@ void App::champ_select() {
         const float step = blocks ? 34 : 50, rw = std::min(W - 48, 720.f);
         const float rh = std::min(H - 48, 78 + rows * step), rx = (W - rw) / 2, ry = (H - rh) / 2;
         fill_rect(ren_, 0, 0, W, H, {4, 12, 21, 194});
-        fill_rect(ren_, rx, ry, rw, rh, {17, 29, 41});
-        rect(ren_, rx, ry, rw, rh, {59, 87, 101});
-        text_fit(ren_, rx + 18, ry + 18, blocks ? tr("Blocks") : tr("Features"), rw - 152, {240, 194, 122}, 1.8f);
+        chrome::sheet(ren_, rx, ry, rw, rh);
+        display_text(ren_, rx + 18, ry + 14, blocks ? tr("Blocks") : tr("Features"), rw - 152, chrome::paper, 23);
         if (button(ren_, ui_, rx + rw - 120, ry + 12, 104, 30, tr("Close")) || (ui_.clicked && !hover(ui_, rx, ry, rw, rh)))
             ui_.clicked = blocks_open_ = features_open_ = false;
         const float top = ry + 56, visible = rh - 70;
@@ -1006,8 +1006,7 @@ void App::champ_select() {
             }
         }
         SDL_SetRenderClipRect(ren_, nullptr);
-        if (step * rows > visible)
-            fill_rect(ren_, rx + rw - 11, top + visible * offset / (step * rows), 3, visible * visible / (step * rows), {101, 208, 182});
+        chrome::scroll_mark(ren_, rx + rw - 11, top, visible, offset, step * rows - visible);
         ui_.clicked = false;
     }
     if (accept_open) {  // [U-623] like League: accept or decline in time; who does not answer leaves the queue
@@ -1018,19 +1017,18 @@ void App::champ_select() {
         int asked = 0, yes = 0;
         for (const auto& s : net_.lobby) asked += s.accept != 0, yes += s.accept == 2;
         fill_rect(ren_, 0, 0, W, H, {0, 0, 0, 150});
-        fill_rect(ren_, ox, oy, bw2, bh2, {22, 24, 36, 255});
-        rect(ren_, ox, oy, bw2, bh2, {255, 200, 110, 255});
+        chrome::sheet(ren_, ox, oy, bw2, bh2);
         const std::string head = tr("MATCH FOUND");
-        text(ren_, W / 2 - text_w(head, 3) / 2, oy + 16, head, {255, 215, 130}, 3);
+        display_text(ren_, ox + 20, oy + 13, head, bw2 - 40, chrome::brass, 27);
         std::uint8_t qm = 0, qr = 0;
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id) qm = s.q_map, qr = s.q_rules;
         const std::string what = std::format("{} — {}", tr(maps()[std::min<std::size_t>(qm, maps().size() - 1)].name), tr(kGameModeNames[std::min<int>(qr, 2)]));
-        text(ren_, W / 2 - text_w(what) / 2, oy + 54, what, {200, 200, 215});
-        fill_rect(ren_, ox + 20, oy + 74, bw2 - 40, 6, {60, 60, 80, 255});
+        text_fit(ren_, ox + 20, oy + 52, what, bw2 - 40, chrome::paper, 1.18f);
+        fill_rect(ren_, ox + 20, oy + 74, bw2 - 40, 6, chrome::line);
         fill_rect(ren_, ox + 20, oy + 74, (bw2 - 40) * float(left) / float(std::max(1, net_.accept_left_s)), 6, {255, 200, 110, 255});
         const std::string st = trf("{} s left   ·   accepted {} / {}", left, yes, asked);
-        text(ren_, W / 2 - text_w(st) / 2, oy + 88, st, {230, 230, 240});
+        text_fit(ren_, ox + 20, oy + 90, st, bw2 - 40, chrome::soft, 1.12f);
         if (my_accept == 1) {
             if (button(ren_, ui_, ox + 20, oy + 116, 260, 54, tr("ACCEPT"), true)) net_.send_accept(true);
             if (button(ren_, ui_, ox + 296, oy + 116, 164, 54, tr("Decline"))) net_.send_accept(false);

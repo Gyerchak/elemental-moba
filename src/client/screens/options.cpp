@@ -2,6 +2,7 @@
 #include <format>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/locale.hpp"
 
 namespace em {
@@ -44,8 +45,9 @@ void App::options(bool in_game) {
     const float top = nav + (side ? 0 : 68);
     const float by = H - std::clamp(head + 36, 48.f, 72.f), bot = by - 12;
     if (!in_game) {
-        fill_rect(ren_, left-20, head-9, x+660-left, by+54-head, hex(0x0b1b26,235));
-        display_text(ren_,left,head,tr("Options"),240,hex(0xf6e2ba),32);
+        chrome::sheet(ren_, left - 20, head - 9, x + 680 - left, by + 54 - head, with_alpha(chrome::ink, 242));
+        const float title = display_text(ren_, left, head, tr("Options"), 240, chrome::paper, 30);
+        chrome::rule(ren_, left + title + 22, head + 15, x + 618 - left - title);
     }
     const float pitch = std::min(48.f, (bot - nav) / 10);
     for (int p = 0; p < 10; ++p) {
@@ -53,8 +55,8 @@ void App::options(bool in_game) {
         const float ty = side ? nav + pitch * float(p) : nav + 30 * float(p / 5);
         const float tw = side ? 168 : 125, th = side ? pitch-2 : 27;
         const bool current = p == options_page_;
-        if (current || hover(ui_,tx,ty,tw,th)) fill_rect(ren_,tx,ty,tw,th,hex(current ? 0x1b494a : 0x19323d));
-        if (current) fill_rect(ren_,tx,ty,3,th,hex(0x74dbc0));
+        if (current || hover(ui_,tx,ty,tw,th)) fill_rect(ren_,tx,ty,tw,th,current ? chrome::selected : chrome::raised);
+        if (current) fill_rect(ren_,tx,ty,3,th,chrome::jade);
         const float scale = side ? 1.44f : 1.22f;
         text_fit(ren_, tx + 12, ty+th/2 - scale*4, tr(pages[p]), tw-20, hex(current ? 0xc3f6e5 : 0xb5c9cf), scale);
         if (control(ren_,ui_,tx,ty,tw,th)) {
@@ -88,7 +90,9 @@ void App::options(bool in_game) {
         y += 34;
     };
     auto section = [&](std::string_view title) {
-        text_fit(ren_, x+6, y+14, title, 626, hex(0xefd09a), 1.36f);
+        text_fit(ren_, x + 6, y + 13, title, 626, chrome::brass, 1.4f);
+        const float label = text_w(title, 1.4f);
+        if (label < 556) line(ren_, x + label + 24, y + 19, x + 632, y + 19, chrome::line);
         y += 36;
     };
     auto slide = [&](int id, std::string_view label, int& v, int lo, int hi) {
@@ -686,11 +690,7 @@ void App::options(bool in_game) {
         options_max_ = std::max(0.f, content - (bot - top));
         options_scroll_ = std::min(options_scroll_, options_max_);
         SDL_SetRenderClipRect(ren_, nullptr);
-        if (content > bot - top) {
-            const float bx = x + 647, vis = (bot - top) / content;
-            fill_rect(ren_, bx, top, 4, bot - top, {40, 40, 55, 255});
-            fill_rect(ren_, bx, top + (bot - top) * (options_scroll_ / content), 4, (bot - top) * vis, {105, 193, 172, 255});
-        }
+        chrome::scroll_mark(ren_, x + 647, top, bot - top, options_scroll_, options_max_);
         if (!over) ui_.clicked = saved_click, ui_.rclicked = saved_right;
     }
     {  // [U-571] the defaults again: this page, or everything (a second click confirms everything)

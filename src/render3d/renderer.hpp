@@ -54,6 +54,7 @@ struct Light {
     // the moon over the sun (an eclipse), how dark it is (the stars), the moon's light, [U-565] the comet (0 … 1: set by the game)
     float sun_arc = 0, moon_arc = 0, stars = 0, moon_light = 0, comet = 0;
     bool planets = false, eclipse = false;
+    bool bloom = false;  // [U-777] reserve headroom for the client's additive bloom pass
 };
 // [U-645] the sky clock's light: the sun by day (orange when low), the moon at night (as bright as its phase)
 [[nodiscard]] Light sky_light(const SkyState& s);

@@ -5,6 +5,7 @@
 #include <format>
 
 #include "client/app.hpp"
+#include "client/presentation.hpp"
 #include "client/locale.hpp"
 
 namespace em {
@@ -28,9 +29,8 @@ void App::dev_share_done() {
 void App::dev_share_panel(float x, float y, float w, float h) {
     using Job = NetClient::DevJob;
     const NetClient::DevStatus& d = net_.dev;
-    fill_rect(ren_, x, y, w, h, {12, 12, 20, 240});
-    rect(ren_, x, y, w, h, {150, 130, 90});
-    text(ren_, x + 8, y + 6, fit_text(tr("Shared development data"), w - 40, 1.5f), {255, 220, 140}, 1.5f);
+    chrome::sheet(ren_, x, y, w, h);
+    display_text(ren_, x + 10, y + 6, tr("Shared development data"), w - 48, chrome::paper, 18);
     if (button(ren_, ui_, x + w - 26, y + 4, 22, 20, "X")) dev_open_ = false, dev_confirm_ = false;
     float ly = y + 30;
     const auto para = [&](const std::string& s, Rgba c) {  // wrapped, never cut
@@ -78,8 +78,7 @@ void App::dev_share_panel(float x, float y, float w, float h) {
     // the warning before a full sync: nothing is deleted, but my makers' data as it is now is replaced
     if (dev_confirm_) {
         const float cy = std::min(ly + 4, y + h - 150), ch = y + h - 8 - cy;
-        fill_rect(ren_, x + 4, cy, w - 8, ch, {40, 16, 14, 250});
-        rect(ren_, x + 4, cy, w - 8, ch, {255, 120, 90});
+        chrome::sheet(ren_, x + 4, cy, w - 8, ch, hex(0x361c21), chrome::vermilion);
         ly = cy + 6;
         para(tr("FULL SYNC: your own makers' data will be lost from its folders. Files the collection does not have, and yours that differ from it, are moved to sync_backup/<date>_<time>/ (not deleted); then the collection's files are written."), {255, 200, 180});
         if (button(ren_, ui_, x + 12, y + h - 42, (w - 32) * 0.6f, 30, fit_text(tr("Back up and sync"), (w - 32) * 0.6f - 10), true, free))

@@ -1,5 +1,6 @@
 // [U-510][U-511] See tool_shell.hpp.
 #include "client/tool_shell.hpp"
+#include "client/presentation.hpp"
 
 #include <cstdlib>
 #include <algorithm>
@@ -269,7 +270,7 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
     w = float(pw), h = float(ph);
     now_s = double(SDL_GetTicks() - t0_) / 1000.0;
     ui.editor = true;
-    gfx::set_color(ren_, {15, 23, 32, 255});
+    gfx::set_color(ren_, chrome::ink);
     SDL_RenderClear(ren_);
     return open_;
 }
