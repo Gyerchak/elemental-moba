@@ -106,7 +106,7 @@ constexpr const char* kToolTips[] = {"Paint by dragging", "Drag a rectangle", "D
 // ---- what can be placed
 enum class Obj : std::uint8_t { None, Base, Fountain, Nexus, Pole, Portal, SpiritIsland, NexusTurret, Camp, AggroCamp, BuffCamp, DarkSpirit, Epic, Spot, Storm, Swamp, Volcano, Waypoint, T1, T2, T3, Inhib,
                                SecretShop, PowerRune, BountyRune, WisdomRune,  // [U-657]
-                               Shrine, RoshanPit, Tormentor, Watcher, Outpost, LotusPool, SideShop, Objective, Mode };  // [U-718] (the places the file keeps)
+                               Shrine, RoshanPit, Tormentor, Watcher, Outpost, LotusPool, SideShop, Objective, Mode, Temple, SmiteSpot, Prop, Site, Teleporter };  // [U-718] (the places the file keeps)
 struct ObjLook { Obj kind; const char* name; const char* tip; const char* tag; Rgba col; };
 constexpr ObjLook kObjs[] = {
     {Obj::Base, "Base centre", "The middle of the base of the Fire side (the Earth side is its mirror)", "BASE", {255, 190, 90}},
@@ -141,6 +141,40 @@ constexpr ObjLook kObjs[] = {
     {Obj::SideShop, "Side shop", "Dota-like: an old side shop (mirrored)", "SSH", {170, 200, 255}},
     {Obj::Objective, "Objective place", "League-like: where a pit, a river objective or a boss stands (pick which; one each, not mirrored)", "OBJ", {255, 120, 255}},
 };
+// [U-775] Many Smite camps occupy the same cells as the main jungle. Edit one layer at a time.
+constexpr ObjLook kPlacements[] = {
+    {Obj::Temple, "Air temple", "A decorative building on both sides, in every mode.", "TEM", {150, 237, 245}},
+    {Obj::SmiteSpot, "Camp or boss", "Choose a Smite camp or monster. Its era and the enabled rules determine when it appears.", "CMP", {250, 159, 93}},
+    {Obj::Prop, "Breakable prop", "A mirrored pot, vase, crate or stash. Availability depends on the era.", "PRP", {230, 202, 125}},
+    {Obj::Site, "Ritual site", "One ritual or capture site. Place each side separately.", "RIT", {222, 154, 246}},
+    {Obj::Teleporter, "Base teleporter", "Place the Fire side's teleporter. The Earth side gets a mirrored copy.", "TEL", {109, 232, 161}},
+};
+
+std::size_t placement_count(const MapDoc& d, Obj k) {
+    switch (k) {
+        case Obj::Temple: return d.decor.size();
+        case Obj::SmiteSpot: return d.smite_spots.size();
+        case Obj::Prop: return d.props.size();
+        case Obj::Site: return d.smite_sites.size();
+        case Obj::Teleporter: return d.teleporters.size();
+        default: return 0;
+    }
+}
+
+void each_placement(const MapDoc& d, auto visit) {
+    for (int i = 0; i < int(d.decor.size()); ++i) visit(Obj::Temple, i, d.decor[i].first, "Air temple", true);
+    for (int i = 0; i < int(d.smite_spots.size()); ++i) {
+        const auto& s = d.smite_spots[i];
+        visit(Obj::SmiteSpot, i, s.cell, s.monster, s.mirrored);
+    }
+    for (int i = 0; i < int(d.props.size()); ++i) {
+        const auto& [p, kind] = d.props[i];
+        visit(Obj::Prop, i, p, smite::kProps[kind].name, true);
+    }
+    for (int i = 0; i < int(d.smite_sites.size()); ++i) visit(Obj::Site, i, d.smite_sites[i], "Ritual site", false);
+    for (int i = 0; i < int(d.teleporters.size()); ++i) visit(Obj::Teleporter, i, d.teleporters[i], "Base teleporter", true);
+}
+
 constexpr const char* kObjSlotTitles[] = {"Dragon pit", "Baron pit", "River top", "River bottom", "Atakhan top", "Atakhan bottom", "Vilemaw pit"};
 static_assert(std::size(kObjSlotTitles) == std::size(kObjSlotIds));
 // [U-718] the lists of cells the kinds are kept in (the file keeps up to 128 of a list; the places a map may have at most kMaxPlaces)
@@ -173,6 +207,8 @@ inline constexpr Obj kListObjs[] = {Obj::NexusTurret, Obj::Camp, Obj::AggroCamp,
 [[nodiscard]] std::size_t list_cap(Obj k) { return k == Obj::Storm || k == Obj::Swamp || k == Obj::Volcano ? std::size_t(kMaxPlaces) : 128; }
 [[nodiscard]] const ObjLook& look_of(Obj k) {
     for (const ObjLook& o : kObjs)
+        if (o.kind == k) return o;
+    for (const ObjLook& o : kPlacements)
         if (o.kind == k) return o;
     return kObjs[0];
 }
@@ -274,6 +310,14 @@ private:
     int sx_ = 0, sy_ = 0;
     // objects
     Obj place_ = Obj::None;
+    bool placements_ = false, smite_mirrored_ = true;
+    std::uint8_t prop_kind_ = smite::kPot;
+    std::string smite_name_;
+    Obj focus_kind_ = Obj::None;
+    int focus_i_ = 0;
+    void tab_placements(float x, float y, float w);
+    void choose_placement(Obj k);
+    std::string placement_label() const;
     std::string place_monster_;
     ObjSlot place_slot_ = ObjSlot::DragonPit;  // [U-718] the objective place being placed
     bool place_mirrored_ = true;
@@ -416,7 +460,8 @@ void MapMaker::reset_editor() {
     fit_structs(d_);
     undo_.clear(), redo_.clear();
     dirty_ = false, stroke_ = false, sizing_ = false, panning_ = false;
-    place_ = drag_ = Obj::None;
+    place_ = drag_ = focus_kind_ = Obj::None;
+    placements_ = false;
     view_turn_ = lane_ = overwrite_armed_ = 0;
     scroll_ = scroll_max_ = 0;
     level_ = 0;
@@ -828,6 +873,7 @@ void MapMaker::history(bool redo) {
     shown_valid_ = false;
     win.ui.focus = win.ui.num_id = win.ui.drag = -1;
     last_setting_ = -1;
+    focus_kind_ = Obj::None;
     status_ = redo ? tr("Redo") : tr("Undo");
     check_map();
 }
@@ -912,6 +958,16 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
             if (near(l[std::size_t(k)])) return kind = Obj::Waypoint, i = lane_, j = k, true;
         return false;
     }
+    if (tab_ == 1 && placements_) {
+        float best = r;
+        kind = Obj::None;
+        each_placement(d_, [&](Obj k, int n, CellPt p, std::string_view, bool) {
+            const float distance = std::hypot(sxf(p.first + .5f) - mx, syf(p.second + .5f) - my);
+            if (distance > best || (distance == best && kind != Obj::None && (k != focus_kind_ || n != focus_i_))) return;
+            best = distance, kind = k, i = n;
+        });
+        return kind != Obj::None;
+    }
     if (near(d_.base)) return kind = Obj::Base, true;
     if (near(d_.fountain)) return kind = Obj::Fountain, true;
     if (near(d_.nexus)) return kind = Obj::Nexus, true;
@@ -936,6 +992,11 @@ bool MapMaker::object_at(float mx, float my, Obj& kind, int& i, int& j) {
 
 void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
     switch (kind) {
+        case Obj::Temple: d_.decor[i].first = to; break;
+        case Obj::SmiteSpot: d_.smite_spots[i].cell = to; break;
+        case Obj::Prop: d_.props[i].first = to; break;
+        case Obj::Site: d_.smite_sites[i] = to; break;
+        case Obj::Teleporter: d_.teleporters[i] = to; break;
         case Obj::Base: d_.base = to; break;
         case Obj::Fountain: d_.fountain = to; break;
         case Obj::Nexus: d_.nexus = to; break;
@@ -960,8 +1021,14 @@ void MapMaker::move_object(Obj kind, int i, int j, CellPt to) {
 
 void MapMaker::remove_object(Obj kind, int i, int j) {
     push_undo();
-    auto del = [&](std::vector<CellPt>& v) { v.erase(v.begin() + i); };
+    focus_kind_ = Obj::None;
+    auto del = [&](auto& v) { v.erase(v.begin() + i); };
     switch (kind) {
+        case Obj::Temple: del(d_.decor); break;
+        case Obj::SmiteSpot: del(d_.smite_spots); break;
+        case Obj::Prop: del(d_.props); break;
+        case Obj::Site: del(d_.smite_sites); break;
+        case Obj::Teleporter: del(d_.teleporters); break;
         case Obj::Pole: d_.pole = kNoCell; break;
         case Obj::Portal: d_.portal = kNoCell; break;
         case Obj::SpiritIsland: d_.spirit_island = kNoCell; break;
@@ -987,12 +1054,18 @@ void MapMaker::remove_object(Obj kind, int i, int j) {
 
 void MapMaker::place_object(CellPt at) {
     const auto* list = list_of(d_, place_);
-    if ((place_ == Obj::Mode && d_.rules.mode.objects.size() >= 256) || (list && list->size() >= list_cap(place_)) || (place_ == Obj::Epic && d_.epics.size() >= 32) || (place_ == Obj::Spot && d_.spots.size() >= 256)) {
+    if (placement_count(d_, place_) >= MapDoc::kPlacementLimit ||
+        (place_ == Obj::Mode && d_.rules.mode.objects.size() >= 256) || (list && list->size() >= list_cap(place_)) || (place_ == Obj::Epic && d_.epics.size() >= 32) || (place_ == Obj::Spot && d_.spots.size() >= 256)) {
         status_ = tr("The map file cannot hold more of this object.");
         return;
     }
     push_undo();
     switch (place_) {
+        case Obj::Temple: d_.decor.emplace_back(at, MapDoc::kTempleModel); break;
+        case Obj::SmiteSpot: d_.smite_spots.push_back({at, smite_name_, smite_mirrored_}); break;
+        case Obj::Prop: d_.props.emplace_back(at, prop_kind_); break;
+        case Obj::Site: d_.smite_sites.push_back(at); break;
+        case Obj::Teleporter: d_.teleporters.push_back(at); break;
         case Obj::Base: d_.base = at; break;
         case Obj::Fountain: d_.fountain = at; break;
         case Obj::Nexus: d_.nexus = at; break;
@@ -1011,6 +1084,7 @@ void MapMaker::place_object(CellPt at) {
                 if (l->size() < list_cap(place_)) l->push_back(at);
             break;
     }
+    if (placements_) focus_kind_ = place_, focus_i_ = int(placement_count(d_, place_)) - 1;
     // one of a kind: done; lists stay ready for the next click
     if (place_ <= Obj::SpiritIsland) place_ = Obj::None;
     check_map();
@@ -1400,6 +1474,85 @@ void MapMaker::choose_mode_object() {
     });
 }
 
+// [U-775] Use the same camp and prop identifiers as the map reader. Boss variants,
+// phase spawns and summoned units are chosen by the match itself.
+std::vector<Pick> smite_choices() {
+    std::vector<Pick> items;
+    for (const auto& c : smite::kCamps) items.push_back({tr(c.id), std::string(c.id), tr(c.mobs[0])});
+    for (const MonsterDef& m : kMonsters) {
+        using enum smite::Role;
+        if (m.role == None || m.role == MoonQueen || m.role == AncientFury || m.role == Effigy || m.role == GiantAwake) continue;
+        if (m.role == Fury && m.name != "Ember Sovereign") continue;
+        if (std::ranges::find(items, m.name, &Pick::value) == items.end())
+            items.push_back({tr(m.name), std::string(m.name), m.boss ? tr("epic") : ""});
+    }
+    return items;
+}
+
+void MapMaker::choose_placement(Obj k) {
+    focus_kind_ = Obj::None;
+    if (k == Obj::SmiteSpot) {
+        open_picker(tr("Camp or boss"), smite_choices(), [this](const std::string& id) {
+            smite_name_ = id;
+            place_ = Obj::SmiteSpot;
+        });
+    } else if (k == Obj::Prop) {
+        std::vector<Pick> items;
+        for (std::size_t n = 0; n < smite::kProps.size(); ++n)
+            items.push_back({tr(smite::kProps[n].name), std::to_string(n), ""});
+        open_picker(tr("Breakable prop"), std::move(items), [this](const std::string& id) {
+            prop_kind_ = std::uint8_t(std::stoi(id));
+            place_ = Obj::Prop;
+        });
+    } else place_ = place_ == k ? Obj::None : k;
+}
+
+std::string MapMaker::placement_label() const {
+    if (place_ == Obj::SmiteSpot) return tr(smite_name_);
+    if (place_ == Obj::Prop) return tr(smite::kProps[prop_kind_].name);
+    return tr(look_of(place_).name);
+}
+
+void MapMaker::tab_placements(float x, float y, float w) {
+    SDL_Renderer* r = win.ren();
+    Ui& ui = win.ui;
+    const float bw = w / 2;
+    for (std::size_t i = 0; i < std::size(kPlacements); ++i) {
+        const auto& o = kPlacements[i];
+        const float bx = x + bw * float(i % 2), by = y + 34 * float(i / 2);
+        if (hover(ui, bx, by, bw, 30)) tip_ = tr(o.tip);
+        if (button(r, ui, bx, by, bw - 4, 30, "", place_ == o.kind)) choose_placement(o.kind);
+        fill_circle(r, bx + 14, by + 15, 7, o.col, 12);
+        text(r, bx + 27, by + 11, fit_text(std::format("{} ({})", tr(o.name), placement_count(d_, o.kind)), bw - 36), {235, 235, 240});
+    }
+    y += 34 * float((std::size(kPlacements) + 1) / 2);
+    if (place_ != Obj::None) {
+        text_fit(r, x, y, trf("Click on the map to place: {}", placement_label()), w, {170, 240, 180});
+        y += 22;
+        if (place_ == Obj::SmiteSpot && button(r, ui, x + bw, y, bw - 4, 26, smite_mirrored_ ? tr("Mirrored") : tr("Single"), smite_mirrored_))
+            smite_mirrored_ = !smite_mirrored_;
+        if (button(r, ui, x, y, bw - 4, 26, tr("Stop placing"))) place_ = Obj::None;
+        y += 32;
+    }
+    text_fit(r, x, y, tr("Select a row to focus a marker where several overlap."), w, {180, 214, 230});
+    y += 22;
+    each_placement(d_, [&](Obj k, int i, CellPt p, std::string_view name, bool mirrored) {
+        if (y + 26 > 110 && y < win.h - 56) {
+            const auto label = std::format("{}   {}, {}", tr(name), p.first, p.second);
+            if (hover(ui, x, y, w, 26)) tip_ = label + "  ·  " + (mirrored ? tr("Mirrored") : tr("Single"));
+            if (button(r, ui, x, y, w - 4, 26, fit_text(label, w - 36), focus_kind_ == k && focus_i_ == i)) {
+                place_ = Obj::None;
+                focus_kind_ = k, focus_i_ = i;
+                cam_x_ = p.first + .5f, cam_y_ = p.second + .5f;
+                zoom_ = std::max(zoom_, 3.f);
+            }
+            fill_circle(r, x + 12, y + 13, 5, look_of(k).col, 12);
+        }
+        y += 29;
+    });
+    scroll_max_ = std::max(0.f, y + scroll_ + 8 - (win.h - 56));
+}
+
 void MapMaker::tab_objects(float x, float y0, float w) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
@@ -1408,6 +1561,7 @@ void MapMaker::tab_objects(float x, float y0, float w) {
     y += 20;
     text_fit(r, x, y, tr("Dim markers show automatic copies on the opposite side."), w, {150, 150, 170});
     y += 22;
+    if (placements_) return tab_placements(x, y, w);
     const float bw = (w - 8) / 2;
     auto count_of = [&](Obj k) -> int {
         switch (k) {
@@ -1999,7 +2153,7 @@ void MapMaker::tab_check(float x, float y0, float w) {
 // ---------------------------------------------------------------- the map
 void MapMaker::draw_objects() {
     SDL_Renderer* r = win.ren();
-    auto mark = [&](CellPt c, const ObjLook& o, float rad = 5, std::string_view label = {}, bool twin = true) {
+    auto mark = [&](CellPt c, const ObjLook& o, float rad = 5, std::string_view label = {}, bool twin = true, bool show_label = true) {
         if (c == kNoCell) return;
         const float sx = sxf(float(c.first) + 0.5f), sy = syf(float(c.second) + 0.5f);
         const CellPt m = mirror(c);
@@ -2007,7 +2161,7 @@ void MapMaker::draw_objects() {
         fill_circle(r, sx, sy, rad, o.col, 12);
         circle(r, sx, sy, rad, {0, 0, 0, 255}, 12);
         const std::string_view t = label.empty() ? std::string_view(o.tag) : label;
-        if (zoom_ > 1.8f || (zoom_ > 0.7f && (tab_ == 1 || tab_ == 2 || rad >= 7)))
+        if (show_label && (zoom_ > 1.8f || (zoom_ > 0.7f && (tab_ == 1 || tab_ == 2 || rad >= 7))))
             text(r, sx + rad + 2, sy - 4, t, {255, 255, 255});
     };
     // lanes under everything
@@ -2028,6 +2182,22 @@ void MapMaker::draw_objects() {
         static constexpr ObjLook kT{Obj::T1, "", "", "T", {255, 110, 90}};
         static constexpr ObjLook kI{Obj::Inhib, "", "", "I", {255, 170, 60}};
         mark(s.t1, kT, sel ? 6.f : 4.f, "T1"), mark(s.t2, kT, sel ? 6.f : 4.f, "T2"), mark(s.t3, kT, sel ? 6.f : 4.f, "T3"), mark(s.inhib, kI, sel ? 6.f : 4.f, "I");
+    }
+    if (tab_ == 1 && placements_) {
+        // A selected row breaks ties on shared cells. Show the label of the drag target.
+        Obj target = drag_;
+        int index = drag_i_, unused = 0;
+        if (target == Obj::None && place_ == Obj::None) object_at(win.ui.mx, win.ui.my, target, index, unused);
+        if (target == Obj::None) target = focus_kind_, index = focus_i_;
+        each_placement(d_, [&](Obj k, int i, CellPt p, std::string_view name, bool mirrored) {
+            mark(p, look_of(k), 6, {}, mirrored, false);
+            if (k == target && i == index) {
+                const float sx = sxf(p.first + .5f), sy = syf(p.second + .5f);
+                circle(r, sx, sy, 10, {255, 243, 163}, 20);
+                text(r, sx + 12, sy - 4, tr(name), {255, 255, 255});
+            }
+        });
+        return;
     }
     mark(d_.base, look_of(Obj::Base), 6), mark(d_.fountain, look_of(Obj::Fountain), 7), mark(d_.nexus, look_of(Obj::Nexus), 8);
     mark(d_.pole, look_of(Obj::Pole)), mark(d_.portal, look_of(Obj::Portal)), mark(d_.spirit_island, look_of(Obj::SpiritIsland));
@@ -2123,7 +2293,11 @@ void MapMaker::map_view() {
     if (tab_ == 1 && place_ != Obj::None && over && Grid::in_bounds(cx, cy)) {
         const auto& look = look_of(place_);
         circle(r, sxf(cx + 0.5f), syf(cy + 0.5f), 9, look.col);
-        text(r, ui.mx + 12, ui.my + 8, tr(look.name), {247, 241, 203});
+        text(r, ui.mx + 12, ui.my + 8, placement_label(), {247, 241, 203});
+        if (placements_ && place_ != Obj::Site && (place_ != Obj::SmiteSpot || smite_mirrored_)) {
+            const auto m = mirror({cx, cy});
+            circle(r, sxf(m.first + .5f), syf(m.second + .5f), 9, with_alpha(look.col, 130));
+        }
     }
     if (tab_ == 0 && over && !panning_ && Grid::in_bounds(cx, cy)) {
         const int sz = (tool_ == Tool::Brush || tool_ == Tool::Scatter || tool_ == Tool::Line) ? size_ : 1;
@@ -2212,6 +2386,7 @@ void MapMaker::map_view() {
             } else if (object_at(ui.mx, ui.my, k, i, j)) {
                 push_undo();
                 drag_ = k, drag_i_ = i, drag_j_ = j;
+                if (tab_ == 1 && placements_) focus_kind_ = k, focus_i_ = i;
             } else if (tab_ == 2) {
                 add_point(at);
             }
@@ -2474,6 +2649,15 @@ void MapMaker::panel(float x, float y, float w) {
         if (button(r, ui, x, y, w, 28, tr("Find a rule or jump to a section"))) {
             open_picker(tr("Settings"), anchors_, [this](const std::string& v) { scroll_ = std::stof(v); });
         }
+        y += 34;
+    }
+    if (tab_ == 1) {
+        for (int i = 0; i < 2; ++i)
+            if (button(r, ui, x + i * w / 2, y, w / 2 - 4, 28, i ? tr("Temple and Smite") : tr("Map objects"), placements_ == bool(i)) && placements_ != bool(i)) {
+                placements_ = bool(i);
+                place_ = focus_kind_ = Obj::None;
+                scroll_ = scroll_max_ = 0;
+            }
         y += 34;
     }
     const float height = win.h - 56 - y;
