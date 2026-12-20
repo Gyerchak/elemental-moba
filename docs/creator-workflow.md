@@ -15,6 +15,14 @@ Open **Map maker** from the game. Choose **New** and select a blank layout or on
 | Change dimensions | Choose whether to crop or extend the terrain or scale it together with object positions. |
 | Revise | Ctrl+Z undoes a map edit. Ctrl+Y or Ctrl+Shift+Z redoes it. Pack files and immediate version changes have separate lifetimes. |
 
+### Place a temple or Smite objects
+
+1. Open **Objects → Temple and Smite**. The map shows these markers separately so moving a camp leaves the regular jungle underneath intact. **Map objects** switches back.
+2. Pick **Air temple**, **Camp or boss**, **Breakable prop**, **Ritual site** or **Base teleporter**, then click the terrain. A camp can be **Single** or **Mirrored**. Temples, breakable objects and teleporters always have a mirror copy. Place each ritual site separately.
+3. Press Esc or **Stop placing**. Drag a solid marker to move it or right-click to remove it. Dim markers follow the original. When markers overlap, click a row in the list to zoom in and select the marker you want. Ctrl+Z undoes a change.
+
+Each group holds up to 64 placements before mirroring. The temple is decorative in every mode. Placing Smite objects leaves the match settings unchanged. The enabled mechanics and era determine which objects appear in play.
+
 ### Inspect the actual materials
 
 Press **V** or **3D preview**. The preview uses a copy of the unsaved terrain with nearby scenery and buildings. Use the mini-map to move, drag to orbit, hold Space and drag to pan, and scroll to zoom. Check noon, dusk and night. **Edit here** places the editor over the inspected spot. Esc returns without moving the editor.

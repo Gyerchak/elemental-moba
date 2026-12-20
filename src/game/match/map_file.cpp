@@ -41,13 +41,13 @@ CellPt clamp_pt(int x, int y) {
 
 // [U-718] Unsupported entries stay opaque, including future models and camp ids.
 bool read_placement(MapDoc& d, std::string_view key, std::istringstream& in) {
-    constexpr std::size_t limit = 64;
+    constexpr std::size_t limit = MapDoc::kPlacementLimit;
     CellPt p;
     if (!(in >> p.first >> p.second) || !Grid::in_bounds(p.first, p.second)) return false;
     int kind;
     std::string name;
     if (key == "place.decor") {
-        if (d.decor.size() >= limit || !(in >> name) || name != "air_temple" || !(in >> std::ws).eof()) return false;
+        if (d.decor.size() >= limit || !(in >> name) || name != MapDoc::kTempleModel || !(in >> std::ws).eof()) return false;
         d.decor.emplace_back(p, name);
     } else if (key == "place.smite_spot") {
         if (d.smite_spots.size() >= limit || !(in >> kind) || (kind != 0 && kind != 1) || !std::getline(in >> std::ws, name)) return false;

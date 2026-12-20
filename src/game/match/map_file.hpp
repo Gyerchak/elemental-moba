@@ -42,6 +42,8 @@ struct MapDoc {
     };
     std::vector<Spot> spots;
     // [U-718][U-775] Keep all placements when making a copy of a built-in map.
+    static constexpr std::size_t kPlacementLimit = 64;
+    static constexpr std::string_view kTempleModel = "air_temple";
     std::vector<std::pair<CellPt, std::string>> decor;
     std::vector<Spot> smite_spots;
     std::vector<std::pair<CellPt, std::uint8_t>> props;
