@@ -637,7 +637,8 @@ bool World::dota_bot(Unit& u) {
     const std::size_t t = team_slot(u.team);
     const auto enemy_near = [&](std::int32_t x, std::int32_t y, std::int64_t r) {
         return std::ranges::any_of(units, [&](const Unit& e) {
-            return e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && dist2(e.ux(), e.uy(), x, y) <= sq(r);
+            return e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && dist2(e.ux(), e.uy(), x, y) <= sq(r) &&
+                   visible_to(u.team, e);  // [U-752] buyback, glyph and interactions use team sight
         });
     };
     if (!u.alive) {

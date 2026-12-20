@@ -4,6 +4,7 @@
 // The core of hiding (true sight, camouflage, the shimmer, wards, traps, the vision score): mechanics/stealth.cpp.
 #include <algorithm>
 
+#include "game/ai/bot_goal.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
 
@@ -141,7 +142,8 @@ bool World::bot_vision(Unit& u) {
         const ItemDef& d = kItems[std::size_t(u.items[std::size_t(sl)])];
         if ((d.recharge_ms > 0 || d.refill) && d.charges && !u.item_charges[std::size_t(sl)]) continue;
         if (d.active == ItemActive::Sweep) {  // before an objective / a push: sweep the way
-            const bool goal = (u.botm.goal == 3 || u.botm.goal == 4) && dist2(u.botm.goal_x, u.botm.goal_y, u.ux(), u.uy()) < 1'800LL * 1'800;
+            const bool goal = (u.botm.goal == kGoalEpic || u.botm.goal == kGoalPickup || u.botm.goal == kGoalPush) &&
+                              dist2(u.botm.goal_x, u.botm.goal_y, u.ux(), u.uy()) < 1'800LL * 1'800;
             if (goal || (support && beat && now_ms > 300'000 && random() % 6 == 0)) {
                 command(u.id, {.kind = CmdKind::UseItem, .slot = std::uint8_t(sl), .x = u.botm.goal ? u.botm.goal_x : u.ux(), .y = u.botm.goal ? u.botm.goal_y : u.uy()});
                 return true;

@@ -2470,6 +2470,7 @@ public:
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> mode_spawn(Team t) const;  // a team's own spawn object (−1: the map's fountain)
     [[nodiscard]] bool mode_fountain_heals() const;
     [[nodiscard]] bool mode_recall_off() const;
+    [[nodiscard]] const char* recall_refusal() const;  // [U-752] nullptr if the rules allow returning home
     [[nodiscard]] std::int64_t mode_recall_ms() const;                     // 0: the game's channel
     void mode_cast(Unit& u, const SkillDef& d, Slot s);                    // finish_cast: Untouchable Avatar …
     // the blocks (lol_modes.cpp)
