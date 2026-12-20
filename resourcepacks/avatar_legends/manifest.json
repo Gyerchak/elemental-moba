@@ -10,8 +10,8 @@
    "id": "CREDITS",
    "kind": "text",
    "path": "CREDITS.txt",
-   "size": 19680,
-   "hash": "13c1ff89b3103f50"
+   "size": 19830,
+   "hash": "c658976296bfcdd7"
   },
   {
    "id": "CREDITS-batch3",
@@ -4714,8 +4714,8 @@
    "id": "models3d/aang",
    "kind": "model",
    "path": "models3d/aang.glb",
-   "size": 2910736,
-   "hash": "826586e1cde9f4ca"
+   "size": 2910760,
+   "hash": "d144717c9e4a1117"
   },
   {
    "id": "models3d/aang__classic",
@@ -4735,8 +4735,8 @@
    "id": "models3d/aang_lod",
    "kind": "model",
    "path": "models3d/aang_lod.glb",
-   "size": 1131552,
-   "hash": "2cc418b208840e2c"
+   "size": 1131572,
+   "hash": "c391336109537332"
   },
   {
    "id": "models3d/agam",

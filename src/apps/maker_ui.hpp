@@ -370,7 +370,7 @@ inline void section_header(tool::Window& win, float x, float y, float w, float t
     auto& ui = win.ui;
     const bool inside = ui.my >= top && ui.my < bottom;
     const bool hot = inside && hover(ui, x, y, w, 28);
-    if (control(r, ui, x, y, w, 28) && inside) expanded = !expanded;
+    if (inside && control(r, ui, x, y, w, 28)) expanded = !expanded;
     fill_rect(r, x, y, w, 28, hot ? chrome::raised : expanded ? chrome::selected : chrome::panel);
     fill_rect(r, x, y+27, w, 1, chrome::line);
     const auto accent = !note.empty() ? chrome::brass : expanded ? chrome::jade : chrome::soft;

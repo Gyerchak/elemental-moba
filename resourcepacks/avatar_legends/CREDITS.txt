@@ -159,7 +159,8 @@ with a far model (4k, half texture), its colours in one texture atlas, rigged on
       "Aang from Avatar the Last Airbender" by Daniel Cardona (@DanielCardonaArt), CC-BY 4.0
       https://sketchfab.com/3d-models/aang-from-avatar-the-last-airbender-f0868095cc704fd1bfb729effdc724a1
       changes: rigged (its Mixamo weights mapped onto our bones), arms turned down from the T-pose, rescaled, decimated, its texture
-      kept, the airbender glider below folded and set in his right hand.
+      kept, the airbender glider below folded and set in his right hand. Rest expression and folded width
+      adjusted in both meshes with tools/art/refit_rest.py. The original joints and all 23 game clips are unchanged.
   airbender glider (a prop on Aang and Jinora)
       "Airbender glider from Avatar series" by dollardrow (@dollardrow), CC-BY 4.0
       https://sketchfab.com/3d-models/airbender-glider-from-avatar-series-d8266a521f9041839febb9384952e606
