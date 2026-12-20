@@ -17,10 +17,12 @@ using namespace gfx;
 std::string lan_address();  // (champ_select.cpp)
 
 namespace {
+constexpr Rgba kPanel{22, 37, 48}, kAmber{240, 194, 122}, kIvory{245, 239, 223}, kMint{101, 208, 182}, kMuted{162, 185, 197};
+
 std::pair<std::string, std::uint16_t> split_address(std::string a) {
-    if (a.starts_with("em-join://")) a = a.substr(10);  // [U-506] an Invite link pasted as it is
     while (!a.empty() && a.back() == ' ') a.pop_back();
     while (!a.empty() && a.front() == ' ') a.erase(a.begin());
+    if (a.starts_with("em-join://")) a = a.substr(10);  // [U-506] an Invite link pasted as it is
     const auto c = a.rfind(':');
     if (c == std::string::npos) return {a, net::kDefaultPort};
     return {a.substr(0, c), std::uint16_t(std::clamp(std::atoi(a.c_str() + c + 1), 1, 65'535))};
@@ -35,6 +37,15 @@ std::string platforms_text(std::uint8_t p) {
 
 // the saved servers' status: each pinged in the background (never blocks the screen); again = a new round ([U-771] the phone's list too)
 void App::poll_servers(bool again) {
+    // [U-506] the public server (SERVER.txt in the game folder) is always in the list
+    static bool added = false;
+    if (std::ifstream pub("SERVER.txt"); pub && !added) {
+        added = true;
+        std::string addr;
+        pub >> addr;
+        if (!addr.empty() && std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
+            set_.servers.push_back({"Public test server", addr, ""});
+    }
     if (again || infos_.size() != set_.servers.size()) {
         pings_.clear();
         infos_.assign(set_.servers.size(), {});
@@ -46,16 +57,6 @@ void App::poll_servers(bool again) {
     }
     for (std::size_t i = 0; i < pings_.size() && i < infos_.size(); ++i)
         if (pings_[i].valid() && pings_[i].wait_for(std::chrono::seconds(0)) == std::future_status::ready) infos_[i] = pings_[i].get();
-    // [U-506] the public server (SERVER.txt in the game folder) is always in the list
-    static bool added = false;
-    if (std::ifstream pub("SERVER.txt"); pub && !added) {
-        added = true;
-        std::string addr;
-        pub >> addr;
-        if (!addr.empty() && std::ranges::none_of(set_.servers, [&](const ServerEntry& e) { return e.address == addr; }))
-            set_.servers.push_back({"Public test server", addr});
-    }
-    if (infos_.size() < set_.servers.size()) infos_.resize(set_.servers.size());
 }
 
 // [U-771] a server's status line: players, ping, version, lobby / in a match (or why not)
@@ -65,84 +66,144 @@ std::string App::server_status(const ServerInfo& in) const {
                     : std::format("{}: {}", tr("offline"), in.error);
 }
 
+// [U-776] Keep connection controls pinned below the list. A large server
+// collection or a long message of the day cannot push Join off the screen.
 void App::multiplayer() {
     int w = 0, h = 0;
-    gfx::screen_size(ren_, &w, &h);
-    const float x = float(w) / 2 - 420;
-    text(ren_, x, 24, tr("Multiplayer"), {255, 200, 120}, 3);
-    auto refresh = [&] { poll_servers(true); };
+    screen_size(ren_, &w, &h);
     poll_servers(false);
-    float y = 70;
-    for (std::size_t i = 0; i < set_.servers.size(); ++i, y += 58) {
+    const float width = std::min(float(w) - 48, 1230.f), x = (w - width) / 2;
+    const bool narrow = width < 840;
+    const float top = 88, bottom = h - (narrow ? 210.f : 168.f);
+    const float height = bottom - top;
+    const bool selected = selected_server_ >= 0 && selected_server_ < int(set_.servers.size());
+    const bool detail = selected && width >= 920;
+    const float lw = detail ? width * .665f : width;
+    static float scroll = 0, side_scroll = 0, side_limit = 0;
+    static int deleting = -1;
+    static double confirm_until = 0;
+    if (now_s_ >= confirm_until || deleting != selected_server_) deleting = -1;
+    const float action = std::min(145.f, width * .16f);
+    display_text(ren_, x, 14, tr("Multiplayer"), width - action * 3 - 28, kAmber, 31);
+    text_fit(ren_, x, 58, trf("{} servers online", std::ranges::count_if(infos_, &ServerInfo::ok)), width - action * 3 - 20, kMuted, 1.15f);
+    if (button(ren_, ui_, x + width - 3 * action - 12, 26, action, 34, tr("Refresh"))) poll_servers(true);
+    if (button(ren_, ui_, x + width - 2 * action - 6, 26, action, 34, tr("Add server"))) return open_server_edit(-1);
+    if (button(ren_, ui_, x + width - action, 26, action, 34, tr("Host a match"))) {
+        back_ = Screen::Multiplayer;
+        return go(Screen::HostMatch);
+    }
+    const bool over = hover(ui_, x, top, lw, height);
+    constexpr float step = 84;
+    const float content = float(set_.servers.size()) * step;
+    scroll = std::clamp(scroll - (over ? ui_.wheel * 56 : 0), 0.f, std::max(0.f, content - height));
+    const SDL_Rect clip{int(x), int(top), int(lw), int(height)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    fill_rect(ren_, x, top, lw, height, {12, 22, 32, 235});
+    if (set_.servers.empty()) text_fit(ren_, x + 20, top + 24, tr("Add a server or use Direct connect."), lw - 40, kMuted, 1.45f);
+    for (std::size_t i = 0; i < set_.servers.size(); ++i) {
+        const float y = top + i * step - scroll;
+        if (y + step < top || y >= bottom) continue;
         const ServerEntry& s = set_.servers[i];
         const ServerInfo& in = infos_[i];
-        const bool sel = selected_server_ == int(i);
-        fill_rect(ren_, x, y, 840, 54, sel ? Rgba{50, 50, 75, 255} : Rgba{28, 28, 40, 255});
-        rect(ren_, x, y, 840, 54, sel ? Rgba{255, 210, 120} : Rgba{80, 80, 100});
-        text(ren_, x + 10, y + 6, tr(s.name), {255, 255, 255}, 2);  // [fin-lang] ("My computer", "Public test server")
-        text(ren_, x + 10, y + 26, in.ok ? in.motd : s.address, {170, 170, 190});
-        text(ren_, x + 520, y + 8, server_status(in), in.ok ? Rgba{140, 230, 140} : Rgba{230, 120, 120});
-        if (in.ok) text(ren_, x + 520, y + 26, platforms_text(in.platforms), {150, 150, 170});
-        if (button(ren_, ui_, x + 776, y + 28, 58, 22, tr("Copy"))) {  // [U-506] the address, to send to somebody
+        const bool sel = selected_server_ == int(i), hot = over && hover(ui_, x, y, lw - 8, step - 6);
+        const Rgba state = !in.done ? kMuted : in.ok ? kMint : Rgba{240, 150, 126};
+        fill_rect(ren_, x, y, lw - 8, step - 6, sel ? Rgba{30, 60, 67} : hot ? Rgba{35, 54, 68} : kPanel);
+        if (sel) fill_rect(ren_, x, y, 3, step - 6, kMint);
+        fill_circle(ren_, x + 19, y + 20, 4, state);
+        const float split = lw * .56f;
+        text_fit(ren_, x + 32, y + 10, tr(s.name), split - 46, kIvory, 1.58f);
+        text_fit(ren_, x + 32, y + 36, in.ok && !in.motd.empty() ? in.motd : s.address, split - 46, kMuted, 1.06f);
+        if (in.ok) text_fit(ren_, x + 32, y + 56, platforms_text(in.platforms), split - 46, kMuted);
+        text_fit(ren_, x + split, y + 13, server_status(in), lw - split - 22, state, 1.12f);
+        const float bw = std::min(102.f, (lw - split - 28) / 2);
+        if (button(ren_, ui_, x + split, y + 38, bw, 29, tr("Watch")) && over) {
+            SDL_SetRenderClipRect(ren_, nullptr);
+            net_.password = s.password;
+            watch_next_ = true;
+            return connect_to(s.address);
+        }
+        if (button(ren_, ui_, x + split + bw + 6, y + 38, bw, 29, tr("Copy")) && over) {
             SDL_SetClipboardText(s.address.c_str());
             status_ = std::format("{} {}", tr("copied:"), s.address);
         }
-        if (button(ren_, ui_, x + 706, y + 28, 66, 22, tr("Watch"))) {  // [U-584] join only to watch
-            net_.password = s.password;
-            watch_next_ = true;
-            connect_to(s.address);
-            return;
-        }
-        if (hover(ui_, x, y, 840, 54) && ui_.clicked) {
-            if (sel) {  // double click = join
+        if (control(ren_, ui_, x, y, lw - 8, step - 6) && over) {
+            if (sel) {
+                SDL_SetRenderClipRect(ren_, nullptr);
                 net_.password = s.password;
-                connect_to(s.address);
+                return connect_to(s.address);
             }
             selected_server_ = int(i);
-            ui_.clicked = false;
+            side_scroll = 0;
         }
     }
-    // [U-276] the selected server's ranking (top 10); [U-182] my friends there under it
-    if (selected_server_ >= 0 && selected_server_ < int(infos_.size()) && float(w) > x + 1'200) {
-        const ServerInfo& in = infos_[std::size_t(selected_server_)];
-        const auto [fh, fp] = split_address(set_.servers[std::size_t(selected_server_)].address);
-        const float rx = x + 860;
-        float ry = 70 + server_friends(rx, 70, 330, std::format("{}:{}", fh, fp), in);
+    SDL_SetRenderClipRect(ren_, nullptr);
+    if (content > height) fill_rect(ren_, x + lw - 4, top + scroll * height / content, 3, height * height / content, kMint);
+    if (detail) {
+        const auto& s = set_.servers[std::size_t(selected_server_)];
+        const auto& in = infos_[std::size_t(selected_server_)];
+        const auto [fh, fp] = split_address(s.address);
+        const float dx = x + lw + 12, dw = width - lw - 12, rx = dx + 16, rw = dw - 32;
+        fill_rect(ren_, dx, top, dw, height, kPanel);
+        text_fit(ren_, rx, top + 14, tr(s.name), rw, kAmber, 1.65f);
+        text_fit(ren_, rx, top + 43, s.address, rw, kMuted, 1.1f);
+        line(ren_, rx, top + 66, rx + rw, top + 66, {59, 87, 101});
+        const float ty = top + 78, sh = bottom - ty - 8;
+        const SDL_Rect side{int(dx), int(ty), int(dw), int(sh)};
+        SDL_SetRenderClipRect(ren_, &side);
+        if (hover(ui_, dx, ty, dw, sh)) side_scroll -= ui_.wheel * 40;
+        side_scroll = std::clamp(side_scroll, 0.f, side_limit);
+        float ry = ty - side_scroll;
+        const auto body = in.ok ? in.motd : server_status(in);
+        for (const auto& l : wrap_lines(body, rw)) text(ren_, rx, ry, l, kIvory), ry += 18;
+        ry += 14;
+        ry += server_friends(rx, ry, rw, std::format("{}:{}", fh, fp), in);
         if (!in.ranking.empty()) {
-            if (ry > 70) ry += 10;
-            text(ren_, rx, ry, tr("Ranking on this server"), {255, 220, 140}, 1.5f);
-            ry += 24;
+            ry += 16;
+            text_fit(ren_, rx, ry, tr("Ranking on this server"), rw, kAmber, 1.4f);
+            ry += 26;
             int place = 1;
             for (const auto& e : in.ranking) {
-                text(ren_, rx, ry, fit_text(std::format("{:>2}. {}  {}  ({}W / {}L)", place++, e.name, tr_rank(net::tier_name(e.lp)), e.wins, e.losses), 330),
-                     {220, 220, 230});
-                ry += 16;
+                text_fit(ren_, rx, ry, std::format("{}. {}", place++, e.name), rw * .49f, kIvory);
+                text_fit(ren_, rx + rw * .5f, ry, std::format("{}  ({}W / {}L)", tr_rank(net::tier_name(e.lp)), e.wins, e.losses), rw * .5f, kMuted);
+                ry += 22;
             }
         }
+        side_limit = std::max(0.f, ry + side_scroll - ty - sh);
+        if (side_limit > 0) fill_rect(ren_, dx + dw - 6, ty + sh * side_scroll / (sh + side_limit), 3, sh * sh / (sh + side_limit), kMint);
+        SDL_SetRenderClipRect(ren_, nullptr);
     }
-    y = std::max(y + 10 + 50, float(h) - 172);  // ([U-771] a third row of buttons)
-    account_fields(x, y - 42);  // [U-103] servers with registration: my account password (stars, never saved)
-    const float bw = 205;
-    if (button(ren_, ui_, x, y, bw, 34, tr("Join server"), false, selected_server_ >= 0)) net_.password = set_.servers[std::size_t(selected_server_)].password, connect_to(set_.servers[std::size_t(selected_server_)].address);
-    if (button(ren_, ui_, x + 211, y, bw, 34, tr("Direct connect"))) open_server_edit(-2);
-    if (button(ren_, ui_, x + 422, y, bw, 34, tr("Add server"))) open_server_edit(-1);
-    if (button(ren_, ui_, x + 633, y, bw, 34, tr("Refresh"))) refresh();
-    y += 42;
-    if (button(ren_, ui_, x, y, bw, 34, tr("Edit"), false, selected_server_ >= 0)) open_server_edit(selected_server_);
-    if (button(ren_, ui_, x + 211, y, bw, 34, tr("Delete"), false, selected_server_ >= 0)) {
-        set_.servers.erase(set_.servers.begin() + selected_server_);
-        selected_server_ = -1;
-        set_.save();
-        refresh();
+
+    const float ay = bottom + 24;
+    if (narrow) {
+        text_field(ren_, ui_, 90, x, ay, width, acct_pass_, tr("Account password (servers with registration)"), true);
+        const float half = (width - 6) / 2;
+        if (button(ren_, ui_, x, ay + 34, half, 28, tr("Register this nickname"), acct_register_)) acct_register_ = !acct_register_;
+        if (button(ren_, ui_, x + half + 6, ay + 34, half, 28, tr("Remember my login"), acct_remember_)) acct_remember_ = !acct_remember_;
+    } else account_fields(x, ay);
+    const float by = h - 98.f, bw = (width - 30) / 6;
+    if (button(ren_, ui_, x, by, bw, 36, tr("Join server"), selected, selected)) {
+        const auto& s = set_.servers[std::size_t(selected_server_)];
+        net_.password = s.password;
+        return connect_to(s.address);
     }
-    if (button(ren_, ui_, x + 422, y, bw, 34, tr("Host a match"))) back_ = Screen::Multiplayer, go(Screen::HostMatch);
-    if (button(ren_, ui_, x + 633, y, bw, 34, tr("Back"))) go(Screen::Menu);
-    y += 42;
-    if (button(ren_, ui_, x, y, bw, 34, tr("Server replays"), false, selected_server_ >= 0)) {  // [U-771]
+    if (button(ren_, ui_, x + (bw + 6), by, bw, 36, tr("Direct connect"))) return open_server_edit(-2);
+    if (button(ren_, ui_, x + (bw + 6) * 2, by, bw, 36, tr("Server replays"), false, selected)) {
         back_ = Screen::Multiplayer;
-        open_server_replays(set_.servers[std::size_t(selected_server_)].address, set_.servers[std::size_t(selected_server_)].password);
+        const auto& s = set_.servers[std::size_t(selected_server_)];
+        return open_server_replays(s.address, s.password);
     }
-    if (!status_.empty()) text(ren_, x, y + 44, status_, {255, 160, 120});
+    if (button(ren_, ui_, x + (bw + 6) * 3, by, bw, 36, tr("Edit"), false, selected)) return open_server_edit(selected_server_);
+    if (button(ren_, ui_, x + (bw + 6) * 4, by, bw, 36, deleting >= 0 ? tr("Confirm delete") : tr("Delete"), deleting >= 0, selected)) {
+        if (deleting != selected_server_) deleting = selected_server_, confirm_until = now_s_ + 3;
+        else {
+            set_.servers.erase(set_.servers.begin() + selected_server_);
+            selected_server_ = deleting = -1;
+            set_.save();
+            poll_servers(true);
+        }
+    }
+    if (button(ren_, ui_, x + (bw + 6) * 5, by, bw, 36, tr("Back"))) go(Screen::Menu);
+    if (!status_.empty()) text_fit(ren_, x, h - 40, status_, width, kAmber);
 }
 
 // [U-771] a server's stored matches, asked for in the background (the screen never waits)
@@ -159,7 +220,7 @@ void App::server_replays() {
     gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h), x = 20, rw = std::min(W - 40, 1200.f);
     const float k = set_.phone_layout ? 1.6f : 1.f;  // [U-771] the phone layout: all of it bigger (rows, letters, buttons)
-    text(ren_, x, 14, tr("Server replays"), {255, 200, 120}, 3);
+    display_text(ren_, x, 10, tr("Server replays"), rw, kAmber, 29);
     const auto help = set_.phone_layout ? trf("Swipe to scroll. Tap Watch to play a match from {}.", sreplays_addr_)
                                         : trf("Choose a match from {} to download and watch.", sreplays_addr_);
     text(ren_, x, 50, fit_text(help, rw, k), {190, 195, 215}, k);
@@ -186,7 +247,7 @@ void App::server_replays() {
     float y = top - sreplays_scroll_;
     for (const ServerReplay& e : sreplays_.list) {
         if (y > top - row && y < bottom) {
-            fill_rect(ren_, x, y, rw, row - 4, {24, 26, 38, 255});
+            fill_rect(ren_, x, y, rw, row - 4, kPanel);
             const std::string& s = e.stem;  // <date>-<time>_<map>: 20261109-222302 → 2026-11-09 22:23
             const std::string when = s.size() >= 13 ? std::format("{}-{}-{} {}:{}", s.substr(0, 4), s.substr(4, 2), s.substr(6, 2), s.substr(9, 2), s.substr(11, 2)) : s;
             const int mi = map_index(e.map_id);
@@ -241,6 +302,7 @@ void App::save_edited_server(bool remove) {
     if (remove) set_.servers.erase(set_.servers.begin() + edit_index_);
     else if (edit_index_ < 0) set_.servers.push_back({edit_name_, edit_addr_, edit_pass_});
     else set_.servers[std::size_t(edit_index_)] = {edit_name_, edit_addr_, edit_pass_, set_.servers[std::size_t(edit_index_)].skin_mode};  // [fin-ui] (keeps its skin mode)
+    selected_server_ = remove ? -1 : edit_index_ < 0 ? int(set_.servers.size()) - 1 : edit_index_;
     set_.save();
     infos_.clear();
     go(Screen::Multiplayer);
@@ -251,15 +313,18 @@ void App::server_edit() {  // add / edit / direct connect
     gfx::screen_size(ren_, &w, &h);
     const float x = float(w) / 2 - 260;
     const bool direct = edit_index_ == -2;
-    text(ren_, x, 60, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), {255, 200, 120}, 3);
-    float y = 140;
+    const float top = std::max(8.f, (h - (direct ? 450.f : 360.f)) / 2);
+    fill_rect(ren_, x - 24, top, 568, direct ? 450 : 360, kPanel);
+    fill_rect(ren_, x - 24, top, 568, 3, kMint);
+    display_text(ren_, x, top + 20, direct ? tr("Direct connect") : edit_index_ < 0 ? tr("Add server") : tr("Edit server"), 520, kAmber, 31);
+    float y = top + 98;
     if (!direct) {
         text_field(ren_, ui_, 31, x, y, 520, edit_name_, tr("Server name"));
         y += 60;
     }
-    const bool go_now = text_field(ren_, ui_, 32, x, y, 520, edit_addr_, tr("Server address (host:port)"));
+    const bool go_now = text_field(ren_, ui_, 32, x, y, 520, edit_addr_, tr("Server address (host:port)"), false, 255);
     y += 60;
-    text_field(ren_, ui_, 33, x, y, 520, edit_pass_, tr("Password (if the server has one)"));  // [U-374]
+    text_field(ren_, ui_, 33, x, y, 520, edit_pass_, tr("Password (if the server has one)"), true);  // [U-374]
     y += 60;
     if (direct) {  // [U-103] the account on a server with registration
         text_field(ren_, ui_, 90, x, y, 520, acct_pass_, tr("Account password (servers with registration)"), true);
@@ -270,19 +335,22 @@ void App::server_edit() {  // add / edit / direct connect
             acct_remember_ = !acct_remember_;
         y += 46;
     }
-    if (direct && button(ren_, ui_, x, y + 46, 250, 36, tr("Server replays"))) {  // [U-771]
+    const auto first = edit_addr_.find_first_not_of(' ');
+    const bool valid = first != std::string::npos && !split_address(edit_addr_).first.empty();
+    if (valid && (go_now || ui_.clicked)) edit_addr_ = edit_addr_.substr(first, edit_addr_.find_last_not_of(' ') - first + 1);
+    if (direct && button(ren_, ui_, x, y + 46, 250, 36, tr("Server replays"), false, valid)) {  // [U-771]
         direct_addr_ = edit_addr_;
         back_ = Screen::ServerEdit;
         return open_server_replays(edit_addr_, edit_pass_);
     }
-    if (direct && button(ren_, ui_, x + 270, y, 250, 36, tr("Only watch"))) {  // [X-20]
+    if (direct && button(ren_, ui_, x + 270, y, 250, 36, tr("Only watch"), false, valid)) {  // [X-20]
         direct_addr_ = edit_addr_;
         net_.password = edit_pass_;
         watch_next_ = true;
         connect_to(edit_addr_);
         return;
     }
-    if (button(ren_, ui_, x, y, 250, 36, direct ? tr("Join server") : tr("Done")) || go_now) {
+    if (button(ren_, ui_, x, y, 250, 36, direct ? tr("Join server") : tr("Done"), valid, valid) || (valid && go_now)) {
         if (direct) {
             direct_addr_ = edit_addr_;
             net_.password = edit_pass_;
@@ -291,26 +359,35 @@ void App::server_edit() {  // add / edit / direct connect
         }
         save_edited_server();
     }
-    if (button(ren_, ui_, x + 270, y, 250, 36, tr("Cancel"))) go(Screen::Multiplayer);
+    if (button(ren_, ui_, x + 270, y + (direct ? 46 : 0), 250, 36, tr("Cancel"))) go(Screen::Multiplayer);
 }
 
 // [U-102][U-103][U-212] hosting: one screen, sensible defaults, "Start" and it runs
 void App::host(bool dedicated) {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
-    const float x = float(w) / 2 - 330;
-    float y = 30;
-    text(ren_, x, y, dedicated ? tr("Host a server") : tr("Host a match"), {255, 200, 120}, 3);
-    y += 70;
-    text_field(ren_, ui_, 41, x, y, 420, host_name_, tr("Name in the server list"));
-    text_field(ren_, ui_, 42, x + 440, y, 120, port_, tr("UDP port"));
-    text_field(ren_, ui_, 43, x + 580, y, 90, tick_, tr("Tick rate (Hz)"));
+    // [U-776] Fixed actions and a scrolling form. All options stay reachable
+    // on a short screen even with matchmaking and every queue option active.
+    const float width = std::min(970.f, float(w) - 56), x = (w - width) / 2;
+    const float top = 72, bottom = float(h) - 101;
+    float y = 20;
+    display_text(ren_, x, y, dedicated ? tr("Host a server") : tr("Host a match"), width, kAmber, 31);
+    static float scroll = 0, limit = 0;
+    if (hover(ui_, x, top, width, bottom - top)) scroll -= ui_.wheel * 46;
+    scroll = std::clamp(scroll, 0.f, limit);
+    const SDL_Rect clip{int(x - 10), int(top), int(width + 20), int(bottom - top)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    fill_rect(ren_, x - 10, top, width + 20, bottom - top, kPanel);
+    y = top + 26 - scroll;
+    text_field(ren_, ui_, 41, x, y, width - 290, host_name_, tr("Name in the server list"));
+    text_field(ren_, ui_, 42, x + width - 272, y, 114, port_, tr("UDP port"));
+    text_field(ren_, ui_, 43, x + width - 140, y, 140, tick_, tr("Tick rate (Hz)"));
     y += 54;
     {  // [U-537] the address it listens on, and the address others use from outside
         const std::string b0 = set_.host_bind, p0 = set_.host_public;
-        text_field(ren_, ui_, 46, x, y, 240, set_.host_bind, tr("Listen on (empty = all)"));
-        text_field(ren_, ui_, 47, x + 260, y, 200, set_.host_public, tr("Public address"));
-        if (button(ren_, ui_, x + 470, y, 200, 28, tr("Find my public IP"))) {
+        text_field(ren_, ui_, 46, x, y, width * .35f - 10, set_.host_bind, tr("Listen on (empty = all)"));
+        text_field(ren_, ui_, 47, x + width * .35f, y, width * .35f - 10, set_.host_public, tr("Public address"));
+        if (button(ren_, ui_, x + width * .7f, y, width * .3f, 28, tr("Find my public IP"))) {
             std::string why;
             if (const std::string ip = tool::public_address(&why); !ip.empty()) set_.host_public = ip, status_ = std::format("{} {}", tr("Public address"), ip);
             else status_ = tr(why);
@@ -318,29 +395,37 @@ void App::host(bool dedicated) {
         if (set_.host_bind != b0 || set_.host_public != p0) set_.save();
     }
     y += 54;
-    text_field(ren_, ui_, 44, x, y, 440, host_motd_, tr("Message of the day"));
-    text_field(ren_, ui_, 45, x + 460, y, 210, host_pass_, tr("Password (empty = none)"));  // [U-374]
+    text_field(ren_, ui_, 44, x, y, width - 260, host_motd_, tr("Message of the day"));
+    text_field(ren_, ui_, 45, x + width - 240, y, 240, host_pass_, tr("Password (empty = none)"), true);  // [U-374]
     y += 44;
+    int row = 0;
+    const float half = (width - 8) / 2;
     auto toggle = [&](std::string_view label, bool& v) {
-        if (button(ren_, ui_, x, y, 670, 26, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v;
-        y += 30;
+        const float bx = x + (row % 2) * (half + 8);
+        if (button(ren_, ui_, bx, y, half, 30, "", v)) v = !v;
+        text_fit(ren_, bx + 10, y + 9, label, half - 68, kIvory, 1.04f);
+        text_fit(ren_, bx + half - 48, y + 9, v ? tr("ON") : tr("OFF"), 40, v ? kMint : kMuted);
+        if (++row % 2 == 0) y += 36;
     };
+    auto finish = [&] { if (row % 2) y += 36; row = 0; };
     toggle(tr("Force server-only textures"), force_tex_);
     if (!dedicated) toggle(tr("Allow duplicate nicknames"), dup_names_);
     else toggle(tr("Unique nicknames with registration + login"), registration_);
     toggle(tr("Ban phase (draft)"), bans_);
     toggle(tr("Soft level cap after 30"), soft_cap_);
+    finish();
     // [U-416] the rule set: this game's own, or one that adds what LoL / Dota have (vamp, healing reduction, denies)
-    if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
+    if (button(ren_, ui_, x, y, width, 28, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
         set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), set_.save();
-    y += 30;
+    y += 36;
     toggle(tr("Players' own emotes are passed on (separate from skins)"), own_emotes_);  // [U-414]
     toggle(tr("Shared development data: players send their makers' files here and download them (lobby only)"), dev_share_);  // [U-735]
     toggle(tr("Last-hit marker: players may see which minion their next autoattack kills"), last_hit_);  // [U-765]
+    finish();
     // [U-420] the map (the lobby owner can still change it in the lobby)
-    if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Map"), maps()[std::size_t(std::clamp(set_.map, 0, int(maps().size()) - 1))].name), false))
+    if (button(ren_, ui_, x, y, width, 28, std::format("{}: {}", tr("Map"), maps()[std::size_t(std::clamp(set_.map, 0, int(maps().size()) - 1))].name), false))
         set_.map = (std::clamp(set_.map, 0, int(maps().size()) - 1) + 1) % int(maps().size()), set_.save();
-    y += 30;
+    y += 36;
     if (dedicated) toggle(tr("Matchmaking queue: players queue for map + mode, random teams"), queue_mode_);  // [U-423]
     if (dedicated && queue_mode_) toggle(tr("Queue: everyone accepts a found match in time (like League)"), match_accept_);  // [U-623]
     toggle(tr("Ranked: MMR + LP after every match"), ranked_);  // [U-276]
@@ -352,16 +437,43 @@ void App::host(bool dedicated) {
     toggle(tr("Voice: the team radio"), voice_team_);  // [U-553] what voice this game allows
     toggle(tr("Voice: near (louder the closer, both teams)"), voice_near_);
     toggle(tr("Voice: one shared channel for everyone"), voice_all_);
+    finish();
     // [U-213] systems that may join
-    text(ren_, x, y + 6, tr("Allowed systems:"), {200, 200, 210});
-    float px = x + 170;
+    text_fit(ren_, x, y + 6, tr("Allowed systems:"), 162, kMuted);
+    const float platform_w = (width - 162) / 3;
+    float px = x + 166;
     for (std::uint8_t b : {net::kLinux, net::kWindows, net::kMacOS}) {
         const bool on = platforms_ & b;
-        if (button(ren_, ui_, px, y, 120, 26, net::platform_name(b), on)) platforms_ ^= b;
-        px += 126;
+        if (button(ren_, ui_, px, y, platform_w - 6, 26, net::platform_name(b), on)) platforms_ ^= b;
+        px += platform_w;
     }
     y += 40;
-    if (button(ren_, ui_, x, y, 300, 40, dedicated ? tr("Start server") : tr("Start hosting"))) {
+    {  // [U-506] my address, ready to copy
+        const std::string mine = std::format("{}:{}", lan_address(), port_);
+        text_fit(ren_, x, y + 52, std::format("{}: {}", tr("Your LAN address"), mine), width - 94, kIvory, 1.2f);
+        if (button(ren_, ui_, x + width - 80, y + 46, 70, 26, tr("Copy"))) {
+            SDL_SetClipboardText(mine.c_str());
+            status_ = std::format("{} {}", tr("copied:"), mine);
+        }
+    }
+    if (!set_.host_public.empty()) {  // [U-537] the address for players outside
+        const std::string pub = std::format("{}:{}", set_.host_public, port_);
+        text_fit(ren_, x, y + 84, std::format("{}: {}", tr("Your public address"), pub), width - 94, kIvory, 1.2f);
+        if (button(ren_, ui_, x + width - 80, y + 78, 70, 26, tr("Copy") + " ")) {
+            SDL_SetClipboardText(pub.c_str());
+            status_ = std::format("{} {}", tr("copied:"), pub);
+        }
+    }
+    text_fit(ren_, x, y + 2, tr("Others join with your IP address and this port (open the UDP port in your router for the internet)."), width, kMuted);
+    text_fit(ren_, x, y + 20, tr("LAN: players in your local network join with your LAN address (the Invite button in the lobby copies it)."), width, kMuted);
+    limit = std::max(0.f, y + scroll + (set_.host_public.empty() ? 84 : 116) - bottom);
+    if (limit > 0) {
+        const float visible = bottom - top;
+        fill_rect(ren_, x + width + 4, top + visible * scroll / (visible + limit), 3, visible * visible / (visible + limit), kMint);
+    }
+    SDL_SetRenderClipRect(ren_, nullptr);
+    y = bottom + 14;
+    if (button(ren_, ui_, x, y, width * .39f, 40, dedicated ? tr("Start server") : tr("Start hosting"), true)) {
         net::ServerConfig c;
         c.version = set_.version;  // [U-95]
         c.name = host_name_;
@@ -395,30 +507,13 @@ void App::host(bool dedicated) {
         else if (dedicated) go(Screen::ServerRunning);
         else watch_next_ = host_watch_, connect_local(c.port);
     }
-    if (button(ren_, ui_, x + 320, y, 200, 40, tr("Back"))) go(back_);
-    if (dedicated && button(ren_, ui_, x + 530, y, 240, 40, tr("Server app (no game)"))) {  // [U-511] the separate program
+    if (button(ren_, ui_, x + width * .4f, y, width * .25f, 40, tr("Back"))) go(back_);
+    if (dedicated && button(ren_, ui_, x + width * .66f, y, width * .34f, 40, tr("Server app (no game)"))) {  // [U-511] the separate program
         std::string err;
         if (!tool::open_program("em_server", &err)) status_ = err;
     }
-    if (!status_.empty()) text(ren_, x, y + 56, status_, {255, 160, 120}, 1.5f);
-    {  // [U-506] my address, ready to copy
-        const std::string mine = std::format("{}:{}", lan_address(), port_);
-        text(ren_, x, y + 124, std::format("{}: {}", tr("Your LAN address"), mine), {230, 225, 170}, 1.5f);
-        if (button(ren_, ui_, x + 420, y + 118, 70, 26, tr("Copy"))) {
-            SDL_SetClipboardText(mine.c_str());
-            status_ = std::format("{} {}", tr("copied:"), mine);
-        }
-    }
-    if (!set_.host_public.empty()) {  // [U-537] the address for players outside
-        const std::string pub = std::format("{}:{}", set_.host_public, port_);
-        text(ren_, x, y + 150, std::format("{}: {}", tr("Your public address"), pub), {230, 225, 170}, 1.5f);
-        if (button(ren_, ui_, x + 420, y + 144, 70, 26, tr("Copy") + " ")) {
-            SDL_SetClipboardText(pub.c_str());
-            status_ = std::format("{} {}", tr("copied:"), pub);
-        }
-    }
-    text(ren_, x, y + 80, tr("Others join with your IP address and this port (open the UDP port in your router for the internet)."), {150, 150, 170});
-    text(ren_, x, y + 98, tr("LAN: players in your local network join with your LAN address (the Invite button in the lobby copies it)."), {150, 150, 170});
+    if (!status_.empty()) text_fit(ren_, x, y + 54, status_, width, kAmber, 1.15f);
+
 }
 
 void App::server_running() {

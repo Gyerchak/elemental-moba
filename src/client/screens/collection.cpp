@@ -17,61 +17,126 @@ namespace em {
 
 using namespace gfx;
 
+namespace {
+// [U-776] Each list owns its scroll range. Growing the roster or a set of
+// saved builds must not displace the controls below it.
+constexpr Rgba kGoldText{240, 194, 122}, kSoftText{162, 185, 197}, kPaper{244, 238, 222}, kSelection{101, 208, 182};
+void list_rows(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, float step, int count, float& scroll, auto draw) {
+    h = std::max(h, 1.f);
+    const float content = step * count;
+    const bool over = hover(ui, x, y, w, h);
+    scroll = std::clamp(scroll - (over ? ui.wheel * step * 2 : 0), 0.f, std::max(0.f, content - h));
+    const SDL_Rect clip{int(x), int(y), int(w), int(h)};
+    SDL_SetRenderClipRect(r, &clip);
+    const bool saved = ui.clicked;
+    if (!over) ui.clicked = false;
+    for (int i = int(scroll / step); i < count; ++i) {
+        const float row = y + step * i - scroll;
+        if (row >= y + h) break;
+        draw(i, row);
+    }
+    if (!over) ui.clicked = saved;
+    if (content > h) fill_rect(r, x + w - 3, y + h * scroll / content, 3, h * h / content, kSelection);
+    SDL_SetRenderClipRect(r, nullptr);
+}
+
+std::vector<int> matching_champions(const std::string& query) {
+    const auto q = fold(query);
+    std::vector<int> list;
+    const auto roster = champions();
+    for (int i = 0; i < int(roster.size()); ++i) {
+        const auto& c = roster[std::size_t(i)];
+        if (q.empty() || fold(c.name).contains(q) || fold(tr(c.name)).contains(q) ||
+            fold(tr(role_name(c.role))).contains(q) || fold(tr(element_name(c.element))).contains(q)) list.push_back(i);
+    }
+    std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
+    return list;
+}
+}  // namespace
+
 // ---------------------------------------------------------------- items and own builds [U-220]
 void App::items_screen() {
     int w = 0, h = 0;
-    gfx::screen_size(ren_, &w, &h);
+    screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
-    text(ren_, 20, 14, tr("Items and builds"), {255, 200, 120}, 3);
-    Build* b = build_selected_ >= 0 && build_selected_ < int(set_.builds.size()) ? &set_.builds[std::size_t(build_selected_)] : nullptr;
-    const int added = shop_.draw(ren_, ui_, 20, 56, W - 380, H - 120, b ? tr("Add to the build") : "", [&](int) {
-        return b && std::ranges::find(b->items, std::int16_t(-1)) != b->items.end();
-    });
-    if (b && added >= 0)
-        if (auto it = std::ranges::find(b->items, std::int16_t(-1)); it != b->items.end()) *it = std::int16_t(added), set_.save();
-    // builds list
-    const float bx = W - 350;
-    text(ren_, bx, 60, tr("My builds"), {255, 220, 140}, 2);
-    float y = 90;
-    for (int i = 0; i < int(set_.builds.size()); ++i, y += 30)
-        if (button(ren_, ui_, bx, y, 330, 26, set_.builds[std::size_t(i)].name, build_selected_ == i)) build_selected_ = i;
-    if (button(ren_, ui_, bx, y, 160, 26, tr("New build"))) {
-        set_.builds.push_back({std::format("{} {}", tr("Build"), set_.builds.size() + 1), "", {}});
-        set_.builds.back().items.fill(-1);
+    const float side = std::clamp(.24f * W, 236.f, 342.f), bx = W - side - 20;
+    static float builds_scroll = 0, roster_scroll = 0;
+    static std::string query;
+    display_text(ren_, 20, 11, tr("Items and builds"), bx - 40, kGoldText, 29);
+    fill_rect(ren_, bx - 10, 54, side + 20, H - 116, {18, 31, 43, 245});
+    text_fit(ren_, bx, 67, tr("My builds"), side * .5f - 6, kGoldText, 1.53f);
+    const float list_h = std::clamp(H * .16f, 60.f, 148.f);
+    if (button(ren_, ui_, bx + side / 2, 60, side / 2, 30, tr("New build"))) {
+        set_.builds.push_back({std::format("{} {}", tr("Build"), set_.builds.size() + 1), ""});
         build_selected_ = int(set_.builds.size()) - 1;
+        builds_scroll = 30.f * build_selected_;
+        query.clear();
+        roster_scroll = 0;
+        ui_.focus = 80;
         set_.save();
     }
-    y += 40;
-    if (b) {
-        if (text_field(ren_, ui_, 80, bx, y + 12, 330, b->name, tr("Name"))) set_.save();
-        y += 52;
-        // champion of the build ("" = any)
-        text(ren_, bx, y, std::format("{}: {}", tr("Champion"), b->champ.empty() ? tr("any") : b->champ), {200, 200, 210});
-        y += 16;
-        for (int c = 0; c < int(champions().size()); ++c) {
-            if (button(ren_, ui_, bx + float(c % 2) * 166, y + float(c / 2) * 24, 160, 22, tr(champions()[std::size_t(c)].name),
-                       b->champ == champions()[std::size_t(c)].name))
-                b->champ = b->champ == champions()[std::size_t(c)].name ? "" : std::string(champions()[std::size_t(c)].name), set_.save();
+    list_rows(ren_, ui_, bx, 100, side, list_h, 30, int(set_.builds.size()), builds_scroll, [&](int i, float y) {
+        if (button(ren_, ui_, bx, y, side - 6, 26, set_.builds[std::size_t(i)].name, build_selected_ == i)) {
+            build_selected_ = i;
+            query.clear();
+            roster_scroll = 0;
+            ui_.focus = -1;
         }
-        y += float((champions().size() + 1) / 2) * 24 + 10;
+    });
+    // Take the pointer only after New build has finished growing the vector.
+    Build* b = build_selected_ >= 0 && build_selected_ < int(set_.builds.size()) ? &set_.builds[std::size_t(build_selected_)] : nullptr;
+    const int added = shop_.draw(ren_, ui_, 20, 56, bx - 44, H - 120, b ? tr("Add to the build") : "", [&](int) {
+        return b && std::ranges::find(b->items, std::int16_t(-1)) != b->items.end();
+    });
+    float y = 116 + list_h;
+    if (b) {
+        if (added >= 0)
+            if (auto it = std::ranges::find(b->items, std::int16_t(-1)); it != b->items.end()) *it = std::int16_t(added), set_.save();
+        const auto old = b->name;
+        text_field(ren_, ui_, 80, bx, y, side, b->name, tr("Name"));
+        if (b->name != old) set_.save();
+        y += 42;
         int total = 0;
-        for (int i = 0; i < 8; ++i) {
-            const float ix = bx + float(i % 4) * 82, iy = y + float(i / 4) * 64;
-            fill_rect(ren_, ix, iy, 56, 56, {30, 30, 40, 255});
-            if (b->items[std::size_t(i)] >= 0) {
-                draw_item_icon(ren_, b->items[std::size_t(i)], ix, iy, 56);
-                total += kItems[std::size_t(b->items[std::size_t(i)])].cost;
-                if (hover(ui_, ix, iy, 56, 56) && ui_.rclicked) b->items[std::size_t(i)] = -1, ui_.rclicked = false, set_.save();
+        const float size = std::clamp(H * .066f, 32.f, side / 4 - 6);
+        for (int i = 0; i < int(b->items.size()); ++i) {
+            const float ix = bx + float(i % 4) * side / 4, iy = y + float(i / 4) * (size + 5);
+            fill_rect(ren_, ix, iy, size, size, {12, 22, 32});
+            rect(ren_, ix, iy, size, size, {59, 87, 101});
+            auto& item = b->items[std::size_t(i)];
+            if (item < 0) text(ren_, ix + 6, iy + 6, std::to_string(i + 1), kSoftText);
+            else {
+                if (std::size_t(item) < kItems.size()) {
+                    draw_item_icon(ren_, item, ix, iy, size);
+                    total += kItems[std::size_t(item)].cost;
+                } else text(ren_, ix + 6, iy + 6, "?", kGoldText);
+                if (hover(ui_, ix, iy, size, size) && ui_.rclicked) item = -1, ui_.rclicked = false, set_.save();
             }
         }
-        y += 132;
-        text(ren_, bx, y, std::format("{}: {}   ({})", tr("Total"), total, tr("right click removes")), {255, 215, 80});
-        y += 22;
-        if (button(ren_, ui_, bx, y, 160, 26, tr("Delete build"))) {
+        y += 2 * (size + 5) + 6;
+        text_fit(ren_, bx, y, trf("Total · {} g", total), side, kGoldText, 1.38f);
+        text_fit(ren_, bx, y + 22, tr("right click removes"), side, kSoftText);
+        y += 48;
+        if (button(ren_, ui_, bx, y, side, 26, std::format("{} · {}", tr("Champion"), b->champ.empty() ? tr("any") : tr(b->champ)), !b->champ.empty()) && !b->champ.empty())
+            b->champ.clear(), set_.save();
+        y += 46;
+        const auto before = query;
+        text_field(ren_, ui_, 83, bx, y, side, query, tr("Search a champion"));
+        if (query != before) roster_scroll = 0;
+        y += 35;
+        const auto names = matching_champions(query);
+        list_rows(ren_, ui_, bx, y, side, H - y - 70, 30, int(names.size()), roster_scroll, [&](int i, float by) {
+            const auto name = champions()[std::size_t(names[std::size_t(i)])].name;
+            if (button(ren_, ui_, bx, by, side - 7, 26, tr(name), b->champ == name))
+                b->champ = b->champ == name ? "" : std::string(name), set_.save();
+        });
+        if (button(ren_, ui_, bx, H - 52, side, 34, tr("Delete build"))) {
             set_.builds.erase(set_.builds.begin() + build_selected_);
             build_selected_ = -1;
             set_.save();
         }
+    } else {
+        for (const auto& line : wrap_lines(tr("Select or create a build, then add items from the shop."), side - 8))
+            text(ren_, bx, y, line, kSoftText), y += 19;
     }
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
@@ -79,57 +144,68 @@ void App::items_screen() {
 // ---------------------------------------------------------------- loadout setups [U-178]
 void App::setups_screen() {
     int w = 0, h = 0;
-    gfx::screen_size(ren_, &w, &h);
-    const float H = float(h);
-    text(ren_, 20, 14, tr("Setups — runes, masteries, keystone, build, levelling"), {255, 200, 120}, 2.5f);
-    float y = 60;
-    for (int i = 0; i < int(set_.setups.size()); ++i, y += 30)
-        if (button(ren_, ui_, 20, y, 300, 26, tr(set_.setups[std::size_t(i)].name), setup_selected_ == i)) setup_selected_ = i;
-    // [U-432] which champions this setup is for (it is then picked first for them in champion select)
-    if (setup_selected_ >= 0 && setup_selected_ < int(set_.setups.size())) {
-        SavedSetup& s = set_.setups[std::size_t(setup_selected_)];
-        float cy = y + 40;
-        text(ren_, 20, cy, tr("For these champions (click = tie / untie):"), {255, 220, 140});
-        cy += 18;
-        text_field(ren_, ui_, 82, 20, cy + 10, 300, setup_champ_search_, tr("Search a champion"));
-        cy += 34;
-        for (const auto& nm : s.champs) {  // tied ones first
-            if (cy > H - 70) break;
-            if (button(ren_, ui_, 20, cy, 300, 22, std::format("✓ {}", nm), true)) {
-                std::erase(s.champs, nm);
-                set_.save();
-                break;
-            }
-            cy += 24;
-        }
-        if (!setup_champ_search_.empty()) {
-            std::string q = setup_champ_search_;
-            q = fold(q);
-            int shown = 0;
-            for (const ChampionDef& c : champions()) {
-                const std::string n = fold(c.name), np = fold(tr(c.name));
-                if ((n.find(q) == std::string::npos && np.find(q) == std::string::npos) || std::ranges::find(s.champs, std::string(c.name)) != s.champs.end()) continue;
-                if (cy > H - 70 || ++shown > 6) break;
-                if (button(ren_, ui_, 20, cy, 300, 22, std::string(c.name))) s.champs.push_back(std::string(c.name)), set_.save();
-                cy += 24;
-            }
-        }
-    }
-    if (button(ren_, ui_, 20, y, 300, 26, tr("New setup"))) {
-        set_.setups.push_back({std::format("{} {}", tr("Setup"), set_.setups.size() + 1), {}});
-        setup_selected_ = int(set_.setups.size()) - 1;
+    screen_size(ren_, &w, &h);
+    const float H = float(h), side = std::clamp(w * .21f, 196.f, 292.f), main_x = side + 52;
+    static float setups_scroll = 0, roster_scroll = 0;
+    display_text(ren_, 20, 12, tr("Setups"), side, kGoldText, 29);
+    fill_rect(ren_, 12, 56, side + 16, H - 120, {18, 31, 43, 245});
+    auto choose = [&](int i) {
+        setup_selected_ = i;
+        build_sel_ = aspect_champ_ = -1;
+        setup_scroll_ = roster_scroll = 0;
+        setup_champ_search_.clear();
+        ui_.focus = -1;
+    };
+    if (button(ren_, ui_, 20, 64, side, 32, tr("New setup"))) {
+        set_.setups.emplace_back().name = std::format("{} {}", tr("Setup"), set_.setups.size() + 1);
+        choose(int(set_.setups.size()) - 1);
+        setups_scroll = 32.f * setup_selected_;
+        ui_.focus = 81;
         set_.save();
     }
+    const float list_h = std::clamp(float(set_.setups.size()) * 32, 32.f, H * .27f);
+    list_rows(ren_, ui_, 20, 106, side, list_h, 32, int(set_.setups.size()), setups_scroll, [&](int i, float y) {
+        if (button(ren_, ui_, 20, y, side - 6, 28, tr(set_.setups[std::size_t(i)].name), setup_selected_ == i)) choose(i);
+    });
     if (setup_selected_ >= 0 && setup_selected_ < int(set_.setups.size())) {
         SavedSetup& s = set_.setups[std::size_t(setup_selected_)];
-        if (text_field(ren_, ui_, 81, 360, 72, 340, s.name, tr("Name"))) set_.save();
-        setup_editor(360, 110, float(w) - 380, H - 110 - 70, s);  // [U-318][U-319][U-323][U-324]
-        if (button(ren_, ui_, 360, H - 52, 200, 30, tr("Delete setup"))) {
+        const float cy = 122 + list_h;
+        text_fit(ren_, 20, cy, tr("Linked champions"), side, kGoldText, 1.25f);
+        const auto prior = setup_champ_search_;
+        text_field(ren_, ui_, 82, 20, cy + 36, side, setup_champ_search_, tr("Search a champion"));
+        if (setup_champ_search_ != prior) roster_scroll = 0;
+        // Tied entries stay removable even when their pack is currently off.
+        auto names = s.champs;
+        const auto needle = fold(setup_champ_search_);
+        std::erase_if(names, [&](const auto& n) { return !fold(n).contains(needle) && !fold(tr(n)).contains(needle); });
+        for (int c : matching_champions(setup_champ_search_)) {
+            const auto name = champions()[std::size_t(c)].name;
+            if (std::ranges::find(names, name) == names.end()) names.emplace_back(name);
+        }
+        list_rows(ren_, ui_, 20, cy + 74, side, H - cy - 148, 29, int(names.size()), roster_scroll, [&](int i, float y) {
+            const auto& name = names[std::size_t(i)];
+            const bool tied = std::ranges::find(s.champs, name) != s.champs.end();
+            if (button(ren_, ui_, 20, y, side - 6, 25, tied ? "✓ " + tr(name) : tr(name), tied)) {
+                if (tied) std::erase(s.champs, name);
+                else s.champs.push_back(name);
+                set_.save();
+            }
+        });
+        const auto before = s.name;
+        text_field(ren_, ui_, 81, main_x, 20, std::min(float(w) - main_x - 216, 440.f), s.name, tr("Name"));
+        if (before != s.name) set_.save();
+        setup_editor(main_x, 66, float(w) - main_x - 20, H - 132, s);
+        if (button(ren_, ui_, w - 210, 16, 190, 32, tr("Delete setup"))) {
+            // Preferences store indices, so the entries after this one move too.
+            for (auto& pref : set_.champs) {
+                if (pref.setup == setup_selected_) pref.setup = -1;
+                else if (pref.setup > setup_selected_) --pref.setup;
+            }
             set_.setups.erase(set_.setups.begin() + setup_selected_);
-            setup_selected_ = 0;
+            choose(0);
             set_.save();
         }
-    }
+    } else text_fit(ren_, main_x, 76, tr("Create a setup to choose runes, a build and linked champions."), w - main_x - 20, kSoftText, 1.45f);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 
@@ -138,22 +214,33 @@ void App::champion_info() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
-    text(ren_, 20, 14, tr("Champions — every number"), {255, 200, 120}, 2.5f);
-    {  // [U-424] the champion list scrolls (mouse wheel) inside its column and never covers the Back button
-        const float top = 56, bottom = H - 64, row = 30;
-        const bool over = ui_.mx < 230 && ui_.my > top && ui_.my < bottom;
-        if (over) info_scroll_ = info_scroll_ - ui_.wheel * 60;
-        info_scroll_ = std::clamp(info_scroll_, 0.f, std::max(0.f, float(champions().size()) * row - (bottom - top)));
-        const SDL_Rect clip{0, int(top), 230, int(bottom - top)};
-        SDL_SetRenderClipRect(ren_, &clip);
-        for (int c = 0; c < int(champions().size()); ++c) {
-            const float by = top + float(c) * row - info_scroll_;
-            if (by < top - row || by > bottom) continue;
-            const bool inside = ui_.my >= top && ui_.my <= bottom;  // a click outside the clipped list is not for it
-            if (button(ren_, ui_, 20, by, 200, 26, tr(champions()[std::size_t(c)].name), info_champ_ == c) && inside) info_champ_ = c, info_text_scroll_ = 0;
+    // [U-776] A searchable roster, with the same portraits as the draft.
+    static std::string query;
+    display_text(ren_, 20, 11, tr("Champions"), 200, kGoldText, 26);
+    fill_rect(ren_, 12, 58, 216, H - 122, {18, 31, 43, 245});
+    const auto before = query;
+    text_field(ren_, ui_, 84, 20, 78, 198, query, tr("Search"));
+    if (before != query) info_scroll_ = 0;
+    const auto list = matching_champions(query);
+    res_.load_budget(3);
+    list_rows(ren_, ui_, 20, 116, 200, H - 188, 49, int(list.size()), info_scroll_, [&](int i, float by) {
+        const int id = list[std::size_t(i)];
+        const auto& entry = champions()[std::size_t(id)];
+        if (button(ren_, ui_, 20, by, 194, 44, "", info_champ_ == id)) {
+            info_champ_ = id;
+            info_text_scroll_ = 0;
+            info_tab_ = 0;
+            ui_.focus = -1;
         }
-        SDL_SetRenderClipRect(ren_, nullptr);
-    }
+        if (SDL_Texture* portrait = res_.champion_icon(id, "")) {
+            const SDL_FRect dst{24, by + 4, 36, 36};
+            SDL_RenderTexture(ren_, portrait, nullptr, &dst);
+        } else view_->draw_icon(id, 24, by + 4, 36, false);
+        text_fit(ren_, 67, by + 7, tr(entry.name), 139, kPaper, 1.14f);
+        text_fit(ren_, 67, by + 26, tr(role_name(entry.role)), 139, kSoftText);
+    });
+    res_.load_budget(-1);
+    if (list.empty()) text_fit(ren_, 24, 126, tr("No matches"), 180, kSoftText);
     if (champions().empty()) {  // [U-769] no champion is built in: none here (no pack with "lobby = on" carries one, no own one)
         text(ren_, 260, 70, tr("No champions: add a champion pack"), {255, 200, 120}, 2);
         text(ren_, 260, 104, fit_text(tr("The champions come from the packs a new lobby starts with (pack.txt: lobby = on) and own champions."), W - 280),
@@ -163,7 +250,14 @@ void App::champion_info() {
     }
     info_champ_ = std::clamp(info_champ_, 0, int(champions().size()) - 1);  // [U-769] (the roster can shrink: a server left)
     const ChampionDef& c = champions()[std::size_t(info_champ_)];
-    const float col2 = W / 2 + 40;
+    const float col2 = 240 + (W - 256) * .52f;
+    fill_rect(ren_, 236, 54, col2 - 246, H - 68, {16, 29, 40, 236});
+    fill_rect(ren_, col2 - 4, 54, W - col2 - 8, H - 68, {16, 29, 40, 236});
+    display_text(ren_, 246, 11, tr(c.name), col2 - 260, kPaper, 26);
+    const auto pref = std::ranges::find(set_.champs, c.name, &ChampPrefs::champ);
+    const bool favourite = pref != set_.champs.end() && pref->favourite;
+    if (button(ren_, ui_, W - 185, 12, 166, 31, tr("Favourite"), favourite))
+        set_.prefs(c.name).favourite = !favourite, set_.save();
     // [U-743] its 3D model stays at the top of the second column (the text of that column scrolls under it, cut off)
     const float mx0 = col2, my0 = 56, mw = W - col2 - 16, mh = std::clamp(H * 0.42f, 220.f, 440.f);
     const bool on_model = ui_.mx >= mx0 && ui_.mx <= mx0 + mw && ui_.my >= my0 && ui_.my <= my0 + mh;
@@ -174,26 +268,35 @@ void App::champion_info() {
     const float sc = info_text_scroll_;
     const SDL_Rect info_clip{232, 52, int(W - 232), int(H - 52)};
     SDL_SetRenderClipRect(ren_, &info_clip);
-    view_->draw_icon(info_champ_, 240, 56 - sc, 72, false);
-    text(ren_, 324, 60 - sc, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(element_name(c.element))), col2 - 334, 2), hex(c.colour), 2);
-    float y = 92 - sc;
+    if (auto* portrait = res_.champion_icon(info_champ_, "")) {
+        const SDL_FRect dst{246, 66 - sc, 64, 64};
+        SDL_RenderTexture(ren_, portrait, nullptr, &dst);
+    } else view_->draw_icon(info_champ_, 246, 66 - sc, 64, false);
+    text_fit(ren_, 324, 69 - sc, tr(role_name(c.role)), col2 - 342, kGoldText, 1.65f);
+    text_fit(ren_, 324, 98 - sc, tr(element_name(c.element)), col2 - 342, kSelection, 1.45f);
+    float y = 146 - sc;
     for (const std::string& l : champion_lines(c))
-        for (const std::string& part : wrap_lines(l, col2 - 324 - 14)) text(ren_, 324, y, part, {225, 225, 235}), y += 13;
-    y = std::max(y, 140.f - sc) + 10;
+        for (const std::string& part : wrap_lines(l, col2 - 266)) text(ren_, 246, y, part, kPaper), y += 17;
+    y += 14;
     float y2 = 60 - sc;
     auto block = [&](float x, float& yy, const SkillDef& s, std::string_view key) {
         bool first = true;
         const float wmax = x < col2 ? col2 - x - 14 : W - x - 10;
         for (const std::string& l : skill_lines(s)) {
-            bool head = true;
-            for (const std::string& part : wrap_lines(first ? std::format("[{}] {}", key, l) : "    " + l, wmax)) {
-                text(ren_, x, yy, head ? part : "      " + part, first ? Rgba{255, 230, 150} : Rgba{215, 215, 225});
-                yy += 13;
-                head = false;
+            const float inset = first ? 0 : 10;
+            if (first) {
+                fill_rect(ren_, x, yy, wmax, 24, {28, 48, 61});
+                fill_rect(ren_, x, yy, 2, 24, kSelection);
+                yy += 6;
             }
+            for (const std::string& part : wrap_lines(first ? std::format("[{}] {}", key, l) : l, wmax - inset - 16)) {
+                text(ren_, x + 7 + inset, yy, part, first ? kGoldText : kSoftText);
+                yy += 17;
+            }
+            if (first) yy += 5;
             first = false;
         }
-        yy += 6;
+        yy += 12;
     };
     block(240, y, c.p, "P");
     block(240, y, c.w, "W");
@@ -214,7 +317,8 @@ void App::champion_info() {
     {  // [U-743] the model: a drag turns it to any side and up / down within limits, the wheel zooms, the numbers glide to a side
         const SDL_Rect box{int(mx0), int(my0), int(mw), int(mh)};
         SDL_SetRenderClipRect(ren_, &box);
-        fill_rect(ren_, mx0, my0, mw, mh, {24, 28, 36, 255});
+        fill_rect(ren_, mx0, my0, mw, mh, {12, 22, 32});
+        soft_disc(ren_, mx0 + mw * .5f, my0 + mh * .52f, mw * .63f, mh * .6f, with_alpha(hex(c.colour), 72));
         info_orbit_.input(ui_, on_model && ui_.my < my0 + mh - 36);
         const double was = std::exchange(info_orbit_t_, now_s_);
         info_orbit_.step(was > 0 ? now_s_ - was : 0.0);
@@ -222,11 +326,13 @@ void App::champion_info() {
         view_->draw_lobby_model(info_champ_, "", mx0 + mw / 2, my0 + mh - 52, mh / 3.2f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
         text_fit(ren_, mx0 + 8, my0 + 8, tr("Drag = turn it, up / down = the angle, wheel = zoom"), mw - 16, {150, 150, 170});
         const float by = my0 + mh - 32;
-        text(ren_, mx0 + 8, by + 8, tr("Direction"), {230, 230, 235});
+        const float label = mw >= 468 ? 86 : 8, toggle = std::min(126.f, mw * .28f);
+        const float step = (mw - label - toggle - 14) / 8;
+        if (label > 8) text_fit(ren_, mx0 + 8, by + 8, tr("Direction"), label - 12, kSoftText);
         for (int i = 0; i < 8; ++i)
-            if (button(ren_, ui_, mx0 + 90 + float(i) * 34, by, 30, 26, std::to_string(i), info_orbit_.nearest(8) == i)) info_orbit_.preset(float(i) * 0.78539816f, info_orbit_.pitch_goal);
+            if (button(ren_, ui_, mx0 + label + float(i) * step, by, step - 3, 26, std::to_string(i), info_orbit_.nearest(8) == i)) info_orbit_.preset(float(i) * 0.78539816f, info_orbit_.pitch_goal);
         const bool above = info_orbit_.pitch_goal > 1.4f;
-        if (button(ren_, ui_, mx0 + 90 + 8 * 34 + 8, by, 120, 26, above ? tr("From above") : tr("From the front"), above))
+        if (button(ren_, ui_, mx0 + mw - toggle - 8, by, toggle, 26, above ? tr("From above") : tr("From the front"), above))
             info_orbit_.preset(info_orbit_.yaw_goal, above ? 0.2f : 1.5f);
         rect(ren_, mx0, my0, mw, mh, {90, 90, 110, 255});
         const SDL_Rect below{int(col2 - 4), int(my0 + mh + 4), int(W - col2 + 4), int(std::max(0.f, H - my0 - mh - 4))};  // (the column's text: under it)
@@ -239,7 +345,7 @@ void App::champion_info() {
     if (tabs) {  // ([U-743] under the model)
         const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
         for (int t = 0; t < 5; ++t)
-            if (button(ren_, ui_, col2 + float(t) * 84, y2, 80, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;
+            if (button(ren_, ui_, col2 + float(t) * mw / 5, y2, mw / 5 - 4, 22, tr(kTab[t]), info_tab_ == t)) info_tab_ = t;
         y2 += 30;
     }
     if (info_tab_ > 0) {
@@ -275,6 +381,10 @@ void App::champion_info() {
     info_text_max_ = std::max(0.f, std::max(y, y2) + sc - H + 24);
     info_text_scroll_ = std::min(info_text_scroll_, info_text_max_);
     SDL_SetRenderClipRect(ren_, nullptr);
+    if (info_text_max_ > 0) {
+        const float vh = H - 66;
+        fill_rect(ren_, W - 9, 54 + vh * sc / (vh + info_text_max_), 3, vh * vh / (vh + info_text_max_), kSelection);
+    }
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 
@@ -283,30 +393,33 @@ void App::custom_champions() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
-    text(ren_, 20, 14, tr("Own champions"), {255, 200, 120}, 3);
-    text(ren_, 20, 52, tr("Files in custom_champions/*.champ. Picked ones join the practice roster; with ANY error a file is ignored."), {170, 170, 190});
-    float y = 80;
+    display_text(ren_, 20, 11, tr("Own champions"), w - 40, kGoldText, 29);
+    text_fit(ren_, 20, 55, tr("Select champions to include in practice. Invalid files stay out of the roster."), w - 40, kSoftText, 1.15f);
+    static float scroll = 0;
     // [U-353] the files are read once a second (not every frame); a change applies AT ONCE (no restart)
     if (now_s_ - custom_scan_t_ > 1.0) custom_scan_ = scan_custom_champions(), custom_scan_t_ = now_s_;
     // never while a server of this game runs (it shares the roster) or while I am connected to one (champion numbers)
     // locked only while I am really IN a server's lobby / match (after leaving or being refused it is free again) [U-425]
     const bool can_change = !server_ && net_.state != NetClient::State::Lobby && net_.state != NetClient::State::Match &&
                             net_.state != NetClient::State::Connecting;
-    for (const CustomChampionFile& f : custom_scan_) {
+    const float file_w = std::min(w * .36f, 380.f);
+    list_rows(ren_, ui_, 20, 94, w - 40, H - 206, 52, int(custom_scan_.size()), scroll, [&](int i, float y) {
+        const auto& f = custom_scan_[std::size_t(i)];
+        fill_rect(ren_, 20, y, w - 48, 46, {22, 37, 48});
         const bool on = std::ranges::find(set_.custom_champions, f.file) != set_.custom_champions.end();
-        if (button(ren_, ui_, 20, y, 300, 26, std::format("{}  {}", f.ok ? "" : "[!]", f.file), on, f.ok && can_change)) {
+        if (button(ren_, ui_, 26, y + 6, file_w - 12, 34, f.file, on, (f.ok || on) && can_change)) {
             if (on) std::erase(set_.custom_champions, f.file);
             else set_.custom_champions.push_back(f.file);
             set_.save();
             reset_custom_champions();
             load_custom_champions(set_.custom_champions);
         }
-        if (f.ok && on && !f.refused.empty())  // [roster16] valid, but it did not join the roster: why
-            text(ren_, 330, y + 8, trf("{} — not in the roster: {}", f.name, f.refused), {255, 180, 110});
-        else text(ren_, 330, y + 8, f.ok ? std::format("{} — {}", f.name, tr("valid")) : f.error, f.ok ? Rgba{140, 230, 140} : Rgba{255, 120, 120});
-        y += 30;
-    }
-    if (y == 80) text(ren_, 20, y, tr("No files yet. Make one with the champion maker, or write a .champ file (docs/champion-file.md)."), {200, 200, 210});  // [U-769]
+        const bool valid = f.ok && (!on || f.refused.empty());
+        const auto note = !f.ok ? f.error : valid ? tr("valid") : trf("{} — not in the roster: {}", f.name, f.refused);
+        text_fit(ren_, 32 + file_w, y + 6, f.ok ? f.name : f.file, w - file_w - 76, kPaper, 1.2f);
+        text_fit(ren_, 32 + file_w, y + 26, note, w - file_w - 76, valid ? kSelection : Rgba{245, 152, 127});
+    });
+    if (custom_scan_.empty()) text_fit(ren_, 20, 100, tr("No files yet. Make one with the champion maker, or write a .champ file (docs/champion-file.md)."), w - 40, kPaper);
     if (!can_change) text(ren_, 20, H - 90, tr("Stop the running server to change own champions."), {255, 180, 120});
     if (button(ren_, ui_, 230, H - 52, 240, 36, tr("Champion maker"))) open_maker_ = 1;  // [U-510][U-529]
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
@@ -335,9 +448,9 @@ void App::replays_screen() {
         }
         std::ranges::sort(history_, std::greater<>{}, &HistoryEntry::stem);
     }
-    text(ren_, 20, 14, tr("Match history"), {255, 200, 120}, 3);
+    display_text(ren_, 20, 11, tr("Match history"), w - 40, kGoldText, 29);
     text(ren_, 20, 52, fit_text(tr("Every match on this computer and on the servers you played on. A replay plays only on the same build of the game."), W - 40), {170, 170, 190});
-    const float top = 84, bottom = H - 64, row = 44;
+    const float top = 84, bottom = H - 88, row = 62;
     // [U-592] not past the last match (the wheel scrolled the list away into an empty screen)
     replays_scroll_ = std::clamp(replays_scroll_ - ui_.wheel * 40, 0.f, std::max(0.f, float(history_.size()) * row - (bottom - top)));
     const SDL_Rect clip{0, int(top), w, int(bottom - top)};
@@ -349,7 +462,7 @@ void App::replays_screen() {
     for (const HistoryEntry& e : history_) {
         if (y > top - row && y < bottom) {
             const float rw = std::min(W - 40, 1200.f);
-            fill_rect(ren_, 20, y, rw, row - 4, {24, 26, 38, 255});
+            fill_rect(ren_, 20, y, rw, row - 6, {22, 37, 48});
             // <date>-<time>_<map>: 20261109-222302 → 2026-11-09 22:23
             const std::string& s = e.stem;
             const std::string when = s.size() >= 13 ? std::format("{}-{}-{} {}:{}", s.substr(0, 4), s.substr(4, 2), s.substr(6, 2), s.substr(9, 2), s.substr(11, 2)) : s;
@@ -372,11 +485,12 @@ void App::replays_screen() {
             } else {
                 what = e.replay ? tr("a replay only (no record of the statistics)") : tr(e.error);
             }
-            text(ren_, 30, y + 6, when, {255, 225, 160}, 1.2f);
-            text(ren_, 190, y + 7, fit_text(what, rw - 560), {210, 210, 225});
-            text(ren_, 30, y + 24, fit_text(mine, rw - 300), mine_col);
-            if (button(ren_, ui_, 20 + rw - 250, y + 6, 120, 28, tr("Replay"), false, e.replay) && e.replay && in_list) replay = &e;
-            if (button(ren_, ui_, 20 + rw - 124, y + 6, 120, 28, tr("Details"), false, e.record) && e.record && in_list) details = &e;
+            fill_rect(ren_, 20, y, 3, row - 6, mine_col);
+            text_fit(ren_, 34, y + 9, when, 148, kGoldText, 1.1f);
+            text_fit(ren_, 194, y + 9, what, rw - 438, kSoftText);
+            text_fit(ren_, 34, y + 30, mine, rw - 292, mine_col, 1.26f);
+            if (button(ren_, ui_, 20 + rw - 250, y + 11, 120, 34, tr("Replay"), false, e.replay) && e.replay && in_list) replay = &e;
+            if (button(ren_, ui_, 20 + rw - 124, y + 11, 120, 34, tr("Details"), false, e.record) && e.record && in_list) details = &e;
         }
         y += row;
     }
@@ -384,7 +498,7 @@ void App::replays_screen() {
     if (history_.empty()) text(ren_, 20, top, tr("No matches yet: play a match first."), {200, 200, 210});
     if (!status_.empty()) text(ren_, 20, H - 84, status_, {255, 160, 120});
     static bool test_opened = false;  // [U-755] (a test: EM_HISTORY_DETAILS=<n> opens the details of the n-th record, newest first, once)
-    if (const char* n = SDL_getenv("EM_HISTORY_DETAILS"); n && !test_opened && !details && std::size_t(std::max(0, std::atoi(n))) < history_.size())
+    if (const char* n = SDL_getenv("EM_HISTORY_DETAILS"); n && !test_opened && !details && std::atoi(n) >= 0 && std::size_t(std::atoi(n)) < history_.size())
         test_opened = true, details = &history_[std::size_t(std::atoi(n))];
     if (replay) start_replay((std::filesystem::path("replays") / (replay->stem + ".emr")).string());
     else if (details) show_history_details(*details);

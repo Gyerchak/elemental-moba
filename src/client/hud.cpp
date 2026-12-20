@@ -26,6 +26,20 @@ namespace em {
 using namespace gfx;
 
 namespace {
+// [U-776] Keep numbers bright against terrain, with warm emphasis for progression.
+constexpr Rgba hudInk{12, 22, 32, 242}, hudSurface{22, 37, 48, 241}, hudEdge{59, 87, 101};
+constexpr Rgba hudMuted{162, 185, 197}, hudIvory{244, 239, 222}, hudAmber{240, 194, 122}, hudMint{101, 208, 182};
+
+void hud_hint(SDL_Renderer* r, float width, float x, float y, const std::string& value, Rgba colour) {
+    const std::string label = fit_text(value, width - 32);
+    const float w = text_w(label) + 18;
+    x = std::clamp(x, 4.f, std::max(4.f, width - w - 4));
+    fill_rect(r, x, y, w, 22, hudInk);
+    rect(r, x, y, w, 22, hudEdge);
+    fill_rect(r, x, y, 2, 22, colour);
+    text(r, x + 9, y + 6, label, colour);
+}
+
 const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // [U-289] specials (F / G in the code) show as G / H
 std::string sec1(std::int64_t ms) { return std::format("{:.1f}", std::max<std::int64_t>(0, ms) / 1000.0); }
 const char* res_name(ResourceKind k) {
@@ -126,24 +140,23 @@ void GameView::draw_icon(int champ, float x, float y, float size, bool dim) {
 bool GameView::icon_button(Ui& ui, float x, float y, float size, std::string_view label, std::string_view key, bool active, float h) {
     const float bh = h > 0 ? h : size;  // [fin-ui][U-646] h > 0: the compact panel's low button (no key on it: the key is in its tooltip)
     const bool hv = hover(ui, x, y, size, bh);
-    fill_rect(r_, x, y, size, bh, active ? Rgba{110, 80, 30, 255} : hv ? Rgba{70, 70, 95, 255} : Rgba{38, 38, 52, 255});
-    rect(r_, x, y, size, bh, hv ? Rgba{255, 220, 140} : Rgba{110, 110, 140});
-    const std::string& shown = tr(label);  // [U-508]
-    if (const auto sp = shown.rfind(' '); h <= 0 && text_w(shown) > size - 4 && sp != std::string::npos) {  // "AA off", "DEV on" … too wide: two lines
-        const std::string a = shown.substr(0, sp), b = shown.substr(sp + 1);
-        text(r_, x + size / 2 - text_w(a) / 2, y + size / 2 - 5, a, {235, 235, 235});
-        text(r_, x + size / 2 - text_w(b) / 2, y + size / 2 + 7, b, {235, 235, 235});
-    } else {
-        text(r_, x + size / 2 - text_w(shown) / 2, y + bh / 2 - 4, shown, {235, 235, 235});
-    }
-    if (h <= 0) {
-        text(r_, x + 2, y + 2, key, {255, 220, 120});  // the key only on the icon [U-169]
-    } else if (hv && !key.empty()) {
-        const TipLayer on_top(*this);  // [U-747]
-        const std::string t = std::format("{} [{}]", shown, key);
-        const float tx = std::min(x, view_.sw - text_w(t) - 12);
-        fill_rect(r_, tx, y - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
-        text(r_, tx + 4, y - 15, t, {255, 255, 255});
+    fill_rect(r_, x, y, size, bh, active ? Rgba{26, 78, 76} : hv ? Rgba{43, 69, 82} : hudSurface);
+    rect(r_, x, y, size, bh, hv ? hudAmber : active ? hudMint : hudEdge);
+    if (active) fill_rect(r_, x + 2, y + bh - 3, size - 4, 2, hudMint);
+    const std::string& shown = tr(label);
+    const auto centred = [&](const std::string& raw, float cy, Rgba c) {
+        float sc = 1.f;
+        while (sc > .75f && text_w(raw, sc) > size-4) sc -= .06f;
+        const auto value = fit_text(raw, size-4, sc);
+        text(r_, x + (size-text_w(value, sc))/2, cy-5*sc, value, c, sc);
+    };
+    if (h <= 0 && !key.empty()) {
+        centred(std::string(key), y+10, hudAmber);
+        centred(shown, y+25, hudIvory);
+    } else centred(shown, y+bh/2, hudIvory);
+    if (hv && !key.empty()) {
+        const TipLayer on_top(*this);
+        hud_hint(r_, view_.sw, x, y-25, std::format("{} [{}]", shown, key), hudIvory);
     }
     if (hv && ui.clicked) {
         ui.clicked = false;
@@ -747,30 +760,42 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     const float skills_w = float(kSkillSlots) * sp + (compact ? 8.f : 12.f);
     const float panel_w = lw + skills_w + 4 + itemsw + 6 + buttonsw;
     const float x0 = std::max(4.f, (W - panel_w) / 2), y0 = H - ph;
-    fill_rect(r_, x0, y0, panel_w, ph, {10, 10, 18, 225});
-    rect(r_, x0, y0, panel_w, ph, {70, 60, 45});
+    fill_rect(r_, x0-2, y0-3, panel_w+4, ph+3, {6, 12, 19, 110});
+    fill_rect(r_, x0, y0, panel_w, ph, hudInk);
+    fill_rect(r_, x0, y0, lw-4, ph, hudSurface);
+    rect(r_, x0, y0, panel_w, ph, hudEdge);
+    fill_rect(r_, x0+lw, y0, skills_w-(compact ? 8.f : 12.f), 2, hudAmber);
+    fill_rect(r_, x0+panel_w-buttonsw-6, y0+7, 1, ph-14, hudEdge);
     panel_x_ = x0, panel_w_ = panel_w, panel_top_ = y0;  // [U-771] (the touch layer keeps off it)
     mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8)) ||
-                    (show_shop_ && hover(ui, shop_x_, shop_y_ - 24, std::min(W - 80, 1100.f), std::min(H - 260, 620.f) + 24));  // [U-389] the real shop rect
+                    (show_shop_ && hover(ui, shop_x_, shop_y_ - 24, std::min(W - 80, 1100.f), ItemBrowser::match_height(H) + 24));  // [U-389] the real shop rect
 
+    // [U-776] A dragged or compact shop can cover the bottom panel. The window gets the pointer.
+    const float pointer_x = ui.mx;
+    if (show_shop_ && hover(ui, shop_x_, shop_y_-24, std::min(W-80, 1100.f), ItemBrowser::match_height(H)+24)) ui.mx = -1000;
     // left: icon + name + level/XP, stats beside it
     const float isl = compact ? 40.f : 72.f;  // the champion's icon
     draw_icon(champ, x0 + (compact ? 4 : 8), y0 + (compact ? 4 : 8), isl, mu && !mu->alive);
     if (mu) {
-        fill_rect(r_, x0 + (compact ? 26 : 60), y0 + (compact ? 28 : 62), compact ? 18.f : 22.f, compact ? 16.f : 18.f, {0, 0, 0, 220});
-        text(r_, x0 + (compact ? 28 : 62), y0 + (compact ? 31 : 66), std::format("{}", mu->level), {255, 230, 120}, compact ? 1.f : 1.5f);
+        const float badge = compact ? 17.f : 23.f, end = (compact ? 4 : 8) + isl;
+        const std::string level = std::to_string(mu->level);
+        const float ls = compact ? .9f : 1.18f;
+        fill_rect(r_, x0 + end - badge, y0 + end - badge, badge, badge, hudInk);
+        rect(r_, x0 + end - badge, y0 + end - badge, badge, badge, hudAmber);
+        text(r_, x0 + end - (badge + text_w(level, ls)) / 2, y0 + end - badge/2 - 5*ls, level, hudAmber, ls);
     }
+    const float xp = std::clamp(float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 0.f, 1.f);
     if (compact) {  // (the name of the player is in the score table)
-        text(r_, x0 + 4, y0 + 46, utf8_cut(tr(cd.name), 6), hex(cd.colour));
+        text_fit(r_, x0 + 4, y0 + 46, tr(cd.name), 42, hudIvory);
         fill_rect(r_, x0 + 4, y0 + 59, 40, 4, {30, 30, 30, 255});
-        fill_rect(r_, x0 + 4, y0 + 59, 40 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 4, {190, 120, 255});
-        if (me.skill_points > 0) text(r_, x0 + 4, y0 + 65, trf("+{} pts", me.skill_points), {255, 220, 120});
+        fill_rect(r_, x0 + 4, y0 + 59, 40 * xp, 4, {161, 144, 231});
+        if (me.skill_points > 0) text_fit(r_, x0 + 4, y0 + 65, trf("+{} pts", me.skill_points), 42, hudAmber);
     } else {
         // [U-747] both names stay left of the stats column (a long champion name ran under the gold beside it)
-        text_fit(r_, x0 + 8, y0 + 84, tr(cd.name), 78, hex(cd.colour));
-        text(r_, x0 + 8, y0 + 96, fit_text(it->second.name, 78), {200, 200, 210});
+        text_fit(r_, x0 + 8, y0 + 84, tr(cd.name), 78, hudIvory);
+        text(r_, x0 + 8, y0 + 96, fit_text(it->second.name, 78), hudMuted);
         fill_rect(r_, x0 + 8, y0 + 110, 72, 5, {30, 30, 30, 255});
-        fill_rect(r_, x0 + 8, y0 + 110, 72 * float(me.xp_this) / float(std::max<std::int64_t>(1, me.xp_next)), 5, {190, 120, 255});
+        fill_rect(r_, x0 + 8, y0 + 110, 72 * xp, 5, {161, 144, 231});
         if (me.skill_points > 0) text(r_, x0 + 8, y0 + 117, trf("+{} pts", me.skill_points), {255, 220, 120});
     }
     const float sx0 = x0 + (compact ? 50 : 90);
@@ -848,9 +873,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const char* hovered_stat = nullptr;
         const std::size_t shown = compact ? 6 : 12;  // (what fits beside the skills; the rest goes in the panel above)
         for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), shown); ++k) {
-            const float tx = sx0 + float(k / 6) * 78, ty = y0 + (compact ? 4.f : 10.f) + float(k % 6) * 12;
-            text(r_, tx, ty, stats[k].first, {205, 205, 215});
-            if (hover(ui, tx, ty - 2, 76, 12)) hovered_stat = stats[k].second;
+            const float pitch = compact ? 13.f : 16.f;
+            const float tx = sx0 + float(k / 6) * 78, ty = y0 + (compact ? 5.f : 10.f) + float(k % 6) * pitch;
+            if (hover(ui, tx, ty - 2, compact ? 69.f : 76.f, pitch)) {
+                hovered_stat = stats[k].second;
+                fill_rect(r_, tx-2, ty-2, compact ? 69.f : 76.f, pitch, {38, 65, 77});
+            }
+            text_fit(r_, tx, ty, stats[k].first, compact ? 68.f : 74.f, hudIvory, compact ? 1.f : 1.08f);
         }
         if (stats.size() > shown) {  // [U-476] more stats than fit beside the skills: a panel above the bar
             const std::size_t more = stats.size() - shown, cols = (more + 5) / 6;
@@ -858,24 +887,24 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             fill_rect(r_, px - 4, py - 4, float(cols) * 92 + 6, 6 * 12 + 8, {8, 8, 14, 225});
             for (std::size_t k = 0; k < more; ++k) {
                 const float tx = px + float(k / 6) * 92, ty = py + float(k % 6) * 12;
-                text(r_, tx, ty, stats[shown + k].first, {205, 205, 215});
+                text_fit(r_, tx, ty, stats[shown + k].first, 88, hudIvory);
                 if (hover(ui, tx, ty - 2, 90, 12)) hovered_stat = stats[shown + k].second;
             }
         }
         if (hovered_stat) {  // [U-626] the name of the stat under the mouse
             const TipLayer on_top(*this);  // [U-747]
-            const std::string t = tr(hovered_stat);
-            const float tx = std::min(ui.mx + 12, W - text_w(t) - 12);
-            fill_rect(r_, tx, ui.my - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
-            text(r_, tx + 4, ui.my - 15, t, {255, 255, 255});
+            hud_hint(r_, W, ui.mx+12, ui.my-26, tr(hovered_stat), hudIvory);
         }
-        if (!stats_open() && !compact) text(r_, sx0 + 78, y0 + 10, tr("C = all"), {130, 130, 150});  // (beside the stats, not on them)
+        if (!stats_open() && !compact) {
+            const char* key = SDL_GetScancodeName(set_.keys[std::size_t(Action::ExpandStats)]);
+            text_fit(r_, sx0+74, y0+10, trf("{} · All stats", key), 78, hudMuted);
+        }
     } else {
         const Loadout& lo = me.loadout;
         float ly = y0 + 8;
         auto put = [&](const std::string& t2, Rgba c) {
-            text(r_, sx0, ly, fit_text(t2, x0 + lw - sx0 - 6), c);  // [U-747] (never under the skills)
-            ly += 12;
+            text_fit(r_, sx0, ly, t2, x0 + lw - sx0 - 6, c, compact ? .8f : 1.f);  // [U-747] (never under the skills)
+            ly += compact ? 9.f : 12.f;
         };
         if (lo.keystone >= 0) {
             const KeystoneDef& k = keystones()[std::size_t(lo.keystone)];
@@ -894,7 +923,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     }
     // [U-747] the stance under the stats (on the Loadout page its lines fill that place); the gold went over the items (below)
     if (cd.stance && (compact || panel_page_ == 0))
-        text(r_, compact ? x0 + 4 : sx0, compact ? y0 + 86 : y0 + 90, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
+        text(r_, compact ? x0 + 4 : sx0, compact ? y0 + 85 : y0 + 108, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
 
     // middle: skills, then HP + resource UNDER the skills [U-170]
     const float kx = x0 + lw, ky = y0 + (compact ? 6.f : 10.f);
@@ -988,20 +1017,24 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     if (mu) {  // HP + resource under the skills
         const float bw = skills_w - (compact ? 8.f : 12.f), bx = kx;
         const float hpy = ky + ss + 8, hph = compact ? 14.f : 18.f, rsy = hpy + hph + 4, rsh = compact ? 12.f : 14.f;
-        draw_health_bar(bx, hpy, bw, hph, mu->hp / 100, mu->hp_max / 100, mu->shield, mu->shield_sub, {70, 200, 70, 255}, true);
+        draw_health_bar(bx, hpy, bw, hph, mu->hp / 100, mu->hp_max / 100, mu->shield, mu->shield_sub, {48, 172, 112}, true);
         const std::string hp_t = mu->shield > 0 ? std::format("{} / {}  (+{})", mu->hp / 100, mu->hp_max / 100, mu->shield)
                                                 : std::format("{} / {}", mu->hp / 100, mu->hp_max / 100);
-        text(r_, bx + bw / 2 - text_w(hp_t) / 2, hpy + (hph - 8) / 2, hp_t, {255, 255, 255});
+        const float hs = compact ? 1.f : 1.12f, hw = text_w(hp_t, hs);
+        fill_rect(r_, bx+(bw-hw)/2-5, hpy, hw+10, hph, {8, 41, 36, 124});
+        text(r_, bx+(bw-hw)/2, hpy + (hph-10*hs)/2, hp_t, {255, 255, 255}, hs);
         fill_rect(r_, bx - 1, rsy, bw + 2, rsh, {0, 0, 0, 230});
         if (me.res_max > 0) {
             const Rgba rc = resource_colour(std::uint8_t(cd.resource), SDL_GetTicks());  // [U-268] calm flame / chaotic rage
-            fill_rect(r_, bx, rsy + 1, bw * float(me.res) / float(me.res_max), rsh - 2, rc);
+            fill_rect(r_, bx, rsy + 1, bw * std::clamp(float(me.res) / float(me.res_max), 0.f, 1.f), rsh - 2, rc);
             const std::string rt = std::format("{} / {}{}", me.res / 100, me.res_max / 100,
                                                unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? tr("  comet: unlimited") : "");
-            text(r_, bx + bw / 2 - text_w(rt) / 2, rsy + (compact ? 2 : 3), compact ? fit_text(rt, bw) : rt, {255, 255, 255});
+            const auto shown = fit_text(rt, bw-8);
+            text(r_, bx + (bw-text_w(shown))/2, rsy + (rsh-10)/2, shown, hudIvory);
         } else {
             const std::string rt = cd.element == Element::Earth && !compact ? tr("no resource: slow casts, long cooldowns") : tr("no resource");
-            text(r_, bx + bw / 2 - text_w(rt) / 2, rsy + (compact ? 2 : 3), rt, {150, 150, 160});
+            const auto shown = fit_text(rt, bw-8);
+            text(r_, bx + (bw-text_w(shown))/2, rsy + (rsh-10)/2, shown, hudMuted);
         }
     }
     // above the skills: cast / channel bar (small) and buffs [U-167][U-169]
@@ -1013,11 +1046,11 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const float bw = 180, bx = kx + (skills_w - 12) / 2 - bw / 2, by = above - 14;
         fill_rect(r_, bx - 1, by - 1, bw + 2, 9, {0, 0, 0, 220});
         fill_rect(r_, bx, by, bw * (1 - float(left) / total), 7, chan ? Rgba{140, 190, 255} : Rgba{255, 220, 120});
-        text(r_, bx + bw + 6, by - 1, chan ? std::format("channel {} s", sec1(left)) : std::format("cast {} s", sec1(left)), {220, 220, 230});
+        text(r_, bx + bw + 6, by - 1, chan ? trf("Channeling · {} s", sec1(left)) : trf("Casting · {} s", sec1(left)), {220, 220, 230});
     }
     draw_buffs(net, kx, above - 50, since);
-    if (me.wind_sense_ms > 0) text(r_, kx + 300, above - 44, std::format("Wind Sense {} s", sec1(me.wind_sense_ms)), {240, 250, 255});
-    if (me.no_cd) text(r_, kx + 300, above - 30, "practice: no cooldowns", {255, 120, 120});
+    if (me.wind_sense_ms > 0) text(r_, kx + 300, above - 44, trf("Wind Sense · {} s", sec1(me.wind_sense_ms)), {240, 250, 255});
+    if (me.no_cd) text(r_, kx + 300, above - 30, tr("No cooldowns"), {255, 120, 120});
 
     // right: items (key on the slot), icon buttons (key only on the icon) [U-169]
     const float ix = kx + skills_w + 4;
@@ -1026,9 +1059,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const float gs = compact ? 1.f : 1.4f, gw = text_w(g, gs) + 12, gh = compact ? 14.f : 20.f, gx = ix + itemsw - gw, gy = y0 - gh - 2;
         // [U-745] League: the gold lights up where I can buy, and a click on it opens the shop
         const bool lit = (me.shop_at & (kShopAtMain | kShopAtDead | kShopAtSecret | kShopAtSide | kShopAtAnywhere | kShopAtForge)) && !(me.shop_at & kShopAtClosed);
-        fill_rect(r_, gx, gy, gw, gh, lit ? Rgba{48, 40, 14, 235} : Rgba{10, 10, 18, 225});
-        rect(r_, gx, gy, gw, gh, lit ? Rgba{255, 215, 80} : Rgba{70, 60, 45});
-        text(r_, gx + 6, gy + (gh - 8 * gs) / 2, g, {255, 215, 80}, gs);
+        fill_rect(r_, gx, gy, gw, gh, lit ? Rgba{67, 53, 33, 248} : hudInk);
+        rect(r_, gx, gy, gw, gh, lit ? hudAmber : hudEdge);
+        text(r_, gx + 6, gy + (gh - 9 * gs) / 2, g, hudAmber, gs);
         if (ui.clicked && hover(ui, gx, gy, gw, gh)) show_shop_ = !show_shop_, ui.clicked = false;
         Bag bag{};
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
@@ -1049,9 +1082,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 if (ui.rclicked) shop_.queued = -1, ui.rclicked = false;                                         // (a right-click drops it)
                 const TipLayer on_top(*this);
                 const std::string t = trf("Queued: {} ({} gold to go)", tr(qd.name), std::max(0, left - me.gold));
-                const float tx = std::min(qx, W - text_w(t) - 12);
-                fill_rect(r_, tx, qy - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
-                text(r_, tx + 4, qy - 15, t, {255, 255, 255});
+                hud_hint(r_, W, qx, qy-26, t, hudAmber);
             }
         }
     }
@@ -1062,13 +1093,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         if (role && !me.role_slot && me.items[i] < 0) continue;
         const float sx = boots || role ? ix : ix + ipx + float(i % 3) * ipx;
         const float sy = boots ? y0 + 6 + 2 * ipy : role ? y0 + 6 + ipy : y0 + 6 + float(i / 3) * ipy;
-        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{34, 40, 34, 255} : i == kSpecialSlot ? Rgba{44, 38, 26, 255} : role ? Rgba{30, 36, 52, 255} : Rgba{40, 40, 50, 255});
-        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? Rgba{200, 170, 90} : role ? Rgba{120, 170, 230} : Rgba{90, 90, 110});
-        if (role && me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("role"), {110, 130, 170});
+        fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{27, 47, 49} : i == kSpecialSlot ? Rgba{46, 41, 33} : hudSurface);
+        rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? hudAmber : role ? Rgba{120, 170, 230} : hudEdge);
+        if (role && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("role"), isz-6, hudMuted);
         if (role && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
             if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
         if (!boots && !role) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
-        else if (me.items[i] < 0 && !compact) text(r_, sx + 4, sy + 14, tr("boots"), {110, 130, 110});
+        else if (boots && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("boots"), isz-6, hudMuted);
         if (me.items[i] >= 0) {
             const ItemDef& d = kItems[std::size_t(me.items[i])];
             draw_item_icon(r_, me.items[i], sx + 1, sy + 1, isz - 2);  // [U-257] the item picture
@@ -1135,15 +1166,11 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 }
                 if (i < kBootsSlot && dota_shareable(d)) {  // [U-692]
                     const auto hint = tr("Alt + item key over a nearby ally gives them one charge.");
-                    const float left = std::max(0.f, std::min(sx, W - text_w(hint) - 12));
-                    fill_rect(r_, left, sy - 34, text_w(hint) + 8, 14, {0, 0, 0, 230});
-                    text(r_, left + 4, sy - 31, hint, {255, 220, 145});
+                    hud_hint(r_, W, sx, sy-49, hint, hudIvory);
                 }
                 const std::string t = std::format("{} ({} g){}{}", tr(d.name), d.cost,
                                                   d.active != ItemActive::None ? std::format(" — {} {}", tr("active, key"), i + 1) : "", impact);
-                const float tx = std::min(sx, W - text_w(t) - 12);  // stays on the screen
-                fill_rect(r_, tx, sy - 18, text_w(t) + 8, 14, {0, 0, 0, 230});
-                text(r_, tx + 4, sy - 15, t, {255, 255, 255});
+                hud_hint(r_, W, sx, sy-25, t, hudAmber);
             }
         }
     }
@@ -1191,9 +1218,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         if (hover(ui, tbx, tby, bw_, bh_)) {
             const TipLayer on_top(*this);  // [U-747]
             const std::string t = tr(tip);
-            const float tx = std::min(tbx, W - text_w(t) - 12), ty = compact ? tby + bh_ + 4 : tby - 18;  // (compact: under it, the key's tooltip is above)
-            fill_rect(r_, tx, ty, text_w(t) + 8, 14, {0, 0, 0, 230});
-            text(r_, tx + 4, ty + 3, t, {255, 255, 255});
+            hud_hint(r_, W, tbx, tby - 49, t, hudIvory);
         }
     }
     if ((net.practice || net.practice_tools) && btn(2, 1, set_.dev_mode ? "DEV on" : "DEV off", "DEV", "C+S+D", set_.dev_mode)) {  // [U-507] practice tool only
@@ -1246,12 +1271,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         }
     }
     if (me.offer[0] >= 0) {  // [sec-dota] a neutral item to pick (a token, Spirit Stones): one button each
-        const float tx = kx, ty = above - 130;
-        fill_rect(r_, tx - 4, ty - 18, 4 * 206 + 4, 46, {10, 18, 10, 220});
+        const float pitch = std::min(206.f, (W-16)/4), tx = std::min(kx, W-4*pitch-8), ty = above - 130;
+        fill_rect(r_, tx - 4, ty - 18, 4 * pitch + 4, 46, hudInk);
         text(r_, tx, ty - 14, tr("Pick a neutral item:"), {190, 230, 160});
         for (int k = 0; k < 4; ++k)
             if (const int it = me.offer[k]; it >= 0 && it < int(neutral_items().size()) &&
-                button(r_, ui, tx + float(k) * 206, ty, 200, 24, fit_text(std::format("T{} {}", neutral_items()[std::size_t(it)].tier, tr(neutral_items()[std::size_t(it)].item.name)), 192)))
+                button(r_, ui, tx + float(k) * pitch, ty, pitch-6, 24, fit_text(std::format("T{} {}", neutral_items()[std::size_t(it)].tier, tr(neutral_items()[std::size_t(it)].item.name)), pitch-14)))
                 net.send_cmd({.kind = CmdKind::NeutralPick, .slot = std::uint8_t(k)});
     }
     if (me.attr_bonus != 255 && me.attr_bonus < 10 && me.skill_points > 0) {  // [sec-dota] [U-693] the old Attribute Bonus: a skill point for +2 to all
@@ -1262,6 +1287,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     bool alt_tip = alt;
     if (const char* t = std::getenv("EM_SKILL_TIP"); t && hover_slot < 0)  // [U-626] (a test: that slot's tooltip, "2a" = with Alt)
         hover_slot = std::clamp(std::atoi(t), 0, kSkillSlots - 1), alt_tip |= std::string_view(t).ends_with('a');
+    ui.mx = pointer_x;
     if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(hover_slot) * sp, above - 54, alt_tip, hover_plus);  // [U-238]
 }
 
@@ -1348,11 +1374,14 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
             ++n_right;
     // [U-592] the right column ends above the minimap: at 1280 x 720 the last two enemies were drawn over it (from 180 px down,
     // 60 apart). Short windows start it higher and pack it closer.
-    const float right_end = (set_.minimap ? view_.sh - 150 - mini_rect().s - 8 : view_.sh - 160) - 8;
-    const bool small = view_.sh < 480;  // [U-646] a 640 x 360 window: small icons in a tight column (the minimap sits left of it, see mini_rect)
-    const float right_top = small ? 76.f : std::clamp(right_end - float(std::max(0, n_right - 1)) * 56 - 52, 96.f, 180.f);
-    const float right_step = small ? 28.f : n_right > 1 ? std::clamp((right_end - right_top - 52) / float(n_right - 1), 52.f, 60.f) : 60.f;
-    const float pw = small ? 40.f : 72.f, barw = small ? 34.f : 62.f;
+    const auto mini = mini_rect();
+    const float right_end = set_.minimap ? mini.y-10 : view_.sh-158;
+    const bool small = view_.sh < 480;
+    const float step = small ? 28.f : 54.f;
+    const bool beside = set_.minimap && !small && right_end < 76 + float(n_right)*step;
+    const float right_top = small || beside ? 76.f : std::clamp(right_end-float(n_right)*step, 76.f, 180.f);
+    const float right_edge = beside ? mini.x-5 : W-2;
+    const float pw = small ? 19.f : std::clamp(W*.072f, 78.f, 104.f), barw = small ? 11.f : pw-12;
     for (const auto& s : cur.scores) {
         const auto r = net.roster.find(s.id);
         if (r == net.roster.end() || s.id == net.my_unit) continue;
@@ -1361,35 +1390,50 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
         // [U-430] my allies' portraits: under the info panel of a selected unit (they overlapped its stats)
         const float ally_top = selected_ ? std::max(76.f, info_bottom_ + 10) : 76.f;
         const bool left = net.spectator ? r->second.team == 0 : ally;  // [U-584] watching: Fire always on the left
-        const float x = left ? 8 : W - sz - pw - 2, y = left ? ally_top + float(na++) * (small ? 28.f : 60.f) : right_top + float(ne++) * right_step;
+        const int row = left ? na++ : ne++;
+        const float start = left ? ally_top : right_top;
+        const float end = left || beside || small ? view_.sh - (small ? 120.f : 152.f) : right_end;
+        const int rows = std::max(1, int((end-start)/step));
+        const float shift = float(row/rows)*(sz+pw+5);
+        const float x = left ? 8+shift : right_edge-sz-pw-shift, y = start+float(row%rows)*step;
         // [U-592] none over the shop window (at 1280 x 720 it covers the left column; the portraits were drawn on its filters)
-        const float shop_w = std::min(W - 80, 1100.f), shop_h = std::min(view_.sh - 260, 620.f);
+        const float shop_w = std::min(W - 80, 1100.f), shop_h = ItemBrowser::match_height(view_.sh);
         if (show_shop_ && x + sz + pw > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
             if (d.u.id == s.id) du = &d;
-        fill_rect(r_, x - 2, y - 2, sz + pw, sz + 8, {0, 0, 0, 150});
+        const bool pointed = hover(ui, x, y, sz, sz);
+        const float card_h = sz + (small ? 3 : 6);
+        fill_rect(r_, x - 2, y - 2, sz + pw, card_h, pointed ? hudSurface : Rgba{12, 22, 32, 220});
+        rect(r_, x-2, y-2, sz+pw, card_h, pointed ? hudAmber : hudEdge);
+        fill_rect(r_, x+sz+pw-4, y-1, 2, card_h-2, team_colour(r->second.team));
         draw_icon(r->second.champ, x, y, sz, !s.alive);
-        text(r_, x + 2, y + sz - 10, std::format("{}", s.level), {255, 230, 120}, small ? 0.8f : 1.f);
-        if (!s.alive) text(r_, x + 10, y + 16, std::format("{}", std::max(0, s.respawn_ms / 1000)), {255, 90, 90}, 1.5f);
+        fill_rect(r_, x, y+sz-12, 17, 12, hudInk);
+        text_fit(r_, x+2, y+sz-11, std::to_string(s.level), 14, hudAmber, small ? .8f : 1.f);
+        if (!s.alive) text_fit(r_, x+4, y+(small ? 1 : 13), std::format("{}", std::max(0, s.respawn_ms / 1000)), sz-5, {255, 144, 135}, small ? .86f : 1.45f);
         // health (+ resource) when I can see them; allies always
         if (du && du->u.alive) {
-            draw_health_bar(x + sz + 4, y + 4, barw, small ? 5.f : 7.f, du->u.hp / 100, du->u.hp_max / 100, du->u.shield, du->u.shield_sub,
+            const float bx = small ? x+2+sz : x+sz+5, by = y+(small ? 4 : 18);
+            draw_health_bar(bx, by, barw, small ? 5.f : 7.f, du->u.hp / 100, du->u.hp_max / 100, du->u.shield, du->u.shield_sub,
                             ally ? Rgba{70, 160, 255} : Rgba{230, 60, 50}, false);
-            if (du->u.res_max > 0) fill_rect(r_, x + sz + 4, y + (small ? 10 : 13), barw * float(du->u.res) / float(du->u.res_max), 3, {120, 160, 255});
+            if (du->u.res_max > 0) fill_rect(r_, bx, by+(small ? 8 : 10), barw * std::clamp(float(du->u.res) / float(du->u.res_max), 0.f, 1.f), 3, {120, 160, 255});
         } else if (s.alive && !small) {
-            text(r_, x + sz + 4, y + 4, tr("unseen"), {130, 130, 140});
+            text_fit(r_, x + sz + 5, y + 18, tr("unseen"), barw, hudMuted);
         }
         // ultimate ready? (allies only — enemy cooldowns are hidden) [U-171]
         if (ally && !small) {
             const bool learned = s.rank[5] > 0;
             const bool ready = learned && s.cd_left[5] == 0;
-            fill_circle(r_, x + sz + 12, y + 30, 7, !learned ? Rgba{50, 50, 50} : ready ? Rgba{90, 230, 110} : Rgba{110, 110, 120}, 12);
-            text(r_, x + sz + 8, y + 26, "T", {0, 0, 0});
-            if (learned && !ready) text(r_, x + sz + 24, y + 26, std::format("{}s", s.cd_left[5] / 1000), {200, 200, 200});
+            fill_circle(r_, x + sz + 12, y + 39, 6, !learned ? hudEdge : ready ? hudMint : hudMuted, 12);
+            text(r_, x + sz + 9, y + 35, "T", hudInk, .8f);
+            if (learned && !ready) text(r_, x + sz + 24, y + 34, std::format("{}s", s.cd_left[5] / 1000), {200, 200, 200});
         }
-        if (!small) text(r_, x + sz + 4, y + 40, utf8_cut(r->second.name, 9), {200, 200, 210});
-        if (hover(ui, x, y, sz, sz) && ui.clicked) {  // click → camera on them
+        if (!small) text_fit(r_, x+sz+5, y+3, r->second.name, barw, hudIvory);
+        if (pointed && (small || text_w(r->second.name) > barw)) {
+            const TipLayer on_top(*this);
+            hud_hint(r_, W, x, y-25, r->second.name, hudIvory);
+        }
+        if (pointed && ui.clicked) {  // click → camera on them
             ui.clicked = false;
             if (du) center_on(du->x, du->y);
             else hint("not visible");
@@ -1416,7 +1460,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     const net::NetScore* sc = nullptr;
     for (const auto& s2 : net.cur.scores)
         if (s2.id == u.id) sc = &s2;
-    const float x = 8, w = 360;
+    const float x = 8, w = std::min(360.f, view_.sw-16);
     float y = 8;
     std::vector<std::string> L;
     std::string title;
@@ -1439,7 +1483,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     }
     // main part
     const float h_main = 54;
-    fill_rect(r_, x, y, w, h_main, {8, 8, 14, 235});
+    fill_rect(r_, x, y, w, h_main, hudInk);
     rect(r_, x, y, w, h_main, ally ? Rgba{80, 150, 255} : u.team == 2 ? Rgba{220, 170, 70} : Rgba{230, 80, 70});
     if (k == UnitKind::Champion && u.champ >= 0) draw_icon(u.champ, x + 4, y + 4, 46, false);
     const float tx = x + (k == UnitKind::Champion ? 56 : 6);
@@ -1470,7 +1514,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             for (const ModView& m : mods) {
                 fill_rect(r_, x + 3, y + 3, 26, 11, mixc(m.colour, {0, 0, 0, 255}, 55));
                 rect(r_, x + 3, y + 3, 26, 11, m.environment ? Rgba{255, 210, 90} : m.debuff ? Rgba{230, 70, 70} : Rgba{80, 220, 110});
-                text(r_, x + 4, y + 5, tr(m.tag), {255, 255, 255});
+                text_fit(r_, x + 4, y + 5, tr(m.tag), 24, hudIvory);
                 text(r_, x + 34, y + 5, fit_text(tr(m.name) + ": " + tr(m.detail), w - 40), m.environment ? Rgba{255, 225, 150} : Rgba{225, 225, 235});
                 y += 14;
             }
@@ -1517,9 +1561,10 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     }
     float lw = w;
     for (const auto& l : L) lw = std::max(lw, text_w(l) + 12);
-    fill_rect(r_, x, y, lw, float(L.size()) * 12 + 8, {8, 8, 14, 225});
-    for (std::size_t i = 0; i < L.size(); ++i) text(r_, x + 6, y + 5 + float(i) * 12, L[i], {225, 225, 235});
-    info_bottom_ = y + float(L.size()) * 12 + 8;  // [U-430] the ally portraits go below this
+    lw = std::min(lw, view_.sw-x-8);
+    fill_rect(r_, x, y, lw, float(L.size()) * 15 + 8, hudInk);
+    for (std::size_t i = 0; i < L.size(); ++i) text_fit(r_, x + 6, y + 5 + float(i)*15, L[i], lw-12, hudIvory);
+    info_bottom_ = y + float(L.size())*15 + 8;  // [U-430] the ally portraits go below this
 }
 
 // ------------------------------------------------------------------ [U-586] loadouts

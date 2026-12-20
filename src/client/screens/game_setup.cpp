@@ -25,17 +25,17 @@ namespace em {
 using namespace gfx;
 
 namespace {
-constexpr Rgba kTitle{255, 220, 140}, kGrey{160, 165, 185}, kValue{235, 235, 245};
+constexpr Rgba kTitle{240, 194, 122}, kGrey{162, 185, 197}, kValue{244, 238, 222}, kActive{101, 208, 182};
 constexpr Rgba kLevelColour[] = {{150, 150, 160}, {150, 200, 150}, {130, 190, 255}, {255, 200, 120}, {255, 150, 150}, {230, 140, 255}};
 void panel(SDL_Renderer* r, float x, float y, float w, float h) {  // a box of its own for each part
-    fill_rect(r, x, y, w, h, {18, 18, 28, 255});
-    rect(r, x, y, w, h, {70, 66, 86});
+    fill_rect(r, x, y, w, h, {22, 37, 48, 255});
+    rect(r, x, y, w, h, {59, 87, 101});
 }
 }  // namespace
 
 void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
-    fill_rect(ren_, x - 6, y - 6, w + 12, h + 12, {12, 12, 20, 255});
-    rect(ren_, x - 6, y - 6, w + 12, h + 12, {150, 130, 90});
+    fill_rect(ren_, x - 6, y - 6, w + 12, h + 12, {12, 22, 32, 255});
+    rect(ren_, x - 6, y - 6, w + 12, h + 12, {59, 87, 101});
     const bool can = i_own && !net_.queue_mode && !net_.spectator;  // (everyone else sees the steps)
     const int map_now = std::max(0, map_index(cur_map().id));
     // one change: the other steps stay as the server has them ([U-742] the setup parts too)
@@ -46,18 +46,16 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     if (const char* part = SDL_getenv("EM_SETUP_PART")) setup_section_ = std::clamp(std::atoi(part), 0, 3), show_sources_ = setup_section_ == 3;
 
     // ---- the header: the title, what this page does, the way back to the champions (its own place: it covers nothing)
+    // [U-776] Keep a compact summary in sight. The rule trace and the
+    // asset list each get the full available height when requested.
     const bool wide = w >= 680 && h >= 440;
-    const float ts = wide ? 2.f : 1.5f, back_w = std::min(220.f, w * 0.34f);
-    text(ren_, x, y, tr("GAME LOADOUT"), {255, 210, 130}, ts);
-    if (button(ren_, ui_, x + w - back_w, y, back_w, 26, fit_text(tr("Champion select ▸"), back_w - 10), true)) lobby_tab_ = 0;
-    {
-        const float hx = x + text_w(tr("GAME LOADOUT"), ts) + 12;
-        // (a small page covers the lobby's status line: the last status here instead)
-        const bool st = !wide && !status_.empty();
-        text_fit(ren_, hx, y + 8, st ? status_ : can ? tr("one click picks all five steps; or change each step below") : tr("the lobby owner picks; you see what the match will use"),
-                 x + w - back_w - 10 - hx, st ? Rgba{200, 220, 160} : Rgba{170, 170, 190}, 1.f, 0.7f);
-    }
-    float top = y + 34;
+    const float back_w = std::min(212.f, w * .31f);
+    const auto selected = net_.lobby_loadout.empty() ? tr(cur_map().name) : tr(net_.lobby_loadout);
+    text_fit(ren_, x + 8, y + 7, selected, w - back_w - 24, kTitle, 1.8f);
+    if (button(ren_, ui_, x + w - back_w, y + 2, back_w, 32, tr("Champion select ▸"), true)) lobby_tab_ = 0;
+    const std::string help = can ? tr("Choose a preset or adjust the match settings.") : tr("The lobby owner chooses the match settings.");
+    text_fit(ren_, x + 8, y + 38, !wide && !status_.empty() ? status_ : help, w - 16, kGrey, 1.08f);
+    float top = y + 60;
 
     // ---- the ready combinations: built-in first (Elemental-Moba, 3v3, the sections, the mode presets), then my own. A list of equal
     // rows that scrolls in its box; under it what the row under the mouse is, then saving the current one as mine
@@ -66,13 +64,13 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         if (GameLoadout g; parse_game_loadout(l, g)) all.push_back(std::move(g));
     const auto presets = [&](float px, float py, float pw, float ph) {
         panel(ren_, px, py, pw, ph);
-        text(ren_, px + 8, py + 6, fit_text(trf("Ready combinations ({})", all.size()), pw - 16), kTitle);
+        text_fit(ren_, px + 10, py + 10, trf("Presets ({})", all.size()), pw - 20, kTitle, 1.35f);
         // the save row(s): the name and the button side by side, or one under the other on a narrow box; the description of the row
         // under the mouse: two lines (one on a low box)
         const bool one_row = pw >= 420;
-        const float save_h = (one_row ? 44 : 76) + 38, tip_h = ph < 300 ? 18 : 34;  // ([U-718] + the description row)
-        const float lx = px + 6, ly = py + 26, lw = pw - 12, lh = std::max(28.f, ph - 26 - tip_h - save_h - 8);
-        constexpr float kRow = 28;
+        const float save_h = (one_row ? 56 : 88) + 38, tip_h = ph < 300 ? 18 : 38;  // ([U-718] + the description row)
+        const float lx = px + 8, ly = py + 36, lw = pw - 16, lh = std::max(30.f, ph - 36 - tip_h - save_h - 8);
+        constexpr float kRow = 34;
         if (hover(ui_, lx, ly, lw, lh)) setup_list_scroll_ -= ui_.wheel * kRow * 2;
         setup_list_scroll_ = std::clamp(setup_list_scroll_, 0.f, std::max(0.f, float(all.size()) * kRow - lh));
         const SDL_Rect clip{int(lx), int(ly), int(lw), int(lh)};
@@ -88,8 +86,8 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             const bool test_pick = test && !test_done && can && g.name == test && !net_.lobby_version_id.empty();
             if (test_pick) test_done = true;
             const float bw = lw - (g.own ? 26 : 0) - (float(all.size()) * kRow > lh ? 8 : 0);
-            if (ry + kRow >= ly && ry <= ly + lh) {
-                if (button(ren_, ui_, lx, ry, bw, kRow - 4, fit_text(tr(g.name), bw - 10), net_.lobby_loadout == g.name, can && seen) || test_pick) {
+            if ((ry + kRow >= ly && ry <= ly + lh) || test_pick) {
+                if (button(ren_, ui_, lx, ry, bw, kRow - 4, tr(g.name), net_.lobby_loadout == g.name, can && seen) || test_pick) {
                     // version / map / mode: the first of "a/b" that exists here; an empty map: the mode's own (the server brings it)
                     std::string ver;
                     for (std::string_view v = g.version; !v.empty();) {
@@ -117,7 +115,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         SDL_SetRenderClipRect(ren_, nullptr);
         if (float(all.size()) * kRow > lh) {  // where the list is: a thin bar at its right edge
             const float bh = std::max(16.f, lh * lh / (float(all.size()) * kRow));
-            fill_rect(ren_, lx + lw - 5, ly + (lh - bh) * setup_list_scroll_ / std::max(1.f, float(all.size()) * kRow - lh), 4, bh, {150, 130, 90, 200});
+            fill_rect(ren_, lx + lw - 5, ly + (lh - bh) * setup_list_scroll_ / std::max(1.f, float(all.size()) * kRow - lh), 4, bh, kActive);
         }
         if (remove >= 0) {  // (index among my own, in the order of the settings)
             int k = -1;
@@ -129,13 +127,17 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 }
         }
         float ty = ly + lh + 4;
+        if (tip.empty()) {
+            const auto current = std::ranges::find(all, net_.lobby_loadout, &GameLoadout::name);
+            tip = current != all.end() && !current->desc.empty() ? tr(current->desc) : tr(cur_map().desc);
+        }
         const std::vector<std::string> tl = wrap_lines(tip, pw - 16);
         for (std::size_t i = 0; i < std::min<std::size_t>(tl.size(), tip_h > 20 ? 2 : 1); ++i) text(ren_, px + 8, ty + float(i) * 15, fit_text(tl[i], pw - 16), {200, 200, 160});
         ty += tip_h;
         // save what the lobby has now as my own
         const float fw = one_row ? std::min(220.f, pw * 0.45f) : pw - 16, sx = one_row ? px + 8 + fw + 8 : px + 8, sy = one_row ? ty + 13 : ty + 46;
         text_field(ren_, ui_, 61, px + 8, ty + 12, fw, loadout_name_, tr("Name"));
-        text_field(ren_, ui_, 62, px + 8, ty + (one_row ? 44.f : 76.f) + 12, pw - 16, loadout_desc_, tr("Description (the line under the list when the mouse is on it)"), false, 120);  // [U-718]
+        text_field(ren_, ui_, 62, px + 8, ty + (one_row ? 44.f : 76.f) + 12, pw - 16, loadout_desc_, tr("Description"), false, 120);  // [U-718]
         const float sw = one_row ? px + pw - 8 - sx : pw - 16;
         if (button(ren_, ui_, sx, sy, sw, 26, fit_text(tr("Save the current as mine"), sw - 8), false, !loadout_name_.empty())) {
             GameLoadout g{.name = loadout_name_, .desc = loadout_desc_, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
@@ -164,17 +166,19 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         // a step: its title, its value with < > (when it changes), its meaning; returns -1 / +1 when < / > was clicked
         const auto step = [&](const std::string& title, const std::string& value, const std::string& what, bool changeable) {
             int delta = 0;
-            text(ren_, px, cy + 5, fit_text(title, tw - 8), kTitle);
+            fill_rect(ren_, px, cy, pw, 26, {29, 48, 61});
+            fill_rect(ren_, px, cy, 2, 26, kActive);
+            text_fit(ren_, px + 7, cy + 7, title, tw - 14, kTitle, 1.14f);
             if (changeable) {
                 if (button(ren_, ui_, vx, cy, 26, 24, "<", false, can && inside(cy, 24))) delta = -1;
                 if (button(ren_, ui_, vx + 30, cy, 26, 24, ">", false, can && inside(cy, 24))) delta = 1;
             }
             const float tx = vx + (changeable ? 62 : 0);
-            text(ren_, tx, cy + 5, fit_text(value, px + pw - tx), kValue);
+            text_fit(ren_, tx + 4, cy + 7, value, px + pw - tx - 12, kValue, 1.13f);
             const std::vector<std::string> wl = wrap_lines(what, vw);  // (its meaning on up to two lines, the second cut when longer)
             for (std::size_t i = 0; i < std::min<std::size_t>(wl.size(), 2); ++i)
-                text(ren_, vx, cy + 26 + float(i) * 15, fit_text(i == 1 && wl.size() > 2 ? wl[1] + " " + wl[2] : wl[i], vw), kGrey);
-            cy += wl.size() > 1 ? 62 : 46;
+                text(ren_, vx, cy + 32 + float(i) * 16, fit_text(i == 1 && wl.size() > 2 ? wl[1] + " " + wl[2] : wl[i], vw), kGrey);
+            cy += wl.size() > 1 ? 70 : 54;
             return delta;
         };
         {  // 1 the version
@@ -210,7 +214,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 if (p == "default") continue;
                 auto mine = Resources::split_packs(set_.resource_pack);
                 const bool on = std::ranges::contains(mine, p);
-                const std::string label = std::format("{} {}", on ? "[x]" : "[ ]", p);
+                const std::string label = p;
                 const float bw = std::min(vw, text_w(label) + 16);
                 if (bx + bw > px + pw && bx > vx) bx = vx, cy += 26;
                 if (button(ren_, ui_, bx, cy, bw, 22, fit_text(label, bw - 8), on, inside(cy, 22))) {
@@ -308,7 +312,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         std::vector<TraceRow> rows;
     };
     static Cache tc;
-    if (tc.gen != rules_gen() || tc.version != current_version()) {
+    if (setup_section_ == 2 && (tc.gen != rules_gen() || tc.version != current_version())) {
         tc.gen = rules_gen(), tc.version = current_version(), tc.rows.clear();
         for (TraceRow& r : pipeline_trace())
             if (r.level != Level::Map || !r.under.empty()) tc.rows.push_back(std::move(r));  // (the map's own base settings: in the map maker)
@@ -316,24 +320,15 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     static std::string files_key;
     static std::vector<std::pair<std::string, std::string>> files;
     static std::string counts;
-    if (files_key != res_.pack()) {
+    if (setup_section_ == 3 && files_key != res_.pack()) {
         files_key = res_.pack(), files = res_.sources();
         std::map<std::string, int> n;
         for (const auto& f : files) ++n[f.second];
         counts.clear();
         for (const auto& [d, k] : n) counts += std::format("{}{} {}", counts.empty() ? "" : "  ·  ", std::filesystem::path(d).filename().string() == "pack" ? d : std::filesystem::path(d).filename().string(), k);
     }
-    const auto lists = [&](float px, float py, float pw, float ph, bool tabs) {
+    const auto lists = [&](float px, float py, float pw, float ph) {
         float cy = py;
-        if (tabs) {  // its two tabs
-            const float tw2 = (pw - 4) / 2;
-            if (button(ren_, ui_, px, cy, tw2, 24, fit_text(trf("Priority and active values ({})", tc.rows.size()), tw2 - 8), !show_sources_))
-                show_sources_ = false, lobby_setup_scroll_ = 0;
-            if (button(ren_, ui_, px + tw2 + 4, cy, tw2, 24, fit_text(trf("Where each file comes from ({})", files.size()), tw2 - 8),
-                       show_sources_))
-                show_sources_ = true, lobby_setup_scroll_ = 0;
-            cy += 28;
-        }
         panel(ren_, px, cy, pw, py + ph - cy);
         cy += 6;
         const float ix = px + 8, iw = pw - 16;
@@ -358,15 +353,42 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             text_fit(ren_, ix, cy, counts, iw, {200, 210, 170}, 1.f, 0.7f);
             cy += 20;
         }
+        static std::string queries[2];
+        auto& query = queries[show_sources_ ? 1 : 0];
+        const std::string prior = query;
+        text_field(ren_, ui_, 671 + int(show_sources_), ix, cy + 16, iw - 88, query, tr("Search"));
+        if (button(ren_, ui_, ix + iw - 80, cy + 16, 80, 28, tr("Clear"), false, !query.empty())) query.clear();
+        cy += 54;
+        if (prior != query) lobby_setup_scroll_ = 0;
+        const auto needle = fold(query);
+        const std::size_t count = show_sources_ ? files.size() : tc.rows.size();
+        static std::vector<std::size_t> matches;
+        static std::string last;
+        const auto key = std::format("{}|{}|{}|{}|{}|{}", show_sources_, rules_gen(), files_key, current_version(), loc::current(), needle);
+        if (key != last) {
+            matches.clear();
+            last = key;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (!needle.empty()) {
+                    const auto fields = show_sources_ ? files[i].first + " " + files[i].second
+                        : tc.rows[i].key + " " + tc.rows[i].value + " " + tr(kLevelTitles[std::size_t(tc.rows[i].level)]);
+                    if (!fold(fields).contains(needle)) continue;
+                }
+                matches.push_back(i);
+            }
+        }
         const float lh = std::max(16.f, py + ph - 6 - cy);
-        constexpr float kRow = 16;
-        const std::size_t n = show_sources_ ? files.size() : tc.rows.size();
+        constexpr float kRow = 24;
+        const std::size_t n = matches.size();
+        if (!n) text(ren_, ix, cy, tr("No matches"), kGrey);
         if (hover(ui_, ix, cy, iw, lh)) lobby_setup_scroll_ -= ui_.wheel * kRow * 3;
         lobby_setup_scroll_ = std::clamp(lobby_setup_scroll_, 0.f, std::max(0.f, float(n) * kRow - lh));
         const SDL_Rect clip{int(ix), int(cy), int(iw), int(lh)};
         SDL_SetRenderClipRect(ren_, &clip);
-        for (std::size_t i = std::size_t(lobby_setup_scroll_ / kRow); i < n; ++i) {
-            const float ry = cy + float(i) * kRow - lobby_setup_scroll_;
+        for (std::size_t row = std::size_t(lobby_setup_scroll_ / kRow); row < n; ++row) {
+            const auto i = matches[row];
+            const float ry = cy + float(row) * kRow - lobby_setup_scroll_ + 5;
+            if (row % 2 == 0) fill_rect(ren_, ix, ry - 5, iw, kRow, {17, 30, 42});
             if (ry > cy + lh) break;
             if (show_sources_) {
                 text(ren_, ix, ry, fit_text(files[i].first, iw * 0.6f), {215, 215, 225});
@@ -383,37 +405,39 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         SDL_SetRenderClipRect(ren_, nullptr);
         if (float(n) * kRow > lh) {
             const float bh = std::max(16.f, lh * lh / (float(n) * kRow));
-            fill_rect(ren_, ix + iw + 2, cy + (lh - bh) * lobby_setup_scroll_ / std::max(1.f, float(n) * kRow - lh), 4, bh, {150, 130, 90, 200});
+            fill_rect(ren_, ix + iw + 2, cy + (lh - bh) * lobby_setup_scroll_ / std::max(1.f, float(n) * kRow - lh), 4, bh, kActive);
         }
     };
 
-    if (wide) {  // the combinations on the left; the steps, then the lists, on the right
-        const float lw = std::clamp(w * 0.32f, 240.f, 420.f), rx = x + lw + 14, rw = w - lw - 14;
-        presets(x, top, lw, y + h - top);
-        const float used = steps(rx, top, rw, y + h - top, 0);
-        lists(rx, top + used + 6, rw, std::max(80.f, y + h - (top + used + 6)), true);
-        return;
-    }
-    // a small page: the four parts as tabs, one at a time
-    static constexpr const char* kParts[] = {"Ready combinations", "Steps", "Active values", "Files"};
-    const float tw4 = (w - 12) / 4;
-    for (int i = 0; i < 4; ++i)
-        if (button(ren_, ui_, x + float(i) * (tw4 + 4), top, tw4, 24, fit_text(tr(kParts[i]), tw4 - 8), setup_section_ == i)) {
+    // [U-776] Show the presets beside the editable steps where they fit.
+    // The full trace is opt-in. Extra packs and setup parts never run off the page.
+    const float bh = y + h - top;
+    const float left = wide ? std::clamp(w * .32f, 226.f, 404.f) : 0;
+    if (wide) presets(x, top, left, bh);
+    const float rx = wide ? x + left + 12 : x, rw = x + w - rx;
+    const std::string labels[] = {tr("Presets"), tr("Match settings"), tr("Active values"), tr("Files")};
+    const int first = wide ? 1 : 0;
+    const float tw = (rw + 4) / (4 - first);
+    for (int i = first; i < 4; ++i)
+        if (button(ren_, ui_, rx + float(i - first) * tw, top, tw - 4, 30, labels[i], std::max(first, setup_section_) == i)) {
             setup_section_ = i;
+            ui_.focus = -1;
             if (i >= 2) show_sources_ = i == 3, lobby_setup_scroll_ = 0;
         }
-    top += 30;
-    const float bh = y + h - top;
-    switch (setup_section_) {
-        case 0: presets(x, top, w, bh); break;
-        case 1: {  // the steps scroll in their box
-            panel(ren_, x, top, w, bh);
-            if (hover(ui_, x, top, w, bh)) setup_steps_scroll_ -= ui_.wheel * 40;
-            setup_steps_scroll_ = std::clamp(setup_steps_scroll_, 0.f, std::max(0.f, setup_steps_h_ - (bh - 12)));
-            setup_steps_h_ = steps(x + 8, top + 6, w - 16, bh - 12, setup_steps_scroll_);
+    top += 36;
+    const float body = bh - 36;
+    switch (std::max(first, setup_section_)) {
+        case 0: presets(rx, top, rw, body); break;
+        case 1: {
+            panel(ren_, rx, top, rw, body);
+            if (hover(ui_, rx, top, rw, body)) setup_steps_scroll_ -= ui_.wheel * 48;
+            const float view = body - 20;
+            setup_steps_scroll_ = std::clamp(setup_steps_scroll_, 0.f, std::max(0.f, setup_steps_h_ - view));
+            setup_steps_h_ = steps(rx + 10, top + 10, rw - 24, view, setup_steps_scroll_);
+            if (setup_steps_h_ > view) fill_rect(ren_, rx + rw - 8, top + 10 + view * setup_steps_scroll_ / setup_steps_h_, 3, view * view / setup_steps_h_, kActive);
             break;
         }
-        default: show_sources_ = setup_section_ == 3, lists(x, top, w, bh, false); break;
+        default: show_sources_ = setup_section_ == 3, lists(rx, top, rw, body); break;
     }
 }
 

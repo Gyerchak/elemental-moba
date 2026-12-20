@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <array>
+#include <algorithm>
 #include <functional>
 #include <span>
 #include <string>
@@ -25,6 +26,8 @@ enum class ItemCategory : std::uint8_t {
 };
 
 struct ItemBrowser {
+    // [U-776] Share the exact shop bounds between layout and pointer capture.
+    static float match_height(float height) { return std::min(height - 32, std::clamp(height - 200, 400.f, 620.f)); }
     std::uint32_t cats = 0;      // [U-745] the stat filters on (bit = ItemCategory; 0 = none): an item must match each (League)
     int sort = 0;                // [U-745] 0 by tier (League), 1 name, 2 price up, 3 price down, 4 amount of the chosen stats, 5 gold efficiency [U-547]
     bool reverse = false;        // [U-745] League's "Swap Item Order"
@@ -84,7 +87,9 @@ private:
     int queued_have_ = 0;
     int click_item_ = -1;
     std::uint64_t click_ms_ = 0;
-    float desc_scroll_ = 0;
+    // [U-776] Each pane owns its scroll offset. Narrow layouts share the grid with the filters.
+    float filter_scroll_ = 0, stat_scroll_ = 0, desc_scroll_ = 0, desc_height_ = 0;
+    bool filters_open_ = false, details_open_ = false;
     int desc_for_ = -1;
     bool into_open_ = false;
     int buy_now_ = -1;

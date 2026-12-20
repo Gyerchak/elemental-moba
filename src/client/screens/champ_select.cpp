@@ -216,6 +216,11 @@ void App::champ_select() {
     pick_cycle_test();  // [U-636] (only with EM_PICK_CYCLE)
     const bool banning = net_.bans_enabled && net_.phase == net::DraftPhase::Banning;
     const auto roster = champions();
+    // A changed lobby pack can shorten the roster between snapshots.
+    const auto known = [&](int id) { return id >= 0 && id < int(roster.size()); };
+    if (!known(pick_champ_)) pick_champ_ = -1;
+    if (!known(stage_champ_)) stage_champ_ = -1;
+    if (!known(ban_pick_)) ban_pick_ = -1;
     // [U-636] my pick as the server has it, once no pick of mine is on the way: a pick it did not take (someone took that champion a moment
     // before me, it is banned, a popped queue or the pick time reset it) or one it gave back (I came back to the lobby). It used to show
     // my click for good while the server held another champion for me (the match then started with that one); the team too
@@ -229,7 +234,7 @@ void App::champ_select() {
             }
             if (s.champ == pick_champ_) {
                 ready_ = s.ready;
-            } else if (s.champ >= 0) {
+            } else if (known(s.champ)) {
                 const bool had = pick_champ_ >= 0;
                 ready_ = s.ready;
                 pick_champion(s.champ);
@@ -268,7 +273,11 @@ void App::champ_select() {
     const bool setup_open = lobby_tab_ == 1 && !accept_open;
     if (setup_open) show_loadout_ = false;
     const bool in_setup = setup_open && hover(ui_, gsx - 6, gsy - 6, gsw + 12, gsh + 12);
-    if (accept_open || in_overlay || in_setup) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0, ui_.mx = ui_.my = -1e6f;
+    if (net_.queue_mode || overlay) blocks_open_ = features_open_ = false;
+    const bool rules_open = !accept_open && (features_open_ || blocks_open_);
+    const bool in_social = !overlay && !setup_open && !rules_open && (friends_open_ || (dev_open_ && net_.dev_share)) &&
+                           hover(ui_, W - 612, 86, 340, std::min(H - 150, 470.f));
+    if (accept_open || rules_open || in_social || in_overlay || in_setup) ui_.clicked = ui_.rclicked = false, ui_.wheel = 0, ui_.mx = ui_.my = -1e6f;
     // ---- header
     // [U-636] All Random: the server draws everyone's champion at the start, whatever was picked (the screen still said "choose")
     std::uint8_t my_rules = net_.mode;
@@ -280,37 +289,35 @@ void App::champ_select() {
     if (random_god)
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id) {
-                if (s.champ >= 0 && s.champ != pick_champ_) pick_champ_ = s.champ, apply_champion_defaults(s.champ);
+                if (known(s.champ) && s.champ != pick_champ_) pick_champ_ = s.champ, apply_champion_defaults(s.champ);
                 if (s.champ < 0) rerolls_used_ = 0;
                 if (s.champ < 0 && now_s_ - pick_sent_at_ > 1.0) send_pick();  // (asks the server to draw one)
             }
-    const std::string title = lobby_tab_ == 1 ? tr("ENTERING THE GAME: VERSION · MAP · PACKS · MODE · RULES")  // [U-698]
+    fill_rect(ren_, 0, 0, W, 56, {12, 22, 32, 235});
+    fill_rect(ren_, 10, 58, 262, H - 64, {14, 26, 37, 228});
+    fill_rect(ren_, W - 272, 58, 262, H - 64, {14, 26, 37, 228});
+    const std::string title = lobby_tab_ == 1 ? tr("Game loadout")  // [U-698]
                               : net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
                               : banning      ? tr("BAN PHASE — choose a champion to ban")
                               : all_random   ? tr("ALL RANDOM — champions are drawn at the start")
                               : random_god   ? tr("RANDOM CHAMPIONS — the server draws yours; you may reroll")
-                                             : tr("CHOOSE YOUR CHAMPION");
+                                             : tr("Choose a champion");
     // [U-698][U-700] the lobby's tabs: the game loadout (version, map, packs, mode, rules) and the champion select
-    if (button(ren_, ui_, 16, 10, 124, 24, tr("Game loadout"), lobby_tab_ == 1)) lobby_tab_ = 1;
-    if (button(ren_, ui_, 144, 10, 122, 24, tr("Champions"), lobby_tab_ == 0)) lobby_tab_ = 0;
-    float tsc = 2.5f;  // [U-636] smaller when it would not fit between the team lists (it ran off a 1280 x 720 screen)
-    const float tspace = W < 1100 ? W - 290 : W - 560, tmid = W < 1100 ? 280 + tspace / 2 : W / 2;  // ([U-717] a small screen: right of the tabs)
-    while (tsc > 1 && text_w(title, tsc) > tspace) tsc -= 0.25f;
-    const std::string tfit = fit_text(title, tspace, tsc);
-    if (!(setup_open && gs_small))  // ([U-717] the small page's own header says it: the team panel's text stays clear there)
-        text(ren_, tmid - text_w(tfit, tsc) / 2, 12, tfit, banning ? Rgba{255, 120, 120} : Rgba{255, 210, 130}, tsc);
-    {  // [U-596] centred as a whole, never wider than the middle
-        const std::string sub = fit_text(std::format("{} — {}", net_.server_name, net_.server_motd), W - 580);
-        text(ren_, W / 2 - text_w(sub) / 2, 40, sub, {160, 160, 180});
+    if (button(ren_, ui_, 16, 10, 124, 28, tr("Game loadout"), lobby_tab_ == 1)) lobby_tab_ = 1;
+    if (button(ren_, ui_, 144, 10, 122, 28, tr("Champions"), lobby_tab_ == 0)) lobby_tab_ = 0;
+    const float heading_w = W - (net_.lobby_timer_s > 0 ? 576 : 304);
+    display_text(ren_, 288, 4, title, heading_w, banning ? Rgba{244, 139, 117} : Rgba{240, 194, 122}, 24);
+    if (!gs_small || !setup_open) {
+        const std::string sub = net_.server_motd.empty() ? net_.server_name : std::format("{}  ·  {}", net_.server_name, net_.server_motd);
+        text_fit(ren_, 288, 36, sub, heading_w, {162, 185, 197});
     }
-
     // [U-276] the pick timer of the server
     if (net_.lobby_timer_s > 0) {
         const int left = std::max(0, net_.lobby_timer_s - int(now_s_ - net_.lobby_timer_at));
         // [U-623] a server that lets the time run out without ending the champion select: it stays at 0
         const std::string t = left == 0 && !net_.pick_timeout_ends ? tr("Pick time is over: the match starts when everyone has picked")
                                                                    : std::format("{} {} s", banning ? tr("Ban time left:") : tr("Pick time left:"), left);  // [U-636]
-        text(ren_, W / 2 - text_w(t, 2) / 2, 60, t, left <= 10 ? Rgba{255, 110, 90} : Rgba{255, 230, 150}, 2);
+        text_fit(ren_, W - 266, 16, t, 248, left <= 10 ? Rgba{255, 129, 100} : Rgba{240, 194, 122}, 1.8f);
     }
     // [U-422] am I the lobby owner? (the "host" flag of my lobby slot; it can be handed over)
     bool i_own = false;
@@ -321,19 +328,21 @@ void App::champ_select() {
     const int nteams = mode_team_count();
     auto draw_team = [&](int team, float x, float y0 = 60, bool small = false) {
         const std::string head = team == 0 ? tr("FIRE NATION") : team == 1 ? tr("EARTH NATION") : trf("TEAM {}", team + 1);
-        text(ren_, x, y0, head, team < 2 ? (team == 0 ? hex(0xd8402a) : hex(0x4f9a35)) : view_->team_colour(int(team_of_index(team))), small ? 1.5f : 2);
+        const Rgba crest = team < 2 ? (team == 0 ? hex(0xf19c73) : hex(0x88cfa3)) : view_->team_colour(int(team_of_index(team)));
+        fill_rect(ren_, x, y0 + 2, 3, small ? 13 : 19, crest);
+        text_fit(ren_, x + 10, y0 + 4, head, 230, crest, small ? 1.25f : 1.63f);
         float y = y0 + (small ? 18 : 26);
         for (const auto& s : net_.lobby) {
             if (s.team != team) continue;
             if (small) {  // (one line: the name and the champion)
-                fill_rect(ren_, x, y, 250, 20, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
-                text(ren_, x + 6, y + 4, fit_text(std::format("{}{} — {}{}", s.host ? "* " : "", s.name, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"),
+                fill_rect(ren_, x, y, 250, 20, s.id == net_.my_id ? Rgba{31, 57, 64} : Rgba{22, 37, 48});
+                text(ren_, x + 6, y + 4, fit_text(std::format("{}{} — {}{}", s.host ? "* " : "", s.name, known(s.champ) ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"),
                                                               s.ready ? " — " + tr("ready") : std::string()), 238), {225, 225, 235});
                 y += 22;
                 continue;
             }
-            fill_rect(ren_, x, y, 250, 54, s.id == net_.my_id ? Rgba{50, 45, 30, 255} : Rgba{24, 24, 34, 255});
-            if (s.champ >= 0) {
+            fill_rect(ren_, x, y, 250, 54, s.id == net_.my_id ? Rgba{31, 57, 64} : Rgba{22, 37, 48});
+            if (known(s.champ)) {
                 if (SDL_Texture* t = res_.champion_icon(s.champ, "")) {
                     const SDL_FRect d{x + 3, y + 3, 48, 48};
                     SDL_RenderTexture(ren_, t, nullptr, &d);
@@ -341,17 +350,21 @@ void App::champ_select() {
                     view_->draw_icon(s.champ, x + 3, y + 3, 48, false);
                 }
             }
-            text(ren_, x + 58, y + 8, std::format("{}{}", s.host ? "* " : "", s.name), {235, 235, 240});
-            text(ren_, x + 58, y + 22, s.champ >= 0 ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"), {180, 180, 200});
-            if (s.ready) text(ren_, x + 58, y + 36, tr("ready"), {120, 230, 120});
-            if (s.ban >= 0) text(ren_, x + 150, y + 36, std::format("{}: {}", tr("ban"), tr(roster[std::size_t(s.ban)].name)), {255, 120, 120});
-            if (s.lp >= 0) text(ren_, x + 140, y + 8, fit_text(tr_rank(net::tier_name(s.lp)), 108), {230, 200, 120});  // [U-276]
-            if (i_own && s.id != net_.my_id && !s.bot && button(ren_, ui_, x + 186, y + 32, 60, 18, tr("owner")))  // [U-422] hand over
-                net_.send_transfer_owner(s.id);
-            if (net_.queue_mode && !s.plays) text(ren_, x + 186, y + 22, s.queued ? tr("queued") : tr("waiting"), {170, 170, 200});
+            const bool owner_button = i_own && s.id != net_.my_id && !s.bot;
+            const bool swap_button = positions_allowed() && s.position <= 5 && s.id != net_.my_id && s.team == pick_team_ && !net_.spectator;
+            const bool queue_state = net_.queue_mode && !s.plays;
+            if (s.ready) fill_rect(ren_, x, y, 3, 54, {101, 208, 182});
+            const float name_w = swap_button || s.lp >= 0 ? 119 : 182;
+            text_fit(ren_, x + 58, y + 5, std::format("{}{}", s.host ? "★ " : "", s.name), name_w, {244, 238, 223}, 1.15f);
+            text_fit(ren_, x + 58, y + 22, known(s.champ) ? tr(roster[std::size_t(s.champ)].name) : tr("picking…"), queue_state && swap_button && s.lp >= 0 ? 54 : queue_state || (swap_button && s.lp >= 0) ? 118 : 182, {164, 192, 201});
+            if (s.ready) text_fit(ren_, x + 58, y + 38, tr("ready"), 40, {101, 208, 182});
+            if (known(s.ban)) text_fit(ren_, x + 148, y + 38, trf("Ban: {}", tr(roster[std::size_t(s.ban)].name)), owner_button ? 36 : 96, {255, 149, 124});
+            if (s.lp >= 0) text_fit(ren_, x + 180, y + (swap_button ? 22 : 6), tr_rank(net::tier_name(s.lp)), 64, {240, 194, 122});
+            if (owner_button && button(ren_, ui_, x + 186, y + 34, 60, 18, tr("owner"))) net_.send_transfer_owner(s.id);
+            if (queue_state) text_fit(ren_, x + (swap_button && s.lp >= 0 ? 116 : 182), y + 22, s.queued ? tr("queued") : tr("waiting"), 62, {162, 185, 197});
             if (positions_allowed() && s.position <= 5) {  // [sec-roles] [U-687] an ally's position (the other team's are hidden), a swap ask
                 const std::string ps = tr(lol::kPositionNames[s.position]) + (s.position2 <= 5 ? " / " + tr(lol::kPositionNames[s.position2]) : std::string());
-                text(ren_, x + 100, y + 36, fit_text(ps, s.ban >= 0 ? 46 : 146), {150, 210, 255});
+                text_fit(ren_, x + 102, y + 38, ps, known(s.ban) ? 42 : owner_button ? 80 : 140, {150, 210, 255});
                 if (s.id != net_.my_id && s.team == pick_team_ && !net_.spectator) {
                     const bool asked_me = s.swap_ask == net_.my_id;
                     bool mine_ask = false;
@@ -371,9 +384,10 @@ void App::champ_select() {
             for (const auto& s : net_.lobby) humans += s.team == team && s.plays;
             const float h = small ? 20 : 24;
             for (int k = 0; k + humans < int(lv.size()); ++k) {
-                const int l = int(lv[std::size_t(k)]);
-                fill_rect(ren_, x, y, 250, h, {20, 22, 30, 255});
-                text(ren_, x + 6, y + (h - 12) / 2, fit_text(trf("Bot {}", k + 1), 104), {170, 170, 190});
+                const int l = std::clamp(int(lv[std::size_t(k)]), 0, int(BotLevel::Count) - 1);
+                fill_rect(ren_, x, y, 250, h, {22, 37, 48});
+                fill_circle(ren_, x + 10, y + h / 2, 3, kLevelColour[std::min<std::size_t>(l, std::size(kLevelColour) - 1)]);
+                text(ren_, x + 20, y + (h - 12) / 2, fit_text(trf("Bot {}", k + 1), 104), {170, 170, 190});
                 const std::string name = tr(kBotLevelNames[l]);
                 if (i_own) {
                     if (button(ren_, ui_, x + 112, y + 2, 134, h - 4, fit_text(name, 128)))
@@ -381,7 +395,7 @@ void App::champ_select() {
                     if (hover(ui_, x + 112, y + 2, 134, h - 4) && ui_.rclicked)
                         ui_.rclicked = false, net_.send_bot_level(std::uint8_t(team), std::uint8_t(k), BotLevel((l + int(BotLevel::Count) - 1) % int(BotLevel::Count)));
                 } else {
-                    text(ren_, x + 116, y + (h - 12) / 2, fit_text(name, 128), kLevelColour[l]);
+                    text(ren_, x + 116, y + (h - 12) / 2, fit_text(name, 128), kLevelColour[std::min<std::size_t>(l, std::size(kLevelColour) - 1)]);
                 }
                 y += h + 2;
             }
@@ -469,40 +483,57 @@ void App::champ_select() {
     if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
         set_.companion = (std::clamp(set_.companion, 0, 5) + 1) % int(CompanionKind::Count), set_.save();
 
-    // ---- filters [U-180]
-    // [U-548] the stage: my champion in the middle, allies at the sides and behind
-    const float stage_w = W >= 1100 ? std::clamp((W - 580) * 0.42f, 280.f, 640.f) : 0.f;  // ([U-647] wider: the champion is big)
-    const float gx = 290, gw = W - 580 - stage_w;
-    float y = 64;
-    text_field(ren_, ui_, 50, gx, y + 12, 220, search_, tr("Search"));
-    // filter buttons wrap inside the middle column (never under the team lists) [U-250]
-    float fx = gx + 230, fy = y + 12;
-    // [U-596] each filter button as wide as its word (fixed widths wrapped into six rows at 1280 × 720), all the same height
-    auto filter = [&](const std::string& label, bool on) {
-        const float bw = std::max(46.f, text_w(label) + 18);
-        if (fx + bw > gx + gw && fx > gx) fx = gx, fy += 28;
-        const float at = fx;
-        fx += bw + 4;
-        return button(ren_, ui_, at, fy, bw, 24, label, on);
-    };
-    if (filter(tr("All"), filter_role_ < 0)) filter_role_ = -1;
-    for (int r = 0; r <= int(Role::Support); ++r)
-        if (filter(tr(role_name(Role(r))), filter_role_ == r)) filter_role_ = filter_role_ == r ? -1 : r;
+    // [U-776] Keep the roster and the selected champion visible at once.
+    // Less common filters share a drawer with an explicit reset.
+    const float stage_w = W >= 1100 ? std::clamp((W - 580) * .40f, 210.f, 615.f) : 0.f;
+    const float gx = 288, gw = std::max(1.f, W - 576 - stage_w);
+    static bool filters = false;
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
-    for (int e = 0; e < 5; ++e)
-        if (filter(tr(kEl[e]), filter_element_ == e)) filter_element_ = filter_element_ == e ? -1 : e;
-    if (filter(tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
-    if (filter(tr("Favourites"), filter_fav_)) filter_fav_ = !filter_fav_;
-    // [U-07][U-279] Avatars / Dark Avatars (they still count for their native element in the element filters)
-    if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
-    if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
-    y = fy + 34;
+    const auto previous_query = search_;
+    const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0);
+    const float chip = std::min(106.f, gw * .27f);
+    text_field(ren_, ui_, 50, gx, 82, gw - chip * 2 - 12, search_, tr("Search"));
+    if (previous_query != search_) grid_scroll_ = 0;
+    if (button(ren_, ui_, gx + gw - 2 * chip - 6, 82, chip, 28, tr("Favourites"), filter_fav_))
+        filter_fav_ = !filter_fav_, grid_scroll_ = 0;
+    if (button(ren_, ui_, gx + gw - chip, 82, chip, 28, active ? trf("Filters ({})", active) : tr("Filters"), filters || active))
+        filters = !filters;
+    float y = 118;
+    const auto reset = [&] {
+        search_.clear();
+        filter_role_ = filter_element_ = -1;
+        filter_avatar_ = 0;
+        filter_non_mage_ = filter_fav_ = false;
+        grid_scroll_ = 0;
+    };
+    if (filters) {
+        const int columns = std::clamp(int(gw / 89), 3, 6);
+        const float width = (gw + 4) / columns;
+        int n = 0;
+        auto filter = [&](const std::string& label, bool on) {
+            const float bx = gx + float(n % columns) * width, by = y + float(n / columns) * 28;
+            ++n;
+            if (!button(ren_, ui_, bx, by, width - 4, 24, label, on)) return false;
+            grid_scroll_ = 0;
+            return true;
+        };
+        if (filter(tr("All"), !active && !filter_fav_ && search_.empty())) reset();
+        for (int role = 0; role <= int(Role::Support); ++role)
+            if (filter(tr(role_name(Role(role))), filter_role_ == role)) filter_role_ = filter_role_ == role ? -1 : role;
+        for (int el = 0; el < 5; ++el)
+            if (filter(tr(kEl[el]), filter_element_ == el)) filter_element_ = filter_element_ == el ? -1 : el;
+        if (filter(tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
+        if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
+        if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
+        y += 28 * ((n + columns - 1) / columns);
+    }
+    const auto needle = lower(search_);
 
     // ---- the grid, alphabetical
     std::vector<int> list;
     for (int i = 0; i < int(roster.size()); ++i) {
         const ChampionDef& c = roster[std::size_t(i)];
-        if (!search_.empty() && lower(c.name).find(lower(search_)) == std::string::npos && lower(tr(c.name)).find(lower(search_)) == std::string::npos) continue;
+        if (!needle.empty() && !lower(c.name).contains(needle) && !lower(tr(c.name)).contains(needle)) continue;
         if (filter_role_ >= 0 && int(c.role) != filter_role_) continue;
         if (filter_element_ >= 0 && int(c.element) != filter_element_) continue;
         if (filter_non_mage_ && c.mage) continue;
@@ -513,12 +544,16 @@ void App::champ_select() {
         list.push_back(i);
     }
     std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
-    const float cell = 76, row_h = cell + 26;  // [U-596] room for a name on two lines
-    const int cols = std::max(1, int(gw / cell));
+    text_fit(ren_, gx, y + 5, trf("{} champions", list.size()), gw - 88, {162, 185, 197}, 1.14f);
+    if ((!needle.empty() || active || filter_fav_) && button(ren_, ui_, gx + gw - 82, y, 82, 23, tr("Reset"))) reset();
+    y += 32;
+    const int cols = std::max(1, int((gw - 6) / 76));
+    const float cell = (gw - 6) / cols, row_h = 110;
     // [U-596] the grid has its own place: down to the pick panel (which keeps up to ~250 px for itself), clipped, scrolled by the wheel
     const float grid_rows = float((int(list.size()) + cols - 1) / cols);
     const bool panel = pick_champ_ >= 0 && !banning;
-    const float grid_bot = std::max(y + row_h, std::min(y + grid_rows * row_h, panel ? H - 52 - std::min({pick_panel_h_, 250.f, H * 0.36f}) : H - 52));
+    const float min_grid = std::clamp(H - y - (panel ? 150.f : 52.f), 28.f, row_h);
+    const float grid_bot = std::max(y + min_grid, std::min(y + grid_rows * row_h, panel ? H - 52 - std::min({pick_panel_h_, 250.f, H * 0.36f}) : H - 52));
     const bool over_grid = hover(ui_, gx, y, gw, grid_bot - y);
     if (over_grid) grid_scroll_ -= ui_.wheel * 50;
     grid_scroll_ = std::clamp(grid_scroll_, 0.f, std::max(0.f, grid_rows * row_h - (grid_bot - y)));
@@ -531,7 +566,7 @@ void App::champ_select() {
     for (std::size_t k = 0; k < list.size(); ++k) {
         const int i = list[k];
         const ChampionDef& c = roster[std::size_t(i)];
-        const float cx = gx + float(int(k) % cols) * cell, cy = y + float(int(k) / cols) * row_h - grid_scroll_;
+        const float cx = gx + float(int(k) % cols) * cell + (cell - 68) / 2, cy = y + float(int(k) / cols) * row_h - grid_scroll_;
         if (cy + row_h < y || cy > grid_bot) continue;
         bool taken = false, banned = false;
         for (const auto& s : net_.lobby) {
@@ -545,21 +580,24 @@ void App::champ_select() {
         } else {
             view_->draw_icon(i, cx, cy, 68, taken || banned);
         }
+        const bool hot = over_grid && hover(ui_, cx - 2, cy - 2, 72, row_h - 5);
+        if (hot) rect(ren_, cx - 2, cy - 2, 72, 72, {101, 208, 182});
         if (pick_champ_ == i || ban_pick_ == i) rect(ren_, cx - 2, cy - 2, 72, 72, banning ? Rgba{255, 90, 90} : Rgba{255, 220, 120});
-        if (set_.prefs(c.name).favourite) text(ren_, cx + 56, cy + 2, "*", {255, 230, 90}, 2);
-        if (banned) text(ren_, cx + 6, cy + 30, tr("BANNED"), {255, 90, 90});
+        if (set_.prefs(c.name).favourite) text(ren_, cx + 48, cy + 4, "★", {255, 222, 126}, 1.45f);
+        if (banned || taken) text_fit(ren_, cx + 5, cy + 30, banned ? tr("BANNED") : tr("Taken"), 58, {255, 180, 138});
         const std::vector<std::string> nm = wrap_lines(tr(c.name), cell - 6);  // [U-596] the whole name (two lines at most)
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
-            text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 71 + float(l) * 11, fit_text(nm[l], cell - 6), {200, 200, 210});
-        if (hover(ui_, cx, cy, 68, 68)) {
+            text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 74 + float(l) * 14, fit_text(nm[l], cell - 6), hot || i == pick_champ_ ? Rgba{245, 240, 222} : Rgba{180, 200, 208});
+        const bool picked = control(ren_, ui_, cx - 2, cy - 2, 72, row_h - 5, !taken && !banned);
+        if (hot) {
             if (over_grid && !banning && !ready_) hovered = i;  // [U-647] (locked in: my champion stays)
             if (ui_.rclicked) {  // [U-180] right click = favourite
                 set_.prefs(c.name).favourite = !set_.prefs(c.name).favourite;
                 set_.save();
                 ui_.rclicked = false;
             }
-            if (ui_.clicked && !taken && !banned) {
-                ui_.clicked = false;
+            if (picked) {
+                ui_.focus = -1;
                 if (banning) ban_pick_ = i;
                 else if (ready_ && i != pick_champ_) status_ = tr("Locked in: press Ready! again to change the champion");  // [U-636]
                 else pick_champion(i);
@@ -573,9 +611,10 @@ void App::champ_select() {
     if (!over_grid) ui_.clicked = grid_click, ui_.rclicked = grid_rclick;
     if (grid_rows * row_h > grid_bot - y) {  // scroll bar
         const float vis = (grid_bot - y) / (grid_rows * row_h);
-        fill_rect(ren_, gx + gw - 5, y, 4, grid_bot - y, {40, 40, 55, 255});
-        fill_rect(ren_, gx + gw - 5, y + (grid_bot - y) * (grid_scroll_ / (grid_rows * row_h)), 4, (grid_bot - y) * vis, {200, 180, 120, 255});
+        fill_rect(ren_, gx + gw - 5, y, 4, grid_bot - y, {34, 54, 65});
+        fill_rect(ren_, gx + gw - 5, y + (grid_bot - y) * (grid_scroll_ / (grid_rows * row_h)), 4, (grid_bot - y) * vis, {101, 208, 182});
     }
+    if (list.empty() && !roster.empty()) text_fit(ren_, gx, y + 12, tr("No matches"), gw - 8, {240, 194, 122}, 1.5f);
     if (roster.empty()) {  // [U-769] no champion in this lobby (no champion is built in): why, and the packs that carry champions
         float ny = y + 10;
         text(ren_, gx, ny, fit_text(tr("No champions: add a champion pack"), gw, 2), {255, 200, 120}, 2), ny += 34;
@@ -597,12 +636,14 @@ void App::champ_select() {
 
     // ---- [U-548][U-647] the stage: my champion (or the one I hover in the grid) big and animated in the middle, allies at the sides
     if (stage_w > 0) {
-        const float sx0 = gx + gw + 10, sw = stage_w - 14, sy0 = 86, sh = H - 86 - 56;
+        const float sx0 = gx + gw + 10, sw = stage_w - 14, sy0 = 66, sh = H - sy0 - 56;
         sweep_.stage = {sx0, sy0, sw, sh};  // [U-668] (EM_PICK_SWEEP)
-        fill_rect(ren_, sx0, sy0, sw, sh, {12, 14, 22, 170});
-        rect(ren_, sx0, sy0, sw, sh, {90, 90, 110, 200});
+        fill_rect(ren_, sx0, sy0, sw, sh, {15, 28, 40, 219});
+        rect(ren_, sx0, sy0, sw, sh, {59, 87, 101});
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
         SDL_SetRenderClipRect(ren_, &sclip);
+        ellipse(ren_, sx0 + sw / 2, sy0 + sh * .47f, sw * .43f, sw * .43f, {105, 156, 150, 78}, 72);
+        soft_disc(ren_, sx0 + sw * .5f, sy0 + sh * .52f, sw * .8f, sh * .68f, {42, 87, 92, 130});
         const float cx = sx0 + sw / 2, floor_y = sy0 + sh * 0.86f;
         // screen pixels per metre: a 2 m frame as wide as the stage
         const float ppm = std::min((sw - 8) / 2.f, (floor_y - sy0 - 30) / 1.7f);
@@ -614,7 +655,7 @@ void App::champ_select() {
         static constexpr Place kPlaces[] = {{-0.30f, -0.11f, 0.5f, 170}, {0.30f, -0.11f, 0.5f, 170}, {-0.15f, -0.20f, 0.4f, 120}, {0.15f, -0.20f, 0.4f, 120}, {-0.42f, -0.02f, 0.45f, 150}, {0.42f, -0.02f, 0.45f, 150}};
         std::vector<std::pair<int, const net::LobbySlot*>> allies;
         for (const auto& s : net_.lobby)
-            if (s.team == my_team && s.id != net_.my_id && s.champ >= 0 && allies.size() < std::size(kPlaces)) allies.push_back({int(allies.size()), &s});
+            if (s.team == my_team && s.id != net_.my_id && known(s.champ) && allies.size() < std::size(kPlaces)) allies.push_back({int(allies.size()), &s});
         for (auto it = allies.rbegin(); it != allies.rend(); ++it) {  // the far ones first
             const Place& p = kPlaces[std::size_t(it->first)];
             const float ax = cx + p.dx * sw, ay = floor_y + p.dy * sh;
@@ -628,7 +669,7 @@ void App::champ_select() {
         // next one (two swaps and casts per icon as the mouse went over the grid)
         const int shown = now_s_ - stage_hover_at_ > 0.12 ? (stage_hover_ >= 0 ? stage_hover_ : pick_champ_) : stage_champ_;
         if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
-        if (shown >= 0) {  // me, in front, big, with my skin
+        if (known(shown)) {  // me, in front, big, with my skin
             fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
             const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8,
                                                           now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_);
@@ -638,8 +679,8 @@ void App::champ_select() {
             const std::string nm = fit_text(tr(roster[std::size_t(shown)].name), sw - 8, 2);
             text(ren_, cx - text_w(nm, 2) / 2, floor_y + sh * 0.05f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
         } else {
-            const std::string t = tr("Choose a champion");
-            text(ren_, cx - text_w(t, 2) / 2, floor_y - 40, t, {200, 200, 215}, 2);
+            const auto t = tr("Hover to preview");
+            text_fit(ren_, sx0 + 16, sy0 + sh * .47f, t, sw - 32, {162, 185, 197}, 1.45f);
         }
         SDL_SetRenderClipRect(ren_, nullptr);
     }
@@ -648,8 +689,8 @@ void App::champ_select() {
     // it scrolls with the mouse wheel and is clipped to its area → nothing ever leaves the screen [U-250].
     const float px0 = gx, pw = gw, ptop = grid_bot + 10, pbot = H - 52;
     if (panel) {
-        fill_rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {10, 12, 20, 215});  // [U-596] a panel of its own, readable over the art
-        rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {90, 90, 110, 200});
+        fill_rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {22, 37, 48, 242});  // [U-596] a panel of its own, readable over the art
+        rect(ren_, px0 - 6, ptop - 6, pw + 12, pbot - ptop + 10, {59, 87, 101});
         const bool in_panel = hover(ui_, px0, ptop, pw, pbot - ptop);
         if (in_panel) pick_scroll_ = std::max(0.f, pick_scroll_ - ui_.wheel * 40);
         if (static bool once = false; !once && SDL_getenv("EM_PICK_SCROLL")) once = true, pick_scroll_ = float(std::atof(SDL_getenv("EM_PICK_SCROLL")));  // [fin-ui] (a test: the panel starts scrolled that far; too far = the maximum)
@@ -670,7 +711,8 @@ void App::champ_select() {
             return at;
         };
         const ChampionDef& c = roster[std::size_t(pick_champ_)];
-        text(ren_, px0, py, fit_text(std::format("{} — {} · {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)])), pw, 2), hex(c.colour), 2);
+        text_fit(ren_, px0 + 2, py + 2, std::format("{}   ·   {}   ·   {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)])), pw - 8,
+                 mixc(hex(c.colour), {244, 238, 224}, 50), 1.65f);
         py += 26;
         std::string tip;
         text(ren_, px0, py + 4, "Q:", {255, 220, 140});
@@ -749,9 +791,13 @@ void App::champ_select() {
                                                 lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none"), tr("Tree"),
                                                 lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"),  // ([U-636] in the language)
                                                 tr("Aspects"), aspects_text(pick_champ_, lo.aspects));  // [U-680] [fin-aspects]
-        if (button(ren_, ui_, px0, py, 150, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
-        if (button(ren_, ui_, px0 + 156, py, 120, 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
-        text_fit(ren_, px0 + 286, py + 6, summary, pw - 286, {200, 200, 215});  // [fin-lang] smaller before cut
+        const float tab_width = std::min(150.f, pw * .48f);
+        if (button(ren_, ui_, px0, py, tab_width, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
+        if (button(ren_, ui_, px0 + tab_width + 6, py, std::min(120.f, pw - tab_width - 12), 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
+        if (pw < 495) {
+            py += 29;
+            text_fit(ren_, px0, py + 4, summary, pw - 8, {162, 185, 197});
+        } else text_fit(ren_, px0 + 286, py + 6, summary, pw - 294, {200, 200, 215});  // [fin-lang] smaller before cut
         py += 30;
         // how far it can scroll
         const float content = py + pick_scroll_ - ptop;
@@ -760,8 +806,8 @@ void App::champ_select() {
         SDL_SetRenderClipRect(ren_, nullptr);
         if (content > pbot - ptop) {  // scroll bar
             const float vis = (pbot - ptop) / content;
-            fill_rect(ren_, right - 5, ptop, 4, pbot - ptop, {40, 40, 55, 255});
-            fill_rect(ren_, right - 5, ptop + (pbot - ptop) * (pick_scroll_ / content), 4, (pbot - ptop) * vis, {200, 180, 120, 255});
+            fill_rect(ren_, right - 5, ptop, 4, pbot - ptop, {34, 54, 65});
+            fill_rect(ren_, right - 5, ptop + (pbot - ptop) * (pick_scroll_ / content), 4, (pbot - ptop) * vis, {101, 208, 182});
         }
         ui_.clicked = saved_click && !in_panel ? saved_click : ui_.clicked;
     }
@@ -777,7 +823,8 @@ void App::champ_select() {
     // [U-420][U-422] the map + rules: the owner changes them (a click = the next one); others see them
     // [U-423] queue mode: each player chooses map + mode for the queue and joins / leaves it
     {
-        const MapDef& md = cur_map();
+        queue_map_ = std::clamp(queue_map_, 0, int(maps().size()) - 1);
+        const MapDef& md = net_.queue_mode ? maps()[std::size_t(queue_map_)] : cur_map();
         if (net_.queue_mode) {
             bool queued = false;
             for (const auto& s : net_.lobby)
@@ -799,19 +846,6 @@ void App::champ_select() {
             if (i_own && hover(ui_, bx, H - 308, 186, 26) && ui_.rclicked)
                 ui_.rclicked = false, net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, -1, (pr + np - 1) % np);
             if (button(ren_, ui_, bx + 190, H - 308, 60, 26, tr("Blocks"), blocks_open_)) blocks_open_ = !blocks_open_;
-            if (blocks_open_) {  // each block of the League modes: as the preset says / off / on (the owner cycles it)
-                const float fx = bx - 270, fy = H - 312 - float(int(MB::Count)) * 22 - 8;
-                fill_rect(ren_, fx - 4, fy - 4, 526, float(int(MB::Count)) * 22 + 8, {10, 10, 18, 235});
-                for (int b = 0; b < int(MB::Count); ++b) {
-                    const int st = int((net_.blocks >> (2 * b)) & 3);
-                    const bool on = mode_on(MB(b));
-                    const std::string label = std::format("{} {}", st == 0 ? tr("(preset)") : st == 1 ? tr("off") : tr("on"), tr(kMechs[std::size_t(mode_mech(MB(b)))].title));
-                    if (button(ren_, ui_, fx, fy + float(b) * 22, 518, 20, fit_text(label, 510), on, i_own)) {
-                        const std::uint64_t next = std::uint64_t((st + 1) % 3) << (2 * b);
-                        net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, -1, pr, std::int64_t((net_.blocks & ~(std::uint64_t(3) << (2 * b))) | next));
-                    }
-                }
-            }
             if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Map"), tr(md.name)), false, i_own))
                 net_.send_lobby_config((map_index(md.id) + 1) % int(maps().size()), net_.ruleset, net_.mode);
             // [U-454] the game mode (how champions are chosen) and — separately — which systems are on
@@ -824,23 +858,6 @@ void App::champ_select() {
             for (int f = 0; f < kFeatureCount; ++f) on += (net_.features >> f) & 1;
             if (button(ren_, ui_, bx + 164, H - 218, 86, 26, std::format("{} {}", tr("Features"), on), features_open_))
                 features_open_ = !features_open_;
-            if (features_open_) {
-                const float fx = bx, fy = H - 222 - float(kFeatureCount) * 30 - 8;
-                fill_rect(ren_, fx - 4, fy - 4, 520, float(kFeatureCount) * 30 + 8, {10, 10, 18, 235});
-                for (int f = 0; f < kFeatureCount; ++f) {
-                    const bool is_on = (net_.features >> f) & 1;
-                    if (button(ren_, ui_, fx, fy + float(f) * 30, 170, 26, std::format("{} {}", is_on ? "[x]" : "[ ]", tr(kFeatureNames[f])), is_on, i_own))
-                        net_.send_lobby_config(map_index(md.id), net_.ruleset, net_.mode, net_.features ^ (1 << f));
-                    std::string desc = tr(kFeatureDescs[f]);
-                    if ((1 << f) == kFeatTalents) {  // [U-732] the systems whose matches start with it on (the game key talents)
-                        std::string sys;
-                        for (int r = 0; r < int(RuleSet::Count); ++r)
-                            if (talents_in_system(std::uint8_t(r))) sys += (sys.empty() ? "" : ", ") + tr(kRuleSetNames[r]);
-                        desc = trf("{} (on at the start: {})", desc, sys.empty() ? tr("none") : sys);
-                    }
-                    text(ren_, fx + 178, fy + float(f) * 30 + 8, fit_text(desc, 334), {170, 175, 195});
-                }
-            }
         }
         {  // [U-596] the map and the mode in words, wrapped (two lines each), just above their buttons
             std::vector<std::string> d = wrap_lines(tr(md.desc), 250);
@@ -862,13 +879,14 @@ void App::champ_select() {
             SDL_SetClipboardText(link.c_str());
             status_ = std::format("{} {}", tr("copied:"), link);
         }
-        if (!status_.empty()) text(ren_, 520, H - 20, fit_text(status_, W - 810), {200, 220, 160});  // ([U-596] beside the ban button)
+        if (!status_.empty()) text_fit(ren_, banning ? 520 : gx, H - 29, status_, W - (banning ? 810 : 578), {200, 220, 160});
+        else if (!banning) text_fit(ren_, gx, H - 29, tr("Right-click a champion to toggle favourites."), W - 578, {162, 185, 197});  // ([U-596] beside the ban button)
         // [fin-net][U-182] my friends on this server: online ones, requests (the count in red), chat from the list
         const std::string fl = net_.friend_requests.empty() ? std::format("{} ({})", tr("Friends"), net_.friends_online.size())
                                                             : std::format("{} (+{})", tr("Friends"), net_.friend_requests.size());
-        if (button(ren_, ui_, bx + rs, H - 186, rw, 30, fit_text(fl, rw - 8), friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_, dev_open_ = false;
+        if (button(ren_, ui_, bx + rs, H - 186, rw, 30, fit_text(fl, rw - 8), friends_open_ || !net_.friend_requests.empty())) friends_open_ = !friends_open_, dev_open_ = false, lobby_tab_ = 0;
         if (net_.dev_share && button(ren_, ui_, bx + 2 * rs, H - 186, rw, 30, fit_text(tr("Shared data"), rw - 8), dev_open_ || net_.dev.job != NetClient::DevJob::None))
-            dev_open_ = !dev_open_, dev_confirm_ = false, friends_open_ = false, net_.dev_list();  // (opened: what the collection holds)
+            dev_open_ = !dev_open_, dev_confirm_ = false, friends_open_ = false, lobby_tab_ = 0, net_.dev_list();  // (opened: what the collection holds)
         dev_share_done();
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
@@ -885,7 +903,7 @@ void App::champ_select() {
     if ((i_own || net_.practice) && !net_.queue_mode &&
         button(ren_, ui_, bx, H - 94, 250, 40, banning ? tr("End the ban phase") : tr("Start (bots fill empty slots)"))) {
         if (!net_.spectator) {  // ([U-584] a watching owner only starts it)
-            if (pick_champ_ < 0 && !banning) pick_champ_ = 0, apply_champion_defaults(0);
+            if (pick_champ_ < 0 && !banning && !roster.empty()) pick_champ_ = 0, apply_champion_defaults(0);
             send_pick();
         }
         set_.save();
@@ -896,32 +914,91 @@ void App::champ_select() {
         stop_server();
         go(Screen::Menu);
     }
+    if (in_social && !accept_open) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
     if (friends_open_ && !overlay) friends_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [fin-net][U-182]
     if (dev_open_ && net_.dev_share && !overlay && !friends_open_) dev_share_panel(bx - 346, 86, 340, std::min(H - 150, 470.f));  // [U-735]
     // [U-432] the full setup editor (runes · masteries · keystone · build · levelling) on a COPY for this match:
     // tweaks here never change the saved setups
     if (overlay) {
+        ui_.targets.clear();
         if (in_overlay && !accept_open)  // [U-636][U-668] (its own)
             ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         const float ox = lox, oy = loy, ow = low, oh = loh;
-        fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {8, 8, 14, 255});  // [fin-ui] fully opaque: the stage champion showed ~4 % through it (as the other full panels)
-        rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {150, 130, 90});
-        text(ren_, ox, oy - 24, tr("Loadout for this match (your saved setups stay as they are)"), {255, 220, 140});
+        fill_rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {12, 22, 32, 255});  // [fin-ui] fully opaque: the stage champion showed ~4 % through it (as the other full panels)
+        rect(ren_, ox - 6, oy - 30, ow + 12, oh + 36, {59, 87, 101});
+
         bool all_parts = true;  // [U-698] the parts this match does not use are cleared when it starts (loadout.parts)
         for (int lp = 0; lp < int(LoadoutPart::Count); ++lp) all_parts = all_parts && loadout_part_on(LoadoutPart(lp));
+        const float header_w = all_parts ? ow - 42 : ow * .53f;
+        text_fit(ren_, ox + 4, oy - 22, tr("Loadout for this match (your saved setups stay as they are)"), header_w, {240, 194, 122}, 1.18f);
         if (!all_parts)
-            text_fit(ren_, ox + text_w(tr("Loadout for this match (your saved setups stay as they are)")) + 16, oy - 24,
-                     trf("This match uses only: {}", game_key(GK::LoadoutParts)), ow - 460, {255, 170, 120});
+            text_fit(ren_, ox + header_w + 14, oy - 22, trf("This match uses only: {}", game_key(GK::LoadoutParts)), ow - header_w - 48, {255, 170, 120});
         if (button(ren_, ui_, ox + ow - 24, oy - 28, 24, 22, "X")) show_loadout_ = false;
         aspect_champ_ = pick_champ_;  // [U-680] [fin-aspects] the Aspects tab shows my champion's
         setup_editor(ox, oy, ow, oh, match_setup_);
         if (!(match_setup_.loadout == pick_loadout_)) pick_loadout_ = match_setup_.loadout, send_pick();
     }
     if (setup_open) {  // [U-698][U-700] (its own clicks)
-        if (in_setup) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
+        std::erase_if(ui_.targets, [&](const SDL_FRect& t) { return t.x >= gsx - 6 && t.x < gsx + gsw + 6 && t.y >= gsy - 6; });
+        if (in_setup && !rules_open) ui_.clicked = click_under, ui_.rclicked = rclick_under, ui_.wheel = wheel_under, ui_.mx = mx_under, ui_.my = my_under;
         game_setup_page(gsx, gsy, gsw, gsh, i_own);
     }
+    // [U-776] These lists used to extend above or to the right of the
+    // window. Give them one scrolling dialog and isolate the underlying UI.
+    if (rules_open) {
+        ui_.focus = -1;
+        ui_.mx = mx_under, ui_.my = my_under, ui_.clicked = click_under, ui_.wheel = wheel_under;
+        ui_.targets.clear();
+        const bool blocks = blocks_open_;
+        const int rows = blocks ? int(MB::Count) : kFeatureCount;
+        const float step = blocks ? 34 : 50, rw = std::min(W - 48, 720.f);
+        const float rh = std::min(H - 48, 78 + rows * step), rx = (W - rw) / 2, ry = (H - rh) / 2;
+        fill_rect(ren_, 0, 0, W, H, {4, 12, 21, 194});
+        fill_rect(ren_, rx, ry, rw, rh, {17, 29, 41});
+        rect(ren_, rx, ry, rw, rh, {59, 87, 101});
+        text_fit(ren_, rx + 18, ry + 18, blocks ? tr("Blocks") : tr("Features"), rw - 152, {240, 194, 122}, 1.8f);
+        if (button(ren_, ui_, rx + rw - 120, ry + 12, 104, 30, tr("Close")) || (ui_.clicked && !hover(ui_, rx, ry, rw, rh)))
+            ui_.clicked = blocks_open_ = features_open_ = false;
+        const float top = ry + 56, visible = rh - 70;
+        static float scroll[2]{};
+        auto& offset = scroll[blocks];
+        offset = std::clamp(offset - ui_.wheel * step * 2, 0.f, std::max(0.f, step * rows - visible));
+        const SDL_Rect clip{int(rx + 12), int(top), int(rw - 24), int(visible)};
+        SDL_SetRenderClipRect(ren_, &clip);
+        const auto mi = map_index(cur_map().id);
+        for (int i = 0; i < rows; ++i) {
+            const float by = top + i * step - offset;
+            if (by + step <= top || by >= top + visible) continue;
+            const int state = blocks ? int((net_.blocks >> (2 * i)) & 3) : int((net_.features >> i) & 1);
+            const bool on = blocks ? mode_on(MB(i)) : state != 0;
+            const auto title = blocks ? tr(kMechs[std::size_t(mode_mech(MB(i)))].title) : tr(kFeatureNames[i]);
+            const auto value = blocks && !state ? tr("(preset)") : on ? tr("ON") : tr("OFF");
+            fill_rect(ren_, rx + 12, by, rw - 30, step - 4, {22, 37, 48});
+            text_fit(ren_, rx + 22, by + 7, title, rw - 178, {241, 238, 224}, 1.15f);
+            if (!blocks) {
+                std::string desc = tr(kFeatureDescs[i]);
+                if ((1 << i) == kFeatTalents) {
+                    std::string sys;
+                    for (int r = 0; r < int(RuleSet::Count); ++r)
+                        if (talents_in_system(std::uint8_t(r))) sys += (sys.empty() ? "" : ", ") + tr(kRuleSetNames[r]);
+                    desc = trf("{} (on at the start: {})", desc, sys.empty() ? tr("none") : sys);
+                }
+                text_fit(ren_, rx + 22, by + 27, desc, rw - 178, {162, 185, 197});
+            }
+            if (button(ren_, ui_, rx + rw - 145, by + (step - 30) / 2, 122, 26, value, on, i_own)) {
+                if (blocks) {
+                    const auto next = std::uint64_t((state + 1) % 3) << (2 * i);
+                    net_.send_lobby_config(mi, net_.ruleset, net_.mode, -1, net_.preset, std::int64_t((net_.blocks & ~(std::uint64_t(3) << (2 * i))) | next));
+                } else net_.send_lobby_config(mi, net_.ruleset, net_.mode, net_.features ^ (1 << i));
+            }
+        }
+        SDL_SetRenderClipRect(ren_, nullptr);
+        if (step * rows > visible)
+            fill_rect(ren_, rx + rw - 11, top + visible * offset / (step * rows), 3, visible * visible / (step * rows), {101, 208, 182});
+        ui_.clicked = false;
+    }
     if (accept_open) {  // [U-623] like League: accept or decline in time; who does not answer leaves the queue
+        ui_.targets.clear();
         ui_.clicked = click_under, ui_.mx = mx_under, ui_.my = my_under;
         const float bw2 = 480, bh2 = 190, ox = (W - bw2) / 2, oy = H / 2 - bh2 / 2;
         const int left = std::max(0, net_.accept_left_s - int(now_s_ - net_.accept_at));

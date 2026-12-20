@@ -1,155 +1,85 @@
-# elemental-moba
+# Elemental MOBA
 
-Open-source MOBA about elemental bending (Avatar: Aang / Korra / Seven Heavens
-inspired). **C++23 only.** Goal: lowest latency, most stable, fully optimised.
+Elemental MOBA is a free team arena game about elemental bending. Water puts out fire, air feeds it, and lightning travels through water. In a standard 5v5 match, lead your minions down one of three lanes and destroy the enemy Nation Shrine.
 
-## Tag legend (read this first)
+[Install](#install) · [First match](#first-match) · [Controls](docs/playing.md) · [Create a map](docs/creator-workflow.md) · [Build from source](#build-from-source)
 
-Every item in every file has exactly one tag:
+![Elemental MOBA main menu artwork](resourcepacks/default/screens/menu.png)
 
-| Tag      | Meaning                                                        |
-|----------|----------------------------------------------------------------|
-| `[U-xx]` | **User plan** — comes from Hubert's files in `zrodla/`.        |
-| `[X-xx]` | **Claude idea — outside user plan.** Added because a MOBA engine needs it, or a creative suggestion. Accepted by Hubert (2026-10-23); can still be changed or deleted. |
-| `[?-xx]` | **Open question** — the plan is unclear or contradicts itself; the assumption used is a Claude idea. |
+## First match
 
-In code the same tags appear as comments, e.g. `// [X-07]`.
-Search everything outside the plan: `grep -rn "\[X-" .`
+1. Choose **Play → Tutorial**. Pick a fighter or tank, then select **Choose loadout → Empty loadout → Review loadout → Start tutorial**.
+2. Press **I** to shop. Right-click the ground to move or an enemy to attack. Spend a skill point with a **+** button, then press the matching key and left-click to cast.
+3. Follow your minions down the road. Take down both turrets and the inhibitor to expose the shrine. [First Pass](docs/tutorial.md) has no opposing champion, so you can learn at your own pace.
 
-## Files
+For a full game, open **Play → Practice**, choose a preset under **Game loadout**, then switch to **Champions**. Choose your champion and start the match. Bots fill the empty seats. You can set each bot’s difficulty in the lobby.
 
-| File                     | What                                                  |
-|--------------------------|-------------------------------------------------------|
-| `zrodla/`                | Original idea files (copied, never edited).           |
-| `SPEC.md`                | User plan, cleaned up and numbered `[U-xx]`.          |
-| `ENGINE-EXTRAS.md`       | Everything added outside the plan `[X-xx]`.           |
-| `OPEN-QUESTIONS.md`      | Unclear points `[?-xx]` + the assumption used.        |
-| `PLAN.md`                | Milestones M0…M22, every task tagged U / X.           |
-| [Mobile and gamepads](docs/MOBILE.md) | [U-771] Server replays, touch controls, gamepad bindings, Android and iOS builds. |
-| [Shared skills](src/game/skills/README.md) | [U-754] Individual skill definitions, ordered registries and the [template index](src/game/skills/templates/INDEX.md). |
-| [Tutorial](docs/tutorial.md) | [U-753] First Pass, the private training map and guided missions. |
-| [Champion files](docs/champion-file.md)  | Build own champions: keys, shapes, sweet spots, standard skills, stats, LoL / Dota 2 / own mechanics, switchable features, version mods, resource pack order. |
-| `versions/`              | Game versions (balance changes, mods + their own assets): `balance-test`, `lol-mod`. |
-| `docs/INTERACTIONS.md`   | Every element / terrain interaction (generated).      |
-| `docs/map-layout.md`     | Default map: zones, coordinates, symmetry.            |
-| `docs/time-and-sky.md`   | Day/night, moon, eclipses, comet — exact timings.     |
-| `CMakeLists.txt`, `src/`, `tools/` | C++23 game (SDL3 + enet). Mechanics by origin: `src/game/mechanics/lol.cpp`, `dota.cpp`, `bending_cc.cpp`. |
+| Preset | What to expect |
+| --- | --- |
+| Elemental-Moba | 5v5 on Elemental World. Take the middle bridge or cross the ice on the outer lanes. |
+| 3v3: two lanes | Capture Spirit Altars and contest the Web Mother in Crescent Hollow. |
+| Frostbridge Brawl | 5v5 with random champions on one lane. No recall. Shop while dead. |
+| Spirit Crossing | Hold more seals than the other team to drain its Nation Flame. |
+| Ember Pit | Four teams of two fight in rounds inside a closing ring of fire. |
 
-## Install [U-593]
+**Play → Host a match** starts a lobby for friends. Click **Invite** and share the link. Other players paste it into **Play → Multiplayer → Direct connect**. See the [player guide](docs/playing.md) for controls, bot settings, spectating and replays.
 
-Ready installers (no build tools needed), all from one commit so they play together — GitHub *Actions → build →
-Artifacts*, or the *Releases* page for a tag `v*`:
+## Install
 
-| System | Installer |
-|---|---|
-| Windows 10 / 11 | `elemental-moba-setup-<version>.exe`: Start menu entry with the icon, desktop icon (checkbox), server and makers, uninstaller. Not signed: *More info → Run anyway*. |
-| macOS (Apple Silicon) | `elemental-moba-<version>-macos.dmg`: drag *Elemental MOBA* onto *Applications*; the first time right-click → *Open* (macOS 15: *System Settings → Privacy & Security → Open Anyway*). |
-| Linux (x86-64) | `elemental-moba-<version>-x86_64.AppImage` (one file), or unpack `elemental-moba-<version>-linux-x86_64.tar.gz` and `bash install.sh` (menu entry, desktop shortcut, `uninstall.sh`). |
+The [build workflow](.github/workflows/build.yml) defines the desktop packages below. If you have a source checkout, [build the game locally](#build-from-source).
 
-The installers show the version: `Elemental MOBA 0.<protocol>.<commits> (protocol N, commit abc1234)` (`bash install/version.sh --line`).
-Icons: `python3 tools/make_icons.py` → `install/icons/`. A pendrive folder with everything: `bash tools/make_bundle.sh <folder>`.
+| Platform | Package |
+| --- | --- |
+| Windows 10 or 11 | Run the `elemental-moba-setup-<version>.exe` installer. |
+| Linux x86-64 | Make the `.AppImage` executable and launch it, or extract the Linux `.tar.gz` and run `bash install.sh` inside it. |
+| macOS on Apple silicon | Open the `.dmg` and drag **Elemental MOBA** into **Applications**. |
 
-### From the source (one script per system) [U-499]
+Linux and Windows use Vulkan. macOS uses Metal. English and Polish are available. For Android and iOS build instructions, touch controls and controller bindings, see [Phones and gamepads](docs/MOBILE.md).
 
-`install/linux.sh` builds and then installs like the package above (`--desktop`, `--no-desktop`, `--system`, `--help`).
+## Collection and creation
 
-| System | Command |
-|---|---|
-| Linux (Arch / CachyOS, Debian / Ubuntu, Fedora, openSUSE) | `curl -fsSL https://raw.githubusercontent.com/Gyerchak/elemental-moba/main/install/linux.sh \| bash` |
-| macOS (Homebrew) | `bash install/macos.sh` |
-| Windows (MSYS2) | `powershell -ExecutionPolicy Bypass -File install\windows.ps1` |
+**Collection** lets you inspect champions in 3D, plan purchases in **Items and builds**, and link saved **Loadouts** to your champions. **Game rules** lists elemental interactions. The default [Avatar Legends pack](resourcepacks/avatar_legends/pack.txt) contains 72 champions.
 
-Public test server: the address in `SERVER.txt` → in the game *Multiplayer → Direct connect*.
+**Create** opens five desktop editors. Try **Map maker → New → Tidal pass** for a one-lane draft. Paint terrain, check the routes, press **V** to inspect the map in 3D, then choose **Test in practice**. Testing a draft saves it as a separate copy.
 
-Needs: **SDL 3.4 or newer** and a **Vulkan driver** (the game is Vulkan only; macOS probably cannot run it).
+| Make | Standalone program | Where the result lives |
+| --- | --- | --- |
+| Maps | `em_map_maker` | `custom_maps/*.emap` |
+| Champions | `em_champion_maker` | `custom_makers/champions/*.champ` for new files |
+| Items, units and loadouts | `em_item_maker`, `em_unit_maker`, `em_loadout_maker` | `versions/<name>/version.txt` |
 
-## Build
+Enable your own champion under **Collection → Own champions**. After editing items, units or loadouts, open the main menu’s **version selector** and choose your saved version.
 
-Needs (already on this PC): CMake, Ninja, clang++ or g++ (C++23), `sdl3`, `sdl3_ttf`, `enet`.
+[Creator guide](docs/creator-workflow.md) · [Champion file format](docs/champion-file.md) · [Resource packs](docs/making-a-pack.md) · [Example balance changes](versions/balance-test/version.txt)
+
+## Build from source
+
+Use a C++23 compiler and standard library with `std::format` and `std::print`, CMake 3.28 or newer, Ninja, pkg-config, SDL 3.4 or newer, SDL3_ttf and ENet. Vulkan shader headers are included.
+
+On macOS, generate the Metal shaders first with `python3 tools/build_shaders.py --msl` from the repository root. This step uses `glslc` and `spirv-cross`.
+
+From the repository root, check the dependencies, build the desktop targets and launch the game.
 
 ```sh
+pkg-config --modversion sdl3 sdl3-ttf libenet
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
+cmake --build build --parallel 2
+./build/elemental_moba
 ```
 
-## Play
+Use `./build/elemental_moba --windowed --lang pl` for a windowed session in Polish. Keep the [resource packs](resourcepacks/) and [language files](lang/) with the game.
 
-```sh
-./build/elemental_moba                      # menu: practice, join, host match, host server, settings
-./build/em_champion_maker                   # make champions: skills, shapes, hitbox over time, model, sounds (also in the game menu)
-./build/em_server                           # only the server, with a window for every setting (kept in server.cfg)
-./build/em_server --nogui --port 7777       # the same without any window, for a machine without a screen
-./build/elemental_moba --server --port 7777 # dedicated headless server, 128 Hz, pick timer 90 s, ranked (reads server.cfg too)
-#   options: --pick-seconds N (0 = off) · --unranked (no MMR / LP) · --no-matchmaking
-```
+For platform-specific setup, see [Linux](install/linux.sh), [macOS with Homebrew](install/macos.sh) and [Windows with MSYS2](install/windows.ps1). The macOS and Windows scripts fetch or update a separate checkout. The Linux script can build and install this checkout. Review the scripts before running them.
 
-The game may be started from any folder (also from inside `build/`): it finds `resourcepacks/` and `lang/` itself.
+### Server and development tools
 
-- **Practice:** menu → *Single player* → pick champion, Q option, F/G specials → *Start*. Bots fill 5 v 5.
-- **LAN / internet:** one player → *Host match* (port 7777, UDP); others → *Multiplayer: join* → IP.
+- Start the server window with `./build/em_server`, or run `./build/em_server --nogui --port 7777` headlessly. Both read `server.cfg`. The client binary also supports `--server` with `--pick-seconds N`, `--unranked` and `--no-matchmaking`.
+- Use `./build/sim_run 10 42` for up to ten simulated minutes with seed 42. See [bot checks](docs/bot-checks.md).
+- Export the default map with `./build/map_preview build/map.ppm`. Inspect the day and night cycle with `./build/sky_timeline`.
+- Identify a build with `bash install/version.sh --line`. [Packaging](install/stage.sh) collects the programs and [game data](install/game-files.txt).
 
-### Controls (all keys can be changed in Options → Controls)
+[Match configuration](docs/game-setup.md) · [Map layout](docs/map-layout.md) · [Element interactions](docs/INTERACTIONS.md) · [Time and sky](docs/time-and-sky.md) · [3D renderer](docs/RENDER3D.md) · [Art tools](tools/art/)
 
-| Key | Action |
-|-----|--------|
-| Right click | move / attack (range is edge to edge [U-133]) |
-| Q W E R T Y, G H | skills (Y = ultimate: level 6 / 12 / 18 …; G H = the two specials): shows the exact shape, left click casts (Options → Quick cast) [U-289] |
-| Ctrl + Q…Y, or the **+** buttons | learn / rank up a skill (skills: max rank 2 before level 6, 3 before 12 …; ultimate Y at 6 / 12 / 18 …) |
-| Alt + skill / item key | cast on yourself [U-243] |
-| A | attack-move to the cursor, **closest champion only** [U-148] |
-| D | attack-move to the cursor, anything |
-| X (switch) | target champions only (right click + targeted skills) [U-162] |
-| J | autoattack on / off [U-158][U-289] |
-| K | waterbenders: water from puddles / steam comes as **water** or **ice** (switch) [U-293] |
-| ` (hold) | my autoattack range circle · **Ctrl + `** = always on / off [U-289] |
-| S | stop moving / attacking (a cast or channel goes on) [U-265] |
-| Z | cancel the cast / channel (recall, portal) [U-265] |
-| Space | camera on me; **hold** = the camera stays on me · **Ctrl+Space** switch stance [U-231][U-251] |
-| F1 … F12 | camera on teammate 1 … 12 |
-| U | camera lock · mouse wheel zoom · both mouse buttons = camera on me |
-| B | recall (8 s) · **I** shop (buy inside the gold ring at your fountain) · **1–8** item actives |
-| V | spirit portal (stand on a pole) |
-| C | all statistics (mine + the clicked unit) [U-238] |
-| Tab | scoreboard · **events ▾** (top right) = all announcements of the match |
-| After dying | **Death recap ▸** button = who hit you with what (graphs) [U-262] |
-| Left click on a unit | its info panel (top left) |
-| Ctrl + left click, drag | ping wheel: danger, enemy missing, on my way, assist me, bait [U-246] |
-| Ctrl + 1 … 6 | emotes: laugh, taunt, dance, joke, wave, cheer |
-| Enter | team chat · `/all text` everyone · `/w name text` a friend · `/friend name` add a friend |
-| Esc | game menu with live options (the match keeps running) |
-| Ctrl+Shift+N / G / L | practice only: no cooldowns / +1000 gold / level up |
+## Licence and credits
 
-Start options: `--windowed` (a window instead of fullscreen), `--server` (dedicated server).
-Languages: `lang/<code>.txt` (Polish included). Resource packs: `resourcepacks/<name>/`
-(the placeholder default pack is made by `./build/make_default_pack`). Own champions: `custom_champions/*.champ`.
-
-### Art, models and sounds (all placeholders, made on this PC)
-
-```sh
-python3 tools/art/gen_art.py --comfy-out <ComfyUI output folder>   # ComfyUI must run; skips existing pictures
-python3 tools/art/install_art.py                                    # art/raw → resourcepacks/default (PNG)
-python3 tools/art/art_models.py                                     # champions, monsters, minions, companions from their art → models3d/<id>.glb + <id>_lod.glb
-python3 tools/art/hq_art.py avatar <id>,…                           # the Avatar Legends pack's pictures (ComfyUI; then: install avatar <id>,…)
-python3 tools/art/skin_lod.py <id__skin>,…                          # a skin's own far model <id__skin>_lod.glb from its model (Blender)
-python3 tools/art/make_models.py                                    # the placeholder units without art (Blender) → models3d/<id>.glb
-python3 tools/art/world_models.py                                   # buildings, shops, trees, rocks, icebergs, walls … → models3d/<id>.glb
-python3 tools/art/make_sounds.py                                    # effects (numpy) + announcer EN (piper-tts) / PL (espeak-ng)
-```
-
-### Own content (tests made for Hubert, 2026-10-25)
-
-- **Own version:** `versions/balance-test/version.txt` → Menu → *Version* (click to switch). Practice / hosting then run it.
-
-### Tools
-
-```sh
-./build/sim_run 60          # headless bot match, prints per-minute score and the winner
-./build/map_preview build/map.ppm && magick build/map.ppm build/map.png
-./build/sky_timeline        # day / night / moon / events table
-# automated client test (offscreen screenshot):
-SDL_VIDEO_DRIVER=offscreen ./build/elemental_moba --autotest 40 --shot shot.bmp --champ 0
-```
-
-## Licence
-
-Noncommercial only. The code is under the PolyForm Noncommercial License 1.0.0 (`LICENSE`); our art, models, sounds and game data are under CC BY-NC-SA 4.0 (`LICENSE-ASSETS.txt`); third-party files keep their own licences. Details, and the Avatar fan-work notice: `NOTICE.md`.
+Elemental MOBA is an unofficial, noncommercial fan project. The [code licence](LICENSE) is PolyForm Noncommercial 1.0.0. Original game assets, data and documentation use [CC BY-NC-SA 4.0](LICENSE-ASSETS.txt). Third-party work retains its own terms. See the [project notice](NOTICE.md) and [Avatar Legends credits](resourcepacks/avatar_legends/CREDITS.txt).

@@ -21,6 +21,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "map/map_noise.hpp"
 #include "render3d/fx_noise.hpp"
 
 namespace em {
@@ -994,16 +995,41 @@ GameView::RockSize GameView::rock_size(int x, int y, bool berg) {
     return berg ? RockSize{h, (24 + float(h / 7 % 8)) * wide, (90 + float(h % 60)) * k} : RockSize{h, (23 + float(h / 7 % 7)) * wide, (46 + float(h % 30)) * k};
 }
 
+// [U-776] Three crowns per full 3×3 patch, one in each row and column.
+// Change the diagonal and its offset from patch to patch. An isolated tree
+// still gets its own model, including one painted by hand in the map maker.
+static bool canopy_at(const Grid& grid, int x, int y) {
+    const auto patch = mapnoise::hash(x / 3, y / 3, 776);
+    if ((unsigned(x) + unsigned(y) * (1 + (patch & 1u)) + (patch >> 1) % 3) % 3 == 0) return true;
+    for (int j = y - 1; j <= y + 1; ++j)
+        for (int i = x - 1; i <= x + 1; ++i)
+            if ((i != x || j != y) && Grid::in_bounds(i, j) && grid.at(i, j).tree_stands()) return false;
+    return true;
+}
+
 // [U-667] D3: what stands on one cell (the same order of checks as the old 2D rows): a swamp's gnarled tree (once per
 // 2 × 2), a tree on every 3rd tree cell, long grass on a bush cell, a natural rock, an iceberg; a cell walled by a skill: in `walls`
 void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, std::vector<std::pair<int, int>>& walls) {
     const Cell c = net.seen.at(x, y);
     const bool trees = set_.tree_models;
-    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint, float fade = 0) {
+    const auto put = [&](int model, Ph ph, float wx, float wy, float yaw, r3d::Vec3 scale, Rgba tint, float fade = 0, bool outcrop = false) {
         if (model < 0) model = placeholder3d(ph);
         if (model < 0) return;
         Static3D st{model, {}, fade};
-        st.in.world = r3d::trs({wx, r3d_->terrain().height(wx, wy), wy}, r3d::axis_angle({0, 1, 0}, yaw), scale);
+        const auto& terrain = r3d_->terrain();
+        float base = terrain.height(wx, wy);
+        if (outcrop) {
+            // [U-776] Seat the base against the low side of a slope. Rock
+            // and iceberg meshes are one metre tall, so their tops stay put.
+            float low = base;
+            for (float dx : {-0.5f, 0.5f})
+                for (float dz : {-0.5f, 0.5f})
+                    low = std::min(low, terrain.height(wx + kCellUnits * dx, wy + kCellUnits * dz));
+            const float sink = std::min(base - low, scale.y * 0.2f);
+            scale.y += sink;
+            base -= sink;
+        }
+        st.in.world = r3d::trs({wx, base, wy}, r3d::axis_angle({0, 1, 0}, yaw), scale);
         st.in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
         out.push_back(st);
     };
@@ -1017,19 +1043,22 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         put(model3d(std::format("swamp_tree_{}", h % 3)), Ph::Lump, float(x * kCellUnits + kCellUnits), float(y * kCellUnits + kCellUnits), turn, {k, k, k}, {255, 255, 255, 255},
             kTreesFade);
     } else if (const bool young = c.tree() == Tree::Destroyed && c.tree_bare(), whole = c.tree() == Tree::Alive && !c.tree_bare();
-               trees && ((c.tree() != Tree::None && c.tree() != Tree::Destroyed && (!whole || (x * 7 + y * 13) % 3 == 0)) || young)) {
+               trees && ((c.tree() != Tree::None && c.tree() != Tree::Destroyed && (!whole || canopy_at(net.seen, x, y))) || young)) {
         // a tree on every 3rd tree cell: [U-667] one of the three kinds (round crown, slender, pine) by the cell; its size and shade per
         // cell. [U-679] its stage: whole, leafless (<kind>_bare: burning — flames, effects3d — or its fire put out), burnt down (<kind>_burned:
         // a charred stump, walked through). [U-741] a tree cell that is not whole shows its own stage (each such cell stops or lets through
         // on its own: 2 in 3 of them burnt unseen); [U-741] young (regrowing): its whole kind, small
         const float k = (0.5f + float((x * 31 + y * 17) % 5) * 0.04f) * tk * kUnitsPerMetre * (young ? 0.45f : 1.f);
-        const std::uint32_t h = std::uint32_t(x) * 73'856'093u ^ std::uint32_t(y) * 19'349'663u;
+        const auto h = mapnoise::hash(x, y, 44);
         static constexpr const char* kTrees[] = {"tree", "tree_1", "tree_2"};
         const std::string kind = kTrees[h / 5 % 3];
         int m = model3d(kind + (whole || young ? "" : c.tree_stands() ? "_bare" : "_burned"));
         if (m < 0) m = model3d(c.tree() == Tree::Burned ? "tree_burned" : kind);  // (a pack without them)
         const std::size_t was = out.size();
-        put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {k, k, k}, mixc({255, 255, 255, 255}, {200, 230, 190, 255}, (x * 13 + y) % 40), kTreesFade);
+        // Vary the spread and colour without moving the trunk or changing its height.
+        const float spread = whole ? k * (0.87f + 0.21f * float(h >> 24) / 255.f) : k;
+        const Rgba leaves = mixc({255, 255, 255, 255}, {192, 230, 195, 255}, int((h >> 8) % 46));
+        put(m >= 0 ? m : model3d("tree"), Ph::Lump, wx, wy, turn, {spread, k, spread}, leaves, kTreesFade);
         if (out.size() > was) out.back().fire = c.tree_burning();
     } else if (trees && c.tree() == Tree::Alive && !c.tree_bare() && (std::uint32_t(x) * 2'246'822'519u ^ std::uint32_t(y) * 3'266'489'917u) % 5 == 0) {
         // [U-667] the undergrowth: a leafy shrub on one in five of the other tree cells
@@ -1046,11 +1075,11 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         const RockSize r = rock_size(x, y, false);
         int m = model3d(std::format("rock_{}", r.hash % 3 == 0 ? 3u : r.hash / 3 % 3));
         if (m < 0) m = model3d("rock_0");  // (one rock model for every lump until the others exist)
-        put(m, Ph::Lump, wx, wy, turn, m >= 0 ? r3d::Vec3{r.height, r.height, r.height} : r3d::Vec3{r.radius * 2.4f, r.height, r.radius * 2.4f}, m >= 0 ? Rgba{255, 255, 255, 255} : Rgba{130, 124, 116, 255});
+        put(m, Ph::Lump, wx, wy, turn, m >= 0 ? r3d::Vec3{r.height, r.height, r.height} : r3d::Vec3{r.radius * 2.4f, r.height, r.radius * 2.4f}, m >= 0 ? Rgba{255, 255, 255, 255} : Rgba{130, 124, 116, 255}, 0, true);
     } else if (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier) {  // [U-611] an iceberg
         const RockSize r = rock_size(x, y, true);
         const int m = model3d(std::format("iceberg_{}", r.hash % 3));
-        put(m, Ph::Lump, wx, wy, turn, m >= 0 ? r3d::Vec3{r.height, r.height, r.height} : r3d::Vec3{r.radius * 2.6f, r.height, r.radius * 2.6f}, {255, 255, 255, 255});
+        put(m, Ph::Lump, wx, wy, turn, m >= 0 ? r3d::Vec3{r.height, r.height, r.height} : r3d::Vec3{r.radius * 2.6f, r.height, r.radius * 2.6f}, {255, 255, 255, 255}, 0, true);
     } else if (c.wall() == Wall::Stone || c.wall() == Wall::Ice || c.wall() == Wall::Metal) {
         walls.push_back({x, y});
     }
@@ -1067,9 +1096,13 @@ void GameView::cells3d_update(NetClient& net) {
             const std::uint32_t raw = net.seen.at(x, y).raw();
             std::uint32_t& was = cells3d_raw_[std::size_t(y) * kGridSize + std::size_t(x)];
             if (raw == was) continue;
-            was = raw;  // (a swamp tree looks at its left and upper neighbours: the chunks right and below this cell too)
-            for (const auto [dx, dy] : {std::pair{0, 0}, {1, 0}, {0, 1}})
-                dirty[std::size_t(std::min(y + dy, kGridSize - 1) / kC * kN + std::min(x + dx, kGridSize - 1) / kC)] = 1;
+            was = raw;
+            // [U-776] A shared corner affects the ground contact and the
+            // isolated-tree test on both sides, including the diagonal chunk.
+            if (all) continue;
+            for (int j = std::max(y - 1, 0) / kC; j <= std::min(y + 1, kGridSize - 1) / kC; ++j)
+                for (int i = std::max(x - 1, 0) / kC; i <= std::min(x + 1, kGridSize - 1) / kC; ++i)
+                    dirty[std::size_t(j * kN + i)] = 1;
         }
     for (int ch = 0; ch < kN * kN; ++ch) {
         if (!dirty[std::size_t(ch)]) continue;

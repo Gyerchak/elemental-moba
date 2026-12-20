@@ -49,7 +49,9 @@ constexpr Kind kKinds[] = {
 };
 constexpr int kNumKinds = int(std::size(kKinds));
 
-constexpr Rgba kText{220, 220, 230}, kMine{255, 230, 120}, kDimText{150, 150, 165}, kSurface{14, 14, 22, 240}, kPanel{24, 24, 36, 235};
+// [U-776] Keep data colours reserved for the series and the player's own row.
+constexpr Rgba kText{244, 239, 222}, kMine{240, 194, 122}, kDimText{162, 185, 197};
+constexpr Rgba kSurface{12, 22, 32, 247}, kPanel{22, 37, 48, 246}, kEdge{59, 87, 101}, kActive{101, 208, 182};
 constexpr float kMarker = 9;  // px (at least 8)
 
 double stat_of(const net::NetTimeline& q, Qty s) {
@@ -280,7 +282,7 @@ Chart build_chart(const NetClient& net, const Kind& kind, bool by_team, bool col
 void App::post_graphs(float x, float y, float w, float h) {
     // ---- the picker: a button for each graph, wrapped to the width (the switch between players and whole teams last); on a small screen
     // (the buttons would take over a third of the height) one row: previous / next with the name of the graph
-    constexpr float kBtn = 22;
+    const float kBtn = h < 320 ? 23.f : 27.f;
     const std::string teams_label = graph_teams_ ? tr("Whole teams") : tr("Each player");
     float need = 0;
     int rows_needed = 1;
@@ -302,12 +304,14 @@ void App::post_graphs(float x, float y, float w, float h) {
     if (compact) {
         float name_w = 0;
         for (const Kind& k : kKinds) name_w = std::max(name_w, text_w(tr(k.name)));
-        if (button(ren_, ui_, bx, by, 30, kBtn, "<")) graph_kind_ = (graph_kind_ + kNumKinds - 1) % kNumKinds;
-        fill_rect(ren_, bx + 34, by, name_w + 16, kBtn, {24, 24, 36, 235});
-        rect(ren_, bx + 34, by, name_w + 16, kBtn, {255, 170, 80});
-        text(ren_, bx + 42, by + (kBtn - 14) / 2, tr(kKinds[graph_kind_].name), kText);
+        name_w = std::min(name_w, std::max(40.f, w-text_w(teams_label)-120));
+        if (button(ren_, ui_, bx, by, 30, kBtn, "‹")) graph_kind_ = (graph_kind_ + kNumKinds - 1) % kNumKinds;
+        fill_rect(ren_, bx + 34, by, name_w + 16, kBtn, kPanel);
+        rect(ren_, bx + 34, by, name_w + 16, kBtn, kActive);
+        const auto name = fit_text(tr(kKinds[graph_kind_].name), name_w);
+        text(ren_, bx + 42 + (name_w-text_w(name))/2, by + (kBtn-10)/2, name, kText);
         bx += 34 + name_w + 16 + 4;
-        if (button(ren_, ui_, bx, by, 30, kBtn, ">")) graph_kind_ = (graph_kind_ + 1) % kNumKinds;
+        if (button(ren_, ui_, bx, by, 30, kBtn, "›")) graph_kind_ = (graph_kind_ + 1) % kNumKinds;
         bx += 34;
     } else {
         for (int k = 0; k < kNumKinds; ++k)
@@ -315,9 +319,9 @@ void App::post_graphs(float x, float y, float w, float h) {
     }
     const Kind& kind = kKinds[graph_kind_];
     if (kind.form != Form::Lead && flow(teams_label, graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
-    const float top = by + kBtn + 8, area_h = y + h - top;
+    const float top = by + kBtn + 15, area_h = y + h - top - 7;
     if (area_h < 70 || w < 200) return;
-    fill_rect(ren_, x - 4, top - 4, w + 8, area_h + 8, kPanel);  // (the labels and the legend stay readable over the screen's picture)
+    fill_rect(ren_, x - 4, top - 9, w + 8, area_h + 14, kPanel);  // (the labels and the legend stay readable over the screen's picture)
     // ---- the single values: a sorted bar list
     if (kind.form == Form::Bars) {
         struct Bar {
@@ -358,21 +362,25 @@ void App::post_graphs(float x, float y, float w, float h) {
         float name_w = 0;
         for (const Bar& b : bars) name_w = std::max(name_w, text_w(b.name));
         name_w = std::min(name_w + 8, cw * 0.35f);
-        const float val_w = text_w(std::format("{}", std::int64_t(vmax))) + 8;
+        float val_w = 32.f;
+        for (const Bar& b : bars) val_w = std::max(val_w, text_w(std::format("{}", std::int64_t(b.v)))+12);
         for (std::size_t i = 0; i < bars.size(); ++i) {
             const Bar& b = bars[i];
             const float bx0 = x + 8 + float(int(i) / per_col) * (cw + 16), by0 = top + 4 + float(int(i) % per_col) * row;
             const float full = std::max(1.f, cw - name_w - val_w - 4), len = std::max(2.f, full * float(b.v / vmax));
             const Rgba col = graph_teams_ ? team_colour_for(b.team, set_.colourblind) : shade(team_colour_for(b.team, set_.colourblind), b.idx, b.n);
-            text(ren_, bx0, by0 + (row - 14) / 2, fit_text(b.name, name_w - 4), b.mine ? kMine : kText);
-            fill_rect(ren_, bx0 + name_w, by0 + 1, len, row - 3, col);  // (a 2 px gap between the bars)
-            text(ren_, bx0 + name_w + len + 6, by0 + (row - 14) / 2, std::format("{}", std::int64_t(b.v)), kText);
+            const float bh = std::clamp(row*.45f, 3.f, 12.f), cy = by0 + row/2;
+            text_fit(ren_, bx0, cy-5, b.name, name_w-4, b.mine ? kMine : kText);
+            fill_rect(ren_, bx0+name_w, cy-bh/2, full, bh, kPanel);
+            if (b.v > 0) fill_rect(ren_, bx0+name_w, cy-bh/2, len, bh, col);
+            const auto value = std::to_string(std::int64_t(b.v));
+            text(ren_, bx0+cw-text_w(value), cy-5, value, b.mine ? kMine : kText);
         }
         return;
     }
     // ---- the line charts
     if (net_.timeline.empty() || net_.final_stats.empty()) {
-        text(ren_, x + 8, top + 8, tr("No graph data in this record (it was made by a version whose graphs did not work)."), kDimText);
+        text(ren_, x + 8, top + 8, tr("No timeline in this record"), kDimText);
         return;
     }
     const Chart ch = build_chart(net_, kind, graph_teams_, set_.colourblind);
@@ -393,7 +401,8 @@ void App::post_graphs(float x, float y, float w, float h) {
     } else {
         for (std::size_t i = 0; i < ch.lines.size(); ++i) legend.push_back({ch.lines[i].mine ? ch.lines[i].name + " (" + tr("you") + ")" : ch.lines[i].name, i});
     }
-    const int rows_fit = std::max(1, int(plot_h / 16));
+    const float legend_pitch = std::clamp(plot_h/std::max(1.f, float(legend.size())), 16.f, 24.f);
+    const int rows_fit = std::max(1, int(plot_h / legend_pitch));
     const int lcols = int((legend.size() + std::size_t(rows_fit) - 1) / std::size_t(rows_fit));
     float name_w = 0;
     for (const Entry& e : legend) name_w = std::max(name_w, text_w(e.name));
@@ -411,7 +420,7 @@ void App::post_graphs(float x, float y, float w, float h) {
     const auto X = [&](double ms) { return px0 + pw * float(ms / ch.end_ms); };
     const auto Y = [&](double v) { return py0 + plot_h - plot_h * float((v - ch.y.lo) / (ch.y.hi - ch.y.lo)); };
     for (const auto& [v, label] : yticks) {  // a quiet grid, labelled in the text colour
-        line(ren_, px0, Y(v), px0 + pw, Y(v), {70, 70, 85, 140});
+        line(ren_, px0, Y(v), px0 + pw, Y(v), with_alpha(kEdge, 130));
         text(ren_, px0 - 6 - text_w(label), Y(v) - 7, label, kDimText);
     }
     {  // time: mm:ss at a step that keeps the labels apart
@@ -423,7 +432,7 @@ void App::post_graphs(float x, float y, float w, float h) {
                 break;
             }
         for (std::int32_t ms = 0; ms <= ch.end_ms; ms += step_s * 1000) {
-            line(ren_, X(ms), py0 + plot_h, X(ms), py0 + plot_h + 4, {110, 110, 130, 200});
+            line(ren_, X(ms), py0 + plot_h, X(ms), py0 + plot_h + 4, kEdge);
             const std::string t = mm_ss(double(ms) / 1000);
             text(ren_, std::clamp(X(ms) - text_w(t) / 2, px0 - 4, px0 + pw - text_w(t) + 4), py0 + plot_h + 6, t, kDimText);
         }
@@ -432,8 +441,8 @@ void App::post_graphs(float x, float y, float w, float h) {
     int hot = -1;
     const float lx = px0 + pw + 12;
     for (std::size_t i = 0; i < legend.size(); ++i) {
-        const float ex = lx + float(int(i) / rows_fit) * colw, ey = py0 + float(int(i) % rows_fit) * 16;
-        if (!ch.two_team_lead && hover(ui_, ex, ey - 1, colw - 4, 16)) hot = int(legend[i].line);
+        const float ex = lx + float(int(i) / rows_fit) * colw, ey = py0 + float(int(i) % rows_fit) * legend_pitch + (legend_pitch-14)/2;
+        if (!ch.two_team_lead && hover(ui_, ex, ey + 7 - legend_pitch/2, colw - 4, legend_pitch)) hot = int(legend[i].line);
     }
     const auto alpha = [&](std::size_t i) -> std::uint8_t { return hot < 0 || int(i) == hot ? 255 : 55; };
     // the zero line of the leads (neutral), then the lines
@@ -479,18 +488,19 @@ void App::post_graphs(float x, float y, float w, float h) {
     for (std::size_t i = 0; i < ch.lines.size(); ++i)
         if (int(i) != hot) draw_marks(i);
     if (hot >= 0) draw_marks(std::size_t(hot));
-    rect(ren_, px0, py0, pw, plot_h, {90, 90, 110, 200});
+    rect(ren_, px0, py0, pw, plot_h, kEdge);
     // ---- the legend itself (the names in the text colour; the sample is the line with its marker)
     for (std::size_t i = 0; i < legend.size(); ++i) {
-        const float ex = lx + float(int(i) / rows_fit) * colw, ey = py0 + float(int(i) % rows_fit) * 16;
+        const float ex = lx + float(int(i) / rows_fit) * colw, ey = py0 + float(int(i) % rows_fit) * legend_pitch + (legend_pitch-14)/2;
         const Line& l = ch.lines[legend[i].line];
         Rgba c = ch.two_team_lead ? team_colour_for(i == 0 ? ch.lead_a : ch.lead_b, set_.colourblind) : l.col;
         c = with_alpha(c, alpha(legend[i].line));
+        if (hot == int(legend[i].line)) fill_rect(ren_, ex-4, ey+8-legend_pitch/2, colw-2, legend_pitch-2, {39, 67, 80});
         float run = 0;
         if (l.dashed && !ch.two_team_lead) dashed_line(ren_, ex, ey + 7, ex + 26, ey + 7, c, run);
         else thick_line(ren_, ex, ey + 7, ex + 26, ey + 7, c);
         if (!ch.two_team_lead) marker(ren_, ex + 13, ey + 7, l.shape, c);
-        text(ren_, ex + 32, ey, fit_text(legend[i].name, colw - 38), l.mine && !ch.two_team_lead ? kMine : kText);
+        text_fit(ren_, ex+32, ey+2, legend[i].name, colw-38, l.mine && !ch.two_team_lead ? kMine : kText);
     }
     // ---- the mouse on the plot: a vertical cursor line (on the nearest point in time) and every line's value then
     if (hover(ui_, px0, py0, pw, plot_h)) {
@@ -501,33 +511,41 @@ void App::post_graphs(float x, float y, float w, float h) {
         line(ren_, X(snap), py0, X(snap), py0 + plot_h, {230, 230, 235, 170});
         struct Row {
             double v;
-            std::string text;
+            std::string value, name;
             Rgba col;
         };
         std::vector<Row> rows;
         for (const Line& l : ch.lines) {
             const double v = value_at(l, snap);
             const Rgba c = ch.two_team_lead ? team_colour_for(v >= 0 ? ch.lead_a : ch.lead_b, set_.colourblind) : l.col;
-            rows.push_back({v, std::format("{:>8}  {}", ch.two_team_lead ? std::format("{:+}", std::int64_t(std::llround(v))) : value_text(v, ch.decimals), l.name), c});
+            rows.push_back({v, ch.two_team_lead ? std::format("{:+}", std::int64_t(std::llround(v))) : value_text(v, ch.decimals), l.name, c});
         }
         std::ranges::stable_sort(rows, std::greater<>{}, &Row::v);
-        const int fit_rows = std::max(1, int((plot_h - 26) / 14));
-        const int tcols = int((rows.size() + std::size_t(fit_rows) - 1) / std::size_t(fit_rows)), per = int((rows.size() + std::size_t(tcols) - 1) / std::size_t(tcols));
-        float rw = text_w(mm_ss(double(snap) / 1000)) + 12;
-        for (const Row& r : rows) rw = std::max(rw, text_w(r.text) + 30);
-        rw = std::min(rw, (pw - 8) / float(tcols));  // (never wider than the plot: the names are cut)
-        const float tw = rw * float(tcols) + 4, th = 24 + float(per) * 14;
-        float tx = X(snap) + 12;
-        if (tx + tw > px0 + pw) tx = X(snap) - 12 - tw;  // (left of the cursor when there is no room at its right)
-        tx = std::max(px0 + 2, tx);
-        const float ty = py0 + 4;
-        fill_rect(ren_, tx, ty, tw, th, {18, 18, 28, 245});
-        rect(ren_, tx, ty, tw, th, {100, 100, 125, 255});
-        text(ren_, tx + 6, ty + 4, mm_ss(double(snap) / 1000), kMine);
+        constexpr float pitch = 17;
+        const int fit_rows = std::max(1, int((plot_h-28)/pitch));
+        const int tcols = (int(rows.size())+fit_rows-1)/fit_rows;
+        const int per = (int(rows.size())+tcols-1)/tcols;
+        const auto clock = mm_ss(double(snap)/1000);
+        float rw = text_w(clock)+16, value_w = 0;
+        for (const Row& row : rows) {
+            value_w = std::max(value_w, text_w(row.value)+8);
+            rw = std::max(rw, text_w(row.name)+38);
+        }
+        rw = std::min(rw+value_w, (w-12)/float(tcols));
+        value_w = std::min(rw*.54f, value_w);
+        const float tw = rw*float(tcols)+4, th = 26+float(per)*pitch;
+        const float tx = std::clamp(X(snap)+tw+12 > x+w ? X(snap)-12-tw : X(snap)+12, x+2, x+w-tw-2);
+        const float ty = py0+2;
+        fill_rect(ren_, tx, ty, tw, th, kSurface);
+        rect(ren_, tx, ty, tw, th, kEdge);
+        fill_rect(ren_, tx, ty, tw, 2, kActive);
+        text(ren_, tx+8, ty+7, clock, kMine);
         for (std::size_t i = 0; i < rows.size(); ++i) {
-            const float rx = tx + 4 + float(int(i) / per) * rw, ry = ty + 22 + float(int(i) % per) * 14;
-            thick_line(ren_, rx + 2, ry + 7, rx + 16, ry + 7, rows[i].col);  // (a short stroke of the line's colour: the key)
-            text(ren_, rx + 22, ry, fit_text(rows[i].text, rw - 26), kText);
+            const float rx = tx+4+float(int(i)/per)*rw, ry = ty+24+float(int(i)%per)*pitch;
+            fill_rect(ren_, rx+4, ry, 4, 11, rows[i].col);
+            text_fit(ren_, rx+14, ry, rows[i].name, rw-value_w-20, kDimText);
+            const auto value = fit_text(rows[i].value, value_w);
+            text(ren_, rx+rw-text_w(value)-8, ry, value, kText);
         }
     }
 }
