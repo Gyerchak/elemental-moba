@@ -6,6 +6,8 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <type_traits>
+#include <utility>
 
 #include "core/json.hpp"
 #include "render3d/model.hpp"
@@ -58,6 +60,13 @@ private:
         if (comps == 0 || count == 0 || off + (count - 1) * stride + std::size_t(comps * csize) > v.size()) return out;
         if (comps_out) *comps_out = comps;
         out.resize(count * std::size_t(comps));
+        // [U-778] The Blender exports store contiguous floats in almost every
+        // animation channel. Interleaved and normalised attributes still convert below.
+        if (stride == sizeof(T) * std::size_t(comps) &&
+            ((ct == 5126 && std::is_same_v<T, float>) || (ct == 5125 && std::is_same_v<T, std::uint32_t>))) {
+            std::memcpy(out.data(), v.data() + off, out.size() * sizeof(T));
+            return out;
+        }
         for (std::size_t e = 0; e < count; ++e)
             for (int c = 0; c < comps; ++c) {
                 const std::uint8_t* p = v.data() + off + e * stride + std::size_t(c * csize);
@@ -107,15 +116,23 @@ bool fail(std::string* err, std::string why) {
 }  // namespace
 
 std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, bool refine) {
-    std::ifstream f(path, std::ios::binary);
+    // [U-778] Size once and read the complete container without growing a
+    // vector byte by byte for each multi-megabyte atlas.
+    std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) return fail(err, "cannot open " + path), nullptr;
-    const std::vector<std::uint8_t> file((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    const std::streamoff bytes = f.tellg();
+    if (bytes < 20 || !std::in_range<std::size_t>(bytes) || !std::in_range<std::streamsize>(bytes))
+        return fail(err, path + ": not a glTF 2 binary"), nullptr;
+    auto storage = std::make_unique_for_overwrite<std::uint8_t[]>(std::size_t(bytes));
+    if (!f.seekg(0).read(reinterpret_cast<char*>(storage.get()), std::streamsize(bytes)))
+        return fail(err, "cannot read " + path), nullptr;
+    const std::span<const std::uint8_t> file(storage.get(), std::size_t(bytes));
     const auto u32 = [&](std::size_t at) {
         std::uint32_t v = 0;
         if (at + 4 <= file.size()) std::memcpy(&v, file.data() + at, 4);
         return v;
     };
-    if (file.size() < 20 || u32(0) != 0x46546C67u || u32(4) != 2) return fail(err, path + ": not a glTF 2 binary"), nullptr;
+    if (u32(0) != 0x46546C67u || u32(4) != 2) return fail(err, path + ": not a glTF 2 binary"), nullptr;
     Doc d;
     std::string_view json;
     for (std::size_t at = 12; at + 8 <= file.size();) {
@@ -219,8 +236,11 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             if (const Json* bv = imgs->at(i)->get("bufferView")) {
                 const std::span<const std::uint8_t> bytes = d.view(int(bv->num()));
                 if (SDL_Surface* raw = SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true)) {
-                    s = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
-                    SDL_DestroySurface(raw);
+                    if (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB) s = raw;
+                    else {
+                        s = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+                        SDL_DestroySurface(raw);
+                    }
                 }
             }
             if (!s) SDL_Log("render3d: %s: image %zu is not a PNG inside the file (white instead)", path.c_str(), i);
@@ -268,6 +288,14 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             const std::size_t count = pos.size() / 3;
             const Mat mt = pr->get("material") && std::size_t(pr->get("material")->num()) < mats.size() ? mats[std::size_t(pr->get("material")->num())] : Mat{};
             const auto base = std::uint32_t(m->vertices.size());
+            if (!base) m->vertices.reserve(count);
+            // [U-778] With no vertex colours the sRGB conversion is constant per primitive.
+            const auto colour = [&](int c, float value) {
+                const float lin = value * mt.base[c];
+                return to_u8(c < 3 ? std::pow(std::clamp(lin, 0.f, 1.f), 1.f / 2.2f) : lin);
+            };
+            std::uint8_t plain[4];
+            for (int c = 0; c < 4; ++c) plain[c] = colour(c, 1.f);
             for (std::size_t v = 0; v < count; ++v) {
                 Vertex x{};
                 const Vec3 p = transform_point(place_m, {pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]});
@@ -275,12 +303,9 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
                 const Vec3 nn = nrm.size() >= (v + 1) * 3 ? normalize(transform_dir(place_m, {nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]})) : Vec3{0, 1, 0};
                 x.nrm[0] = to_s8(nn.x), x.nrm[1] = to_s8(nn.y), x.nrm[2] = to_s8(nn.z);
                 if (uv.size() >= (v + 1) * 2) x.uv[0] = uv[v * 2], x.uv[1] = uv[v * 2 + 1];
-                for (int c = 0; c < 4; ++c) {
-                    const float vc = cc >= 3 && col.size() >= (v + 1) * std::size_t(cc) ? (c < cc ? col[v * std::size_t(cc) + std::size_t(c)] : 1.f) : 1.f;
-                    // (the vertex colour is linear in glTF; the texture is sRGB: the shader works in linear light, so the colour goes up to sRGB here)
-                    const float lin = vc * mt.base[c];
-                    x.col[c] = to_u8(c < 3 ? std::pow(std::clamp(lin, 0.f, 1.f), 1.f / 2.2f) : lin);
-                }
+                std::memcpy(x.col, plain, sizeof(plain));
+                if (cc >= 3 && col.size() >= (v + 1) * std::size_t(cc))
+                    for (int c = 0; c < std::min(cc, 4); ++c) x.col[c] = colour(c, col[v * std::size_t(cc) + std::size_t(c)]);
                 x.extra[0] = to_u8(team.size() > v ? team[v] : 0);
                 x.extra[1] = to_u8(glow.size() > v ? glow[v] : mt.glow);
                 if (skinned && jnt.size() >= (v + 1) * 4 && wgt.size() >= (v + 1) * 4) {
@@ -301,7 +326,9 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             }
             std::vector<std::uint32_t>& run = runs[{mt.image, mt.two, mt.cut}];
             if (const Json* ix = pr->get("indices")) {
-                for (const std::uint32_t i : d.uints(int(ix->num())))
+                const auto indices = d.uints(int(ix->num()));
+                if (run.empty()) run.reserve(indices.size());
+                for (const std::uint32_t i : indices)
                     if (i < count) run.push_back(base + i);
             } else {
                 for (std::uint32_t i = 0; i < std::uint32_t(count); ++i) run.push_back(base + i);
@@ -310,7 +337,8 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
     }
     for (auto& [k, idx] : runs) {
         m->parts.push_back({std::uint32_t(m->indices.size()), std::uint32_t(idx.size()), k.image < int(m->images.size()) ? k.image : -1, k.two, k.cut});
-        m->indices.insert(m->indices.end(), idx.begin(), idx.end());
+        if (runs.size() == 1) m->indices = std::move(idx);
+        else m->indices.insert(m->indices.end(), idx.begin(), idx.end());
     }
     if (m->vertices.empty()) return fail(err, path + ": no triangles"), nullptr;
     m->lo = m->hi = {m->vertices[0].pos[0], m->vertices[0].pos[1], m->vertices[0].pos[2]};

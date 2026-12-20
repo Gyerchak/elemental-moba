@@ -218,7 +218,7 @@ bool Renderer::init(SDL_Renderer* r, bool stage) {
     terrain_ib_ = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_VERTEX, std::uint32_t(kChunks * kChunks * kChunkVerts * sizeof(TerrainVertex)), 0};
     terrain_vb_ = gpu::buffer(dev_, bi);
-    const bool idx_up = upload(terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2));
+    const bool idx_up = upload({{terrain_ib_, idx.data(), std::uint32_t(idx.size() * 2)}});
     fx_ok_ = fx_.init(dev_, color_fmt_);  // [U-667] (without them: no skill effects, the world still draws)
     if (!fx_ok_) SDL_Log("render3d: no effects (%s)", SDL_GetError());
     set_quality(2);
@@ -268,7 +268,9 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
         SDL_ReleaseGPUTexture(dev_, t);
         return nullptr;
     }
-    for (int y = 0; y < s->h; ++y) std::memcpy(dst + std::size_t(y * s->w * 4), static_cast<const std::uint8_t*>(s->pixels) + std::size_t(y * s->pitch), std::size_t(s->w * 4));
+    if (s->pitch == s->w * 4) std::memcpy(dst, s->pixels, bytes);
+    else for (int y = 0; y < s->h; ++y)
+        std::memcpy(dst + std::size_t(y * s->w * 4), static_cast<const std::uint8_t*>(s->pixels) + std::size_t(y * s->pitch), std::size_t(s->w * 4));
     SDL_UnmapGPUTransferBuffer(dev_, tb);
     const SDL_GPUTextureTransferInfo src{tb, 0, 0, 0};
     SDL_GPUTextureRegion reg{};
@@ -282,9 +284,14 @@ SDL_GPUTexture* Renderer::texture(const SDL_Surface* s, bool srgb, bool mips) {
     return t;
 }
 
-bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset) {
-    if (!dst || !bytes) return false;
-    SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+// [U-778] One staging allocation and submission for a model's two buffers.
+bool Renderer::upload(std::initializer_list<BufferData> parts) {
+    std::uint32_t total = 0;
+    for (const auto& part : parts) {
+        if (!part.dst || !part.bytes || part.bytes > UINT32_MAX - total) return false;
+        total += part.bytes;
+    }
+    SDL_GPUTransferBufferCreateInfo tbi{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, total, 0};
     SDL_GPUTransferBuffer* tb = gpu::transfer(dev_, tbi);
     void* mem = gpu::map(dev_, tb, false);
     SDL_GPUCommandBuffer* cmd = mem ? gpu::commands(dev_) : nullptr;
@@ -295,15 +302,23 @@ bool Renderer::upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes,
         if (tb) SDL_ReleaseGPUTransferBuffer(dev_, tb);
         return false;
     }
-    std::memcpy(mem, data, bytes);
+    std::uint32_t offset = 0;
+    for (const auto& part : parts) {
+        std::memcpy(static_cast<std::uint8_t*>(mem) + offset, part.data, part.bytes);
+        offset += part.bytes;
+    }
     SDL_UnmapGPUTransferBuffer(dev_, tb);
-    const SDL_GPUTransferBufferLocation src{tb, 0};
-    const SDL_GPUBufferRegion reg{dst, offset, bytes};
-    SDL_UploadToGPUBuffer(cp, &src, &reg, false);
+    offset = 0;
+    for (const auto& part : parts) {
+        const SDL_GPUTransferBufferLocation src{tb, offset};
+        const SDL_GPUBufferRegion reg{part.dst, 0, part.bytes};
+        SDL_UploadToGPUBuffer(cp, &src, &reg, false);
+        offset += part.bytes;
+    }
     SDL_EndGPUCopyPass(cp);
-    SDL_SubmitGPUCommandBuffer(cmd);
+    const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
     SDL_ReleaseGPUTransferBuffer(dev_, tb);
-    return true;
+    return submitted;
 }
 
 int Renderer::fx_picture(const SDL_Surface* s) {
@@ -338,7 +353,7 @@ bool Renderer::make_buffers(GpuModel& g, const ModelData& d) {
     g.vb = gpu::buffer(dev_, bi);
     bi = {SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
     g.ib = g.vb ? gpu::buffer(dev_, bi) : nullptr;
-    if (!upload(g.vb, d.vertices.data(), vbytes) || !upload(g.ib, d.indices.data(), ibytes)) {  // [U-670] (nothing half made is kept)
+    if (!upload({{g.vb, d.vertices.data(), vbytes}, {g.ib, d.indices.data(), ibytes}})) {  // [U-670] (nothing half made is kept)
         for (SDL_GPUBuffer** b : {&g.vb, &g.ib})
             if (*b) SDL_ReleaseGPUBuffer(dev_, *b), *b = nullptr;
         return false;
@@ -535,9 +550,14 @@ void Renderer::set_light_map(std::span<const std::uint32_t> px) {
 
 void Renderer::update_light_map(std::span<const std::uint32_t> px, std::span<const std::uint32_t> changed) {
     // [U-778] When the whole map changes at dusk, one contiguous copy wins.
-    if (px.size() != light_px_.size() || changed.size() > light_px_.size() / 8) return set_light_map(px);
+    if (px.size() != light_px_.size()) return set_light_map(px);
     ++uploads_.light_updates;
-    light_dirty_.update(light_px_, px, changed);
+    if (changed.size() > light_px_.size() / 8) {
+        if (!std::ranges::equal(px, light_px_)) {
+            std::ranges::copy(px, light_px_.begin());
+            light_dirty_.full();
+        }
+    } else light_dirty_.update(light_px_, px, changed);
 }
 
 SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull, bool shadow) {

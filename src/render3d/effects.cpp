@@ -127,7 +127,9 @@ void Effects::set_units(std::span<const FxUnit> units) {
         float fx = 0, fy = 0, tx = 0, ty = 0, rx = 0, ry = 0;
         if (!cam_.to_screen(u.foot, fx, fy) || !cam_.to_screen(u.top, tx, ty) || !cam_.to_screen(u.foot + right * u.radius, rx, ry)) continue;
         const float w = std::max(6.f, std::abs(rx - fx));
-        boxes_.push_back({fx - w, std::min(fy, ty) - w * 0.3f, fx + w, std::max(fy, ty) + w * 0.3f, dot((u.foot + u.top) * 0.5f - cam_.eye, fwd)});
+        const float x0 = fx - w, x1 = fx + w, y0 = std::min(fy, ty) - w * 0.3f, y1 = std::max(fy, ty) + w * 0.3f;
+        boxes_.push_back({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (x1 - x0) * 0.5f, (y1 - y0) * 0.5f,
+                          dot((u.foot + u.top) * 0.5f - cam_.eye, fwd)});
     }
 }
 
@@ -140,8 +142,11 @@ float Effects::cover(Vec3 p) const {
     float k = 1.f;
     for (const UnitBox& b : boxes_) {
         if (depth > b.depth) continue;  // (behind the body: the depth test already hides it)
-        const float hx = (b.x1 - b.x0) * 0.5f, hy = (b.y1 - b.y0) * 0.5f;
-        const float nd = std::max(std::abs(sx - (b.x0 + b.x1) * 0.5f) / hx, std::abs(sy - (b.y0 + b.y1) * 0.5f) / hy);
+        // [U-778] Outside 1.15 half extents the fade is exactly zero.
+        // Leave a margin for rounding and skip both divisions in open space.
+        const float dx = std::abs(sx - b.cx), dy = std::abs(sy - b.cy);
+        if (dx > b.hx * 1.16f || dy > b.hy * 1.16f) continue;
+        const float nd = std::max(dx / b.hx, dy / b.hy);
         const float e = std::clamp((1.15f - nd) / 0.45f, 0.f, 1.f);  // soft at the edge
         k = std::min(k, 1.f - 0.65f * e * e * (3 - 2 * e));  // [final-look] (was 0.55: down to 35 %)
     }
@@ -680,10 +685,12 @@ void Effects::prepare(const Light& light) {
     }
     // particles: each one sorted alone; the glowing ones drawn last, together (light adds up in any order)
     step_particles();
-    std::vector<const Particle*> glowing;
+    // [U-778] Preserve both input orders without allocating a temporary
+    // pointer array for the additive particles.
+    bool additive = false;
     for (const Particle& q : parts_) {
         if (q.add) {
-            glowing.push_back(&q);
+            additive = true;
             continue;
         }
         group(q.p);
@@ -691,19 +698,24 @@ void Effects::prepare(const Light& light) {
         s.at = q.p, s.size = q.size, s.col = fx_fade(q.c, std::min(1.f, q.life / q.max * 1.5f)), s.shape = q.shape, s.soft = 8;
         sprite(s);
     }
-    if (!glowing.empty()) {
+    if (additive) {
         groups_.push_back({-1e30f, std::uint32_t(items_.size()), 0});
-        for (const Particle* q : glowing) {
+        for (const Particle& q : parts_) {
+            if (!q.add) continue;
             FxSprite s;
-            s.at = q->p, s.size = q->size, s.col = fx_fade(q->c, std::min(1.f, q->life / q->max * 1.5f)), s.shape = q->shape, s.blend = FxBlend::Add, s.soft = 6;
-            if (q->shape == FxShape::Spark) s.axis = normalize(q->v) * (q->size * 2.5f), s.size = q->size * 0.6f;
+            s.at = q.p, s.size = q.size, s.col = fx_fade(q.c, std::min(1.f, q.life / q.max * 1.5f)), s.shape = q.shape, s.blend = FxBlend::Add, s.soft = 6;
+            if (q.shape == FxShape::Spark) s.axis = normalize(q.v) * (q.size * 2.5f), s.size = q.size * 0.6f;
             sprite(s);
         }
     }
-    // far first; inside a group its layers as given
-    std::vector<std::uint32_t> order(groups_.size());
+    // Far first. Equal-depth groups retain insertion order, without the
+    // scratch allocation of stable_sort.
+    auto& order = group_order_;
+    order.resize(groups_.size());
     for (std::uint32_t i = 0; i < order.size(); ++i) order[i] = i;
-    std::ranges::stable_sort(order, [&](std::uint32_t a, std::uint32_t b) { return groups_[a].dist > groups_[b].dist; });
+    std::ranges::sort(order, [&](std::uint32_t a, std::uint32_t b) {
+        return groups_[a].dist == groups_[b].dist ? a < b : groups_[a].dist > groups_[b].dist;
+    });
     sorted_sprites_.clear(), sorted_idx_.clear(), runs_.clear();
     for (const std::uint32_t gi : order) {
         const Group& g = groups_[gi];
@@ -765,7 +777,8 @@ void Effects::prepare(const Light& light) {
     if (!dst) return void(bytes_ = {});
     const void* src[6] = {sorted_sprites_.data(), verts_.data(), sorted_idx_.data(), solid_v_.data(), solid_i_.data(), decals_.data()};
     std::uint32_t at = 0;
-    for (std::size_t i = 0; i < 6; ++i) std::memcpy(dst + at, src[i], bytes_[i]), at += bytes_[i];
+    for (std::size_t i = 0; i < 6; ++i)
+        if (bytes_[i]) std::memcpy(dst + at, src[i], bytes_[i]), at += bytes_[i];
     SDL_UnmapGPUTransferBuffer(dev_, tb_);
     SDL_GPUBuffer** bufs[6] = {&sprite_buf_, &vert_buf_, &idx_buf_, &solid_vb_, &solid_ib_, &decal_buf_};
     static constexpr SDL_GPUBufferUsageFlags kUse[6] = {SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_VERTEX, SDL_GPU_BUFFERUSAGE_INDEX,

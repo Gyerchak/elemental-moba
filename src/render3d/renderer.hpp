@@ -11,6 +11,7 @@
 #include <array>
 #include <condition_variable>
 #include <deque>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -155,7 +156,8 @@ private:
     double shadow_retry_at_ = 0;
     float landscape_[4] = {1, 1, 1, 1};  // paint, foliage, waves, shadow opacity
     SDL_GPUTexture* texture(const SDL_Surface* s, bool srgb, bool mips);
-    bool upload(SDL_GPUBuffer* dst, const void* data, std::uint32_t bytes, std::uint32_t offset = 0);
+    struct BufferData { SDL_GPUBuffer* dst; const void* data; std::uint32_t bytes; };
+    bool upload(std::initializer_list<BufferData> parts);
     bool targets(int w, int h);  // [U-670] false: they could not be made (no picture this frame)
     void add(int model, const Instance& inst, std::uint32_t joint_base, bool skinned);
     [[nodiscard]] bool model_ok(int id) const { return id >= 0 && std::size_t(id) < models_.size() && models_[std::size_t(id)].data && models_[std::size_t(id)].ib; }
