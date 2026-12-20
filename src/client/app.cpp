@@ -51,8 +51,8 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
     if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
     loc::load(set_.language);  // [U-239]
+    load_custom_maps();  // [U-775] resolve when.map before applying the selected version
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;  // [U-95] own version (bad file → official)
-    load_custom_maps();  // [U-518]
     if (!opt_.practice_file.empty() && std::ranges::find(set_.custom_champions, opt_.practice_file) == set_.custom_champions.end())
         set_.custom_champions.push_back(opt_.practice_file);  // [U-510] the champion maker's test run (saved too, so it stays on)
     practice_with_ = opt_.practice_file;  // [U-707]
@@ -720,8 +720,8 @@ void App::run_maker() {
     if (ex.quit) quit_ = true;
     if (!ex.use_version.empty()) set_.version = ex.use_version, set_.save();
     if (server_) return;  // (a running server keeps what it started with)
+    load_custom_maps();  // [U-775] resolve when.map before applying the selected version
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;
-    load_custom_maps();
     practice_with_ = ex.practice_file;  // [U-707]
     if (!ex.practice_file.empty() && std::ranges::find(set_.custom_champions, ex.practice_file) == set_.custom_champions.end()) {
         set_.custom_champions.push_back(ex.practice_file);

@@ -1025,7 +1025,8 @@ private:
     std::string error_;
     std::vector<Draft> undo_, redo_;
     int last_drag_ = -1;
-    bool gallery_ = true;
+    bool gallery_ = true, fit_model_ = true;
+    int studio_light_ = 0;
     float gallery_scroll_ = 0;
     std::string gallery_query_, jump_key_, original_text_;
     float jump_to_ = -1;
@@ -1201,13 +1202,12 @@ void Maker::new_champion() {
     d_ = {};
     file_.clear();
     undo_.clear(), redo_.clear();
-    gallery_ = false, scroll_ = gallery_scroll_ = 0;
+    gallery_ = true, scroll_ = gallery_scroll_ = 0;
     gallery_query_.clear();
     overwrite_armed_ = 0;
     dirty_ = false;
     model_ = {};
     picked_.clear();
-    gallery_ = true;
     tab_ = page_ = 0;
     reparse();
 }
@@ -1268,7 +1268,9 @@ void Maker::open_file(const std::string& file) {
     if (!in || text.empty()) { status_ = trf("Could not read {}", file); return; }
     original_text_ = text;
     d_ = draft_from_text(text);
-    file_ = file;
+    // An imported path may be the source of a pack. Only the user's own
+    // champion folders are overwrite targets. Imported drafts use Save as new.
+    file_ = file.find_first_of("/\\") == std::string::npos ? file : std::string{};
     undo_.clear(), redo_.clear();
     gallery_ = false, scroll_ = gallery_scroll_ = 0;
     gallery_query_.clear();
@@ -1375,6 +1377,7 @@ void Maker::load_model(const std::string& glb) {
         return;
     }
     model_ = {glb, m, true, false};
+    fit_model_ = true;
     dirty_ = true;
     anim_key_ = "idle";
     status_ = tr("model loaded with its animations");
@@ -1392,6 +1395,7 @@ void Maker::load_pack_model() {
         if (m >= 0) {
             preview_models_[f] = m;
             model_ = {f, m, true, true};
+            fit_model_ = true;
             anim_key_ = "idle";
             return;
         }
@@ -3360,28 +3364,47 @@ void Maker::preview(float x, float y, float w, float h) {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     const SDL_Rect clip{int(x), int(y), int(w), int(h)};
-    fill_rect(r, x, y, w, h, {34, 40, 34, 255});
+    fill_rect(r, x, y, w, h, {20, 32, 43, 255});
     SDL_SetRenderClipRect(r, &clip);
     const float cwx = 4000, cwy = 4000;
     View v;
     float& zoom_ = zooms_[std::clamp(tab_, 0, 2)];
+    const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
+    // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
+    const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
+    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
+    // [U-775] Frame the loaded mesh without rescaling its body or changing the skill workspace.
+    const auto* md_preview = model_.loaded && r3d_ ? r3d_->model(model_.model) : nullptr;
+    const bool studio = md_preview && !show_skill && !draw_mode_;
+    const float scene_scale = kUnitsPerMetre * float(both_pct * cur_.model_scale / 100) / 100.f;
+    float height = 0;
+    if (studio) {
+        const auto extent = (md_preview->hi - md_preview->lo) * scene_scale;
+        height = extent.y;
+        if (fit_model_) {
+            fit_model_ = false;
+            zoom_ = std::clamp(std::min((w - 64.f) / std::max(1.f, std::hypot(extent.x, extent.z)),
+                                       (h - 156.f) / std::max(1.f, extent.y + .44f * extent.z)), .15f, 5.5f);
+            orbit_.preset(1.5707963f, .46f);
+        }
+    }
     const double dt = std::clamp(win.now_s - last_t_, 0.0, 0.1);
     last_t_ = win.now_s;
     orbit_.step(dt);  // [U-733] the view glides to where it was turned / zoomed
     zoom_shown_ += (zoom_ - zoom_shown_) * (1.f - std::exp(-float(dt) * 14.f));
     v.cx = cwx, v.cy = cwy, v.zoom = zoom_shown_;
-    v.sw = (x + w / 2) * 2, v.sh = (y + h * 0.55f) * 2;
+    const float rise = studio ? std::min(h * .31f, height * v.zoom * std::cos(orbit_.pitch) * .5f) : h * .05f;
+    v.sw = (x + w / 2) * 2, v.sh = (y + h * .50f + rise) * 2;
     v.gy = std::sin(orbit_.pitch), v.hz = std::min(0.7f, (1.f - v.gy) * 14.f);  // [U-531] (from straight above: no height)
     for (int i = -40; i <= 40; ++i) {  // the ground: a cell grid
         const float a = cwx + float(i) * 96;
-        line(r, v.sx(a), v.sy(cwy - 3840), v.sx(a), v.sy(cwy + 3840), {60, 68, 60, 255});
-        line(r, v.sx(cwx - 3840), v.sy(a), v.sx(cwx + 3840), v.sy(a), {60, 68, 60, 255});
+        line(r, v.sx(a), v.sy(cwy - 3840), v.sx(a), v.sy(cwy + 3840), {38, 55, 66, 255});
+        line(r, v.sx(cwx - 3840), v.sy(a), v.sx(cwx + 3840), v.sy(a), {38, 55, 66, 255});
     }
     const bool over = hover(ui, x, y, w, h) && !picker_.active() && !saving_ && !discard_;
-    if (over) zoom_ = std::clamp(zoom_ * (1.f + ui.wheel * 0.08f), 0.15f, 4.f);
+    if (over) zoom_ = std::clamp(zoom_ * (1.f + ui.wheel * 0.08f), 0.15f, studio ? 5.5f : 4.f);
     const SkillDef& d = sk();
     const SkillDef::Visual lv = look_stage_ ? stage_look(d, std::size_t(look_stage_ - 1)) : d.vis;  // [U-763] the look the Look page edits
-    const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
     // ---- the aim
     if (over && show_skill && (ui.down || ui.clicked) && !edit_corners_ && !draw_mode_) aim_x_ = v.wx(ui.mx), aim_y_ = v.wy(ui.my);
     const std::int32_t ux = std::int32_t(cwx), uy = std::int32_t(cwy);
@@ -3390,9 +3413,6 @@ void Maker::preview(float x, float y, float w, float h) {
     const Dir aim = show_skill ? dir_of(std::int64_t(aim_x_) - ux, std::int64_t(aim_y_) - uy)
                                : dir_of(std::int64_t(std::lround(std::cos(dir_a) * 1000)), std::int64_t(std::lround(std::sin(dir_a) * 1000)));
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
-    // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
-    const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
-    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
     const int hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
     if (!show_skill && !draw_mode_)  // [U-531][U-733] a drag turns the model to any side, up / down tilts the view (not on the bars)
@@ -3433,7 +3453,8 @@ void Maker::preview(float x, float y, float w, float h) {
             r3d::AnimState st;
             st.play(std::max(clip, 0), 0.0);
             SkyState noon{};
-            noon.second_of_day = 12 * 3600, noon.moon_light_pct = 50;
+            constexpr int hours[] = {12, 17, 23};
+            noon.second_of_day = hours[studio ? studio_light_ : 0] * 3600, noon.moon_light_pct = 65;
             r3d_->begin(cam, r3d::sky_light(noon), win.now_s);
             if (md->skinned()) {
                 std::vector<r3d::JointRows> rows(md->joints.size());
@@ -3645,8 +3666,16 @@ void Maker::preview(float x, float y, float w, float h) {
         line(r, v.sx(stroke_[i - 1].first), v.sy(stroke_[i - 1].second), v.sx(stroke_[i].first), v.sy(stroke_[i].second), {255, 240, 120, 255});
     const bool above = orbit_.pitch_goal > 1.56f;  // [U-733] the camera's presets glide too
     if (button(r, ui, x + w - 130, y + 8, 122, 24, above ? tr("From above") : tr("Game camera"), false)) orbit_.preset(orbit_.yaw_goal, above ? 0.8038f : 1.5707963f);
+    const float controls = studio ? std::min(248.f, w * .47f) : 0.f;
+    if (studio) {
+        const float half = (controls - 12) / 2;
+        if (button(r, ui, x + 8, y + 36, half, 24, tr("Fit model"))) fit_model_ = true;
+        constexpr const char* lights[] = {"Noon", "Dusk", "Night"};
+        if (button(r, ui, x + 12 + half, y + 36, half, 24, tr(lights[studio_light_]))) studio_light_ = (studio_light_ + 1) % 3;
+    }
     int tilt = int(std::lround(std::sin(orbit_.pitch_goal) * 100));
-    if (slider(r, ui, 9101, x + w - 460, y + 36, 450, tilt, 40, 100, tr("Angle of the camera")))  // [U-531]
+    const float slider_w = std::min(450.f, w - controls - 20);
+    if (slider(r, ui, 9101, x + w - slider_w - 10, y + 36, slider_w, tilt, 15, 100, tr("Angle of the camera")))  // [U-531]
         orbit_.pitch = orbit_.pitch_goal = std::asin(float(tilt) / 100.f);
     text_fit(r, x + 10, y + 10, show_skill ? tr("Click to aim. Wheel = zoom. Yellow = the body's hitbox, pink = the sweet spot.") : (draw_mode_ == 1 ? tr("Hold and draw the outline of the body: it becomes the hitbox.") : tr("Wheel = zoom. Drag = turn the model to any side, up / down = the camera's angle. Yellow = the hitbox of the body.")), w - 152, {200, 200, 210});
 }
@@ -3835,6 +3864,7 @@ void Maker::toolbar() {
     const float panel = std::min(760.f, win.w * 0.5f), tw = (panel - 14 - 6) / 5 - 4;
     for (int i = 0; i < 5; ++i) {
         if (button(r, ui, tx, 44, tw, 32, fit_text(tr(tabs[i]), tw - 8), tab_ == i)) {
+            if (i != tab_ && (i == 0 || i == 2)) fit_model_ = true;
             tab_ = i, scroll_ = 0;
             if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
         }

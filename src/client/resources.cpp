@@ -218,19 +218,26 @@ std::string Resources::slug(std::string_view name) {
 SDL_Texture* Resources::skill_icon(std::string_view skill_name) { return texture("icons/skills/" + slug(skill_name) + ".png"); }
 SDL_Texture* Resources::item_icon(std::string_view item_name) { return texture("icons/items/" + slug(item_name) + ".png"); }
 
-SDL_Texture* Resources::champion_icon(int champ, const std::string& skin) {
-    const std::string base = "champions/" + champion_id(champ) + "/";
-    if (!skin.empty())
-        if (SDL_Texture* t = texture(base + "skins/" + skin + "/icon.bmp")) return t;
-    return texture(base + "base/icon.bmp");
+// [U-775] A draft made from a starting kit can reuse its art even before its
+// creator has made replacement pictures. Resolve only the active roster.
+static SDL_Texture* portrait(Resources& res, int champ, const std::string& skin, const char* file) {
+    const auto roster = champions();
+    for (std::size_t steps = 0; steps < roster.size() && champ >= 0 && std::size_t(champ) < roster.size(); ++steps) {
+        const auto base = "champions/" + Resources::champion_id(champ) + "/";
+        if (steps == 0 && !skin.empty())
+            if (SDL_Texture* t = res.texture(base + "skins/" + skin + "/" + file)) return t;
+        if (SDL_Texture* t = res.texture(base + "base/" + file)) return t;
+        const auto parent = roster[std::size_t(champ)].based_on;
+        if (parent.empty()) break;
+        const auto it = std::ranges::find(roster, parent, &ChampionDef::name);
+        if (it == roster.end()) break;
+        champ = int(it - roster.begin());
+    }
+    return nullptr;
 }
 
-SDL_Texture* Resources::champion_splash(int champ, const std::string& skin) {
-    const std::string base = "champions/" + champion_id(champ) + "/";
-    if (!skin.empty())
-        if (SDL_Texture* t = texture(base + "skins/" + skin + "/splash.bmp")) return t;
-    return texture(base + "base/splash.bmp");
-}
+SDL_Texture* Resources::champion_icon(int champ, const std::string& skin) { return portrait(*this, champ, skin, "icon.bmp"); }
+SDL_Texture* Resources::champion_splash(int champ, const std::string& skin) { return portrait(*this, champ, skin, "splash.bmp"); }
 
 SDL_Texture* Resources::texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes) {
     // (by the bytes too: unit ids start again every match and skins are mostly the same size — the next match showed the

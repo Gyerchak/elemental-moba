@@ -1181,19 +1181,29 @@ bool GameView::lobby3d_ready(double now_s) {
 }
 
 int GameView::lobby_load3d(int champ, const std::string& skin) {
-    const std::string base = Resources::champion_id(champ);
-    const auto load = [&](const std::string& id) {  // (models3d/<id>.glb, else the champion's own folder: as model3d)
+    const auto roster = champions();
+    if (champ < 0 || std::size_t(champ) >= roster.size()) return -1;
+    const auto load = [&](const std::string& id, const std::string& folder) {
         auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
         if (fresh) {
             std::string f = res_.file("models3d/" + id + ".glb");
-            if (f.empty()) f = res_.file("champions/" + base + "/" + id + ".glb");
+            if (f.empty()) f = res_.file("champions/" + folder + "/" + id + ".glb");
             if (!f.empty()) it->second = lobby3d_->load_model_async(f);
         }
         return it->second;
     };
-    const int own = skin.empty() ? -1 : load(base + "__" + skin);  // [U-667] the chosen skin's own model
-    const int plain = load(base);
-    return own >= 0 && (lobby3d_->model(own) || !lobby3d_->model(plain)) ? own : plain;  // (its skin still on the way: the base look meanwhile)
+    const std::string base = Resources::champion_id(champ);
+    const int own = skin.empty() ? -1 : load(base + "__" + skin, base);
+    int plain = load(base, base);
+    // [U-775] As in the match, a new copy uses its base model until it has one of its own.
+    if (plain < 0 && !roster[std::size_t(champ)].based_on.empty()) {
+        const auto it = std::ranges::find(roster, roster[std::size_t(champ)].based_on, &ChampionDef::name);
+        if (it != roster.end()) {
+            const auto parent = Resources::champion_id(int(it - roster.begin()));
+            plain = load(parent, parent);
+        }
+    }
+    return own >= 0 && (lobby3d_->model(own) || !lobby3d_->model(plain)) ? own : plain;
 }
 
 void GameView::preload_lobby_model(int champ, const std::string& skin, double now_s) {
@@ -1204,9 +1214,11 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
                                   std::string_view anim, double anim_at, float turn, float tilt) {
     if (!lobby3d_ready(now_s)) return {};
     int model = lobby_load3d(champ, skin);
-    int& last = lobby_last3d_[{std::lround(x), std::lround(feet_y)}];  // [U-669] still on the way: the model this place showed last stays
+    // An empty slot has no model. Zero is the first loaded entry, not a missing value.
+    auto& last = lobby_last3d_.try_emplace(std::pair{std::lround(x), std::lround(feet_y)}, -1).first->second;
     if (lobby3d_->model(model)) last = model;
-    else model = last;
+    else if (model >= 0) model = last;
+    else last = -1;
     const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
     const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});

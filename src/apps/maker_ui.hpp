@@ -21,6 +21,7 @@
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
 #include "game/versions.hpp"
+#include "game/match/map_file.hpp"
 
 namespace em::makers {
 
@@ -29,8 +30,9 @@ namespace em::makers {
 inline void load_standalone_content() {
     Settings settings;
     settings.load();
-    load_custom_champions(settings.custom_champions);
+    load_custom_maps();  // [U-775] versions may contain when.map conditions
     (void)apply_version(settings.version);
+    load_custom_champions(settings.custom_champions);
 }
 
 struct Pick { std::string label, value, note; };
