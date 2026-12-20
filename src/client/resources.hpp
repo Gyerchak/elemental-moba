@@ -69,6 +69,8 @@ public:
     int preload_sounds(const std::vector<std::string>& champions);
     int preload_sounds_step(double ms);
     [[nodiscard]] static std::string champion_id(int champ);
+    [[nodiscard]] static std::string skin_label(std::string_view id);
+    [[nodiscard]] bool matches_champion(int champ, std::string_view folded_query) const;
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
     // [U-636] at most this many pictures are read from the disk until the next call (−1 = no limit): a screen full of new icons
     // (the champion grid: ~80 at once, 260 ms) fills in over a few frames, the not-yet-read ones are nullptr meanwhile
@@ -97,6 +99,8 @@ private:
     mutable std::unordered_map<std::string, std::string> found_;
     mutable std::unordered_map<std::string, std::string, PathHash, std::equal_to<>> images_;
     mutable std::unordered_map<std::string, std::vector<std::string>> skins_;
+    mutable std::unordered_map<std::string, std::string> aliases_;
+    mutable bool aliases_loaded_ = false;
     mutable std::string pack_key_;
     mutable std::vector<std::string> installed_;
     mutable std::uint64_t refresh_packs_ = 0;

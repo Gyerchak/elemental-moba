@@ -6,6 +6,12 @@ the champions come with it and leave with it; with the pack off the game is exac
 `research/avatar-legends-design.md` (work folder). The kits follow the user's method: the most iconic abilities are the skills,
 the most common attacks the basic attack, the biggest feats the ultimate.
 
+## Finding a champion
+
+Open **Collection → Champions** and type a name, title or ability. For example, search for **Ozai**, **Fire Lord**, **Phoenix King** or **Twin Lightning**. The skin button beside Favourite cycles through the installed looks and remembers your choice. **Test in practice** opens a private lobby with that champion selected. You still choose your loadout and decide when to start.
+
+From the game directory, run `./build/elemental_moba --practice-champion Ozai`. Use the champion's actual name in this command. Names with spaces need quotes. The client looks up the name after the server supplies the roster, so extra custom champions can change the order safely. The lobby's active packs, bans and mode restrictions still apply.
+
 Check one: `./build/dump_content --check-champ resourcepacks/avatar_legends/champions_data/<id>.champ`.
 
 ## Batch 1

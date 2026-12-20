@@ -227,6 +227,11 @@ void App::connect_to(const std::string& address_in) {
 // [U-636] champion select starts clean: the last lobby's ban choice (it stayed marked, the Ban button ready), the open loadout overlay
 // and the scroll positions stayed
 void App::new_lobby() {
+    pending_practice_name_.clear();
+    search_.clear();
+    filter_role_ = filter_element_ = -1;
+    filter_avatar_ = 0;
+    filter_non_mage_ = filter_fav_ = false;
     ban_pick_ = -1, show_loadout_ = false, grid_scroll_ = pick_scroll_ = 0, stage_hover_ = stage_champ_ = -1;
     lobby_tab_ = 0, lobby_tab_auto_ = true, lobby_setup_scroll_ = 0;  // [U-698]
 }
@@ -293,6 +298,8 @@ void App::go(Screen s) {
     const auto previous = screen_;
     reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
+    if (s != Screen::ChampSelect) pending_practice_name_.clear();
+    if (s == Screen::ChampionInfo) info_query_.clear(), info_scroll_ = 0;
     screen_ = s;
     ui_.focus = -1;
     bind_wait_ = pad_bind_wait_ = -1;
@@ -340,7 +347,7 @@ int App::run() {
         watch_next_ = opt_.spectate;  // [U-584] --spectate: only watch the bots
         connect_local(c.port);
     }
-    if ((!opt_.practice_file.empty() || !opt_.practice_map.empty()) && opt_.autotest_s == 0) {  // [U-510][U-518] straight into practice
+    if ((!opt_.practice_file.empty() || !opt_.practice_map.empty() || !opt_.practice_name.empty()) && opt_.autotest_s == 0 && opt_.replay.empty()) {  // [U-510][U-518] straight into practice
         net::ServerConfig c;
         c.version = set_.version;
         c.port = std::uint16_t(7790 + std::random_device{}() % 200);
@@ -354,6 +361,7 @@ int App::run() {
         if (start_server(c, &err)) connect_local(c.port);
         else status_ = err;
     }
+    if (server_ && !net_.spectator && opt_.replay.empty()) pending_practice_name_ = opt_.practice_name;
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
     FrameProfile frame_profile;
     bool menu_was = false, focus_lost = false;

@@ -1,5 +1,6 @@
 // Resource packs. See resources.hpp.
 #include "client/resources.hpp"
+#include "client/locale.hpp"
 #include "game/match/maps.hpp"
 
 #include <algorithm>
@@ -88,6 +89,8 @@ const std::vector<std::string>& Resources::search_dirs() const {
     found_.clear();
     images_.clear();
     skins_.clear();
+    aliases_loaded_ = false;
+    aliases_.clear();
     auto& d = found_dirs_;
     d.clear();
     for (const std::string& p : order_) d.push_back((fs::path("resourcepacks") / p).string());
@@ -110,6 +113,57 @@ std::string Resources::pack() const {
 std::string Resources::champion_id(int champ) {
     if (champ < 0 || champ >= int(champions().size())) return "unknown";
     return slug(champions()[std::size_t(champ)].name);
+}
+
+std::string Resources::skin_label(std::string_view sk) {
+    if (sk.empty()) return loc::tr("Base");
+    // [fanmodels] a skin folder's name as words: "dragon_of_the_west" → "Dragon of the West"
+    std::string nice;
+    bool start = true;
+    for (std::size_t i = 0; i < sk.size(); ++i) {
+        const char ch = sk[i] == '_' || sk[i] == '-' ? ' ' : sk[i];
+        if (ch == ' ') { nice += ' ', start = true; continue; }
+        const std::size_t end = sk.find_first_of("_-", i);
+        const std::string_view word = std::string_view(sk).substr(i, (end == std::string::npos ? sk.size() : end) - i);
+        const bool small = !nice.empty() && (word == "of" || word == "the" || word == "and" || word == "in" || word == "a");
+        nice += start && !small && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+        start = false;
+    }
+    return loc::tr(nice);
+}
+
+// [U-779] Search metadata belongs to the pack. It never grants access to
+// a missing, banned or disabled champion, and does not change roster IDs.
+bool Resources::matches_champion(int champ, std::string_view query) const {
+    if (champ < 0 || champ >= int(champions().size())) return false;
+    if (query.empty()) return true;
+    const auto& c = champions()[std::size_t(champ)];
+    const auto match = [&](std::string_view text) {
+        return !text.empty() && (loc::fold(text).contains(query) || loc::fold(loc::tr(text)).contains(query));
+    };
+    if (match(c.name) || match(role_name(c.role)) || match(element_name(c.element))) return true;
+    const auto& dirs = search_dirs();
+    if (!aliases_loaded_) {
+        aliases_loaded_ = true;
+        for (const auto& dir : dirs) {
+            if (!in_pack(dir, "champions/search.txt")) continue;
+            std::ifstream in(fs::path(dir) / "champions/search.txt");
+            for (std::string row; std::getline(in, row);) {
+                const auto eq = row.find('=');
+                if (row.empty() || row.front() == '#' || eq == std::string::npos) continue;
+                auto id = row.substr(0, eq);
+                id.erase(0, id.find_first_not_of(" \t"));
+                id.erase(id.find_last_not_of(" \t") + 1);
+                if (!id.empty()) aliases_.try_emplace(std::move(id), loc::fold(row.substr(eq + 1)));
+            }
+        }
+    }
+    const auto alias = aliases_.find(champion_id(champ));
+    if (alias != aliases_.end() && alias->second.contains(query)) return true;
+    // A player may remember the name of a move instead of its owner.
+    for (const auto* skill : {&c.p, &c.w, &c.e, &c.r, &c.t, &c.y})
+        if (match(skill->name)) return true;
+    return false;
 }
 
 // [U-698] is this file in this pack folder? Its manifest knows (no disk search); a folder without one (or with an old one) is searched

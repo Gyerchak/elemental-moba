@@ -1,0 +1,7 @@
+# Champion folder = additional search terms. Normal names, roles and skills already work.
+ozai = Fire Lord Ozai | Phoenix King | Phoenix King Ozai | Władca Ognia Ozai | Król Feniks | Król Feniksa
+iroh = Uncle Iroh | Dragon of the West | Wujek Iroh | Smok Zachodu
+noatak = Amon
+tui = Yue
+unavaatu = Unalaq | Vaatu
+mecha_tank = Fire Nation Tank | Czołg Narodu Ognia

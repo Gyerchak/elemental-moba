@@ -42,14 +42,12 @@ void list_rows(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, floa
     SDL_SetRenderClipRect(r, nullptr);
 }
 
-std::vector<int> matching_champions(const std::string& query) {
+std::vector<int> matching_champions(const Resources& res, const std::string& query) {
     const auto q = fold(query);
     std::vector<int> list;
     const auto roster = champions();
     for (int i = 0; i < int(roster.size()); ++i) {
-        const auto& c = roster[std::size_t(i)];
-        if (q.empty() || fold(c.name).contains(q) || fold(tr(c.name)).contains(q) ||
-            fold(tr(role_name(c.role))).contains(q) || fold(tr(element_name(c.element))).contains(q)) list.push_back(i);
+        if (res.matches_champion(i, q)) list.push_back(i);
     }
     std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
     return list;
@@ -125,7 +123,7 @@ void App::items_screen() {
         text_field(ren_, ui_, 83, bx, y, side, query, tr("Search a champion"));
         if (query != before) roster_scroll = 0;
         y += 35;
-        const auto names = matching_champions(query);
+        const auto names = matching_champions(res_, query);
         list_rows(ren_, ui_, bx, y, side, H - y - 70, 30, int(names.size()), roster_scroll, [&](int i, float by) {
             const auto name = champions()[std::size_t(names[std::size_t(i)])].name;
             if (chrome::choice(ren_, ui_, bx, by, side - 7, 26, tr(name), b->champ == name))
@@ -180,7 +178,7 @@ void App::setups_screen() {
         auto names = s.champs;
         const auto needle = fold(setup_champ_search_);
         std::erase_if(names, [&](const auto& n) { return !fold(n).contains(needle) && !fold(tr(n)).contains(needle); });
-        for (int c : matching_champions(setup_champ_search_)) {
+        for (int c : matching_champions(res_, setup_champ_search_)) {
             const auto name = champions()[std::size_t(c)].name;
             if (std::ranges::find(names, name) == names.end()) names.emplace_back(name);
         }
@@ -218,15 +216,28 @@ void App::champion_info() {
     gfx::screen_size(ren_, &w, &h);
     const float W = float(w), H = float(h);
     // [U-776] A searchable roster, with the same portraits as the draft.
-    static std::string query;
+    auto& query = info_query_;
     display_text(ren_, 20, 11, tr("Champions"), 200, kGoldText, 26);
     chrome::sheet(ren_, 12, 58, 216, H - 122);
     const auto before = query;
-    text_field(ren_, ui_, 84, 20, 78, 198, query, tr("Search"));
+    text_field(ren_, ui_, 84, 20, 78, query.empty() ? 198.f : 164.f, query, tr("Search a champion"));
+    if (!query.empty() && button(ren_, ui_, 188, 78, 30, 28, "×")) query.clear();
     if (before != query) info_scroll_ = 0;
-    const auto list = matching_champions(query);
+    const auto list = matching_champions(res_, query);
+    if (!query.empty() && !list.empty()) {
+        // Prefer an exact name to a matching skill or title. While typing,
+        // never leave details of a champion outside the filtered list.
+        const auto needle = fold(query);
+        const auto exact = std::ranges::find_if(list, [&](int id) {
+            const auto name = champions()[std::size_t(id)].name;
+            return fold(name) == needle || fold(tr(name)) == needle;
+        });
+        if (exact != list.end() && before != query) info_champ_ = *exact;
+        else if (std::ranges::find(list, info_champ_) == list.end()) info_champ_ = list.front();
+        if (before != query) info_text_scroll_ = 0, info_tab_ = 0;
+    }
     res_.load_budget(3);
-    list_rows(ren_, ui_, 20, 116, 200, H - 188, 49, int(list.size()), info_scroll_, [&](int i, float by) {
+    list_rows(ren_, ui_, 20, 116, 200, H - 228, 49, int(list.size()), info_scroll_, [&](int i, float by) {
         const int id = list[std::size_t(i)];
         const auto& entry = champions()[std::size_t(id)];
         if (button(ren_, ui_, 20, by, 194, 44, "", info_champ_ == id)) {
@@ -243,7 +254,11 @@ void App::champion_info() {
         text_fit(ren_, 67, by + 26, tr(role_name(entry.role)), 139, kSoftText);
     });
     res_.load_budget(-1);
-    if (list.empty()) text_fit(ren_, 24, 126, tr("No matches"), 180, kSoftText);
+    if (list.empty() && !champions().empty()) {
+        text_fit(ren_, 24, 126, tr("No matches"), 180, kSoftText);
+        if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+        return;
+    }
     if (champions().empty()) {  // [U-769] no champion is built in: none here (no pack with "lobby = on" carries one, no own one)
         text(ren_, 260, 70, tr("No champions: add a champion pack"), {255, 200, 120}, 2);
         text(ren_, 260, 104, fit_text(tr("The champions come from the packs a new lobby starts with (pack.txt: lobby = on) and own champions."), W - 280),
@@ -256,11 +271,24 @@ void App::champion_info() {
     const float col2 = 240 + (W - 256) * .52f;
     fill_rect(ren_, 236, 54, col2 - 246, H - 68, {16, 29, 40, 236});
     fill_rect(ren_, col2 - 4, 54, W - col2 - 8, H - 68, {16, 29, 40, 236});
-    display_text(ren_, 246, 11, tr(c.name), col2 - 260, kPaper, 26);
+    const auto skins = res_.skins_of(info_champ_);
+    const float action = std::min(166.f, (W - 260) * .28f);
+    const float skin_w = skins.empty() ? 0.f : std::min(222.f, (W - 260) * .40f);
+    const float skin_x = W - 25 - action - skin_w;
+    display_text(ren_, 246, 11, tr(c.name), skin_x - 254, kPaper, 26);
     const auto pref = std::ranges::find(set_.champs, c.name, &ChampPrefs::champ);
     const bool favourite = pref != set_.champs.end() && pref->favourite;
-    if (button(ren_, ui_, W - 185, 12, 166, 31, tr("Favourite"), favourite))
+    std::string skin = pref == set_.champs.end() ? "" : pref->skin;
+    if (std::ranges::find(skins, skin) == skins.end()) skin.clear();
+    if (button(ren_, ui_, W - 18 - action, 12, action, 31, fit_text(tr("Favourite"), action - 8), favourite))
         set_.prefs(c.name).favourite = !favourite, set_.save();
+    if (!skins.empty() && button(ren_, ui_, skin_x, 12, skin_w, 31,
+                                 fit_text(tr("Skin:") + " " + Resources::skin_label(skin) + "  ›", skin_w - 8), !skin.empty())) {
+        const auto it = std::ranges::find(skins, skin);
+        skin = it == skins.end() ? skins.front() : it + 1 == skins.end() ? "" : *(it + 1);
+        set_.prefs(c.name).skin = skin;
+        set_.save();
+    }
     // [U-743] its 3D model stays at the top of the second column (the text of that column scrolls under it, cut off)
     const float mx0 = col2, my0 = 56, mw = W - col2 - 16, mh = std::clamp(H * 0.42f, 220.f, 440.f);
     const bool on_model = ui_.mx >= mx0 && ui_.mx <= mx0 + mw && ui_.my >= my0 && ui_.my <= my0 + mh;
@@ -271,7 +299,7 @@ void App::champion_info() {
     const float sc = info_text_scroll_;
     const SDL_Rect info_clip{232, 52, int(W - 232), int(H - 52)};
     SDL_SetRenderClipRect(ren_, &info_clip);
-    if (auto* portrait = res_.champion_icon(info_champ_, "")) {
+    if (auto* portrait = res_.champion_icon(info_champ_, skin)) {
         const SDL_FRect dst{246, 66 - sc, 64, 64};
         SDL_RenderTexture(ren_, portrait, nullptr, &dst);
     } else view_->draw_icon(info_champ_, 246, 66 - sc, 64, false);
@@ -326,7 +354,7 @@ void App::champion_info() {
         const double was = std::exchange(info_orbit_t_, now_s_);
         info_orbit_.step(was > 0 ? now_s_ - was : 0.0);
         const float turn = 1.5707963f - info_orbit_.yaw;  // (facing the camera = 0: r3d::yaw_to)
-        view_->draw_lobby_model(info_champ_, "", mx0 + mw / 2, my0 + mh - 49, (mh - 78) * .5f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
+        view_->draw_lobby_model(info_champ_, skin, mx0 + mw / 2, my0 + mh - 49, (mh - 78) * .5f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
         text_fit(ren_, mx0 + 8, my0 + 8, tr("Drag = turn it, up / down = the angle, wheel = zoom"), mw - 16, {150, 150, 170});
         const float by = my0 + mh - 32;
         const float label = mw >= 468 ? 86 : 8, toggle = std::min(126.f, mw * .28f);
@@ -385,6 +413,12 @@ void App::champion_info() {
     info_text_scroll_ = std::min(info_text_scroll_, info_text_max_);
     SDL_SetRenderClipRect(ren_, nullptr);
     chrome::scroll_mark(ren_, W - 9, 54, H - 66, sc, info_text_max_);
+    if (button(ren_, ui_, 20, H - 93, 200, 34, tr("Test in practice"), true)) {
+        const std::string name(c.name);  // the server replaces the offline roster
+        start_practice(false);
+        if (screen_ == Screen::ChampSelect) pending_practice_name_ = name;
+        return;
+    }
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 

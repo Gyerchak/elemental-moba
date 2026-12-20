@@ -60,7 +60,8 @@ void set_pack_data(const std::string& text);
 // [U-769] the champions these packs carry join the roster now (the offline lists, the makers, sim_run, the tools: no champion is built
 // in): one whose name is in the roster already (an own file, an earlier pack's) stays out. Returns how many joined; *refused: how many
 // files did not (each logged with why: champion_refused)
-int join_pack_champions(const std::vector<std::string>& packs, int* refused = nullptr);
+// Single-file diagnostics stop at that exact source and register it once, in roster order.
+int join_pack_champions(const std::vector<std::string>& packs, int* refused = nullptr, std::string_view before_source = {});
 // [U-769] a champion of the packs a new lobby starts with (default_lobby_packs), read from its file: the base of a .champ file whose
 // base is not in the roster yet (own files are read before the packs' champions join). nullopt = no such champion / its file is bad
 [[nodiscard]] std::optional<ChampionDef> pack_base_champion(std::string_view name);

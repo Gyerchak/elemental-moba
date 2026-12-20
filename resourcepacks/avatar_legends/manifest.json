@@ -847,6 +847,13 @@
    "hash": "d51e51eca6a7ed8a"
   },
   {
+   "id": "champions/search",
+   "kind": "text",
+   "path": "champions/search.txt",
+   "size": 368,
+   "hash": "03af2bebbc630837"
+  },
+  {
    "id": "champions/sokka/base/icon",
    "kind": "picture",
    "path": "champions/sokka/base/icon.png",

@@ -349,8 +349,11 @@ int main(int argc, char** argv) {
         return refused || bad_talents ? 1 : 0;
     }
     if (argc > 2 && std::string_view(argv[1]) == "--check-champ") {  // [U-460] parse an own champion file, print what it became
-        packs_join(nullptr);  // [U-769] (its base may be one of theirs)
         std::ifstream in(argv[2]);
+        if (!in) return std::println("ERROR Cannot open {}", argv[2]), 1;
+        // [U-779] The same pack file used to be registered twice. A different
+        // file with a colliding name must still be refused.
+        join_pack_champions(split_pack_list(default_lobby_packs()), nullptr, argv[2]);
         std::stringstream ss;
         ss << in.rdbuf();
         static ChampionDef c{};

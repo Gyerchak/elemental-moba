@@ -42,6 +42,7 @@ struct AppOptions {
     std::string lang;                 // [U-508] --lang: this run only
     std::string replay;               // [X-19] --replay <file>: play it
     bool spectate = false;            // [X-20] --spectate: the --join only watches
+    std::string practice_name;  // [U-779] --practice-champion <name>
     std::string practice_map;         // [U-518] --practice-map <id>: straight into practice on this map
     std::string practice_file;        // [U-510] --practice-with <file.champ>: straight into practice with this own champion
     int shots = 1;             // [U-446] autotest: this many screenshots, one per frame
@@ -314,6 +315,7 @@ private:
     // ---- champion select
     int pick_team_ = 0, pick_champ_ = -1, pick_q_ = -1, pick_f_ = -1, pick_g_ = -1, pick_setup_ = -1;
     std::string practice_with_;  // [U-707] the champion maker's "Test in practice": its file (that champion is picked in the lobby)
+    std::string pending_practice_name_;  // resolve once, against the new lobby roster
     [[nodiscard]] int practice_champ() const;
     int pick_pos_ = 255, pick_pos2_ = 255;  // [sec-roles] [U-687] my League position choices (first, second; 5 = Fill)
     Loadout pick_loadout_;
@@ -329,6 +331,7 @@ private:
     // ---- collection
     int build_selected_ = -1, setup_selected_ = 0;
     int info_champ_ = 0;
+    std::string info_query_;
     std::string skin_nick_edit_;  // [fin-ui][U-98]
     int info_tab_ = 0;  // [U-325] 0 = kit, 1..4 = the magic stance of an element (non-benders)
     OrbitView info_orbit_ = OrbitView::at(1.5707963f, 0.2f, 0.05f);  // [U-743] the champion page's 3D model: drag turns it, the wheel zooms

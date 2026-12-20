@@ -215,9 +215,11 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
     return out;
 }
 
-int join_pack_champions(const std::vector<std::string>& packs, int* refused) {  // [U-769]
+static std::vector<std::pair<std::string, std::string>> collect_champions(const std::vector<std::string>& packs, std::string_view before_source);
+
+int join_pack_champions(const std::vector<std::string>& packs, int* refused, std::string_view before_source) {  // [U-769]
     int n = 0, bad = 0;
-    for (const auto& [file, text] : pack_champion_files(packs)) {
+    for (const auto& [file, text] : collect_champions(packs, before_source)) {
         ChampionDef d;
         std::string why = parse_champion_text(text, d);
         if (why.empty() && std::ranges::any_of(champions(), [&](const ChampionDef& c) { return c.name == d.name; })) continue;
@@ -251,6 +253,10 @@ std::optional<ChampionDef> pack_base_champion(std::string_view name) {  // [U-76
 }
 
 std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::vector<std::string>& packs) {  // [U-719]
+    return collect_champions(packs, {});
+}
+
+static std::vector<std::pair<std::string, std::string>> collect_champions(const std::vector<std::string>& packs, std::string_view before_source) {
     std::vector<std::pair<std::string, std::string>> out;
     for (const std::string& p : packs) {
         if (p.find_first_of("/\\") != std::string::npos || p.find("..") != std::string::npos) continue;  // (a folder of resourcepacks/ only)
@@ -266,9 +272,12 @@ std::vector<std::pair<std::string, std::string>> pack_champion_files(const std::
         }
         std::ranges::sort(files);
         for (const std::string& f : files) {
+            const auto path = dir / "champions_data" / f;
+            std::error_code ec;
+            if (!before_source.empty() && fs::equivalent(path, before_source, ec)) return out;
             std::string name = p + "-" + f;  // (the file name the players save it under: letters, digits, _ - . only)
             std::ranges::replace_if(name, [](char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'); }, '_');
-            out.push_back({std::move(name), expand_saved_skills(read_file(dir / "champions_data" / f))});  // ([U-734] its saved skills written out)
+            out.push_back({std::move(name), expand_saved_skills(read_file(path))});  // ([U-734] its saved skills written out)
         }
     }
     return out;

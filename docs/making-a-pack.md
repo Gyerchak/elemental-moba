@@ -143,3 +143,11 @@ its champions (`w = Spark Bolt`); the server sends those champions with the skil
 2. Start a practice, open the lobby's Game loadout tab: the pack's entry is there; pick it; step 3 lists the packs in order;
    "Active values" shows the pack's lines at the level Version and its patches at the level Patch.
 3. Only your own work goes into a pack: no files taken from other games.
+
+## Champion search terms
+
+An optional file named champions/search.txt gives players additional ways to find a champion. Put one champion on each line. Use its folder name on the left and a list of searchable phrases on the right, as shown below.
+
+    ember_guard = Ash Captain | Strażnik Popiołu
+
+The first active pack with a matching folder key wins. The collection, draft, loadout and build lists search these phrases alongside the name, role, element and the names of the passive and W through Y. Matching ignores case and Polish accents. Search terms have no effect on which champions can enter a match. Regenerate the pack manifest after editing this file.

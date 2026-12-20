@@ -32,7 +32,6 @@ namespace em {
 using namespace gfx;
 
 namespace {
-std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish letters and diacritics too
 
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
@@ -262,6 +261,28 @@ void App::champ_select() {
     const bool in_overlay = overlay && hover(ui_, lox - 6, loy - 30, low + 12, loh + 36);
     // [U-698][U-700] the Game loadout tab: a page over the middle (the grid and the pick panel stay under it, untouched)
     if (const char* t = SDL_getenv("EM_LOBBY_TAB")) lobby_tab_ = std::atoi(t), lobby_tab_auto_ = false;  // (screenshots)
+    // [U-779] The offline roster can have a different order from a server's.
+    // Wait for our own slot, then make an ordinary pick by exact name.
+    bool named_pick = false;
+    if (!pending_practice_name_.empty() && net_.state == NetClient::State::Lobby &&
+        std::ranges::any_of(net_.lobby, [&](const auto& seat) { return seat.id == net_.my_id; })) {
+        const auto wanted = fold(pending_practice_name_);
+        const auto it = std::ranges::find_if(roster, [&](const ChampionDef& c) { return fold(c.name) == wanted; });
+        lobby_tab_auto_ = false;
+        lobby_tab_ = 0;
+        if (it != roster.end() && champion_available(int(it - roster.begin())) && !banning &&
+            net_.mode != std::uint8_t(GameMode::AllRandom) && !net_.spectator && rule_value(RuleKey::RandomGod) <= 0) {
+            pick_champion(int(it - roster.begin()));
+            search_ = it->name;
+            named_pick = true;
+            if (opt_.autotest_s > 0) SDL_Log("Practice pick: %s (%d)", search_.c_str(), pick_champ_);
+        } else {
+            status_ = trf("Cannot pick {} in this lobby. Check the packs and mode.", pending_practice_name_);
+            SDL_Log("%s", status_.c_str());
+            if (opt_.autotest_s > 0) { quit_ = true; return; }
+        }
+        pending_practice_name_.clear();
+    }
     if (lobby_tab_auto_ && !net_.lobby.empty()) {
         lobby_tab_auto_ = false;
         for (const auto& s : net_.lobby)
@@ -529,13 +550,13 @@ void App::champ_select() {
         if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
         y += 28 * ((n + columns - 1) / columns);
     }
-    const auto needle = lower(search_);
+    const auto needle = fold(search_);
 
     // ---- the grid, alphabetical
     std::vector<int> list;
     for (int i = 0; i < int(roster.size()); ++i) {
         const ChampionDef& c = roster[std::size_t(i)];
-        if (!needle.empty() && !lower(c.name).contains(needle) && !lower(tr(c.name)).contains(needle)) continue;
+        if (!res_.matches_champion(i, needle)) continue;
         if (filter_role_ >= 0 && int(c.role) != filter_role_) continue;
         if (filter_element_ >= 0 && int(c.element) != filter_element_) continue;
         if (filter_non_mage_ && c.mage) continue;
@@ -546,7 +567,7 @@ void App::champ_select() {
         list.push_back(i);
     }
     std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
-    text_fit(ren_, gx, y + 5, trf("{} champions", list.size()), gw - 88, {162, 185, 197}, 1.14f);
+    text_fit(ren_, gx, y + 5, list.size() == 1 ? tr("1 champion") : trf("{} champions", list.size()), gw - 88, {162, 185, 197}, 1.14f);
     if ((!needle.empty() || active || filter_fav_) && button(ren_, ui_, gx + gw - 82, y, 82, 23, tr("Reset"))) reset();
     y += 32;
     const int cols = std::max(1, int((gw - 6) / 76));
@@ -774,19 +795,7 @@ void App::champ_select() {
         if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
         for (const std::string& sk : res_.skins_of(pick_champ_)) {
             const float at = wrap(kx, px0 + 50, 120);
-            // [fanmodels] a skin folder's name as words: "dragon_of_the_west" → "Dragon of the West"
-            std::string nice;
-            bool start = true;
-            for (std::size_t i = 0; i < sk.size(); ++i) {
-                const char ch = sk[i] == '_' || sk[i] == '-' ? ' ' : sk[i];
-                if (ch == ' ') { nice += ' ', start = true; continue; }
-                const std::size_t end = sk.find_first_of("_-", i);
-                const std::string_view word = std::string_view(sk).substr(i, (end == std::string::npos ? sk.size() : end) - i);
-                const bool small = !nice.empty() && (word == "of" || word == "the" || word == "and" || word == "in" || word == "a");
-                nice += start && !small && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
-                start = false;
-            }
-            if (button(ren_, ui_, at, py, 120, 22, fit_text(tr(nice), 116), pr.skin == sk)) pr.skin = sk, set_.save();
+            if (button(ren_, ui_, at, py, 120, 22, fit_text(Resources::skin_label(sk), 116), pr.skin == sk)) pr.skin = sk, set_.save();
         }
         {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
@@ -1044,11 +1053,15 @@ void App::champ_select() {
     }
     // autotest: pick and start at once
     if (opt_.autotest_s > 0 && net_.state == NetClient::State::Lobby) {
+        if (!pending_practice_name_.empty()) return;
         if (!autotest_picked_) {
             // ([U-707] --practice-with: that champion; [U-769] --champ i counts in the roster as it is now: none with an empty roster)
-            pick_champ_ = practice_champ() >= 0 ? practice_champ() : roster.empty() ? -1 : std::abs(opt_.champ) % int(roster.size());
-            pick_team_ = opt_.champ % 2;
-            apply_champion_defaults(pick_champ_);
+            if (!named_pick) {
+                const int own = practice_champ();
+                pick_champ_ = own >= 0 ? own : roster.empty() ? -1 : std::abs(opt_.champ % int(roster.size()));
+                pick_team_ = std::abs(opt_.champ % 2);
+                apply_champion_defaults(pick_champ_);
+            }
             if (const char* sk = SDL_getenv("EM_SKIN"); sk && pick_champ_ >= 0)  // [U-667] (a test: this skin, e.g. shadow; autotests never save the settings)
                 set_.prefs(champions()[std::size_t(pick_champ_)].name).skin = sk;
             ready_ = true;
