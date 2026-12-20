@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing; batch 7, the Fire Lord: Ozai with a Phoenix King skin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-19",
+ "generated": "2026-12-20",
  "assets": [
   {
    "id": "CREDITS",
@@ -4721,15 +4721,15 @@
    "id": "models3d/aang__classic",
    "kind": "model",
    "path": "models3d/aang__classic.glb",
-   "size": 4637688,
-   "hash": "e616c00e4129902f"
+   "size": 3483044,
+   "hash": "b514722cf1761561"
   },
   {
    "id": "models3d/aang__classic_lod",
    "kind": "model",
    "path": "models3d/aang__classic_lod.glb",
-   "size": 1692896,
-   "hash": "c920a4ccb92d82f5"
+   "size": 1383424,
+   "hash": "47f115e14a162df7"
   },
   {
    "id": "models3d/aang_lod",
@@ -4770,43 +4770,43 @@
    "id": "models3d/asami_sato",
    "kind": "model",
    "path": "models3d/asami_sato.glb",
-   "size": 4076304,
-   "hash": "0bac23ca86dc5f43"
+   "size": 2981004,
+   "hash": "fadb714e1ad0e7f6"
   },
   {
    "id": "models3d/asami_sato_lod",
    "kind": "model",
    "path": "models3d/asami_sato_lod.glb",
-   "size": 1486788,
-   "hash": "1df6d048577bb2e7"
+   "size": 1178728,
+   "hash": "b2e0a74d8cc4a281"
   },
   {
    "id": "models3d/azula",
    "kind": "model",
    "path": "models3d/azula.glb",
-   "size": 3007284,
-   "hash": "51e2ae3dbd7a18f3"
+   "size": 2596284,
+   "hash": "ca61b916ac33fce3"
   },
   {
    "id": "models3d/azula__classic",
    "kind": "model",
    "path": "models3d/azula__classic.glb",
-   "size": 4813088,
-   "hash": "493fff5be12594f1"
+   "size": 3576704,
+   "hash": "8d409a5dd39cf979"
   },
   {
    "id": "models3d/azula__classic_lod",
    "kind": "model",
    "path": "models3d/azula__classic_lod.glb",
-   "size": 1743040,
-   "hash": "110f62fcc682b713"
+   "size": 1406544,
+   "hash": "0dd9cb98ef7d40eb"
   },
   {
    "id": "models3d/azula_lod",
    "kind": "model",
    "path": "models3d/azula_lod.glb",
-   "size": 1463212,
-   "hash": "ef68931a83c5e08d"
+   "size": 1266476,
+   "hash": "0dcef4ddbe435179"
   },
   {
    "id": "models3d/badgermole",
@@ -4833,15 +4833,15 @@
    "id": "models3d/bolin__classic",
    "kind": "model",
    "path": "models3d/bolin__classic.glb",
-   "size": 4876808,
-   "hash": "d05fd7708de8dbe9"
+   "size": 3612264,
+   "hash": "d9cee69c67b473b5"
   },
   {
    "id": "models3d/bolin__classic_lod",
    "kind": "model",
    "path": "models3d/bolin__classic_lod.glb",
-   "size": 1749668,
-   "hash": "8408964d9883a828"
+   "size": 1410684,
+   "hash": "48e8be990abaec16"
   },
   {
    "id": "models3d/bolin_lod",
@@ -4980,29 +4980,29 @@
    "id": "models3d/gyatso",
    "kind": "model",
    "path": "models3d/gyatso.glb",
-   "size": 4675048,
-   "hash": "d047d9379192cae9"
+   "size": 3462304,
+   "hash": "079d1ef8ae60a65d"
   },
   {
    "id": "models3d/gyatso_lod",
    "kind": "model",
    "path": "models3d/gyatso_lod.glb",
-   "size": 1698504,
-   "hash": "662213328eaffbf5"
+   "size": 1366356,
+   "hash": "78845816aac14000"
   },
   {
    "id": "models3d/hakoda",
    "kind": "model",
    "path": "models3d/hakoda.glb",
-   "size": 5028560,
-   "hash": "0becf379d8ce421e"
+   "size": 3724640,
+   "hash": "45f9807fc254749c"
   },
   {
    "id": "models3d/hakoda_lod",
    "kind": "model",
    "path": "models3d/hakoda_lod.glb",
-   "size": 1767136,
-   "hash": "84c5e23d303590be"
+   "size": 1417960,
+   "hash": "dd3a8b93770b2895"
   },
   {
    "id": "models3d/hei_bai",
@@ -5050,8 +5050,8 @@
    "id": "models3d/iroh",
    "kind": "model",
    "path": "models3d/iroh.glb",
-   "size": 4922068,
-   "hash": "dd615c3472e61b84"
+   "size": 3602888,
+   "hash": "5923fa7a635c89c8"
   },
   {
    "id": "models3d/iroh__dragon_of_the_west",
@@ -5071,22 +5071,22 @@
    "id": "models3d/iroh_ii",
    "kind": "model",
    "path": "models3d/iroh_ii.glb",
-   "size": 4354296,
-   "hash": "190dbd28f704e910"
+   "size": 3197416,
+   "hash": "8cec0b84adc0bd55"
   },
   {
    "id": "models3d/iroh_ii_lod",
    "kind": "model",
    "path": "models3d/iroh_ii_lod.glb",
-   "size": 1603576,
-   "hash": "6b75e6ef88529555"
+   "size": 1279824,
+   "hash": "938dbca46eaf1054"
   },
   {
    "id": "models3d/iroh_lod",
    "kind": "model",
    "path": "models3d/iroh_lod.glb",
-   "size": 1765760,
-   "hash": "21d9207d3b335d10"
+   "size": 1410816,
+   "hash": "2177e1389784ef38"
   },
   {
    "id": "models3d/jae",
@@ -5120,15 +5120,15 @@
    "id": "models3d/jinora",
    "kind": "model",
    "path": "models3d/jinora.glb",
-   "size": 4988904,
-   "hash": "6ec81b638b7b385a"
+   "size": 3677256,
+   "hash": "c975b617bc57b68d"
   },
   {
    "id": "models3d/jinora_lod",
    "kind": "model",
    "path": "models3d/jinora_lod.glb",
-   "size": 1841440,
-   "hash": "04eda3d0bc5516b4"
+   "size": 1484752,
+   "hash": "35e130aff1fc0a9e"
   },
   {
    "id": "models3d/june",
@@ -5162,15 +5162,15 @@
    "id": "models3d/katara",
    "kind": "model",
    "path": "models3d/katara.glb",
-   "size": 5012628,
-   "hash": "f89810d4defadf5e"
+   "size": 3705756,
+   "hash": "a4acb52fa9161003"
   },
   {
    "id": "models3d/katara_lod",
    "kind": "model",
    "path": "models3d/katara_lod.glb",
-   "size": 1807016,
-   "hash": "166e5e00436d6cf3"
+   "size": 1455216,
+   "hash": "4e5961411d8fcb34"
   },
   {
    "id": "models3d/korra",
@@ -5183,15 +5183,15 @@
    "id": "models3d/korra__classic",
    "kind": "model",
    "path": "models3d/korra__classic.glb",
-   "size": 5119672,
-   "hash": "13f01597334ac242"
+   "size": 3794388,
+   "hash": "5b2e1d83a7e570d6"
   },
   {
    "id": "models3d/korra__classic_lod",
    "kind": "model",
    "path": "models3d/korra__classic_lod.glb",
-   "size": 1842812,
-   "hash": "580865e15a8d0b03"
+   "size": 1488640,
+   "hash": "3d3e1a1c1a6ddeea"
   },
   {
    "id": "models3d/korra_lod",
@@ -5218,15 +5218,15 @@
    "id": "models3d/kuvira",
    "kind": "model",
    "path": "models3d/kuvira.glb",
-   "size": 4726480,
-   "hash": "ad91db223de1562c"
+   "size": 3447324,
+   "hash": "8b48e138a6b5d1ca"
   },
   {
    "id": "models3d/kuvira_lod",
    "kind": "model",
    "path": "models3d/kuvira_lod.glb",
-   "size": 1706112,
-   "hash": "c50f972884c4e3cd"
+   "size": 1351412,
+   "hash": "b56a0df277bf6fe9"
   },
   {
    "id": "models3d/kyoshi",
@@ -5274,29 +5274,29 @@
    "id": "models3d/mai",
    "kind": "model",
    "path": "models3d/mai.glb",
-   "size": 4081092,
-   "hash": "3250308333216eac"
+   "size": 2997724,
+   "hash": "1e88efae77c4c769"
   },
   {
    "id": "models3d/mai_lod",
    "kind": "model",
    "path": "models3d/mai_lod.glb",
-   "size": 1473836,
-   "hash": "7ebd7f6d57cb15f6"
+   "size": 1177820,
+   "hash": "6fbbb28a61790916"
   },
   {
    "id": "models3d/mako",
    "kind": "model",
    "path": "models3d/mako.glb",
-   "size": 4033292,
-   "hash": "6a2e50e8b2704f18"
+   "size": 2999828,
+   "hash": "09b54c6ca3cf4d88"
   },
   {
    "id": "models3d/mako_lod",
    "kind": "model",
    "path": "models3d/mako_lod.glb",
-   "size": 1502052,
-   "hash": "45e9f5549d8566cd"
+   "size": 1211620,
+   "hash": "3013e38c3536c9f3"
   },
   {
    "id": "models3d/mecha_tank",
@@ -5596,15 +5596,15 @@
    "id": "models3d/suki__classic",
    "kind": "model",
    "path": "models3d/suki__classic.glb",
-   "size": 4761696,
-   "hash": "c2f1e6b17441a6e7"
+   "size": 3464520,
+   "hash": "c2d873bf846901e7"
   },
   {
    "id": "models3d/suki__classic_lod",
    "kind": "model",
    "path": "models3d/suki__classic_lod.glb",
-   "size": 1695796,
-   "hash": "8e8fe77c56c37bf3"
+   "size": 1340796,
+   "hash": "410cd10bf4084ab2"
   },
   {
    "id": "models3d/suki_lod",
@@ -5673,15 +5673,15 @@
    "id": "models3d/tenzin",
    "kind": "model",
    "path": "models3d/tenzin.glb",
-   "size": 4917952,
-   "hash": "d0fc82804219b905"
+   "size": 3589208,
+   "hash": "3f8a84d744267ebd"
   },
   {
    "id": "models3d/tenzin_lod",
    "kind": "model",
    "path": "models3d/tenzin_lod.glb",
-   "size": 1747408,
-   "hash": "c9f4a5788b1ee0d5"
+   "size": 1385500,
+   "hash": "89501c08fd2952a4"
   },
   {
    "id": "models3d/tonraq",
@@ -5701,8 +5701,8 @@
    "id": "models3d/toph_beifong",
    "kind": "model",
    "path": "models3d/toph_beifong.glb",
-   "size": 2001756,
-   "hash": "f12f2f4818b10dce"
+   "size": 1837212,
+   "hash": "7ceb7f231c129c8e"
   },
   {
    "id": "models3d/toph_beifong__classic",
@@ -5722,8 +5722,8 @@
    "id": "models3d/toph_beifong_lod",
    "kind": "model",
    "path": "models3d/toph_beifong_lod.glb",
-   "size": 1079556,
-   "hash": "54ae1b6c584fc894"
+   "size": 1006328,
+   "hash": "cecb7bfeda20ae3f"
   },
   {
    "id": "models3d/tui",
@@ -5757,15 +5757,15 @@
    "id": "models3d/ty_lee",
    "kind": "model",
    "path": "models3d/ty_lee.glb",
-   "size": 4888004,
-   "hash": "34cafb4a698fa588"
+   "size": 3601740,
+   "hash": "c1d0aec8c12ed111"
   },
   {
    "id": "models3d/ty_lee_lod",
    "kind": "model",
    "path": "models3d/ty_lee_lod.glb",
-   "size": 1746364,
-   "hash": "d0bcb609c66cabab"
+   "size": 1405820,
+   "hash": "8c4b2c76b794fba9"
   },
   {
    "id": "models3d/unavaatu",
@@ -5883,15 +5883,15 @@
    "id": "models3d/zaheer",
    "kind": "model",
    "path": "models3d/zaheer.glb",
-   "size": 4091996,
-   "hash": "34291d321a9befc2"
+   "size": 2998904,
+   "hash": "9c21eb330be0f8f9"
   },
   {
    "id": "models3d/zaheer_lod",
    "kind": "model",
    "path": "models3d/zaheer_lod.glb",
-   "size": 1508972,
-   "hash": "61a4a00ff01507d3"
+   "size": 1204940,
+   "hash": "660fe9ae19096280"
   },
   {
    "id": "models3d/zi",
@@ -5911,15 +5911,15 @@
    "id": "models3d/zuko",
    "kind": "model",
    "path": "models3d/zuko.glb",
-   "size": 4672924,
-   "hash": "c7ebd7041e206057"
+   "size": 3521124,
+   "hash": "d3b7548ea0cfc909"
   },
   {
    "id": "models3d/zuko_lod",
    "kind": "model",
    "path": "models3d/zuko_lod.glb",
-   "size": 1690160,
-   "hash": "b7a655cab766d945"
+   "size": 1381080,
+   "hash": "7954531e708fd094"
   },
   {
    "id": "sounds/champions/aang/cast_e",
