@@ -32,12 +32,15 @@ void Resources::release_images() {
 void Resources::init(SDL_Renderer* r, std::string packs) {
     r_ = r;
     order_ = split_packs(packs);
+    refresh_packs_ = 0;
+    found_dirs_.clear();
 }
 
 void Resources::set_lobby_packs(const std::string& packs) {  // [U-698]
     if (packs == lobby_text_) return;
     lobby_text_ = packs;
     lobby_ = split_packs(packs);
+    found_dirs_.clear();
 }
 
 std::vector<std::pair<std::string, std::string>> Resources::sources() const {  // [U-698]
@@ -73,8 +76,20 @@ std::vector<std::string> Resources::split_packs(const std::string& packs) {
 
 // [U-478] where files are searched, strongest first: my packs in my order → [U-698] the lobby's packs → the game version's own pack
 // (versions/<name>/pack) → the pack the version links → the map's pack [U-420] → default
-std::vector<std::string> Resources::search_dirs() const {
-    std::vector<std::string> d;
+const std::vector<std::string>& Resources::search_dirs() const {
+    // [U-778] Version and map changes bump rules_gen. Reuse the whole search
+    // order between changes, including the version pack directory check.
+    const auto now = SDL_GetTicks();
+    const unsigned gen = rules_gen();
+    if (!found_dirs_.empty() && gen == found_gen_ && now - found_ms_ <= 5'000) return found_dirs_;
+
+    found_ms_ = now;
+    found_gen_ = gen;
+    found_.clear();
+    images_.clear();
+    skins_.clear();
+    auto& d = found_dirs_;
+    d.clear();
     for (const std::string& p : order_) d.push_back((fs::path("resourcepacks") / p).string());
     for (const std::string& p : lobby_)  // [U-698] the lobby's packs (the ones I have), after mine
         if (std::ranges::find(order_, p) == order_.end()) d.push_back((fs::path("resourcepacks") / p).string());
@@ -82,29 +97,19 @@ std::vector<std::string> Resources::search_dirs() const {
     if (!version_linked_pack().empty()) d.push_back((fs::path("resourcepacks") / version_linked_pack()).string());
     d.push_back((fs::path("resourcepacks") / std::string(cur_map().pack)).string());
     d.push_back((fs::path("resourcepacks") / "default").string());
+    pack_key_.clear();
+    for (const auto& dir : d) pack_key_.append(dir).push_back(';');
     return d;
 }
 
 std::string Resources::pack() const {
-    std::string k;
-    for (const std::string& d : search_dirs()) k += d + ";";
-    return k;
+    (void)search_dirs();
+    return pack_key_;
 }
 
 std::string Resources::champion_id(int champ) {
     if (champ < 0 || champ >= int(champions().size())) return "unknown";
-    std::string id(champions()[std::size_t(champ)].name);
-    for (char& c : id) c = c == ' ' || c == '-' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));  // ([avl-b3] [U-719] Ming-Hua: ming_hua, like slug)
-    std::erase(id, '\'');
-    return id;
-}
-
-const std::string* Resources::remembered(const std::string& key) const {
-    std::vector<std::string> dirs = search_dirs();
-    if (dirs != found_dirs_ || SDL_GetTicks() - found_ms_ > 5'000 || found_gen_ != rules_gen())  // ([U-698] variant keys follow the rules)
-        found_.clear(), found_dirs_ = std::move(dirs), found_ms_ = SDL_GetTicks(), found_gen_ = rules_gen();
-    const auto it = found_.find(key);
-    return it == found_.end() ? nullptr : &it->second;
+    return slug(champions()[std::size_t(champ)].name);
 }
 
 // [U-698] is this file in this pack folder? Its manifest knows (no disk search); a folder without one (or with an old one) is searched
@@ -126,46 +131,59 @@ std::vector<std::string> Resources::variant_names(const std::string& relative) {
     return names;
 }
 
-std::string Resources::find(const std::string& relative) const {
-    if (const std::string* f = remembered(relative)) return *f;  // [U-636]
-    std::string& out = found_[relative];
+const std::string& Resources::find(const std::string& relative) const {
+    const auto& dirs = search_dirs();
+    auto [it, fresh] = found_.try_emplace(relative);
+    std::string& out = it->second;
+    if (!fresh) return out;
     for (const std::string& name : variant_names(relative))  // [U-698] a variant first, when the levels ask for one
-        for (const std::string& p : found_dirs_)  // [U-478] the first pack that has the file wins
+        for (const std::string& p : dirs)  // [U-478] the first pack that has the file wins
             if (in_pack(p, name)) return out = (fs::path(p) / name).string();
     return out;
 }
 
 std::vector<std::string> Resources::packs() const {
-    std::vector<std::string> out;
+    // [U-778] Settings and setup ask every frame, even when idle.
+    const auto now = SDL_GetTicks();
+    if (now < refresh_packs_) return installed_;
+    refresh_packs_ = now + 1'000;
+    auto& out = installed_;
+    out.clear();
     std::error_code ec;
-    for (const auto& e : fs::directory_iterator("resourcepacks", ec))
-        if (e.is_directory() && !e.path().filename().string().starts_with("map_") && !e.path().filename().string().starts_with("_")) out.push_back(e.path().filename().string());  // (map packs belong to their map [U-420])
+    for (fs::directory_iterator it("resourcepacks", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        if (!it->is_directory(ec)) continue;
+        std::string id = it->path().filename().string();
+        if (!id.starts_with("map_") && !id.starts_with("_")) out.push_back(std::move(id));  // [U-420]
+    }
     std::ranges::sort(out);
     return out;
 }
 
 std::vector<std::string> Resources::skins_of(int champ) const {
-    std::vector<std::string> out;
-    const std::string key = "skins of " + champion_id(champ);  // [U-636] (asked every frame by the champion select)
-    if (const std::string* f = remembered(key)) {
-        for (std::size_t a = 0, b; a < f->size(); a = b + 1) out.push_back(f->substr(a, (b = f->find('\n', a)) - a));
-        return out;
-    }
-    const std::string id = champion_id(champ), glb = id + "__";
-    for (const std::string& p : found_dirs_) {
+    const auto& dirs = search_dirs();
+    const std::string id = champion_id(champ);
+    auto [entry, fresh] = skins_.try_emplace(id);
+    auto& out = entry->second;
+    if (!fresh) return out;
+
+    const std::string glb = id + "__";
+    for (const std::string& p : dirs) {
+        const auto dir = fs::path(p) / "champions" / id;
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path(p) / "champions" / id / "skins", ec))
-            if (e.is_directory() && std::ranges::find(out, e.path().filename().string()) == out.end())
-                out.push_back(e.path().filename().string());
+        for (fs::directory_iterator it(dir / "skins", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
+            if (it->is_directory(ec)) out.push_back(it->path().filename().string());
         // [U-667] a skin that is only a 3D model: models3d/<champion>__<skin>.glb, or the champion's own folder
-        for (const fs::path& d : {fs::path(p) / "models3d", fs::path(p) / "champions" / id})
-            for (const auto& e : fs::directory_iterator(d, ec))
-                if (const std::string n = e.path().filename().string(); n.starts_with(glb) && n.ends_with(".glb"))
-                    if (const std::string sk = n.substr(glb.size(), n.size() - glb.size() - 4); std::ranges::find(out, sk) == out.end()) out.push_back(sk);
+        for (const fs::path& d : {fs::path(p) / "models3d", dir})
+            for (fs::directory_iterator it(d, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+                const auto n = it->path().filename().string();
+                if (!n.starts_with(glb) || !n.ends_with(".glb") || n.size() <= glb.size() + 4) continue;
+                // [U-778] The matching far model of a skin is not a second skin.
+                if (n.ends_with("_lod.glb") && fs::is_regular_file(d / (n.substr(0, n.size() - 8) + ".glb"), ec)) continue;
+                out.push_back(n.substr(glb.size(), n.size() - glb.size() - 4));
+            }
     }
     std::ranges::sort(out);
-    std::string& all = found_[key];
-    for (const std::string& n : out) all += n + "\n";
+    out.erase(std::ranges::unique(out).begin(), out.end());
     return out;
 }
 
@@ -198,14 +216,18 @@ SDL_Texture* Resources::load_texture(const std::string& path) {
 }
 
 // [U-257] an image may be .png (preferred, smaller) or .bmp — whatever the name asks for, both are tried
-std::string Resources::find_image(const std::string& relative) const {
-    const std::string stem = relative.ends_with(".bmp") || relative.ends_with(".png") ? relative.substr(0, relative.size() - 4) : relative;
-    if (const std::string* f = remembered(stem + ".*")) return *f;  // [U-636]
-    std::string& out = found_[stem + ".*"];
-    for (const std::string& name : variant_names(stem))  // [U-698] variants (an image's id has no extension here)
-        for (const std::string& p : found_dirs_)  // [U-420][U-478] in pack order
-            for (const char* ext : {".png", ".bmp"})
-                if (in_pack(p, name + ext)) return out = (fs::path(p) / (name + ext)).string();
+const std::string& Resources::find_image(std::string_view stem) const {
+    if (stem.ends_with(".bmp") || stem.ends_with(".png")) stem.remove_suffix(4);
+    const auto& dirs = search_dirs();
+    if (const auto it = images_.find(stem); it != images_.end()) return it->second;
+    std::string& out = images_[std::string(stem)];
+    for (const std::string& name : variant_names(std::string(stem))) {  // [U-698] variants (an image's id has no extension here)
+        const auto png = name + ".png", bmp = name + ".bmp";
+        for (const std::string& p : dirs) {  // [U-420][U-478] in pack order
+            if (in_pack(p, png)) return out = (fs::path(p) / png).string();
+            if (in_pack(p, bmp)) return out = (fs::path(p) / bmp).string();
+        }
+    }
     return out;
 }
 
@@ -213,6 +235,7 @@ SDL_Texture* Resources::texture(const std::string& relative) { return load_textu
 
 std::string Resources::slug(std::string_view name) {
     std::string id;
+    id.reserve(name.size());
     for (char c : name) {
         if (c == '\'') continue;
         id += c == ' ' || c == '-' ? '_' : char(std::tolower(static_cast<unsigned char>(c)));
