@@ -19,7 +19,7 @@ from portrait_relief import fade, paint_islands, samples
 from skin_models import read_glb, write_glb
 
 
-def read(path):
+def read(path, *, pieces=False):
     doc, chunk = read_glb(path)
     if doc['asset'].get('extras', {}).get('sleeveFit'):
         raise ValueError(f'{path} already fitted')
@@ -44,11 +44,11 @@ def read(path):
     links = ids.reshape(-1)[tri]
     graph = sparse.coo_matrix((np.ones(tri.size), (links.ravel(), links[:, [1, 2, 0]].ravel())), shape=(len(unique), len(unique)))
     count, groups = sparse.csgraph.connected_components(graph, directed=False)
-    if count != 3:
+    if not pieces and count != 3:
         raise ValueError(f'Unexpected arm pieces in {path}')
     labels = groups[ids.reshape(-1)]
     body = labels == np.bincount(labels).argmax()
-    return doc, views, pos, normal, uv, weights, joints, tri, image, bones, pivots, body
+    return doc, views, pos, normal, uv, weights, joints, tri, image, bones, pivots, (labels if pieces else body)
 
 
 # y and half width in bind space. Below the collar and above the hips, squeeze the old
