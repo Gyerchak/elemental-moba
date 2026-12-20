@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 
+#include "client/player_label.hpp"
 #include "client/game_view.hpp"
 #include "core/modifiers.hpp"
 #include "client/item_browser.hpp"
@@ -143,20 +144,82 @@ bool GameView::icon_button(Ui& ui, float x, float y, float size, std::string_vie
     fill_rect(r_, x, y, size, bh, active ? Rgba{26, 78, 76} : hv ? Rgba{43, 69, 82} : hudSurface);
     rect(r_, x, y, size, bh, hv ? hudAmber : active ? hudMint : hudEdge);
     if (active) fill_rect(r_, x + 2, y + bh - 3, size - 4, 2, hudMint);
-    const std::string& shown = tr(label);
-    const auto centred = [&](const std::string& raw, float cy, Rgba c) {
-        float sc = 1.f;
-        while (sc > .75f && text_w(raw, sc) > size-4) sc -= .06f;
-        const auto value = fit_text(raw, size-4, sc);
-        text(r_, x + (size-text_w(value, sc))/2, cy-5*sc, value, c, sc);
+    // Use the same mark for the compact and full toolbar. The bound key
+    // stays visible on the full toolbar, with an expanded label on hover.
+    const bool keyline = h <= 0 && !key.empty();
+    const float cx = std::round(x + size/2), cy = std::round(y + (keyline ? 24 : bh/2));
+    const auto stroke = active ? hudMint : hudIvory;
+    const auto seg = [&](float ax, float ay, float bx, float by) {
+        line(r_,cx+ax,cy+ay,cx+bx,cy+by,stroke);
     };
-    if (h <= 0 && !key.empty()) {
-        centred(std::string(key), y+10, hudAmber);
-        centred(shown, y+25, hudIvory);
-    } else centred(shown, y+bh/2, hudIvory);
-    if (hv && !key.empty()) {
+    const auto box = [&](float ax, float ay, float w, float height) {
+        rect(r_,cx+ax,cy+ay,w,height,stroke);
+    };
+    std::string caption;
+    if (label == "SHOP") {
+        caption = tr("Shop");
+        box(-7,-4,15,12);
+        seg(-3,-2,-3,-7); seg(-3,-7,3,-7); seg(3,-7,3,-2);
+        fill_circle(r_,cx,cy+2,1.8f,hudAmber);
+    } else if (label == "HOME") {
+        caption = tr("Recall");
+        seg(-8,0,0,-7); seg(0,-7,8,0);
+        seg(-6,-1,-6,6); seg(6,-1,6,6); seg(-6,6,6,6); box(-2,1,5,6);
+    } else if (label == "STOP") {
+        caption = tr("Stop");
+        fill_rect(r_,cx-5,cy-5,10,10,stroke);
+    } else if (label == "PORT") {
+        caption = tr("Spirit portal");
+        ellipse(r_,cx,cy,6,7,stroke,24); ellipse(r_,cx,cy,3,5,hudMint,20);
+    } else if (label == "SCORE") {
+        caption = tr("Scoreboard");
+        for (int i = 0; i < 3; ++i) {
+            const float bh0 = i == 1 ? 14 : i == 0 ? 8 : 10;
+            fill_rect(r_,cx+float(i)*5-6,cy+7-bh0,3,bh0,stroke);
+        }
+    } else if (label.starts_with("AA")) {
+        caption = tr("Autoattack");
+        circle(r_,cx,cy,6,stroke); fill_circle(r_,cx,cy,1.8f,stroke);
+        seg(-8,0,-4,0); seg(8,0,4,0); seg(0,8,0,4); seg(0,-8,0,-4);
+    } else if (label.starts_with("QC")) {
+        caption = tr("Quick cast");
+        seg(2,-8,-6,1); seg(-6,1,0,1); seg(0,1,-2,7); seg(-2,7,6,-2); seg(6,-2,0,-2); seg(0,-2,2,-8);
+    } else if (label.starts_with("CAM")) {
+        caption = tr("Camera lock");
+        box(-8,-5,17,12); circle(r_,cx,cy+1,3,stroke);
+        seg(-4,-6,-2,-8); seg(-2,-8,2,-8); seg(2,-8,4,-6);
+    } else if (label.starts_with("QUE")) {
+        caption = tr("Queue skills");
+        for (float dy : {-5.f,0.f,5.f}) {
+            fill_circle(r_,cx-6,cy+dy,1.4f,stroke);
+            seg(-2,dy,7,dy);
+        }
+    } else if (label.starts_with("DEV")) {
+        caption = tr("Practice tools");
+        for (float d : {-1.f,1.f}) { seg(d*4,-5,d*8,0); seg(d*8,0,d*4,5); }
+        seg(2,-7,-2,7);
+    } else if (label == "WALK" || label == "FAR") {
+        caption = tr("Out of range");
+        const float dx = label == "WALK" ? 1 : 6;
+        seg(-8,0,dx,0); seg(dx-4,-4,dx,0); seg(dx-4,4,dx,0); seg(8,-7,8,7);
+    } else {
+        const bool glyph = label == "GLYPH";
+        caption = glyph ? tr("Glyph") : tr("Scan");
+        if (glyph) {
+            seg(-6,-6,6,-6); seg(-6,-6,-6,2); seg(6,-6,6,2); seg(-6,2,0,7); seg(0,7,6,2);
+        } else {
+            circle(r_,cx,cy,7,stroke);
+            seg(0,0,5,-5); fill_circle(r_,cx-3,cy+2,1.5f,hudAmber);
+        }
+    }
+    if (keyline) {
+        const auto keycap = fit_text(std::string(key),size-3,.9f);
+        text(r_,x+(size-text_w(keycap,.9f))/2,y+4,keycap,hudAmber,.9f);
+    }
+    if (hv) {
         const TipLayer on_top(*this);
-        hud_hint(r_, view_.sw, x, y-25, std::format("{} [{}]", shown, key), hudIvory);
+        if (!key.empty()) caption += std::format(" [{}]", key);
+        hud_hint(r_, view_.sw, x, y-25, caption, hudIvory);
     }
     if (hv && ui.clicked) {
         ui.clicked = false;
@@ -1428,8 +1491,8 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
             text(r_, x + sz + 9, y + 35, "T", hudInk, .8f);
             if (learned && !ready) text(r_, x + sz + 24, y + 34, std::format("{}s", s.cd_left[5] / 1000), {200, 200, 200});
         }
-        if (!small) text_fit(r_, x+sz+5, y+3, r->second.name, barw, hudIvory);
-        if (pointed && (small || text_w(r->second.name) > barw)) {
+        if (!small) text_fit(r_, x+sz+5, y+3, player_label(r->second.name), barw, hudIvory);
+        if (pointed && (small || text_w(r->second.name) > barw || player_label(r->second.name) != r->second.name)) {
             const TipLayer on_top(*this);
             hud_hint(r_, W, x, y-25, r->second.name, hudIvory);
         }

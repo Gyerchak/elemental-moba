@@ -282,7 +282,7 @@ struct VersionDoc {
 // version selector, history and save actions aligned across all makers.
 enum class Action { None, Version, New, Save, Use, History };
 
-inline Action version_bar(tool::Window& win, const std::string& title, VersionDoc& doc, bool dirty, std::string& tip, bool create = false) {
+inline Action version_bar(tool::Window& win, const std::string& title, VersionDoc& doc, bool dirty, std::string& tip, bool create = false, bool modal = false) {
     using namespace gfx;
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
@@ -299,11 +299,15 @@ inline Action version_bar(tool::Window& win, const std::string& title, VersionDo
     Action result = Action::None;
     if (action(310, doc.name.empty() ? tr("Choose a game version") : trf("Game version: {}", doc.name), doc.name.empty())) result = Action::Version;
     if (create && action(120, tr("New item"))) result = Action::New;
-    if (action(86, tr("Undo"), false, !doc.undo.empty())) doc.history(false), result = Action::History;
-    if (action(86, tr("Redo"), false, !doc.redo.empty())) doc.history(true), result = Action::History;
-    if (action(108, dirty ? tr("Save *") : tr("Save"), dirty)) result = Action::Save;
+    using Shortcut = tool::Window::Shortcut;
+    const auto key = modal || ui.clicked ? Shortcut::None : win.shortcut;
+    if (action(86, tr("Undo"), false, !doc.undo.empty()) || (key == Shortcut::Undo && !doc.undo.empty()))
+        doc.history(false), result = Action::History;
+    if (action(86, tr("Redo"), false, !doc.redo.empty()) || (key == Shortcut::Redo && !doc.redo.empty()))
+        doc.history(true), result = Action::History;
+    if (action(108, dirty ? tr("Save *") : tr("Save"), dirty) || (key == Shortcut::Save && dirty)) result = Action::Save;
     if (!doc.name.empty() && hover(ui, x, 7, 180 * k, 29)) tip = tr("Practice and hosting then run this version; players who join get it");
-    if (action(180, tr("Use it in the game"), false, !doc.name.empty())) result = Action::Use;
+    if (action(180, tr("Use version"), false, !doc.name.empty())) result = Action::Use;
     if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
     return result;
 }
@@ -322,6 +326,32 @@ inline bool confirm_switch(tool::Window& win, Picker& picker, bool dirty, std::f
 }
 
 // [U-718] Titles that open and close the block of rows under them (the item maker, the map maker); EM_MAKER_OPEN opens every one.
+// Consistent disclosure controls in the item, rules and champion editors.
+inline void section_header(tool::Window& win, float x, float y, float w, float top, float bottom,
+                           const std::string& title, const std::string& note, bool& expanded) {
+    using namespace gfx;
+    SDL_Renderer* r = win.ren();
+    auto& ui = win.ui;
+    const bool inside = ui.my >= top && ui.my < bottom;
+    const bool hot = inside && hover(ui, x, y, w, 28);
+    if (inside && control(r, ui, x, y, w, 28)) expanded = !expanded;
+    fill_rect(r, x, y, w, 28, hex(hot ? 0x254652 : expanded ? 0x194248 : 0x162936));
+    fill_rect(r, x, y+27, w, 1, hex(0x334c59));
+    const auto accent = hex(!note.empty() ? 0xf2c580 : expanded ? 0x79dabe : 0x8db3c2);
+    if (expanded || !note.empty()) fill_rect(r, x, y, 3, 27, accent);
+    const float dx = x+17, dy = y+14;
+    if (expanded) {
+        line(r, dx-5, dy-2, dx, dy+3, accent);
+        line(r, dx, dy+3, dx+5, dy-2, accent);
+    } else {
+        line(r, dx-2, dy-5, dx+3, dy, accent);
+        line(r, dx+3, dy, dx-2, dy+5, accent);
+    }
+    const float badge = note.empty() ? 0.f : std::min(w*.4f, text_w(note)+20);
+    text_fit(r, x+32, y+8, title, w-44-badge, hex(expanded ? 0xc3f6e5 : 0xe7eeed), 1.36f);
+    if (badge > 0) text_fit(r, x+w-badge, y+10, note, badge-8, accent);
+}
+
 class Fold {
 public:
     // The bar at py (drawn when it is between y0 and y1); py moves below it. True when the block is open. `changed` = how many rows of it are set.
@@ -330,17 +360,8 @@ public:
         static const bool all_open = SDL_getenv("EM_MAKER_OPEN") != nullptr;
         const auto it = open_.try_emplace(id, all_open).first;
         if (py > y0 - 34 && py < y1) {
-            SDL_Renderer* r = win.ren();
-            Ui& ui = win.ui;
-            const bool hv = ui.my >= y0 && ui.my < y1 && hover(ui, x - 4, py, w + 8, 28);
-            fill_rect(r, x - 4, py, w + 8, 28, hv ? Rgba{49, 74, 91} : it->second ? Rgba{32, 58, 68} : Rgba{29, 42, 56});
-            if (it->second) fill_rect(r, x - 4, py, 3, 28, {99, 209, 195});
-            rect(r, x - 4, py, w + 8, 28, changed ? Rgba{255, 190, 110, 255} : Rgba{84, 88, 108, 255});
             const std::string note = changed ? loc::trf("{} set", changed) : std::string();
-            const float nw = note.empty() ? 0.f : text_w(note) + 12;
-            text_fit(r, x + 4, py + 7, std::string(it->second ? "▾ " : "▸ ") + title, w - 16 - nw, {255, 220, 150}, 1.4f);
-            if (!note.empty()) text(r, x + w - nw, py + 10, note, {255, 190, 110});
-            if (hv && ui.clicked) ui.clicked = false, it->second = !it->second;
+            section_header(win, x-4, py, w+8, y0, y1, title, note, it->second);
         }
         py += 34;
         return it->second;

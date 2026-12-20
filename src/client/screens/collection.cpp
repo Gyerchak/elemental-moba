@@ -323,7 +323,7 @@ void App::champion_info() {
         const double was = std::exchange(info_orbit_t_, now_s_);
         info_orbit_.step(was > 0 ? now_s_ - was : 0.0);
         const float turn = 1.5707963f - info_orbit_.yaw;  // (facing the camera = 0: r3d::yaw_to)
-        view_->draw_lobby_model(info_champ_, "", mx0 + mw / 2, my0 + mh - 52, mh / 3.2f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
+        view_->draw_lobby_model(info_champ_, "", mx0 + mw / 2, my0 + mh - 49, (mh - 78) * .5f * info_orbit_.zoom, mw - 16, now_s_, 255, {}, 0, turn, info_orbit_.pitch);
         text_fit(ren_, mx0 + 8, my0 + 8, tr("Drag = turn it, up / down = the angle, wheel = zoom"), mw - 16, {150, 150, 170});
         const float by = my0 + mh - 32;
         const float label = mw >= 468 ? 86 : 8, toggle = std::min(126.f, mw * .28f);

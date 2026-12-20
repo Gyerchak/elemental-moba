@@ -42,6 +42,8 @@ public:
     [[nodiscard]] float bar_end() const { return w - (embedded_ ? 290.f : 130.f); }
     void leave() { closing_ = true; }
     ToolExit exit;
+    enum class Shortcut { None, Undo, Redo, Save };
+    Shortcut shortcut = Shortcut::None;
     bool escape = false;  // [U-775] one press, for the innermost open editor panel
     bool dirty = false;                  // unsaved work: Back asks a second click
     ~Window();

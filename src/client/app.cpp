@@ -1,6 +1,7 @@
 // [U-95..U-103][U-207][U-214][U-233] App core: window + renderer, the main loop, the screen switch.
 // The screens themselves are in client/screens/*.cpp.
 #include "game/versions.hpp"
+#include "game/packs.hpp"
 #include "client/app.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
@@ -56,6 +57,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     if (!opt_.practice_file.empty() && std::ranges::find(set_.custom_champions, opt_.practice_file) == set_.custom_champions.end())
         set_.custom_champions.push_back(opt_.practice_file);  // [U-510] the champion maker's test run (saved too, so it stays on)
     practice_with_ = opt_.practice_file;  // [U-707]
+    collection_packs_ = default_lobby_packs();
     load_custom_champions(set_.custom_champions);  // [U-210] before any match — AFTER the version (they copy its numbers)
     // [U-214][U-496][U-501] VULKAN ONLY: SDL's GPU renderer locked to the Vulkan driver (it also runs our SPIR-V shaders)
     const SDL_WindowFlags base = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -281,6 +283,7 @@ void App::screen_tour() {
 }
 
 void App::go(Screen s) {
+    reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
     screen_ = s;
     ui_.focus = -1;
@@ -746,6 +749,7 @@ void App::run_maker() {
         set_.save();
     }
     reset_custom_champions();
+    collection_packs_ = default_lobby_packs();
     load_custom_champions(set_.custom_champions);
     if (!ex.practice_file.empty() || !ex.practice_map.empty()) {  // "Test in practice": straight into it
         net::ServerConfig c;
@@ -767,6 +771,7 @@ void App::frame(double now_s) {
     if (net_.reload_own_champions) {  // [U-415] back from a server that brought its own champions: mine again
         net_.reload_own_champions = false;
         reset_custom_champions();
+        collection_packs_ = default_lobby_packs();
         load_custom_champions(set_.custom_champions);
     }
     int w = 0, h = 0;
@@ -878,7 +883,9 @@ void App::frame(double now_s) {
         }
         if (!same.empty() && same != set_.version) set_.version = same, set_.save();
     }
-    res_.set_lobby_packs(net_.lobby_packs);  // [U-698] step 3: the lobby's packs, after mine
+    // An empty pack selection on a connected server is intentional.
+    const bool online = net_.state == NetClient::State::Lobby || net_.state == NetClient::State::Match;
+    res_.set_lobby_packs(online ? net_.lobby_packs : collection_packs_);
     if (!net_.downloaded_version.empty()) {  // [U-374] downloaded: use it and join
         const std::string got = net_.downloaded_version;
         net_.downloaded_version.clear();
@@ -972,7 +979,17 @@ float App::ui_scale() const {
 void App::apply_ui_scale() {  // (not in a maker: its pictures go through its own render targets at the output's size)
     int pw = 0, ph = 0;
     SDL_GetRenderOutputSize(ren_, &pw, &ph);
-    const float s = open_maker_ ? 1.f : ui_scale();
+    if (pw <= 0 || ph <= 0) return;
+    // The same logical viewport drives SDL drawing and input. Preserve the user's
+    // preferred zoom, fitting wide, multi-column screens only while they are open.
+    const bool compact = screen_ == Screen::Menu || screen_ == Screen::Game || screen_ == Screen::Loading ||
+                         screen_ == Screen::PostGame || screen_ == Screen::Items ||
+                         (set_.phone_layout && (screen_ == Screen::Multiplayer || screen_ == Screen::ServerEdit));
+    const bool options = screen_ == Screen::Options || (ingame_menu_ && screen_ == Screen::Game);
+    const int min_w = options ? 680 : compact ? 640 : 1060;
+    const int min_h = options ? 400 : compact ? 360 : 646;
+    const float fit = std::min(float(pw) / float(min_w), float(ph) / float(min_h));
+    const float s = open_maker_ ? 1.f : std::min(ui_scale(), fit);
     const int lw = s > 1.001f || s < 0.999f ? int(std::lround(float(pw) / s)) : 0, lh = lw ? int(std::lround(float(ph) / s)) : 0;
     if (lw == logical_w_ && lh == logical_h_) return;
     logical_w_ = lw, logical_h_ = lh;
@@ -1109,14 +1126,13 @@ void App::ingame_menu() {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
     fill_rect(ren_, 0, 0, float(w), float(h), {0, 0, 0, 140});
-    // [U-610] wide enough for the Options tabs (940 px); every button inside the panel, none on another
-    const float px = std::max(4.f, float(w) / 2 - 480), pw = std::min(960.f, float(w) - 8), y = 40;
-    fill_rect(ren_, px, 30, pw, float(h) - 60, {14, 16, 26, 255});
-    rect(ren_, px, 30, pw, float(h) - 60, {150, 130, 90});
-    text(ren_, px + 20, y, tr("Game menu"), {255, 200, 120}, 3);
-    if (button(ren_, ui_, px + pw - 240, y, 220, 34, tr("Resume (Esc)"))) ingame_menu_ = false;
+    const bool side = w >= 936 && h >= 532;
+    const float left = float(w)/2 - (side ? 416 : 320), right = float(w)-left;
+    fill_rect(ren_, left-16, 4, right-left+32, float(h)-8, hex(0x0b1b26, 252));
+    display_text(ren_, left, 12, tr("Game menu"), right-left-244, hex(0xf6e2ba), 32);
+    if (button(ren_, ui_, right-220, 12, 220, 34, tr("Resume (Esc)"), true)) ingame_menu_ = false;
     options(true);
-    if (button(ren_, ui_, px + 12, float(h) - 80, 200, 36, tr("Leave the match"))) {
+    if (button(ren_, ui_, left, float(h)-48, 200, 36, tr("Leave the match"))) {
         ingame_menu_ = false;
         net_.disconnect();
         stop_server();

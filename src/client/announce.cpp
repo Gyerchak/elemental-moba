@@ -229,13 +229,13 @@ void GameView::draw_announcements(NetClient& net, double now_s) {
     }
 
     // [U-263] the events window: button under the sky box, the whole match's announcements
-    if (!ui_) return;
+    if (!ui_ || show_shop_ || show_score_) return;
     Ui& ui = *ui_;
     if (button(r_, ui, W - 92, 4, 86, 16, show_events_ ? tr("events ▴") : tr("events ▾"), show_events_)) show_events_ = !show_events_;
     if (show_events_) {  // drawn over the kill feed while open
         const float x = W - 470, w = 462;
         float y = 86;
-        const std::size_t n = std::min<std::size_t>(net.announces.size(), 24);
+        const std::size_t n = std::min<std::size_t>(net.announces.size(), std::min(24, std::max(0, int((view_.sh - y - 28) / 14))));
         fill_rect(r_, x, y, w, float(n) * 14 + 22, {0, 0, 0, 215});
         rect(r_, x, y, w, float(n) * 14 + 22, {120, 120, 150});
         text(r_, x + 6, y + 5, tr("Events this match (newest first)"), {255, 230, 150});

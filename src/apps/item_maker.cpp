@@ -149,7 +149,7 @@ private:
         }
         if (doc_.save(&e)) {
             dirty_ = false;
-            status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
+            status_ = trf("Saved to versions/{}. Select Use version to play with these changes.", doc_.name);
         } else {
             status_ = e;
             return false;
@@ -218,9 +218,9 @@ private:
         }
     }
 
-    void toolbar() {
+    void toolbar(bool modal) {
         Ui& ui = win.ui;
-        const auto action = makers::version_bar(win, tr("Item maker"), doc_, dirty_, tip_, true);
+        const auto action = makers::version_bar(win, tr("Item maker"), doc_, dirty_, tip_, true, modal);
         if (action == makers::Action::Version) choose_version();
         if (action == makers::Action::History) {
             dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());
@@ -384,7 +384,7 @@ private:
         else if (d.active == ItemActive::Use && d.use_radius <= 0 && (d.use_damage || d.use_dmg_atk || d.use_slow))
             hint = tr("Set a positive radius to affect enemies.");
         else if (d.group == ItemGroup::Boots && d.active != ItemActive::None) hint = tr("The boots slot has no activation key.");
-        else if (d.mod == "removed") hint = tr("Taken off the shop");
+        else if (d.mod == "removed") hint = tr("Hide from shop");
         const float bw = std::min(138.f, .23f * w);
         text_fit(r, x + 2, y + 105, hint.empty() ? tr("Edit the bonuses or give this item a skill.") : hint,
                  w - 2 * bw - 16, hint.empty() ? pale : warning);
@@ -495,20 +495,20 @@ private:
         constexpr const char* kGroups[] = {"None", "Boots", "ElementWard", "Special"};
         constexpr const char* kLimits[] = {"Many", "One", "OnePerGroup"};
         choice("group", "Group", kGroups[std::size_t(d.group)], {kGroups, kGroups + 4});
-        choice("limit", "How many one champion may carry", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
+        choice("limit", "Inventory limit", kLimits[std::size_t(d.limit)], {kLimits, kLimits + 3});
         const float half = w / 2;
         if (seen(30)) {
             if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Unique"), d.unique ? tr("ON") : tr("OFF")), d.unique)) set("unique", d.unique ? "0" : "1");
-            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Walks through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");
+            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Move through units"), d.ghost ? tr("ON") : tr("OFF")), d.ghost)) set("ghost", d.ghost ? "0" : "1");
         }
         py += 30;
         if (seen(30)) {
             if (button(r, ui, x, py, half - 4, 24, std::format("{}: {}", tr("Mythic (one per champion)"), d.mythic ? tr("ON") : tr("OFF")), d.mythic)) set("mythic", d.mythic ? "0" : "1");  // [fin-sections] [U-321]
-            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Taken off the shop"), d.mod == "removed" ? tr("ON") : tr("OFF")), d.mod == "removed")) set("removed", d.mod == "removed" ? "0" : "1");
+            if (button(r, ui, x + half, py, half - 4, 24, std::format("{}: {}", tr("Hide from shop"), d.mod == "removed" ? tr("ON") : tr("OFF")), d.mod == "removed")) set("removed", d.mod == "removed" ? "0" : "1");
         }
         py += 30;
         // ---- the parts
-        text(r, x, py, tr("Made of (parts)"), {255, 220, 150});
+        text(r, x, py, tr("Recipe components"), {255, 220, 150});
         py += 18;
         for (std::size_t i = 0; i < d.from.size(); ++i) {
             const float pw = w / 3;
@@ -516,7 +516,7 @@ private:
                 std::vector<makers::Pick> items{{tr("(none)"), "", ""}};
                 for (const ItemDef& o : kItems)
                     if (o.name != d.name && !o.name.contains(',')) items.push_back({tr(o.name), std::string(o.name), trf("{} g", o.cost)});
-                picker_.open(win, tr("Made of (parts)"), std::move(items), [this, i](const std::string& v) {
+                picker_.open(win, tr("Recipe components"), std::move(items), [this, i](const std::string& v) {
                     const ItemDef* c = cur();
                     if (!c) return;
                     std::array<std::string, 3> parts;
@@ -596,7 +596,7 @@ private:
                     std::vector<makers::Pick> items;
                     for (int k = 0; k < int(StatKey::Count); ++k) {
                         items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
-                        items.push_back({std::format("{} %", kStatKeyNames[k]), std::format("pct_{}", kStatKeyNames[k]), tr("A percentage of that stat")});
+                        items.push_back({std::format("{} %", kStatKeyNames[k]), std::format("pct_{}", kStatKeyNames[k]), tr("Percentage bonus")});
                     }
                     const std::string key = std::format("use_stat{}", free_slot - d.use_stats.begin() + 1);
                     picker_.open(win, tr("Use: add a stat"), std::move(items), [this, key](const std::string& v) { set(key, v + " 10"); });
@@ -614,7 +614,7 @@ private:
         }
         py += 6;
         // ---- any other stat
-        text(r, x, py, tr("Any other stat"), {255, 220, 150});
+        text(r, x, py, tr("Additional stats"), {255, 220, 150});
         py += 18;
         for (const ItemDef::More& m : d.more) {
             if (m.key == StatKey::Count) continue;
@@ -634,7 +634,7 @@ private:
             std::vector<makers::Pick> items;
             for (int k = 0; k < int(StatKey::Count); ++k) {
                 items.push_back({std::string(kStatKeyNames[k]), std::string(kStatKeyNames[k]), ""});
-                items.push_back({std::format("{} %", kStatKeyNames[k]), std::format("pct_{}", kStatKeyNames[k]), tr("A percentage of that stat")});
+                items.push_back({std::format("{} %", kStatKeyNames[k]), std::format("pct_{}", kStatKeyNames[k]), tr("Percentage bonus")});
             }
             picker_.open(win, tr("Add a stat"), std::move(items), [this](const std::string& v) { set(v, "10"); });
         }
@@ -661,7 +661,7 @@ private:
         tip_.clear();
         const bool modal = picker_.active() || naming_;
         const makers::ModalInput input(ui, modal);
-        toolbar();
+        toolbar(modal);
         const float list_w = std::min(380.f, win.w * 0.3f);
         if (!cur() && kItems.size()) item_ = kItems[0].name;
         resources_->load_budget(8);
@@ -672,7 +672,7 @@ private:
         makers::scroll_mark(r, win.w - 8, 48, win.h - 104, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("The official game never changes: items live in a game version. Players who join that version get them.") : status_, win.w - 28), {170, 240, 180});
+        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save items in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
             input.restore(ui);
             const float dw = std::min(630.f, win.w - 48), dx = (win.w - dw) / 2, dy = win.h / 2 - 120;
@@ -692,7 +692,7 @@ private:
                                                tr("+20 elemental power and +5 elemental haste"), tr("+10 move speed and Sprint every 90 seconds")};
                 text_fit(r, dx + 16, dy + 148, available ? details[starter_] : tr("Choose a different name."), dw - 32, {157, 215, 210});
             } else {
-                text_fit(r, dx + 16, dy + 112, tr("The official game never changes: items live in a game version. Players who join that version get them."), dw - 32, {157, 215, 210});
+                text_fit(r, dx + 16, dy + 112, tr("Save items in a custom version. Players receive the changes when they join."), dw - 32, {157, 215, 210});
             }
             if (button(r, ui, dx + 16, dy + 184, 200, 36, tr("OK"), false, available) || (ui.enter && available)) {
                 naming_ = false;

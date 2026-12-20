@@ -1506,16 +1506,8 @@ bool Maker::section(const std::string& id, const std::string& title, float x, fl
     sections_now_.push_back(id);
     const float hw = w - right + 4, h = 28;
     if (in_view(py)) {
-        SDL_Renderer* r = win.ren();
-        Ui& ui = win.ui;
-        const bool hv = hover(ui, x - 4, py, hw, h) && ui.my >= clip_top_ && ui.my < clip_bottom_;
-        fill_rect(r, x - 4, py, hw, h, hv ? Rgba{45, 70, 88, 255} : Rgba{26, 43, 57, 255});
-        rect(r, x - 4, py, hw, h, changed ? Rgba{255, 190, 110, 255} : Rgba{84, 88, 108, 255});
-        const std::string note = changed ? trf("{} changed", changed) : std::string();  // (what differs from the copied champion / skill)
-        const float nw = note.empty() ? 0.f : text_w(note) + 12;
-        text(r, x + 4, py + 7, fit_text(std::string(it->second ? "▾ " : "▸ ") + title, hw - 16 - nw, 1.5f), {255, 220, 150}, 1.5f);
-        if (!note.empty()) text(r, x - 4 + hw - nw, py + 10, note, {255, 190, 110});
-        if (hv && ui.clicked) ui.clicked = false, it->second = !it->second;
+        const std::string note = changed ? trf("{} changed", changed) : std::string();
+        makers::section_header(win, x-4, py, hw, clip_top_, clip_bottom_, title, note, it->second);
     }
     py += h + 6;
     return it->second;
@@ -2682,8 +2674,8 @@ void Maker::tab_champion(float x, float& y, float w) {
         text_field(r, ui, 10, x, py, 300, d_.name, tr("Champion name"));
         if (d_.name != before.name) changed(before);
     }
-    if (button(r, ui, x + 320, py, w - 320, 28, std::format("{}: {}", tr("Starts from"), d_.base.empty() ? tr("the neutral values") : d_.base))) {
-        std::vector<Pick> items = {{tr("the neutral values"), "", tr("no champion: every number its usual value")}};  // [U-769]
+    if (button(r, ui, x + 320, py, w - 320, 28, std::format("{}: {}", tr("Base"), d_.base.empty() ? tr("Blank template") : d_.base))) {
+        std::vector<Pick> items = {{tr("Blank template"), "", tr("no champion: every number its usual value")}};  // [U-769]
         for (const ChampionDef& c : champions())  // [U-769] every champion in the roster (a pack's, an own one)
             if (c.name != d_.name) items.push_back({std::string(c.name), std::string(c.name), std::format("{} - {}", tr(element_name(c.element)), tr(role_name(c.role)))});
         open_picker(tr("Start from a champion: everything is copied, then you change what you want"), std::move(items), [this](const std::string& v) {
@@ -2715,7 +2707,7 @@ void Maker::tab_champion(float x, float& y, float w) {
             if (k == b) return true;
         return false;
     });
-    if (section("c.basics", tr("What it is: element, role, resource"), x, py, w, basics_changed)) {
+    if (section("c.basics", tr("Element, role and resource"), x, py, w, basics_changed)) {
         choose("element", "Element", elems[std::size_t(cur_.element)], elems);
         if (button(r, ui, x, py, w, 24, std::format("{}: {}", tr("Autoattack element"), tr(element_shown(cur_.sub, cur_.auto_heat))))) {  // [U-534]
             std::vector<Pick> items;
@@ -2813,7 +2805,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     // not set shows the system's value (a Dota-like era: that patch's), Take writes it
     const StatSystem ps = preset_sys();
     const float rules_y = py;
-    const bool rules_open = section("c.rules", tr("Own rule values"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("rule."); }), 280);
+    const bool rules_open = section("c.rules", tr("Rule overrides"), x, py, w, changed_in([](std::string_view k) { return k.starts_with("rule."); }), 280);
     if (in_view(rules_y)) preset_button(x + w - 272, rules_y, 272);
     if (rules_open) {
         const std::uint8_t mine = std::uint8_t(kSecCore | (1u << int(ps)));
@@ -2956,7 +2948,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     }
     char go_design = 0;
     const int own_changed = int(std::ranges::count_if(std::string_view("qfg"), [&](char s) { return d_.copy.contains(s) || (d_.skill.contains(s) && !d_.skill.at(s).empty()); }));
-    if (section("c.own", tr("Its own Q, F and G: only this champion can pick them"), x, py, w, own_changed)) {  // [U-535] its very own skills for these keys
+    if (section("c.own", tr("Exclusive Q, F and G options"), x, py, w, own_changed)) {  // [U-535] its very own skills for these keys
         const float kw = w / 3;
         for (int i = 0; i < 3; ++i) {
             const char sl = "qfg"[i];
@@ -2974,7 +2966,7 @@ void Maker::tab_champion(float x, float& y, float w) {
         return it == choices.end() || !draft_accepts_q(cur_, int(it - choices.begin()));
     }));
     if (section("c.qpool", blocked_count ? trf("Q options · {} blocked by kit rules", blocked_count) :
-                tr("Q options (shared skills of the element, at most 6)"), x, py, w, q_changed)) {
+                tr("Shared Q options (up to 6)"), x, py, w, q_changed)) {
         if (blocked_count) {
             text_fit(r, x, py, tr("Choose a compatible element and damage scaling. Only one targeted skill is allowed."), w, {255,196,110});
             py += 22;
@@ -3002,7 +2994,7 @@ void Maker::tab_champion(float x, float& y, float w) {
     }
     // [U-732] the talent tree: four tiers of two; each a stat bonus and / or skill lines on one skill (like an aspect's); an empty place
     // is made by the game from the role, the stats and the skills (what it makes is shown)
-    if (section("c.talents", tr("Talents: four tiers, the player picks one of two (an empty one is made from the role and the skills)"), x, py, w,
+    if (section("c.talents", tr("Talent pairs by tier"), x, py, w,
                 changed_in([](std::string_view k) { return k.starts_with("talent"); }))) {
         const TalentTree tree = talent_tree_of(cur_);
         for (int t = 0; t < kTalentTiers; ++t)
@@ -3857,13 +3849,13 @@ void Maker::toolbar() {
     if (button(r, ui, x, 8, 75 * k, 28, tr("Redo"), false, !redo_.empty()) || wants_redo_) history(true);
     wants_undo_ = wants_redo_ = false;
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
-    const char* const tabs[] = {"Champion", "Skills", "Hitbox, model, sounds", "Combined abilities", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)
+    const char* const tabs[] = {"Champion", "Skills", "Model & audio", "Combinations", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)
     float tx = 14;
     // [U-707] the five tabs share the left panel: as wide as the window allowed, the preview (drawn after) covered Aspects and half of
     // Combined abilities, so they could not be clicked
     const float panel = std::min(760.f, win.w * 0.5f), tw = (panel - 14 - 6) / 5 - 4;
     for (int i = 0; i < 5; ++i) {
-        if (button(r, ui, tx, 44, tw, 32, fit_text(tr(tabs[i]), tw - 8), tab_ == i)) {
+        if (button(r, ui, tx, 44, tw, 32, tr(tabs[i]), tab_ == i)) {
             if (i != tab_ && (i == 0 || i == 2)) fit_model_ = true;
             tab_ = i, scroll_ = 0;
             if (i == 3 && kCombos.find(slot_) == std::string_view::npos) slot_ = kCombos[0];  // [U-641]
@@ -3887,6 +3879,7 @@ void Maker::frame() {
     if (ui.drag < 0) last_drag_ = -1;
     const bool modal = picker_.active() || saving_ || discard_ == 1 || discard_ == 2;
     const makers::ModalInput input(ui, modal);
+    if (modal) wants_undo_ = wants_redo_ = false;
     if (win.escape && !modal) gallery_ = false;
     toolbar();
     const float panel = std::min(760.f, win.w * 0.5f), x = 14, w = panel - 28;
@@ -3906,7 +3899,7 @@ void Maker::frame() {
         text(r, 14, win.h - 24, fit_text(tip_.empty() ? status_ : tip_, win.w - 28), {200, 200, 210});
     } else {
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Everything here is checked by the game's own rules after every change.") : status_, win.w - 28), {170, 220, 170});
+        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("The game checks each edit. Use Preview to inspect the model before saving.") : status_, win.w - 28), {170, 220, 170});
     }
     poll_model_build();
     if (modal) input.restore(ui);

@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 
+#include "client/player_label.hpp"
 #include "client/app.hpp"
 #include "client/item_browser.hpp"  // [U-721] (item_lines)
 #include "client/locale.hpp"
@@ -570,7 +571,8 @@ void App::postgame() {
             const float cy = y+line_h/2;
             if (r.champ >= 0 && std::size_t(r.champ) < champions().size())
                 view_->draw_icon(r.champ, x+9, y+(row_h-portrait)/2, portrait, false);
-            label(x+portrait+13, cy, player_w-portrait-17, who, mine ? mint : ivory, false);
+            label(x+portrait+13, cy, player_w-portrait-17, player_label(who), mine ? mint : ivory, false);
+            if (hot && ui_.mx < x+player_w) hover_text = who;
             const KeystoneDef* k = r.keystone >= 0 && std::size_t(r.keystone) < keystones().size() ? &keystones()[std::size_t(r.keystone)] : nullptr;
             if (loadouts) {
                 const std::string loadout = loadout_line(r);
@@ -626,9 +628,9 @@ void App::postgame() {
     // ---- the chat stays open after the match
     {
         std::size_t shown = 0;
-        for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && shown < 2; ++it, ++shown)
-            text(ren_, x, H - bottom + 22 - float(shown)*14, fit_text(it->channel == net::Chat::System ? tr_server(it->text) : it->text, chat_w), muted);  // ([U-182])
-        if (text_field(ren_, ui_, 61, x, H - bottom + 39, chat_w, post_chat_, tr("Chat (Enter sends)")) && !post_chat_.empty()) {
+        for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && shown < (small ? 1u : 2u); ++it, ++shown)
+            text(ren_, x, H - bottom + (small ? 8 : 24) - float(shown)*16, fit_text(it->channel == net::Chat::System ? tr_server(it->text) : it->text, chat_w), muted);  // ([U-182])
+        if (text_field(ren_, ui_, 61, x, H - bottom + (small ? 40 : 56), chat_w, post_chat_, tr("Chat (Enter sends)")) && !post_chat_.empty()) {
             net_.send_chat(net::Chat::All, post_chat_);
             post_chat_.clear();
         }

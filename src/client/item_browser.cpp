@@ -662,7 +662,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     const bool show_detail = !single || details_open_;
     const bool show_filters = !narrow || filters_open_;
     const bool show_grid = !narrow || (!filters_open_ && !(single && details_open_));
-    const float search_y = y + (!narrow && recommended.empty() ? 8 : 40);
+    const float search_y = y + (!narrow && recommended.empty() ? 20 : 52);
     if (ui.focus == kSearchId && ((ui.clicked && !hover(ui, fx, search_y, fw, 28)) || (single && details_open_))) ui.focus = -1;
     const bool enter = (!single || !details_open_) && text_field(r, ui, kSearchId, fx, search_y, fw, search, tr(match ? "Search (Ctrl+L)" : "Search"));
 

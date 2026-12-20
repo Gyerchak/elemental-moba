@@ -298,7 +298,7 @@ private:
         std::string e;
         if (doc_.save(&e)) {
             dirty_ = false;
-            status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
+            status_ = trf("Saved to versions/{}. Select Use version to play with these changes.", doc_.name);
         } else {
             status_ = e;
             return false;
@@ -361,10 +361,10 @@ private:
         picker_.open(win, tr("Where does it go"), std::move(items), [this, nm](const std::string& v) { add_new(nm, v); });
     }
 
-    void toolbar() {
+    void toolbar(bool modal) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
-        const auto action = makers::version_bar(win, tr("Loadout maker"), doc_, dirty_, tip_);
+        const auto action = makers::version_bar(win, tr("Loadout maker"), doc_, dirty_, tip_, false, modal);
         if (action == makers::Action::Version) choose_version();
         if (action == makers::Action::History) {
             dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());
@@ -396,7 +396,7 @@ private:
         tip_.clear();
         const bool modal = picker_.active() || naming_;
         const makers::ModalInput input(ui, modal);
-        toolbar();
+        toolbar(modal);
         const std::vector<Entry> all = entries();
         resources_.load_budget(12);
         if (!all.empty() && std::ranges::find(all, chosen_, &Entry::name) == all.end()) select(all.front());
@@ -471,7 +471,7 @@ private:
             }
             y += 54;
             if (e.has_desc) {
-                text_field(r, ui, 2, x, y + 12, w - 110, desc_edit_, std::string_view(kKinds[kind_]) == "tree" ? tr("Theme") : tr("What it does (text)"), false, 300);
+                text_field(r, ui, 2, x, y + 12, w - 110, desc_edit_, std::string_view(kKinds[kind_]) == "tree" ? tr("Theme") : tr("Description"), false, 300);
                 if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Set"))) put(e.name, std::string_view(kKinds[kind_]) == "tree" ? "theme" : "desc", desc_edit_);
                 y += 54;
             }
@@ -485,17 +485,17 @@ private:
                     picker_.open(win, tr("Effect"), std::move(items), [this, nm](const std::string& v) { put(nm, "effect", v); });
                 }
                 y += 32;
-                text_field(r, ui, 3, x, y + 12, w - 110, impact_edit_, tr("What the post-game screen counts for it"), false, 120);
+                text_field(r, ui, 3, x, y + 12, w - 110, impact_edit_, tr("Postgame counter label"), false, 120);
                 if (button(r, ui, x + w - 100, y + 12, 100, 28, tr("Set"))) put(e.name, "impact", impact_edit_);
                 y += 54;
             }
             if (e.has_stat) {
                 const std::string stat = stat_name(e.mod.key);
-                if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Stat it gives"), stat))) {
+                if (button(r, ui, x, y, w, 26, std::format("{}: {}", tr("Bonus stat"), stat))) {
                     std::vector<makers::Pick> items;
                     for (int k = 0; k < int(StatKey::Count); ++k) items.push_back({stat_name(StatKey(k)), std::string(kStatKeyNames[k]), kStatKeyNames[k]});
                     const std::string nm = e.name;
-                    picker_.open(win, tr("Stat it gives"), std::move(items), [this, nm](const std::string& v) { put(nm, "stat", v); });
+                    picker_.open(win, tr("Bonus stat"), std::move(items), [this, nm](const std::string& v) { put(nm, "stat", v); });
                 }
                 y += 32;
                 int v = e.mod.value / 100;
@@ -518,7 +518,7 @@ private:
                     } else status_ = tr("Enter a number between -100000 and 100000.");
                 }
                 y += 48;
-                if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("A percentage of that stat"), e.mod.pct ? tr("ON") : tr("OFF")), e.mod.pct)) put(e.name, "pct", e.mod.pct ? "0" : "1");
+                if (button(r, ui, x, y, w, 24, std::format("{}: {}", tr("Percentage bonus"), e.mod.pct ? tr("ON") : tr("OFF")), e.mod.pct)) put(e.name, "pct", e.mod.pct ? "0" : "1");
                 y += 32;
             }
             if (e.max_rank) {
@@ -539,7 +539,7 @@ private:
         makers::scroll_mark(r, 14 + lw, lt, bottom - lt, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("What players can choose in their setups. It lives in a game version; players who join it get it. A new keystone gives a stat.") : status_, win.w - 28), {170, 240, 180});
+        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save loadout options in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
             input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;

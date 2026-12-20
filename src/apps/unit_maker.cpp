@@ -114,7 +114,7 @@ private:
         if (doc_.name.empty()) return choose_version(), false;
         if (doc_.save(&e)) {
             dirty_ = false;
-            status_ = trf("Saved in versions/{}: choose this version in the menu, or press Use it in the game", doc_.name);
+            status_ = trf("Saved to versions/{}. Select Use version to play with these changes.", doc_.name);
         } else {
             status_ = e;
             return false;
@@ -205,7 +205,7 @@ private:
         tip_.clear();
         const bool modal = picker_.active() || naming_;
         const makers::ModalInput input(ui, modal);
-        const auto action = makers::version_bar(win, tr("Unit maker"), doc_, dirty_, tip_);
+        const auto action = makers::version_bar(win, tr("Unit maker"), doc_, dirty_, tip_, false, modal);
         if (action == makers::Action::Version) choose_version();
         if (action == makers::Action::History) {
             dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());
@@ -422,7 +422,7 @@ private:
         makers::scroll_mark(r, 14 + lw, top, bottom - top, scroll_, scroll_max_);
         fill_rect(r, 0, win.h - 50, win.w, 50, {16, 17, 24, 255});
         text(r, 14, win.h - 42, fit_text(tip_, win.w - 28), {230, 230, 200});
-        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Minions, structures and monsters are bots that use the game's mechanics. It lives in a game version; players who join it get it.") : status_, win.w - 28), {170, 240, 180});
+        text(r, 14, win.h - 24, fit_text(status_.empty() ? tr("Save unit settings in a custom version. Players receive the changes when they join.") : status_, win.w - 28), {170, 240, 180});
         if (naming_) {
             input.restore(ui);
             const float dw = 560, dx = (win.w - dw) / 2, dy = win.h / 2 - 90;

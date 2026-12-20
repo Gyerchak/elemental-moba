@@ -292,6 +292,7 @@ void App::server_replays() {
 // add (-1) / edit (its index) a saved server, or direct connect (-2) ([U-771] the phone layout's screens too)
 void App::open_server_edit(int index) {
     edit_index_ = index;
+    confirm_server_delete_ = false;
     if (index >= 0) edit_name_ = set_.servers[std::size_t(index)].name, edit_addr_ = set_.servers[std::size_t(index)].address, edit_pass_ = set_.servers[std::size_t(index)].password;
     else edit_name_ = index == -1 ? tr("My server") : std::string(), edit_addr_ = index == -1 ? std::string("127.0.0.1:7777") : direct_addr_, edit_pass_.clear();
     go(Screen::ServerEdit);
@@ -306,6 +307,10 @@ void App::save_edited_server(bool remove) {
     set_.save();
     infos_.clear();
     go(Screen::Multiplayer);
+}
+
+bool App::valid_server_address() {
+    return edit_addr_.find_first_not_of(' ') != std::string::npos && !split_address(edit_addr_).first.empty();
 }
 
 void App::server_edit() {  // add / edit / direct connect
@@ -336,7 +341,7 @@ void App::server_edit() {  // add / edit / direct connect
         y += 46;
     }
     const auto first = edit_addr_.find_first_not_of(' ');
-    const bool valid = first != std::string::npos && !split_address(edit_addr_).first.empty();
+    const bool valid = valid_server_address();
     if (valid && (go_now || ui_.clicked)) edit_addr_ = edit_addr_.substr(first, edit_addr_.find_last_not_of(' ') - first + 1);
     if (direct && button(ren_, ui_, x, y + 46, 250, 36, tr("Server replays"), false, valid)) {  // [U-771]
         direct_addr_ = edit_addr_;

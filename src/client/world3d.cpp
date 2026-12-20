@@ -1217,12 +1217,13 @@ int GameView::lobby_load3d(int champ, const std::string& skin) {
     const auto roster = champions();
     if (champ < 0 || std::size_t(champ) >= roster.size()) return -1;
     const auto load = [&](const std::string& id, const std::string& folder) {
-        auto [it, fresh] = lobby_m3d_.try_emplace(id, -1);
-        if (fresh) {
-            std::string f = res_.file("models3d/" + id + ".glb");
-            if (f.empty()) f = res_.file("champions/" + folder + "/" + id + ".glb");
-            if (!f.empty()) it->second = lobby3d_->load_model_async(f);
-        }
+        // [U-776] The lobby may send its pack list after the first selection.
+        // Never cache a miss, or reuse a previous pack's model with the same id.
+        auto file = res_.file("models3d/" + id + ".glb");
+        if (file.empty()) file = res_.file("champions/" + folder + "/" + id + ".glb");
+        if (file.empty()) return -1;
+        auto [it, fresh] = lobby_m3d_.try_emplace(std::move(file), -1);
+        if (fresh) it->second = lobby3d_->load_model_async(it->first);
         return it->second;
     };
     const std::string base = Resources::champion_id(champ);
@@ -1254,12 +1255,21 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     else last = -1;
     const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
-    const float tall = std::max(0.3f, md->hi.y - md->lo.y), wide = std::max({0.3f, md->hi.x - md->lo.x, md->hi.z - md->lo.z});
-    const float ppm = std::min(px_per_m, max_w / (wide * 1.6f));
-    const float pw = std::min(max_w, std::max(wide * 1.6f, tall * 0.9f) * ppm), ph = tall * 1.3f * ppm;  // (room for its arms and a cast)
+    // Frame the projected bounds. A long tail pointing away from the viewer
+    // should contribute to the depth of the shot, not dictate its width.
+    const auto span = md->hi - md->lo;
+    const auto mid = (md->hi + md->lo) * .5f;
+    const float ct = std::cos(turn), sturn = std::sin(turn);
+    const float wide = std::max(.3f, span.x * std::abs(ct) + span.z * std::abs(sturn));
+    const float depth = span.x * std::abs(sturn) + span.z * std::abs(ct);
+    const float tall = std::max(.3f, span.y * std::cos(tilt) + depth * std::sin(tilt));
+    const float ppm = std::min(px_per_m * 1.84f / tall, max_w / (wide * 1.14f));
+    const float pw = std::min(max_w, std::max(wide * 1.52f, tall * .99f) * ppm), ph = tall * 1.28f * ppm;
     r3d::CamInput ci;
-    ci.focus = {0, (md->lo.y + tall * 0.55f) * kUnitsPerMetre, 0}, ci.zoom = ppm / kUnitsPerMetre, ci.tilt = tilt;  // (from the front: it looks along +z; [U-743] tilted)
-    const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::round(pw), std::round(ph));
+    ci.focus = r3d::Vec3{mid.x * ct + mid.z * sturn, mid.y, mid.z * ct - mid.x * sturn} * kUnitsPerMetre;
+    ci.zoom = ppm / kUnitsPerMetre;
+    ci.tilt = tilt;
+    const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::max(1.f, std::round(pw)), std::max(1.f, std::round(ph)));
     r3d::AnimState& st = lobby_anim_[{std::lround(x), std::lround(feet_y)}];
     const int once = anim.empty() ? -1 : md->clip(anim);
     if (once >= 0 && now_s - anim_at < double(md->clips[std::size_t(once)].duration)) {
@@ -1282,14 +1292,13 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
         lobby3d_->draw(model, in);
     }
     SDL_Texture* pic = lobby3d_->end();
-    float fx = 0, fy = 0;
-    if (!pic || !cam.to_screen({0, 0, 0}, fx, fy)) return {};
+    if (!pic) return {};
     SDL_SetTextureBlendMode(pic, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-    const SDL_FRect dst{std::round(x - fx), std::round(feet_y - fy), cam.w, cam.h};
+    // Project the feet near the middle of the footprint, not its far corner.
+    const float ground = feet_y - (tall - .68f * depth * std::sin(tilt)) * ppm * .5f;
+    const SDL_FRect dst{std::round(x - cam.w * .5f), std::round(ground - cam.h * .5f), cam.w, cam.h};
     SDL_RenderTexture(r_, pic, nullptr, &dst);
-    float tx = 0, ty = 0;
-    cam.to_screen({0, md->hi.y * kUnitsPerMetre, 0}, tx, ty);
-    return {x - wide * 0.5f * ppm, dst.y + ty, wide * ppm, fy - ty};
+    return {x - wide * .5f * ppm, feet_y - tall * ppm, wide * ppm, tall * ppm};
 }
 
 // [U-396] Skills that make no effect of their own, only change the body, get their look here (skill_audit: the kinds without an Effect):

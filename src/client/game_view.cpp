@@ -1,4 +1,5 @@
 // In-match view. See game_view.hpp.
+#include "client/player_label.hpp"
 #include "client/game_view.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/mob_looks.hpp"
@@ -1774,45 +1775,61 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     sky_mods_ = env_modifiers(my_el, sky);
     // top-right: time, sky, score [U-30..U-35][U-107][U-122..U-126][U-206]
     const float bx0 = W - 480;
-    fill_rect(r_, bx0, 0, 480, 64, {0, 0, 0, 160});
-    // (the kills of Fire : Earth; with more teams there is no one pair — the time only, the teams' score is in the mode's own panel)
+    fill_rect(r_, bx0, 0, 480, 65, hex(0x0b1a25, 238));
+    fill_rect(r_, bx0, 64, 480, 1, hex(0x486878));
     const bool two_teams = !cur.has_mode || cur.mode.teams <= 2;
-    text(r_, bx0 + 8, 6, two_teams ? std::format("{}   {} {} : {} {}", mmss(now_ms), tr("Fire"), cur.kills[0], cur.kills[1], tr("Earth")) : mmss(now_ms), {255, 255, 255}, 2);
-    {  // [U-493][U-488] right end of the chip row (free space): my CS, then ping + FPS
-        std::string right;
-        for (const auto& s : cur.scores)
-            if (s.id == net.my_unit) right = std::format("CS {}", s.cs);
-        if (set_.show_perf || set_.dev_mode)  // [U-330] and the server's own time per tick (average of a second)
-            right = std::format("{:.0f} ms   {} {:.2f} ms   {:.0f} fps   {}", net.ping_ms, tr("server"), cur.server_tick_cs / 100.0,
-                                frame_ms_ > 0 ? 1000.0 / frame_ms_ : 0.0, right);
-        text(r_, bx0 + 472 - text_w(right), 46, right, {225, 225, 170});
+    const auto clock = mmss(now_ms);
+    text(r_, bx0+10, 7, clock, hex(0xf6edd8), 1.65f);
+    if (two_teams) {
+        const float bar = bx0 + 26 + text_w(clock, 1.65f);
+        fill_rect(r_, bar, 4, 1, 17, hex(0x57747f));
+        const auto fire = std::format("{}  {}", tr("Fire"), cur.kills[0]);
+        text_fit(r_, bar+14, 7, fire, 120, mixc(team_colour(0), hex(0xffedcd), 48), 1.5f);
+        const float sep = bar + 26 + std::min(120.f, text_w(fire, 1.5f));
+        fill_circle(r_, sep, 13, 1.6f, hex(0xdac6a0));
+        text_fit(r_, sep+13, 7, std::format("{}  {}", cur.kills[1], tr("Earth")), W-sep-112,
+                 mixc(team_colour(1), hex(0xdafff4), 48), 1.5f);
     }
-    // [U-253] sky: clock, sight, the next event with a countdown, and every active sky effect as a chip.
-    // Hover a chip → what it does to MY champion (numbers). Chips with a gold frame change my power.
     const NextEvent nx = next_sky_event(net.start_ms + now_ms);
-    text(r_, bx0 + 8, 28, std::format("{} {:02}:{:02}   {} {}%{}", sky.is_day ? tr("day") : tr("night"), sky.minute_of_day / 60,
-                                      sky.minute_of_day % 60, tr("sight"), vision_range_pct(sky),
-                                      nx.name.empty() ? std::string() : std::format("   {}: {} {}", tr("next"), nx.name, mmss(nx.in_ms))),
-         {220, 220, 160});
+    const auto outlook = std::format("{} {:02}:{:02}   ·   {} {}%{}", sky.is_day ? tr("day") : tr("night"), sky.minute_of_day / 60,
+                                    sky.minute_of_day % 60, tr("sight"), vision_range_pct(sky),
+                                    nx.name.empty() ? std::string() : std::format("   ·   {} {} {}", tr("next"), nx.name, mmss(nx.in_ms)));
+    text_fit(r_, bx0+10, 28, outlook, 460, hex(0xb9cfd2), 1.06f);
     {
-        float cx = bx0 + 8;
+        // Reserve separate spans for sky effects and performance counters.
+        float cx = bx0 + 10;
+        std::string stats;
+        for (const auto& score : cur.scores)
+            if (score.id == net.my_unit) stats = std::format("CS {}", score.cs);
+        if (set_.show_perf || set_.dev_mode)
+            stats = std::format("{:.0f} ms   {} {:.2f} ms   {:.0f} fps   {}", net.ping_ms, tr("server"), cur.server_tick_cs / 100.0,
+                                frame_ms_ > 0 ? 1000.0 / frame_ms_ : 0.0, stats);
+        const float right = std::min(206.f, text_w(stats,.95f));
+        text_fit(r_, W-10-right, 47, stats, right, hex(0xb7c9cd), .95f);
+        float wanted = 0;
+        for (const auto& m : sky_mods_) wanted += text_w(m.name)+14;
+        const float ratio = std::min(1.f,(450-right)/std::max(1.f,wanted));
         const ModView* hov = nullptr;
         float hov_x = 0;
         for (const ModView& m : sky_mods_) {
-            const float cw = text_w(m.name) + 10;
-            fill_rect(r_, cx, 43, cw, 15, mixc(m.colour, {0, 0, 0, 255}, m.minor ? 80 : 55));
-            rect(r_, cx, 43, cw, 15, m.minor ? Rgba{110, 110, 120} : Rgba{255, 210, 90});
-            text(r_, cx + 5, 47, m.name, m.minor ? Rgba{180, 180, 180} : Rgba{255, 255, 255});
-            if (hover(ui_ ? *ui_ : ui, cx, 43, cw, 15)) hov = &m, hov_x = cx;
+            const float cw = (text_w(m.name)+14)*ratio-4;
+            if (cw <= 0) continue;
+            fill_rect(r_, cx, 43, cw, 16, mixc(m.colour, hex(0x122431), m.minor ? 83 : 63));
+            fill_rect(r_, cx, 43, 2, 16, m.minor ? hex(0x6a8e9b) : hex(0xffce70));
+            text_fit(r_, cx + 5, 47, m.name, cw-8, hex(m.minor ? 0xb7cbd4 : 0xffefda));
+            if (hover(ui_ ? *ui_ : ui, cx, 43, cw, 16)) hov = &m, hov_x = cx;
             cx += cw + 4;
         }
         if (hov) {
-            const TipLayer on_top(*this);  // [U-747] (the kill feed right under it hid it)
-            const float tw = text_w(hov->detail) + 12;
-            const float tx = std::min(hov_x, W - tw - 4);
-            fill_rect(r_, tx, 62, tw, 18, {0, 0, 0, 235});
-            rect(r_, tx, 62, tw, 18, hov->colour);
-            text(r_, tx + 6, 67, hov->detail, {255, 255, 255});
+            const TipLayer on_top(*this);
+            const float tw = std::min(370.f, text_w(hov->detail)+20);
+            const float tx = std::min(hov_x, W-tw-4);
+            const auto lines = wrap_lines(hov->detail, tw-18);
+            const float th = 12 + 17 * float(lines.size());
+            fill_rect(r_,tx,66,tw,th,hex(0x0c1a25,250));
+            rect(r_,tx,66,tw,th,hov->colour);
+            float ty = 73;
+            for (const auto& row : lines) text(r_,tx+9,ty,row,hex(0xe4eeed)), ty += 17;
         }
     }
     // [U-635] control by the face is alive: the arrows it holds, "face lost" (small, above the chat); [U-704] the way the champion goes, the
@@ -1834,29 +1851,34 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     }
     // kill feed under it
     float fy = 72;
-    for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < 220; ++itf, fy += 14) {
+    for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < std::min(236.f,H-112); ++itf, fy += 17) {
         const std::string& ftext = tr_feed(itf->text);
-        const float tw = text_w(ftext);
-        fill_rect(r_, W - tw - 16, fy - 2, tw + 8, 12, {0, 0, 0, 140});
-        text(r_, W - tw - 12, fy, ftext, {255, 230, 200});
+        const auto line = fit_text(ftext, std::min(W-56, 505.f));
+        const float tw = text_w(line);
+        fill_rect(r_, W-tw-20, fy-3, tw+14, 16, hex(0x081821, 206));
+        text(r_, W-tw-13, fy, line, hex(0xffeed6));
     }
-    // chat (bottom-left)
-    float cy = H - 230;
+    // Chat stays legible on snow and light stone. Don't repeat the system
+    // channel as a second sender name for server announcements.
+    const float room = std::min(W-250, 504.f);
+    float cy = H - 244;
     if (set_.show_chat)
-        for (std::size_t i = net.chat.size() > 8 ? net.chat.size() - 8 : 0; i < net.chat.size(); ++i) {
+        for (std::size_t i = net.chat.size() > 8 ? net.chat.size()-8 : 0; i < net.chat.size(); ++i) {
             const ChatLine& c = net.chat[i];
-            if (set_.muted_text(c.from)) continue;  // [U-553] muted on Tab
-            if (now_s - c.born > 20 && !chat_open_) continue;
-            const Rgba col = c.channel == net::Chat::Team ? Rgba{140, 200, 255} : c.channel == net::Chat::All ? Rgba{255, 255, 255}
-                           : c.channel == net::Chat::Whisper ? Rgba{230, 140, 255} : c.channel == net::Chat::System ? Rgba{255, 220, 120}
-                                                                                                                  : Rgba{200, 255, 200};
-            const bool sys = c.channel == net::Chat::System, echo = c.channel == net::Chat::Whisper && c.from.starts_with("to ");  // [U-182] (see champ_select)
-            text(r_, 10, cy, fit_text(std::format("[{}] {}: {}", tr(net::chat_name(c.channel)), sys || echo ? tr_server(c.from) : c.from, sys ? tr_server(c.text) : c.text), W - 250), col);  // [U-389]
-            cy += 12;
+            if (set_.muted_text(c.from) || (now_s-c.born > 20 && !chat_open_)) continue;
+            const Rgba col = c.channel == net::Chat::Team ? hex(0x9bdcff) : c.channel == net::Chat::All ? hex(0xffffff)
+                           : c.channel == net::Chat::Whisper ? hex(0xefafff) : c.channel == net::Chat::System ? hex(0xffda8b) : hex(0xc3ffda);
+            const bool sys = c.channel == net::Chat::System, echo = c.channel == net::Chat::Whisper && c.from.starts_with("to ");
+            const auto prefix = sys && (c.from.empty() || c.from == "server") ? std::string{} :
+                                std::format("[{}] {}: ",tr(net::chat_name(c.channel)),sys || echo ? tr_server(c.from) : c.from);
+            const auto line = fit_text(prefix+(sys ? tr_server(c.text) : c.text),room);
+            fill_rect(r_,7,cy-3,text_w(line)+16,16,hex(0x071620,197));
+            text(r_,15,cy,line,col);
+            cy += 16;
         }
     if (chat_open_) {
-        fill_rect(r_, 8, H - 250, 420, 18, {0, 0, 0, 200});
-        text(r_, 12, H - 245, "> " + chat_text_ + "_", {255, 255, 255});
+        fill_rect(r_, 7, H-270, room+16, 20, hex(0x071620,240));
+        text(r_, 15, H-265, fit_text("> "+chat_text_+"_",room), hex(0xffffff));
     }
 
     // bottom panel: icon, stats, skills, bars, items, buttons → client/hud.cpp [U-166..U-170]
@@ -2209,7 +2231,31 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
     const int teams = std::clamp(cur.has_mode ? int(cur.mode.teams) : 2, 2, kMaxTeams);
     const int rows = std::max(1, int(cur.scores.size()) + (net.spectator ? teams : 0));
     const bool vision = allows(Mech::VisionScore);
-    const float head = 30, available = std::max(20.f, view_.sh - sy - head - 64);
+    // Measure the actual translated camp timers before choosing how many
+    // scoreboard rows fit. Several identical camps share one name.
+    std::vector<const net::NetCamp*> big;
+    for (const auto& c : cur.camps)
+        if ((c.flags & net::kCampBig) && !(c.epic == 1 && !cur.objectives.on)) big.push_back(&c);
+    std::ranges::stable_sort(big, {}, [](const net::NetCamp* c) { return c->name_id; });
+    struct Timer { std::string name, value; float left, top; bool up; };
+    std::vector<Timer> timers;
+    const float start = sx+24+text_w(tr("Big monsters"));
+    float tx = start, ty = 0;
+    for (std::size_t i = 0; i < big.size();) {
+        const auto& c = *big[i];
+        std::size_t n = 1;
+        while (i+n < big.size() && big[i+n]->name_id == c.name_id && big[i+n]->respawn_s == c.respawn_s) ++n;
+        i += n;
+        std::string name = tr(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames))-1)]);
+        const auto t = c.respawn_s == 0 ? tr("up") : std::format("{}:{:02}", c.respawn_s/60, c.respawn_s%60);
+        if (n > 1) name += std::format(" ×{}", n);
+        const float width = text_w(name+" "+t,.9f)+18;
+        if (tx+width > sx+sw-8 && tx > start) tx = start, ty += 17;
+        timers.push_back({std::move(name),t,tx,ty,c.respawn_s==0});
+        tx += width;
+    }
+    const float head = 30, foot = big.empty() ? 12 : ty + 44;
+    const float available = std::max(20.f,view_.sh-sy-head-foot);
     const float step = std::clamp(std::floor(available / float(rows)), 20.f, 34.f);
     const int per = std::max(1, int(available / step)), pages = (rows + per - 1) / per;
     page = std::clamp(page, 0, pages - 1);
@@ -2272,7 +2318,7 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             const float portrait = step-4;
             if (r->second.champ >= 0 && std::size_t(r->second.champ) < champions().size())
                 draw_icon(r->second.champ, sx+9, ry+2, portrait, !s.alive);
-            cell(0, cy, r->second.name, mine ? mint : ivory, portrait+10);
+            cell(0, cy, player_label(r->second.name), mine ? mint : ivory, portrait+10);
             cell(1, cy, std::to_string(s.level), muted);
             cell(2, cy, std::format("{} / {} / {}", s.kills, s.deaths, s.assists), ivory);
             cell(3, cy, std::to_string(s.cs), ivory);
@@ -2328,31 +2374,13 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             text_fit(r_, sx+10, row_y(row)+step/2-5, sum, sw-20, ivory);
         }
     }
-    // [U-750] every big jungle monster's timer under the table (the bosses here too when the objective bar took the top line)
-    std::vector<const net::NetCamp*> big;
-    for (const auto& c : cur.camps)
-        if ((c.flags & net::kCampBig) && !(c.epic == 1 && !cur.objectives.on)) big.push_back(&c);
-    std::ranges::stable_sort(big, {}, [](const net::NetCamp* c) { return c->name_id; });
-    if (!big.empty()) {
-        float bx = sx + 10 + text_w(tr("Big monsters")) + 14, by = sy + bh + 8;
-        std::vector<std::pair<float, float>> at;  // where each entry goes (wrapped inside the panel)
-        for (const net::NetCamp* c : big) {
-            const std::string nm = tr(net::kMobNames[std::min<int>(c->name_id, int(std::size(net::kMobNames)) - 1)]);
-            const std::string t = c->respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c->respawn_s / 60, c->respawn_s % 60);
-            const float ew = text_w(nm + " " + t, 0.9f) + 18;
-            if (bx + ew > sx + sw - 8 && !at.empty()) bx = sx + 10 + text_w(tr("Big monsters")) + 14, by += 18;
-            at.push_back({bx, by});
-            bx += ew;
-        }
-        const float top = sy + bh + 4, hgt = by - top + 22;
-        fill_rect(r_, sx, top, sw, hgt, {12, 22, 32, 238});
-        text(r_, sx + 10, sy + bh + 8, tr("Big monsters"), {255, 220, 150});
-        for (std::size_t i = 0; i < big.size(); ++i) {
-            const net::NetCamp& c = *big[i];
-            const std::string nm = tr(net::kMobNames[std::min<int>(c.name_id, int(std::size(net::kMobNames)) - 1)]);
-            text(r_, at[i].first, at[i].second, nm, {230, 230, 230}, 0.9f);
-            const std::string t = c.respawn_s == 0 ? std::string(tr("up")) : std::format("{}:{:02}", c.respawn_s / 60, c.respawn_s % 60);
-            text(r_, at[i].first + text_w(nm + " ", 0.9f), at[i].second, t, c.respawn_s == 0 ? mint : gold_text, 0.9f);
+    if (!timers.empty()) {
+        const float top = sy + bh + 4;
+        fill_rect(r_,sx,top,sw,ty+26,hex(0x0c1620,249));
+        text(r_,sx+10,top+7,tr("Big monsters"),gold_text);
+        for (const auto& t : timers) {
+            text(r_,t.left,top+7+t.top,t.name,ivory,.9f);
+            text(r_,t.left+text_w(t.name+" ",.9f),top+7+t.top,t.value,t.up ? mint : gold_text,.9f);
         }
     }
     if (drake_hover >= 0) draw_drake_tip(cur.objectives, drake_hover, ui.mx + 16, ui.my + 12);  // [U-749] (last: on top of the table)

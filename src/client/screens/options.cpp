@@ -32,38 +32,64 @@ void reset_options_page(Settings& s, int page) {
 void App::options(bool in_game) {
     int w = 0, h = 0;
     gfx::screen_size(ren_, &w, &h);
-    const float x = float(w) / 2 - 320;
-    float y = in_game ? 90 : 30;
+    // Keep an identical content width for the binding grids on every page.
+    // The section index moves above the controls on small displays.
+    constexpr const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
+    const float W = float(w), H = float(h);
+    const bool side = w >= 936 && h >= 532;
+    const float x = (W - 640) / 2 + (side ? 96 : 0);
+    const float left = side ? x - 192 : x;
+    const float head = in_game ? 12 : std::clamp(H * .045f, 10.f, 52.f);
+    const float nav = head + 48;
+    const float top = nav + (side ? 0 : 68);
+    const float by = H - std::clamp(head + 36, 48.f, 72.f), bot = by - 12;
     if (!in_game) {
-        text(ren_, x, y, tr("Options"), {255, 200, 120}, 3);
-        y += 40;
+        fill_rect(ren_, left-20, head-9, x+660-left, by+54-head, hex(0x0b1b26,235));
+        display_text(ren_,left,head,tr("Options"),240,hex(0xf6e2ba),32);
     }
-    const char* pages[] = {"Game", "Window", "Graphics", "Sound", "Controls", "Quick cast", "Language", "Effects", "Camera", "Voice"};
-    // [fin-lang] each tab as wide as its text needs; all of them together never wider than the menu (in game: the panel, 940)
-    float tw[10], tsum = 0;
-    for (int p = 0; p < 10; ++p) tsum += tw[p] = std::max(70.f, text_w(tr(pages[p])) + 20);
-    const float room = std::min(in_game ? 940.f : float(w) - 16, 10.f * 112 + 40), kk = std::min(1.f, (room - 4 * 10) / tsum);
-    float tab_x = std::max(8.f, (float(w) - (tsum * kk + 4 * 10)) / 2);
+    const float pitch = std::min(48.f, (bot - nav) / 10);
     for (int p = 0; p < 10; ++p) {
-        if (button(ren_, ui_, tab_x, y, tw[p] * kk, 28, tr(pages[p]), options_page_ == p)) options_page_ = p, bind_wait_ = pad_bind_wait_ = -1, options_scroll_ = 0;
-        tab_x += tw[p] * kk + 4;
+        const float tx = side ? left : left + 128 * float(p % 5);
+        const float ty = side ? nav + pitch * float(p) : nav + 30 * float(p / 5);
+        const float tw = side ? 168 : 125, th = side ? pitch-2 : 27;
+        const bool current = p == options_page_;
+        if (current || hover(ui_,tx,ty,tw,th)) fill_rect(ren_,tx,ty,tw,th,hex(current ? 0x1b494a : 0x19323d));
+        if (current) fill_rect(ren_,tx,ty,3,th,hex(0x74dbc0));
+        const float scale = side ? 1.44f : 1.22f;
+        text_fit(ren_, tx + 12, ty+th/2 - scale*4, tr(pages[p]), tw-20, hex(current ? 0xc3f6e5 : 0xb5c9cf), scale);
+        if (control(ren_,ui_,tx,ty,tw,th)) {
+            options_page_ = p;
+            bind_wait_ = pad_bind_wait_ = -1;
+            options_scroll_ = 0;
+            reset_all_armed_ = 0;
+            ui_.focus = -1;
+        }
     }
-    y += 40;
-    // [U-592] a page taller than the window scrolls (wheel) inside its place above the bottom buttons; it ran under them and off the
-    // screen at 1280 × 720 (Game, Controls, Camera with the face on). Rows scrolled out of view take no clicks.
-    const float top = y - 4, bot = float(h) - (in_game ? 80 : 56) - 8;
-    const bool over = hover(ui_, 0, top, float(w), bot - top);
-    if (over) options_scroll_ -= ui_.wheel * 40;
-    options_scroll_ = std::clamp(options_scroll_, 0.f, options_max_);  // [fin-ui][U-673] before the layout (to the height of last frame): clamped only after it, a wheel notch at the end drew one frame too far
-    const bool saved_click = ui_.clicked;
-    if (!over) ui_.clicked = false;
-    const SDL_Rect clip{0, int(top), w, int(bot - top)};
+    const bool over = hover(ui_, x, top, 640, bot - top);
+    if (over) options_scroll_ -= ui_.wheel * 46;
+    options_scroll_ = std::clamp(options_scroll_, 0.f, options_max_);
+    const bool saved_click = ui_.clicked, saved_right = ui_.rclicked;
+    if (!over) ui_.clicked = ui_.rclicked = false;
+    const SDL_Rect clip{int(x), int(top), 640, int(bot - top)};
     SDL_SetRenderClipRect(ren_, &clip);
-    y -= options_scroll_;
+    float y = top + 5 - options_scroll_;
     bool changed = false, window_changed = false;
     auto toggle = [&](std::string_view label, bool& v) {
-        if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v, changed = true;
-        y += 30;
+        const float cy = y+16;
+        const bool on_row = over && hover(ui_,x,y,640,32);
+        if (on_row) fill_rect(ren_,x,y,640,32,hex(0x193641));
+        if (control(ren_,ui_,x,y,640,32)) v = !v, changed = true;
+        text_fit(ren_, x+7, cy-5.3f, label, 570, hex(on_row ? 0xffefcf : 0xd8e3e5), 1.33f);
+        const Rgba rail = hex(v ? 0x298171 : 0x364b59);
+        fill_rect(ren_, x+597,cy-9,22,18,rail);
+        for (float end : {597.f,619.f}) fill_circle(ren_,x+end,cy,9,rail);
+        fill_circle(ren_,x+(v?619:597),cy,6,hex(v ? 0xbaffe7 : 0x9ab1bd));
+        fill_rect(ren_,x,y+32,640,1,hex(0x1c313d));
+        y += 34;
+    };
+    auto section = [&](std::string_view title) {
+        text_fit(ren_, x+6, y+14, title, 626, hex(0xefd09a), 1.36f);
+        y += 36;
     };
     auto slide = [&](int id, std::string_view label, int& v, int lo, int hi) {
         if (slider(ren_, ui_, id, x, y, 640, v, lo, hi, label)) changed = true;
@@ -73,38 +99,37 @@ void App::options(bool in_game) {
         case 0: {  // game
             if (!in_game && text_field(ren_, ui_, 1, x, y + 12, 300, set_.name, tr("Nickname"))) changed = true;
             if (!in_game) y += 54;
-            toggle(tr("Autoattack on its own (key H)"), set_.auto_attack);
-            toggle(tr("Left + right click together = camera on me"), set_.both_buttons_center);
-            toggle(tr("Champions-only key switches on / off (off = hold)"), set_.champs_only_toggle);
-            toggle(tr("Clicking a unit's picture picks it too (autoattacks, targeted skills)"), set_.pick_by_picture);  // [U-616]
+            toggle(tr("Attack automatically when idle"), set_.auto_attack);
+            toggle(tr("Centre camera with both mouse buttons"), set_.both_buttons_center);
+            toggle(tr("Toggle champions only instead of holding the key"), set_.champs_only_toggle);
+            toggle(tr("Select units by clicking their model"), set_.pick_by_picture);  // [U-616]
             {  // [U-765] autoattacks: the swing, the attack-move, the last-hit marker, the hit feel
-                text(ren_, x, y + 6, tr("Autoattacks"), {255, 200, 120});
-                y += 28;
-                if (button(ren_, ui_, x, y, 640, 26, set_.swing_move == 0 ? tr("A move during the swing: cancels it (League-like, no cost)")
-                                                                          : tr("A move during the swing: waits for the hit (finish the swing)"), false))
+                section(tr("Autoattacks"));
+                if (button(ren_, ui_, x, y, 640, 26, set_.swing_move == 0 ? tr("Moving cancels the attack windup")
+                                                                          : tr("Finish the attack before moving"), false))
                     set_.swing_move = 1 - set_.swing_move, changed = true;
                 y += 30;
-                toggle(tr("Attack timer under my health bar (white: the swing, moving cancels it; grey: safe to move)"), set_.attack_timer_bar);
-                if (button(ren_, ui_, x, y, 640, 26, set_.attack_move_style == 0 ? tr("Attack-move: League-like (A + click: the enemy nearest the cursor; hold ` = champions only)")
-                                                                                 : tr("Attack-move: classic (A = champions only, D = anything, at once)"), false))
+                toggle(tr("Show attack timer under my health bar"), set_.attack_timer_bar);
+                if (button(ren_, ui_, x, y, 640, 26, set_.attack_move_style == 0 ? tr("Attack-move with A + click near the target")
+                                                                                 : tr("Instant attack-move (A for champions, D for all)"), false))
                     set_.attack_move_style = 1 - set_.attack_move_style, changed = true;
                 y += 30;
                 if (set_.attack_move_style == 1) toggle(tr("Attack-move: the enemy nearest the cursor (off = nearest to me)"), set_.attack_move_cursor);  // [U-303]
                 const bool server_off = in_game && !net_.last_hit_ok;
-                toggle(server_off ? tr("Last-hit marker (this server has it off: nobody sees it)") : tr("Last-hit marker: a mark on the minion my next autoattack kills"),
+                toggle(server_off ? tr("Last-hit marker (disabled on this server)") : tr("Mark minions I can finish in one hit"),
                        set_.last_hit_marker);
-                text(ren_, x, y + 6, tr("Hit feel (my autoattacks; all off = as before)"), {255, 200, 120});
-                y += 28;
-                toggle(tr("Hit-stop: both bodies hold still a moment"), set_.hit_stop);
+                section(tr("Attack feedback"));
+                toggle(tr("Brief pause on impact"), set_.hit_stop);
                 if (set_.hit_stop) slide(9101, tr("Hit-stop (ms)"), set_.hit_stop_ms, 10, 300);
                 toggle(tr("Flash on the target"), set_.hit_flash);
                 if (set_.hit_flash) slide(9102, tr("Flash strength %"), set_.hit_flash_pct, 5, 100), slide(9103, tr("Flash (ms)"), set_.hit_flash_ms, 20, 600);
                 toggle(tr("Stronger hit sound"), set_.hit_sound);
                 if (set_.hit_sound) slide(9104, tr("Hit sound volume %"), set_.hit_sound_vol, 5, 200);
-                toggle(tr("The target leans back"), set_.hit_lean);
+                toggle(tr("Target recoil"), set_.hit_lean);
                 if (set_.hit_lean) slide(9105, tr("Lean (degrees)"), set_.hit_lean_deg, 1, 45), slide(9106, tr("Lean (ms)"), set_.hit_lean_ms, 30, 600);
             }
-            toggle(tr("Mouse cursor: the system's (off = the Equalist glove)"), set_.system_cursor);  // [U-727]
+            section(tr("Match preferences"));
+            toggle(tr("Use the system cursor"), set_.system_cursor);  // [U-727]
             {  // [U-407] the travel companion that comes when you recall (B)
                 if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Travel companion (recall)"), tr(kCompanionNames[std::size_t(set_.companion)])), false))
                     set_.companion = (set_.companion + 1) % int(CompanionKind::Count), changed = true;
@@ -118,16 +143,17 @@ void App::options(bool in_game) {
                 set_.map_side = (set_.map_side + 1) % 3, changed = true;
             }
             y += 30;
-            toggle(tr("My champion moves at once (the server corrects it)"), set_.predict_move);  // [X-02]
+            toggle(tr("Predict movement locally"), set_.predict_move);  // [X-02]
             toggle(tr("Voice chat with my team (hold K to talk)"), set_.voice_on);  // [X-23]
             toggle(tr("Show other players' own emotes"), set_.show_other_emotes);  // [U-414]
-            toggle(tr("Auto-levelling: spend skill points by my setup's order"), set_.auto_level);  // [U-324]
+            toggle(tr("Auto-level using my loadout"), set_.auto_level);  // [U-324]
             toggle(tr("Show gold / XP gains on kills"), set_.show_rewards);
             toggle(tr("Show nicknames"), set_.show_names);
             toggle(tr("Chat"), set_.show_chat);
             toggle(tr("Lobby chat: show the system messages"), set_.chat_system);  // [U-737] (the switch in the chat box too)
             toggle(tr("Minimap"), set_.minimap);
             // [fin-ui][U-98] skins: by group (allies / enemies / listed nicknames), per champion (champion select), per server
+            section(tr("Skins"));
             toggle(tr("Show other players' own skins"), set_.show_other_skins);
             toggle(tr("Force my selected skins"), set_.force_own_skins);
             toggle(tr("Only server-native skins"), set_.server_skins_only);
@@ -261,15 +287,16 @@ void App::options(bool in_game) {
             break;
         }
         case 7: {  // [U-502] effects: separate from the quality; a preset, or each one by hand
-            text(ren_, x, y + 6, tr("Preset:"), {200, 200, 210});
+            text(ren_, x, y + 6, set_.fx_preset == 5 ? tr("Custom") : tr("Preset:"), {200, 200, 210});
             constexpr const char* kP[] = {"None", "Low", "Medium", "High", "Best"};  // [U-556]
             for (int p = 0; p < 5; ++p)
                 if (button(ren_, ui_, x + 90 + float(p) * 110, y, 104, 26, tr(kP[p]), set_.fx_preset == p)) set_.apply_fx_preset(p), changed = true;
-            text(ren_, x + 90 + 5 * 110 + 8, y + 6, set_.fx_preset == 5 ? tr("Custom") : "", {255, 220, 120});
+
             y += 36;
             auto fx = [&](std::string_view label, bool& v) {
-                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", label, v ? tr("ON") : tr("OFF")), v)) v = !v, set_.fx_preset = 5, changed = true;
-                y += 27;
+                const bool before = v;
+                toggle(label, v);
+                if (v != before) set_.fx_preset = 5;
             };
             fx(tr("Soft shadows under units"), set_.fx_shadows);
             fx(tr("Glow around skills"), set_.fx_glow);
@@ -486,9 +513,10 @@ void App::options(bool in_game) {
             }
             if (set_.face_on) {
                 // [U-635] the live drawing (from the numbers, never the picture) on the right; the hands under it
-                const float dx = x + 650, dy = y - 30;
+                const float dx = x + 245, dy = y;
                 ft.draw(ren_, dx, dy, 150, now_s_);
                 if (set_.hands_on && ft.hands_running()) ft.draw_hands(ren_, dx, dy + 158, 72, 92, now_s_);
+                y += set_.hands_on && ft.hands_running() ? 260 : 158;
                 // what runs: the camera, the face, how fast
                 std::string state;
                 if (!ft.running()) state = ft.problem().empty() ? tr("starting...") : tr(ft.problem());
@@ -607,7 +635,8 @@ void App::options(bool in_game) {
                 voice_cal_step_ = -1;
                 break;
             }
-            vk.draw(ren_, x + 650, y - 30, 150, now_s_, vk.said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(vk.said)])) : std::string());
+            vk.draw(ren_, x, y, 640, now_s_, vk.said >= 0 ? tr(do_name(set_.voice_keys_do[std::size_t(vk.said)])) : std::string());
+            y += 100;
             for (const std::string& l : wrap_lines(tr("Say a short sound: a e o u i y = Q W E R T Y, z = A, s = D, zh (Polish ż, English j) = F, m = G. A pause between two sounds. Higher sensitivity: quieter sounds count too."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 14;
             y += 10;
@@ -658,25 +687,27 @@ void App::options(bool in_game) {
         options_scroll_ = std::min(options_scroll_, options_max_);
         SDL_SetRenderClipRect(ren_, nullptr);
         if (content > bot - top) {
-            const float bx = x + 652, vis = (bot - top) / content;
+            const float bx = x + 647, vis = (bot - top) / content;
             fill_rect(ren_, bx, top, 4, bot - top, {40, 40, 55, 255});
-            fill_rect(ren_, bx, top + (bot - top) * (options_scroll_ / content), 4, (bot - top) * vis, {200, 180, 120, 255});
+            fill_rect(ren_, bx, top + (bot - top) * (options_scroll_ / content), 4, (bot - top) * vis, {105, 193, 172, 255});
         }
-        ui_.clicked = saved_click;
+        if (!over) ui_.clicked = saved_click, ui_.rclicked = saved_right;
     }
     {  // [U-571] the defaults again: this page, or everything (a second click confirms everything)
-        const float by = float(h) - (in_game ? 80 : 56);  // [U-610] in the game menu: inside its panel
-        if (button(ren_, ui_, x + 220, by, 200, 36, tr("This page: defaults"))) reset_options_page(set_, options_page_), changed = true, window_changed = options_page_ == 1;
+        if (button(ren_, ui_, x + 220, by, 200, 36, tr("Reset this page"))) reset_options_page(set_, options_page_), changed = true, window_changed = options_page_ == 1;
         if (reset_all_armed_ > 0) --reset_all_armed_;
-        if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Click again: all defaults") : tr("Everything: defaults"), reset_all_armed_ > 0)) {
+        if (button(ren_, ui_, x + 430, by, 210, 36, reset_all_armed_ > 0 ? tr("Confirm reset") : tr("Reset all settings"), reset_all_armed_ > 0)) {
             if (reset_all_armed_ > 0) {
                 const std::string keep_name = set_.name;
                 const std::uint64_t keep_secret = set_.player_secret;  // [U-103] (who I am on servers: a reset made me somebody else)
-                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins};
+                auto keep_lists = std::tuple{set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins, set_.version, set_.custom_champions, set_.game_loadouts,
+                                          set_.own_emotes, set_.skin_nicks, set_.text_muted, set_.voice_muted, set_.voice_gain, set_.hold_saves};
                 set_ = Settings{};
                 set_.name = keep_name, set_.player_secret = keep_secret;
-                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins) = keep_lists;
+                std::tie(set_.servers, set_.setups, set_.friends, set_.champs, set_.builds, set_.logins, set_.version, set_.custom_champions, set_.game_loadouts,
+                                          set_.own_emotes, set_.skin_nicks, set_.text_muted, set_.voice_muted, set_.voice_gain, set_.hold_saves) = keep_lists;
                 set_.default_keys();
+                set_.default_pad();
                 changed = window_changed = true;
                 reset_all_armed_ = 0;
             } else {
@@ -686,7 +717,7 @@ void App::options(bool in_game) {
     }
     if (changed) set_.save();
     if (window_changed) apply_window();
-    if (!in_game && button(ren_, ui_, x, float(h) - 56, 200, 36, tr("Back"))) {
+    if (!in_game && button(ren_, ui_, left, by, 200, 36, tr("Back"))) {
         set_.save();
         go(back_);
     }

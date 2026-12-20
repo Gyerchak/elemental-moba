@@ -51,7 +51,9 @@ See the [champion format](champion-file.md), [skill definitions](../src/game/ski
 
 ## Edit a version
 
-The item, unit and loadout editors share the version selector, searchable pickers and edit history. Choose an existing version or start one while editing. Check the preview and save. Use **Use it in the game** to select the version. The selected version is saved in settings. Custom maps are registered before map-dependent version rules are applied.
+The item, unit and loadout editors share the version selector, searchable pickers and edit history. Choose an existing version or start one while editing. Check the preview and save, then select **Use version**. The game remembers that choice in settings. Custom maps are registered before map-dependent version rules are applied.
+
+With the cursor outside a text field, **Ctrl+Z** undoes an edit, **Ctrl+Y** or **Ctrl+Shift+Z** redoes it and **Ctrl+S** saves the changes. You can also use Command on macOS. Close any open picker or dialog first.
 
 - **Items** show component costs, crafting cost, bonuses and active effects. Resolve recipe loops and missing parts before testing.
 - **Units** show the multipliers and available auto-cast slots. Start from another unit with **Copy settings from…**.

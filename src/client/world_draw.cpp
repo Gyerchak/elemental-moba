@@ -7,6 +7,7 @@
 #include <cmath>
 #include <format>
 
+#include "client/player_label.hpp"
 #include "client/anim.hpp"
 #include "client/modifiers.hpp"
 #include "client/game_view.hpp"
@@ -936,7 +937,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         if (kind == UnitKind::Champion) {
             const auto it = net.roster.find(u.id);
-            if (set_.show_names && dir_.names && it != net.roster.end()) text(r_, bx, by - 22, std::format("{} {}", u.level, it->second.name), {240, 240, 240});
+            if (set_.show_names && dir_.names && it != net.roster.end()) text(r_, bx, by - 22, std::format("{} {}", u.level, player_label(it->second.name)), {240, 240, 240});
         }
         });
     }

@@ -284,9 +284,20 @@ void App::post_graphs(float x, float y, float w, float h) {
     // (the buttons would take over a third of the height) one row: previous / next with the name of the graph
     const float kBtn = h < 320 ? 23.f : 27.f;
     const std::string teams_label = graph_teams_ ? tr("Whole teams") : tr("Each player");
+    // Older records may contain only the final rows. Offer the real totals
+    // they carry, without inventing XP, lead changes or per-minute samples.
+    const bool totals_only = net_.timeline.empty() && !net_.final_stats.empty();
+    const auto visible = [totals_only](int k) {
+        return !totals_only || kKinds[k].form == Form::Bars || (kKinds[k].form == Form::Total && kKinds[k].stat != Qty::Xp);
+    };
+    const auto advance = [&](int delta) {
+        do graph_kind_ = (graph_kind_ + delta + kNumKinds) % kNumKinds;
+        while (!visible(graph_kind_));
+    };
     float need = 0;
     int rows_needed = 1;
     for (int k = 0; k <= kNumKinds; ++k) {
+        if (k < kNumKinds && !visible(k)) continue;
         const float bw = text_w(k < kNumKinds ? tr(kKinds[k].name) : teams_label) + 18;
         if (need + bw > w && need > 0) need = 0, ++rows_needed;
         need += bw + 4;
@@ -301,21 +312,22 @@ void App::post_graphs(float x, float y, float w, float h) {
         return hit;
     };
     graph_kind_ = std::clamp(graph_kind_, 0, kNumKinds - 1);
+    if (!visible(graph_kind_)) graph_kind_ = 0;
     if (compact) {
         float name_w = 0;
         for (const Kind& k : kKinds) name_w = std::max(name_w, text_w(tr(k.name)));
         name_w = std::min(name_w, std::max(40.f, w-text_w(teams_label)-120));
-        if (button(ren_, ui_, bx, by, 30, kBtn, "‹")) graph_kind_ = (graph_kind_ + kNumKinds - 1) % kNumKinds;
+        if (button(ren_, ui_, bx, by, 30, kBtn, "‹")) advance(-1);
         fill_rect(ren_, bx + 34, by, name_w + 16, kBtn, kPanel);
         rect(ren_, bx + 34, by, name_w + 16, kBtn, kActive);
         const auto name = fit_text(tr(kKinds[graph_kind_].name), name_w);
         text(ren_, bx + 42 + (name_w-text_w(name))/2, by + (kBtn-10)/2, name, kText);
         bx += 34 + name_w + 16 + 4;
-        if (button(ren_, ui_, bx, by, 30, kBtn, "›")) graph_kind_ = (graph_kind_ + 1) % kNumKinds;
+        if (button(ren_, ui_, bx, by, 30, kBtn, "›")) advance(1);
         bx += 34;
     } else {
         for (int k = 0; k < kNumKinds; ++k)
-            if (flow(tr(kKinds[k].name), graph_kind_ == k)) graph_kind_ = k;
+            if (visible(k) && flow(tr(kKinds[k].name), graph_kind_ == k)) graph_kind_ = k;
     }
     const Kind& kind = kKinds[graph_kind_];
     if (kind.form != Form::Lead && flow(teams_label, graph_teams_)) graph_teams_ = !graph_teams_;  // [U-585]
@@ -323,7 +335,7 @@ void App::post_graphs(float x, float y, float w, float h) {
     if (area_h < 70 || w < 200) return;
     fill_rect(ren_, x - 4, top - 9, w + 8, area_h + 14, kPanel);  // (the labels and the legend stay readable over the screen's picture)
     // ---- the single values: a sorted bar list
-    if (kind.form == Form::Bars) {
+    if (kind.form == Form::Bars || totals_only) {
         struct Bar {
             double v;
             int team, idx, n;
@@ -337,12 +349,24 @@ void App::post_graphs(float x, float y, float w, float h) {
         for (const net::FinalRow& r : net_.final_stats) rows.push_back(&r);
         std::ranges::sort(rows, {}, [](const net::FinalRow* r) { return std::pair{r->team, r->unit}; });
         for (const net::FinalRow* r : rows) {
-            const double v = kind.stat == Qty::BestHit ? r->highest_hit : r->highest_auto;
+            double v = 0;
+            switch (kind.stat) {
+                case Qty::Gold: v = r->gold; break;
+                case Qty::Cs: v = r->cs; break;
+                case Qty::Dealt: v = r->dmg_champs; break;
+                case Qty::Taken: v = r->dmg_taken; break;
+                case Qty::Healing: v = r->healing; break;
+                case Qty::Minions: v = r->dmg_minions; break;
+                case Qty::Monsters: v = r->dmg_monsters; break;
+                case Qty::BestHit: v = r->highest_hit; break;
+                case Qty::BestAuto: v = r->highest_auto; break;
+                case Qty::Xp: continue;
+            }
             const int i = idx[r->team]++;
             if (graph_teams_) {  // (a team's best)
                 const auto same = std::ranges::find_if(bars, [&](const Bar& b) { return b.team == r->team; });
                 if (same != bars.end()) {
-                    same->v = std::max(same->v, v);
+                    same->v = kind.form == Form::Bars ? std::max(same->v, v) : same->v + v;
                     continue;
                 }
                 bars.push_back({v, r->team, 0, 1, team_display_name(r->team), false});

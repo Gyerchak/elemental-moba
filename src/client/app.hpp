@@ -278,6 +278,9 @@ private:
     gfx::Ui ui_;
     NetClient net_;
     Resources res_;
+    std::string collection_packs_;  // [U-776] same source as the offline roster
+    bool confirm_server_delete_ = false;
+    bool valid_server_address();
     Audio audio_;
     std::unique_ptr<GameView> view_;
     std::unique_ptr<net::Server> server_;

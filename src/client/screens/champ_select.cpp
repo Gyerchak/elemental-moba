@@ -642,12 +642,25 @@ void App::champ_select() {
         rect(ren_, sx0, sy0, sw, sh, {59, 87, 101});
         const SDL_Rect sclip{int(sx0), int(sy0), int(sw), int(sh)};
         SDL_SetRenderClipRect(ren_, &sclip);
-        ellipse(ren_, sx0 + sw / 2, sy0 + sh * .47f, sw * .43f, sw * .43f, {105, 156, 150, 78}, 72);
-        soft_disc(ren_, sx0 + sw * .5f, sy0 + sh * .52f, sw * .8f, sh * .68f, {42, 87, 92, 130});
-        const float cx = sx0 + sw / 2, floor_y = sy0 + sh * 0.86f;
-        // screen pixels per metre: a 2 m frame as wide as the stage
-        const float ppm = std::min((sw - 8) / 2.f, (floor_y - sy0 - 30) / 1.7f);
-        fill_ellipse(ren_, cx, floor_y, sw * 0.46f, sh * 0.09f, {60, 66, 90, 150}, 48);
+        // A pack can supply a portrait-format backdrop independently of its menu.
+        SDL_Texture* scene = res_.texture("screens/stage.png");
+        if (!scene) scene = res_.texture("screens/menu.png");
+        if (scene) {
+            float tw = 0, th = 0;
+            if (SDL_GetTextureSize(scene, &tw, &th) && tw > 0 && th > 0) {
+                const float k = std::max(sw / tw, sh / th);
+                const SDL_FRect dst{sx0 + (sw - tw*k) * .68f, sy0 + (sh - th*k) / 2, tw*k, th*k};
+                SDL_RenderTexture(ren_, scene, nullptr, &dst);
+                fill_rect(ren_, sx0, sy0, sw, sh, hex(0x061625, 135));
+            }
+        }
+        const float cx = sx0 + sw / 2, floor_y = sy0 + sh * .81f;
+        const float ppm = std::min(sw * .90f, sh * .377f);
+        const float base = std::min(sw * .47f, sh * .34f);
+        soft_disc(ren_, cx, sy0 + sh * .49f, sw * .77f, sh * .53f, {124, 171, 170, 87});
+        fill_ellipse(ren_, cx, floor_y, base, base * .23f, hex(0x10232f, 226), 72);
+        ellipse(ren_, cx, floor_y, base, base * .23f, hex(0xd3be88, 177), 72);
+        ellipse(ren_, cx, floor_y, base * .93f, base * .20f, hex(0x8ac7bc, 110), 72);
         int my_team = 0;
         for (const auto& s : net_.lobby)
             if (s.id == net_.my_id) my_team = s.team;
@@ -670,14 +683,14 @@ void App::champ_select() {
         const int shown = now_s_ - stage_hover_at_ > 0.12 ? (stage_hover_ >= 0 ? stage_hover_ : pick_champ_) : stage_champ_;
         if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
         if (known(shown)) {  // me, in front, big, with my skin
-            fill_ellipse(ren_, cx, floor_y, 0.62f * ppm, 0.19f * ppm, {0, 0, 0, 120}, 28);
+            soft_disc(ren_, cx, floor_y, base*.8f, base*.16f, hex(0x030916, 224));
             const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8,
-                                                          now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_);
+                                                          now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_, .16f, .14f);
             const bool on = hover(ui_, box.x + box.w * 0.25f, box.y + box.h * 0.2f, box.w * 0.5f, box.h * 0.75f);
             if (on && !stage_mouse_on_) stage_anim_ = "cast", stage_anim_at_ = now_s_;
             stage_mouse_on_ = on;
-            const std::string nm = fit_text(tr(roster[std::size_t(shown)].name), sw - 8, 2);
-            text(ren_, cx - text_w(nm, 2) / 2, floor_y + sh * 0.05f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
+            const auto nm = fit_text(tr(roster[std::size_t(shown)].name), sw - 8, 2);
+            text(ren_, cx - text_w(nm, 2) / 2, sy0 + sh * .91f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
         } else {
             const auto t = tr("Hover to preview");
             text_fit(ren_, sx0 + 16, sy0 + sh * .47f, t, sw - 32, {162, 185, 197}, 1.45f);

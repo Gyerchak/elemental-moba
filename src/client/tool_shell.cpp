@@ -204,6 +204,7 @@ Window::~Window() {
 
 bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
     escape = false;
+    shortcut = Shortcut::None;
     ui.targets.clear();  // Editors do not use the game menu’s focus history.
     ui.clicked = ui.rclicked = ui.backspace = ui.enter = ui.copy = false;
     ui.wheel = 0;
@@ -232,6 +233,13 @@ bool Window::begin(const std::function<void(const SDL_Event&)>& extra) {
                 break;
             case SDL_EVENT_TEXT_INPUT: ui.typed += e.text.text; break;
             case SDL_EVENT_KEY_DOWN:
+                // Leave typing, drags and OS key repeats alone. Each editor
+                // still decides whether the command is available this frame.
+                if (!e.key.repeat && ui.focus < 0 && ui.drag < 0 && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI))) {
+                    if (e.key.key == SDLK_Z) shortcut = (e.key.mod & SDL_KMOD_SHIFT) ? Shortcut::Redo : Shortcut::Undo;
+                    if (e.key.key == SDLK_Y) shortcut = Shortcut::Redo;
+                    if (e.key.key == SDLK_S) shortcut = Shortcut::Save;
+                }
                 if (e.key.key == SDLK_ESCAPE && !e.key.repeat) {
                     escape = true;
                     ui.focus = ui.drag = ui.num_id = -1;
