@@ -8,6 +8,7 @@
 //   server_lobby.cpp  hello, lobby, draft + bans, chat channels, skins, server-list ping
 //   server_match.cpp  match start, snapshots, terrain diffs, final statistics, back to the lobby
 #include "net/ranking.hpp"
+#include "net/loading.hpp"
 #include "net/accounts.hpp"
 #include <array>
 #include <atomic>
@@ -99,7 +100,7 @@ struct ServerConfig {
     bool allow_own_emotes = true;         // [U-414] players' own emotes are sent to everyone (separate from skins)
     // [U-721] the loading screen: the match starts when every player has loaded, not before load_min_s; somebody not loaded by
     // load_max_s disbands the game (everyone back in the lobby). (Tests: EM_LOAD_MIN_S / EM_LOAD_MAX_S.)
-    int load_min_s = 6, load_max_s = 180;
+    int load_min_s = kLoadMinS, load_max_s = kLoadMaxS;
     // [U-722] the pause, Dota-like (/pause, /unpause in the chat): every player once per pause_cooldown_s of match time, a team's
     // pauses at most pause_team_s in all (0 = no limit); practice: no limits, no countdowns
     bool pauses = true;
@@ -374,7 +375,7 @@ private:
     // [U-721] the loading screen: the world stands still until every player has loaded (at least load_min_s, at most load_max_s)
     bool loading_ = false, load_dirty_ = false;
     std::int64_t load_from_ms_ = 0, load_sent_ms_ = 0, hold_snap_ms_ = 0;
-    int load_min_ms_ = 6'000, load_max_ms_ = 180'000;
+    int load_min_ms_ = kLoadMinS * 1000, load_max_ms_ = kLoadMaxS * 1000;
     [[nodiscard]] bool must_load(const Player& p) const { return (p.unit && !p.spectator) || (replaying_ && p.connected && p.joined); }
     void begin_loading();
     void step_loading();

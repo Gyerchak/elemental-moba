@@ -14,6 +14,7 @@
 #include "core/abilities.hpp"
 #include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/loadout/loadout.hpp"
+#include "net/loading.hpp"
 
 namespace em {
 
@@ -194,6 +195,7 @@ struct Settings {
     int swing_move = 0;
     bool attack_timer_bar = true;
     bool last_hit_marker = false;
+    int load_min_s = net::kLoadMinS;  // [U-786] when starting a local server
     int bot_level = int(kDefaultBotLevel);  // [U-752] the level the lobby's "All bots" set last (practice games start with it)
     // [U-765] the hit feel of my autoattacks (client only; all off = as before): hit-stop (the two bodies hold still), a flash on the
     // target (strength %), a stronger hit sound (volume %), the target leaning back (degrees)

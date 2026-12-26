@@ -14,6 +14,7 @@ void reset_options_page(Settings& s, int page) {
     const Settings d;
     switch (page) {
         case 0: s.attack_move_style = d.attack_move_style; s.swing_move = d.swing_move; s.attack_timer_bar = d.attack_timer_bar; s.last_hit_marker = d.last_hit_marker;  // [U-765]
+            s.load_min_s = d.load_min_s;
             s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
             s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
             s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
@@ -132,6 +133,11 @@ void App::options(bool in_game) {
                 toggle(tr("Target recoil"), set_.hit_lean);
                 if (set_.hit_lean) slide(9105, tr("Lean (degrees)"), set_.hit_lean_deg, 1, 45), slide(9106, tr("Lean (ms)"), set_.hit_lean_ms, 30, 600);
             }
+            section(tr("New practice and hosted games"));
+            if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems (practice / hosting)"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
+                set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), changed = true;  // [U-416]
+            y += 30;
+            slide(9107, tr("Minimum loading time (s)"), set_.load_min_s, 0, net::kLoadMaxS);
             section(tr("Match preferences"));
             toggle(tr("Use the system cursor"), set_.system_cursor);  // [U-727]
             {  // [U-407] the travel companion that comes when you recall (B)
@@ -139,9 +145,6 @@ void App::options(bool in_game) {
                     set_.companion = (set_.companion + 1) % int(CompanionKind::Count), changed = true;
                 y += 30;
             }
-            if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems (practice / hosting)"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
-                set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), changed = true;  // [U-416]
-            y += 30;
             if (const char* const kSide[] = {"As the map says", "Always", "Never"};  // [U-532]
                 button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("My base at the bottom of the screen"), tr(kSide[std::clamp(set_.map_side, 0, 2)])))) {
                 set_.map_side = (set_.map_side + 1) % 3, changed = true;

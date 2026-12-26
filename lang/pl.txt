@@ -13059,3 +13059,6 @@ Click a selected spell to swap G and H.=Kliknij wybrany czar, aby zamienić G i 
 3v3: This team already has three players. You stayed on your team.=3 na 3: Ta drużyna ma już trzech graczy. Pozostajesz w swojej drużynie.
 3v3: Set the number of teams to two before starting.=3 na 3: Przed startem ustaw liczbę drużyn na dwa.
 3v3: Your previous team is full. Queue again to play.=3 na 3: Twoja poprzednia drużyna jest pełna. Zapisz się ponownie do kolejki.
+New practice and hosted games=Nowe treningi i gry na własnym serwerze
+Minimum loading time (s)=Min. czas ładowania (s)
+Loading timeout (s)=Limit ładowania (s)

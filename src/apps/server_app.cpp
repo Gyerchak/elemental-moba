@@ -64,6 +64,7 @@ int run_console(net::ServerConfig cfg) {
 struct Panel {
     net::ServerConfig cfg;
     std::string language;
+    std::string load_min_s, load_max_s;
     std::string port_s, tick_s, snap_s, wave_s, pick_s, queue_s, start_s, accept_s;
     std::unique_ptr<net::Server> server;
     std::jthread thread;
@@ -73,12 +74,18 @@ struct Panel {
     LogBox chat;  // [U-737] the lobby chat as this server passes it on
 
     void load_text() {
+        load_min_s = std::to_string(cfg.load_min_s);
+        load_max_s = std::to_string(cfg.load_max_s);
         port_s = std::to_string(cfg.port), tick_s = std::to_string(cfg.tick_hz), snap_s = std::to_string(cfg.snap_div);
         wave_s = std::to_string(cfg.first_wave_ms / 1000), pick_s = std::to_string(cfg.pick_seconds), queue_s = std::to_string(cfg.queue_min);
         start_s = std::to_string(cfg.start_ms / 60'000);
         accept_s = std::to_string(cfg.accept_seconds);  // [U-623]
     }
     void apply_text() {
+        cfg.load_max_s = std::max(1, net::loading_seconds(load_max_s, cfg.load_max_s));
+        cfg.load_min_s = std::min(net::loading_seconds(load_min_s, cfg.load_min_s), cfg.load_max_s);
+        load_min_s = std::to_string(cfg.load_min_s);
+        load_max_s = std::to_string(cfg.load_max_s);
         cfg.port = std::uint16_t(std::clamp(std::atoi(port_s.c_str()), 1024, 65'535));
         cfg.tick_hz = std::uint32_t(std::clamp(std::atoi(tick_s.c_str()), 16, 256));
         cfg.snap_div = std::clamp(std::atoi(snap_s.c_str()), 1, 16);
@@ -302,6 +309,8 @@ void draw_panel(tool::Window& win, Panel& p) {
     y += 44;
     text_field(r, ui, 9, x, y, 130, p.start_s, tr("Sky starts at (min)"));
     text_field(r, ui, 13, x + 150, y, 130, p.accept_s, tr("Time to accept (s)"));  // [U-623]
+    text_field(r, ui, 14, x + 300, y, 200, p.load_min_s, tr("Minimum loading time (s)"));
+    text_field(r, ui, 15, x + 520, y, 200, p.load_max_s, tr("Loading timeout (s)"));
     y += 42;
     text(r, x, y, tr("Settings count from the next start. They are kept in server.cfg (also used by elemental_moba --server)."), {150, 150, 170});
     p.settings_h = y + 24 + p.scroll - top;  // [U-737]

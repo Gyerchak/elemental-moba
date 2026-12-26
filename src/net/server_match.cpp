@@ -18,6 +18,8 @@
 #include <random>
 #include <bit>
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <format>
 #include <thread>
 
@@ -226,9 +228,16 @@ void Server::start_match() {
 // [U-721] the world waits on the loading screen until every player has loaded; [U-722] no pause from the last match
 void Server::begin_loading() {
     loading_ = true, load_dirty_ = false, load_from_ms_ = wall_ms(), hold_snap_ms_ = 0;
-    const auto env_ms = [](const char* name, int s) { return SDL_getenv(name) ? std::max(0, int(std::atof(SDL_getenv(name)) * 1000)) : s * 1000; };
-    load_min_ms_ = env_ms("EM_LOAD_MIN_S", cfg_.load_min_s);
-    load_max_ms_ = std::max(load_min_ms_, env_ms("EM_LOAD_MAX_S", cfg_.load_max_s));
+    const auto env_ms = [](const char* name, int fallback) {
+        if (const char* raw = SDL_getenv(name)) {  // test runs may use fractions of a second
+            char* end = nullptr;
+            const double s = std::strtod(raw, &end);
+            if (end != raw && !*end && std::isfinite(s)) return int(std::clamp(s, 0.0, double(kLoadLimitS)) * 1000);
+        }
+        return std::clamp(fallback, 0, kLoadLimitS) * 1000;
+    };
+    load_max_ms_ = env_ms("EM_LOAD_MAX_S", std::max(1, cfg_.load_max_s));
+    load_min_ms_ = std::min(load_max_ms_, env_ms("EM_LOAD_MIN_S", cfg_.load_min_s));
     pause_ = {};
     for (Player& p : players_) p.load_back = false, p.pause_again_ms = 0, p.unpause_vote = false;
 }
