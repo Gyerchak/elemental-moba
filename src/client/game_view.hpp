@@ -680,6 +680,8 @@ private:
     [[nodiscard]] bool smite_cross_hot(const NetClient& net) const;  // an enemy the aim assist would take is under the cross
     void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
     void draw_mode_hud(NetClient& net, gfx::Ui& ui);                   // [U-695] the League mode blocks: scores, bouts, omens, points, my offer (modes_view.cpp)
+    [[nodiscard]] SDL_FRect altar_ribbon_bounds(const NetClient& net) const;
+    void draw_altar_ribbon(const NetClient& net, const gfx::Ui& ui, const SDL_FRect& bounds);
     double smite_next_s_ = 0;                                       // the next held autoattack then
     // ---- [U-771] gamepad play (client/pad_input.cpp; docs/MOBILE.md) — the touch controls aim and pick targets the same way
     void release_pad(NetClient* net);  // [U-771] also when the active controller disconnects
