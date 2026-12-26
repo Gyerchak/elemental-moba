@@ -25,6 +25,15 @@ void check(bool ok, const std::string& reason) {
     if (!ok) throw std::runtime_error(reason);
 }
 
+auto fixture() {
+    std::vector<std::pair<std::string, std::string>> files;
+    for (int i = 0; i < 10; ++i) {
+        const auto id = "Fixture" + std::to_string(i);
+        files.emplace_back(id + ".champ", "name = " + id + "\nhp = 725\n");
+    }
+    return files;
+}
+
 void serve(std::uint16_t port, const std::string& test) {
     net::ServerConfig cfg;
     check(cfg.load_pauses, "loading breaks should default to on");
@@ -43,11 +52,7 @@ void serve(std::uint16_t port, const std::string& test) {
         check(net::load_server_cfg(cfg) && !cfg.load_pauses && cfg.pauses, "server.cfg pause switches");
     }
     if (test == "deadline") cfg.pauses = false;
-    std::vector<std::pair<std::string, std::string>> files;
-    for (int i = 0; i < 10; ++i) {
-        const auto id = "Fixture" + std::to_string(i);
-        files.emplace_back(id + ".champ", "name = " + id + "\nhp = 725\n");
-    }
+    const auto files = fixture();
     auto server = std::make_unique<net::Server>(cfg);
     std::string why;
     if (!server->start(&why, files)) throw std::runtime_error(why);
@@ -80,6 +85,7 @@ void exercise(std::uint16_t port, const std::string& test) {
     auto join = [&](NetClient& c, int i, bool reconnect = false) {
         c.spectator = i == 2;
         check(c.connect("127.0.0.1", port, "Player" + std::to_string(i), 8000 + i, current_version()), "connect");
+        if (test == "practice") c.local_roster_prefix = fixture();
         if (reconnect) return;
         wait([&] { return c.state == State::Lobby && !c.lobby.empty(); }, "join");
         if (c.spectator) return;
