@@ -975,7 +975,7 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
             modes.crest_until[std::size_t(kti)] = now_ms + m[MK::BossBuffMs];
             for (Unit& u : units) {
                 if (u.team != kt) continue;
-                if (u.kind == UnitKind::Minion && u.alive && !u.still) mode_minion_spawned(u);
+                if (u.kind == UnitKind::Minion && u.alive && !u.still && !u.master) mode_minion_spawned(u);
                 if (champ_alive(u)) u.ghost_until = std::max(u.ghost_until, now_ms + m[MK::BossGhostMs]);
             }
             if (m[MK::BossRespawnMs] > 0) dead.respawn_ms = now_ms + m[MK::BossRespawnMs];
@@ -998,8 +998,8 @@ void World::mode_minion_spawned(Unit& mn) {
     const ModeRules& m = mode_rules();
     const int ti = team_index(mn.team);
     if (ti < 0) return;
-    if (mode_on(MB::Boss) && modes.crest_until[std::size_t(ti)] > now_ms && mn.crest_until <= now_ms && m[MK::BossMinionRadius] == 0) {
-        crest_table(mn, 1);
+    if (mode_on(MB::Boss) && modes.crest_until[std::size_t(ti)] > now_ms && m[MK::BossMinionRadius] == 0) {
+        if (mn.crest_until == 0) crest_table(mn, 1);
         mn.crest_until = modes.crest_until[std::size_t(ti)];
     }
 }
@@ -1014,31 +1014,31 @@ void World::crest_table(Unit& mn, int sign) {
     mn.attack_range += kRange[t] * pct / 100;
 }
 
-// [tune-3v3] the old 3v3 mode's Crest (V5.11): the table only on the minions near a living champion of the team (boss.minion_radius;
-// it goes when they walk away or the Crest ends), and a minion's first contact with enemy minions fears those near it (boss.fear_ms;
-// how long is not in the sources: our number) — it breaks the waves' balance, the siege goes on
+// [tune-3v3] The Crest expires for all presets. With a radius, nearby living allies sustain it and first contact can fear enemy minions.
 void World::step_crest() {
     const ModeRules& m = mode_rules();
+    if (m.boss.empty()) return;
     const std::int64_t r = m[MK::BossMinionRadius];
-    if (r <= 0) return;
     for (Unit& mn : units) {
         const int ti = team_index(mn.team);
         if (mn.kind != UnitKind::Minion || mn.master || mn.still || ti < 0) continue;
-        bool want = false;
-        if (mn.alive && modes.crest_until[std::size_t(ti)] > now_ms)
+        const std::int64_t until = modes.crest_until[std::size_t(ti)];
+        bool want = mn.alive && until > now_ms;
+        if (want && r > 0) {
+            want = false;
             for (const Unit& c : units)
                 if (champ_alive(c) && c.team == mn.team && dist2(c.ux(), c.uy(), mn.ux(), mn.uy()) <= r * r) {
                     want = true;
                     break;
                 }
-        if (want != (mn.crest_until > 0)) {
-            crest_table(mn, want ? 1 : -1);
-            mn.crest_until = want ? modes.crest_until[std::size_t(ti)] : 0;
         }
-        if (!want || mn.crest_feared || m[MK::BossFearMs] <= 0) continue;
+        if (want != (mn.crest_until > 0)) crest_table(mn, want ? 1 : -1);
+        mn.crest_until = want ? until : 0;
+        if (!want || r <= 0 || mn.crest_feared || m[MK::BossFearMs] <= 0) continue;
         const Unit* first = nullptr;  // the first enemy minion it touches (within its reach)
         for (const Unit& e : units)
-            if (e.alive && e.kind == UnitKind::Minion && !e.still && e.team != mn.team && e.team != Team::Neutral && edge_gap(mn, e) <= mn.attack_range + 60) {
+            if (e.alive && e.kind == UnitKind::Minion && !e.still && !e.master && e.team != mn.team && e.team != Team::Neutral &&
+                edge_gap(mn, e) <= mn.attack_range + 60) {
                 first = &e;
                 break;
             }

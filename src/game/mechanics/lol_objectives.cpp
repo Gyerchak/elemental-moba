@@ -13,6 +13,7 @@
 
 #include "game/ai/bot_goal.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/pipeline.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/world.hpp"
 
@@ -137,7 +138,7 @@ bool check_epic_line(std::string_view key, std::string_view value) {
     return k >= 0 && read_value(K(k), value, v);
 }
 
-// the map's numbers, then the version's for every map, then the version's for this map (each: its era first, then its keys)
+// Select the highest-priority era, then layer explicit keys over that era's defaults.
 const EpicConf& World::epic() const {
     struct Cache { unsigned gen = ~0u; const MapDef* map = nullptr; EpicConf conf; };
     static Cache c;
@@ -147,10 +148,12 @@ const EpicConf& World::epic() const {
     for (std::size_t i = 0; i < std::size(kEpicKeys); ++i) e.v[i] = kEpicKeys[i].def;
     const MapRules& own = cur_map().rules;
     const MapRules per_map = version_map_rules();
+    const MapRules* const levels[] = {&per_map, &preset_rules(), &server_rule_level(), &patch_rules()};
     if (!own.epic_era.empty()) e.era = own.epic_era;
     for (const auto& [k, v] : version_epic())
         if (k == "epic_era") e.era = v;
-    if (!per_map.epic_era.empty()) e.era = per_map.epic_era;
+    for (const MapRules* level : levels)
+        if (!level->epic_era.empty()) e.era = level->epic_era;
     for (const EraDef& era : epic_eras())
         if (era.id == e.era)
             for (const EraSet& s : era.set) e.v[std::size_t(s.key)] = s.value;
@@ -158,7 +161,9 @@ const EpicConf& World::epic() const {
         for (const auto& [k, v] : ls)
             if (const int i = line_key(k); i >= 0) read_value(K(i), v, e.v[std::size_t(i)]);
     };
-    lines(own.epic), lines(version_epic()), lines(per_map.epic);
+    lines(own.epic);
+    lines(version_epic());
+    for (const MapRules* level : levels) lines(level->epic);
     c.conf = std::move(e);
     return c.conf;
 }
@@ -215,8 +220,10 @@ std::uint8_t World::obj_rodeo_of(const Unit& u) const {
 
 bool World::obj_takes(CellPt c) const {
     if (!obj_.on) return false;
-    for (const ObjSlot s : {ObjSlot::DragonPit, ObjSlot::BaronPit, ObjSlot::VilemawPit})
+    for (const ObjSlot s : {ObjSlot::DragonPit, ObjSlot::BaronPit, ObjSlot::VilemawPit}) {
+        if (s == ObjSlot::VilemawPit && !epic()[K::VilemawOn]) continue;
         if (const CellPt p = obj_.slot[std::size_t(s)]; p != kNoCell && std::abs(p.first - c.first) <= 12 && std::abs(p.second - c.second) <= 12) return true;
+    }
     return false;
 }
 
@@ -610,7 +617,9 @@ void World::obj_killed(Unit* killer, const std::vector<Unit*>& near, Unit& dead,
     const ObjKind k = ObjKind(dead.obj - 1);
     dead.respawn_ms = 0;
     if (kt == Team::Neutral) {  // nobody's (a minion took it): it simply comes back as it would
-        dead.respawn_ms = now_ms + (k == ObjKind::Baron ? E[K::BaronRespawn] : k == ObjKind::Elder ? E[K::ElderRespawn] : k == ObjKind::Drake ? E[K::DrakeRespawn] : 0);
+        const std::int64_t back = k == ObjKind::Vilemaw ? E[K::VilemawRespawn] : k == ObjKind::Baron ? E[K::BaronRespawn]
+                                  : k == ObjKind::Elder ? E[K::ElderRespawn] : k == ObjKind::Drake ? E[K::DrakeRespawn] : 0;
+        dead.respawn_ms = now_ms + back;
         return;
     }
     const Team t = kt;
@@ -1664,14 +1673,11 @@ bool World::obj_bot(Unit& u) {
         for (const Unit& e : units)
             they_on |= e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && visible_to(u.team, e) &&
                        dist2(e.ux(), e.uy(), m.ux(), m.uy()) < 1'300LL * 1'300;
-        const bool steal = they_on && m.hp < m.stats.health.total() * 2 / 5 && allies >= 2 && my10 <= their10;
+        const bool steal = they_on && visible_to(u.team, m) && m.hp < m.stats.health.total() * 2 / 5 && allies >= 2 && my10 <= their10;
         const bool numbers = enemies_dead >= 2 || (allies > foes_alive && allies >= 2);
         const bool lead = allies == team && my10 >= their10 + 10;
         return steal || ((numbers || lead) && my10 >= kWebLevel10);
     };
-    bool web_steal = false;  // (a steal may go with one of us dead)
-    for (const Unit& m : units) web_steal |= is_obj(m, ObjKind::Vilemaw) && m.team == Team::Neutral && allies >= 2 && web_ok(m);
-    if (allies < 3 && enemies_dead < 2 && !web_steal) return false;
     const ObjTeam& T = obj_.team[std::size_t(u.team) & 1];
     const Unit* best = nullptr;
     int best_pri = -1;
@@ -1680,6 +1686,7 @@ bool World::obj_bot(Unit& u) {
         const bool soon = !m.alive && m.respawn_ms > 0 && m.respawn_ms - now_ms <= 30'000;
         if (!m.alive && !soon) continue;
         const ObjKind k = ObjKind(m.obj - 1);
+        if (k != ObjKind::Vilemaw && allies < 3 && enemies_dead < 2) continue;
         int pri = 0, go = 3;  // (how important; how many of the nearest bots go)
         switch (k) {
             case ObjKind::Drake: pri = E[K::DrakeSoulAt] > 0 && T.drake_total + 1 >= E[K::DrakeSoulAt] ? 90 : 50, go = pri == 90 ? 5 : 3; break;
@@ -1713,13 +1720,15 @@ bool World::obj_bot(Unit& u) {
 bool World::obj_bot_commit(Unit& u) {
     if (!obj_.on || !u.alive || u.team == Team::Neutral) return false;
     for (const Unit& m : units) {
-        if (!m.alive || !is_obj(m, ObjKind::Vilemaw) || m.hp >= m.stats.health.total() * 97 / 100 || dist2(u.ux(), u.uy(), m.ux(), m.uy()) > 5'000LL * 5'000)
+        if (!m.alive || !is_obj(m, ObjKind::Vilemaw) || dist2(u.ux(), u.uy(), m.ux(), m.uy()) > 5'000LL * 5'000 ||
+            !visible_to(u.team, m) || m.hp >= m.stats.health.total() * 97 / 100)
             continue;
         int on = 0, fallen = 0;
         for (const Unit& a : units)
             if (a.kind == UnitKind::Champion && !a.master && !a.clone && a.team == u.team) {
                 fallen += !a.alive;
-                on += a.alive && dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 1'200LL * 1'200;
+                on += a.alive && (m.aggro == a.id || (a.order.kind == OrderKind::Attack && a.order.target == m.id)) &&
+                      dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 1'200LL * 1'200;
             }
         if (on == 0 || fallen >= 2) continue;
         u.botm.goal = kGoalEpic, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();

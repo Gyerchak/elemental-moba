@@ -441,7 +441,7 @@ constexpr ModePreset kModePresets[] = {
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\ncapture.reward_gold 80\n"
      "capture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\ncapture.buff_style 1\n"
      "capture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
-     "boss.monster Swamp Monster\nboss.first_ms 600000\nboss.respawn_ms 360000\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
+     "boss.monster Swamp Monster\nboss.first_ms 600000\nboss.respawn_ms 360000\nboss.buff_ms 180000\nboss.ghost_ms 180000\nepic.vilemaw.on 0\n"
      "pad.wisp_missing_pct 20\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
      "economy.start_gold 850\n"
      "object altar 196 256 m\nobject wisp 256 296"},

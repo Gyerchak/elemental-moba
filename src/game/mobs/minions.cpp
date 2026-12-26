@@ -152,9 +152,12 @@ void World::step_minion(Unit& u) {
     // 1. choose a target 4× per second; switch only for a strictly more important one [U-194]
     if (now_ms >= u.next_scan_ms) {
         u.next_scan_ms = now_ms + R.retarget_ms;
+        const auto in_crest_range = [&](const Unit& target) {
+            return u.crest_until > now_ms && edge_gap(u, target) <= u.attack_range;
+        };
         Unit* cur = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr;
         if (cur && (!cur->alive || !targetable(*cur) || !visible_to(u.team, *cur) ||
-                    dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range ||
+                    (dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range && !in_crest_range(*cur)) ||
                     ((u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again ([U-758] or no headway: it slid to and fro at a tree)
             cur = nullptr;
         int best_pr = cur ? minion_rank(u, *cur) : int(rules::MinionPriority::None);
@@ -164,7 +167,7 @@ void World::step_minion(Unit& u) {
         for (const Unit& o : units) {
             if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o) || !vulnerable(o)) continue;  // ([sec-dota] pulling)
             const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
-            if (d > acquire * acquire || !visible_to(u.team, o)) continue;
+            if ((d > acquire * acquire && !in_crest_range(o)) || !visible_to(u.team, o)) continue;
             const int pr = minion_rank(u, o);
             if (pr < best_pr || (pr == best_pr && !cur && d < best_d)) {
                 best_pr = pr;
