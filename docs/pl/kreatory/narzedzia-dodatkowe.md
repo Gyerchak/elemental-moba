@@ -86,6 +86,7 @@ Format: jedna linia `klucz=wartość`; brak linii = wartość domyślna. Plik le
 | `match_accept` / `accept_seconds` | `1` / `12` | akceptacja znalezionego meczu |
 | `load_min_s` | `10` | minimalny czas ładowania w sekundach, ograniczony przez `load_max_s`. Przy 0 mecz rusza po załadowaniu gry przez wszystkich graczy. |
 | `load_max_s` | `180` | limit czasu w sekundach. Jeśli ktoś nie zdąży, gracze wracają do lobby. |
+| `load_pauses` | `1` | zezwala na wstrzymanie startu. Ustaw 0, aby wyłączyć tę możliwość. Po upływie limitu gra ruszy, jeśli wszyscy zakończyli ładowanie. Przerwa nie zużywa czasu z polecenia `/pause`. |
 | `allow_custom_champions` | `1` | własni bohaterowie wysyłani dołączającym |
 | `allow_own_emotes` | `1` | własne emotki graczy przekazywane dalej |
 | `allow_spectators` / `record_replays` | `1` / `1` | widzowie / zapis powtórek |
@@ -192,7 +193,7 @@ Tryby w grze:
 
 Sam silnik 3D gry: teren domyślnej mapy, budowle, drzewa i N animowanych bohaterów. Służy też jako **kontrola jakości
 modeli** robionych przez Blendera. Narzędzie dodane przez asystenta AI [AI] przy przejściu na prawdziwe 3D, o które
-poprosił autor [W] (U-667). Kod: `tools/view3d.cpp`.
+poprosił autor [W] (U-667). Kod: `debug/manual/view3d.cpp`.
 
 ![em_view3d — tłum bohaterów](../../img/33-view3d-crowd.png)
 

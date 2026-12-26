@@ -149,21 +149,21 @@ add_executable(em_server src/apps/server_app.cpp)
 target_link_libraries(em_server PRIVATE em_ui em_net)
 
 # [U-667] its standalone viewer: the default map's terrain, buildings, trees and animated units from .glb files, frame times, --shot
-add_executable(em_view3d tools/view3d.cpp)
+add_executable(em_view3d debug/manual/view3d.cpp)
 target_link_libraries(em_view3d PRIVATE em_render3d em_net)  # [U-667] (em_net: net_fx, the effects as the server sends them)
 
 # [U-197] generates the placeholder default resource pack (run once: ./build/make_default_pack)
 add_executable(make_default_pack tools/make_default_pack.cpp)
 target_link_libraries(make_default_pack PRIVATE em_game PkgConfig::SDL3)
 
-add_executable(map_preview tools/map_preview.cpp)
+add_executable(map_preview debug/manual/map_preview.cpp)
 target_link_libraries(map_preview PRIVATE em_core)
 
-add_executable(sky_timeline tools/sky_timeline.cpp)
+add_executable(sky_timeline debug/manual/sky_timeline.cpp)
 target_link_libraries(sky_timeline PRIVATE em_core)
 
 # lists champions / skills / items as TSV for the art generator (tools/art/gen_art.py)
-add_executable(dump_content tools/dump_content.cpp)
+add_executable(dump_content debug/manual/dump_content.cpp)
 target_link_libraries(dump_content PRIVATE em_game)
 
 # [U-593] Windows: the game's icon on its programs (from install/icons, made by tools/make_icons.py); the game, the

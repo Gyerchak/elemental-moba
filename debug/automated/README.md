@@ -37,6 +37,8 @@ The JSON object has `schema` 1, `seed`, `status` (pass or fail) and a `checks` a
 
 ## Standalone investigations
 
+Run `python3 debug/automated/test_reports.py` for offline tests of CSV parsing, repeated draw spikes, evidence filtering and structured review validation. These use static fixtures with no network or model calls.
+
 These commands read the current checkout directly and respect local content. Use a clean checkout for comparisons. Build `dump_content` separately for the skill audit.
 
 ```sh

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Elemental MOBA · Frame timings</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#0b1520;--card:#111f2c;--rule:#2e4250;--muted:#a9bfcc;--jade:#72e1c4;--gold:#ffcc84}
+body{margin:0;color:#ebf1ef;background:var(--base);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1160px,94%);margin:38px auto 60px} header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}h1{font:normal clamp(30px,5vw,46px) Georgia,serif;margin:4px 0 12px;color:#fff4db}
+h2{font-size:18px;font-weight:550;margin:0}small,.hint,p{color:var(--muted)}
+small{font-size:12px;letter-spacing:2px;text-transform:uppercase}
+p{margin:6px 0 12px}nav{gap:6px}button{background:#1b3242;border:1px solid #456170;border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+button[aria-pressed=true]{color:#10262d;background:var(--jade);border-color:transparent;font-weight:650}
+button:hover{border-color:var(--gold)}button:focus-visible,canvas:focus-visible{outline:2px solid var(--gold)}
+section{border:1px solid var(--rule);border-radius:11px;padding:20px;margin-top:18px;background:var(--card)}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}td,th{padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-size:13px;font-weight:500;color:var(--muted)}td:first-child,th:first-child{text-align:left}
+tbody tr:last-child td{border-bottom:0}td{font-size:17px}td:first-child{font-weight:600}
+canvas{display:block;width:100%;height:280px;cursor:crosshair;touch-action:pan-y}
+#bar{height:12px;display:flex;overflow:hidden;border-radius:4px;margin:12px 0}
+#parts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}#parts b{display:block;font-size:23px}
+#parts span{color:var(--muted)}.chip{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+#status{border-top:1px solid var(--rule);padding-top:12px;margin:12px 0 0}.scroll{overflow-x:auto}
+#position{width:100%;accent-color:var(--jade);margin:6px 0 18px}
+@media(max-width:680px){main{margin-top:16px}section{padding:12px}#parts{grid-template-columns:repeat(2,1fr)}td,th{padding:8px;font-size:14px}button{padding:6px 10px}canvas{height:224px}}
+</style>
+<main>
+<header><div><small>Elemental MOBA &nbsp; / &nbsp; Local diagnostics</small><h1>Frame timings</h1></div><nav id="select" aria-label="Select capture"></nav></header>
+<div id="summary" class="hint"></div>
+<section><div class="scroll"><table><thead><tr><th>Capture</th><th>Frames</th><th>Mean FPS</th><th>Median</th><th>95th</th><th>99th</th><th>Worst</th><th>Over 1.5×</th></tr></thead><tbody id="metrics"></tbody></table></div></section>
+<section>
+<div class="row"><h2 id="title">Frame time in ms</h2><nav id="zoom" aria-label="Time range"></nav></div>
+<p>Choose a frame on the graph or move the slider with the arrow keys. The dashed line marks your target.</p>
+<canvas id="chart" role="img" aria-label="Frame duration over time, with the selected frame marked"></canvas>
+<input type="range" min="0" value="0" id="position" aria-label="Frame number">
+<div class="row"><h2 id="current"></h2><button id="worst">Jump to worst frame</button></div>
+<div id="bar"></div><div id="parts"></div>
+<p id="status"></p>
+</section>
+<p>Finish includes presentation, intentional frame limiting and screenshot work. Network measures message processing on this client. These timings do not measure round-trip latency or GPU execution separately.</p>
+</main>
+<script>
+"use strict";
+const captures=/*CAPTURES*/[];
+const byId=id=>document.getElementById(id);
+const colors=["#9cbafa","#bd9ded","#72e1c4","#ffcc84"];
+const names=["Input","Network","Draw","Finish"];
+const series=["#72e1c4","#ffcc84"];
+const label=i=>String.fromCharCode(65+i);
+const ms=v=>v.toFixed(2)+" ms";
+const canvas=byId("chart"),ctx=canvas.getContext("2d"),slider=byId("position");
+let selected=0,frame=0,span=0,plot;
+function option(id,text,action){
+ const button=document.createElement("button");
+ button.textContent=text;button.onclick=action;byId(id).append(button);
+}
+function range(rows,x,end){
+ let l=0,h=rows.length;
+ while(l<h){const mid=(l+h)>>1;if(rows[mid][0]<x || (end && rows[mid][0]===x))l=mid+1;else h=mid;}
+ return Math.min(rows.length-1,l);
+}
+function render(){
+ const {stats:s,rows}=captures[selected],row=rows[frame];
+ const end=rows.at(-1)[0],start=rows[0][0];
+ let lo=start,hi=end;
+ if(span&&end-start>span){lo=Math.min(end-span,Math.max(start,row[0]-span/2));hi=lo+span;}
+ const first=range(rows,lo,false),last=range(rows,hi,true);
+ const width=canvas.clientWidth,height=canvas.clientHeight,ratio=window.devicePixelRatio||1;
+ canvas.width=width*ratio;canvas.height=height*ratio;ctx.scale(ratio,ratio);
+ const left=49,right=width-13,top=16,bottom=height-28;
+ let max=s.budget_ms;
+ for(let i=first;i<=last;i++)max=Math.max(max,rows[i][2]);
+ const ceiling=Math.max(1,Math.ceil(max*1.07*2)/2);
+ const X=t=>left+(right-left)*(t-lo)/Math.max(.000001,hi-lo);
+ const Y=v=>bottom-(bottom-top)*v/ceiling;
+ function line(x,y,x2,y2,c){ctx.strokeStyle=c;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();}
+ ctx.fillStyle="#a9bfcc";ctx.font="12px system-ui";ctx.textAlign="right";
+ for(let i=0;i<=4;i++){const value=i*ceiling/4;line(left,Y(value),right,Y(value),"#304455");ctx.fillText(value.toFixed(1),left-10,Y(value)+4);}
+ const steps=width<500?3:6;
+ for(let i=0;i<=steps;i++){const t=lo+(hi-lo)*i/steps;ctx.textAlign=i===steps?"right":i===0?"left":"center";ctx.fillText(t.toFixed(2)+"s",X(t),bottom+20);}
+ ctx.setLineDash([6,4]);line(left,Y(s.budget_ms),right,Y(s.budget_ms),"#eea38a");ctx.setLineDash([]);
+ ctx.lineWidth=1.3;ctx.strokeStyle=series[selected];ctx.beginPath();
+ for(let i=first;i<=last;i++)ctx.lineTo(Math.min(X(rows[i][0]),right),Y(rows[i][2]));
+ ctx.stroke();line(X(row[0]),top,X(row[0]),bottom,"#fbf1db");
+ ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(X(row[0]),Y(row[2]),4,0,Math.PI*2);ctx.fill();
+ plot={left,right,lo,hi};
+ byId("current").textContent=label(selected)+"  ·  "+row[0].toFixed(3)+" s  ·  "+ms(row[2])+"  ·  "+row[7]+" snapshots";
+ byId("title").textContent="Frame time in ms  /  "+s.target_hz+" Hz target";
+ byId("parts").replaceChildren();byId("bar").replaceChildren();
+ const total=Math.max(.0001,row[3]+row[4]+row[5]+row[6]);
+ names.forEach((name,i)=>{
+  const panel=document.createElement("div"),value=document.createElement("b"),text=document.createElement("span"),key=document.createElement("i");
+  key.className="chip";key.style.background=colors[i];text.append(key,name);value.textContent=ms(row[3+i]);panel.append(text,value);byId("parts").append(panel);
+  const piece=document.createElement("div");piece.style.background=colors[i];piece.style.width=(100*row[3+i]/total)+"%";byId("bar").append(piece);
+ });
+ byId("status").textContent="Target "+ms(s.budget_ms)+" · Standard deviation "+ms(s.stddev_ms)+" · "+s.draw_spikes+" draw spikes"+
+   (s.recurring_draw_ms?" about "+ms(s.recurring_draw_ms)+" apart":"")+(s.startup_peak_ms===null?"":" · Warmup peak "+ms(s.startup_peak_ms))+
+   (s.capture_full?" · Capture limit reached":"");
+ slider.max=rows.length-1;slider.value=frame;
+ [...byId("select").children].forEach((el,i)=>el.setAttribute("aria-pressed",i===selected));
+ [...byId("zoom").children].forEach((el,i)=>el.setAttribute("aria-pressed",span===[0,2,.25][i]));
+}
+function worst(){
+ const rows=captures[selected].rows;frame=0;
+ for(let i=1;i<rows.length;i++)if(rows[i][2]>rows[frame][2])frame=i;
+ render();
+}
+function selectFrame(ev){
+ const {left,right,lo,hi}=plot,rows=captures[selected].rows;
+ const time=lo+Math.min(1,Math.max(0,(ev.clientX-canvas.getBoundingClientRect().left-left)/(right-left)))*(hi-lo);
+ frame=range(rows,time,false);
+ if(frame&&time-rows[frame-1][0]<rows[frame][0]-time)frame--;
+ render();
+}
+if(captures.length){
+ const s=captures[0].stats;
+ byId("summary").textContent="Screen "+s.screen+" · First "+s.warmup_s+" s excluded · Percentiles in milliseconds";
+ captures.forEach(({stats:s},i)=>{
+   const tr=byId("metrics").insertRow();
+   for(const v of [label(i),s.frames,s.fps.toFixed(1),ms(s.p50_ms),ms(s.p95_ms),ms(s.p99_ms),ms(s.worst.frame_ms),s.over_1_5x])tr.insertCell().textContent=v;
+   tr.cells[0].style.color=series[i];
+   if(captures.length>1)option("select","Capture "+label(i),()=>{selected=i;worst();});
+ });
+ [0,2,.25].forEach((sec,i)=>option("zoom",["All frames","2 seconds","250 ms"][i],()=>{span=sec;render();}));
+ slider.oninput=()=>{frame=Number(slider.value);render();};
+ canvas.onpointerdown=selectFrame;byId("worst").onclick=worst;
+ window.addEventListener("resize",render);worst();
+}else byId("summary").textContent="Run frames.py on a profile to embed timing data.";
+</script>
+</html>

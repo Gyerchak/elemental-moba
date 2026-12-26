@@ -361,7 +361,7 @@ champion **LODs** (phase B) bring it back (13 k → ~4 k triangles at distance).
 | `src/render3d/shaders/*` | GLSL + generated SPIR-V |
 | `src/render3d/fx_noise.hpp` | the effects' fixed and moving random numbers |
 | `src/client/world3d.cpp` | the game's side: the frame, models, units, cells, statics, picking, champion select, effects3d, the sky's moment |
-| `tools/view3d.cpp` | `em_view3d` (`--check`, `--lineup`) |
+| `debug/manual/view3d.cpp` | `em_view3d` (`--check`, `--lineup`) |
 | `tools/art/glb_export.py` | Blender: the one exporter (atlas bake, rig from joint empties, export) |
 | `tools/art/art_model_blender.py` (`glb` job) | Blender: champion armature + actions |
 | `tools/art/world_models.py` (`EM_GLB=1`) | Blender: buildings, trees, rocks, map things, courier, wards as .glb |

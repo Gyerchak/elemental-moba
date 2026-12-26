@@ -60,7 +60,7 @@ The `--nogui` options (they override `server.cfg`): `--port N`, `--bind IP`, `--
 
 Important: *"Settings count from the next start. They are kept in server.cfg"* — settings take effect from the next start.
 
-For a new local server, choose **Options → Game → New practice and hosted games → Minimum loading time (s)** or use the slider on the hosting screen. Both save the same preference in `settings.cfg` (0–180 seconds). It also applies to tutorials and local replays. When joining another server, everyone follows that server’s timer.
+For a new local server, go to **Options → Game → New practice and hosted games** or the hosting screen. Both save the minimum, timeout and break switch in `settings.cfg`. Use the number fields for longer times. When joining another server, everyone follows that server’s timer.
 
 ### 1.3 The `server.cfg` file — the most important keys
 
@@ -81,6 +81,7 @@ Format: one line `key=value`; no line = the default value. The file lies in the 
 | `first_wave_ms` | `65000` | the first minion wave (ms) |
 | `load_min_s` | `10` | Minimum seconds on the loading screen, capped at `load_max_s`. Zero removes the delay. The server still waits for every player to be ready. |
 | `load_max_s` | `180` | Timeout in seconds (1–65,535). If a player is still loading, everyone returns to the lobby. |
+| `load_pauses` | `1` | Permit loading breaks. Set to 0 to hide the buttons and refuse break requests. All holds expire at the original timeout. The in-game pause budget is independent. |
 | `pick_seconds` | `0` | champion selection time (0 = the host starts by themselves) |
 | `ranked` / `matchmaking` | `1` / `1` | MMR + LP ranking / team balancing |
 | `queue_mode` / `queue_min` | `0` / `2` | the queue and the number of players to start |
@@ -191,7 +192,7 @@ Modes in the game:
 
 The game's bare 3D engine: the terrain of the default map, structures, trees and N animated champions. It also serves as **quality control
 of models** made by Blender. The tool was added by the AI assistant [AI] when moving to real 3D, which the author
-asked for [O] (U-667). Code: `tools/view3d.cpp`.
+asked for [O] (U-667). Code: `debug/manual/view3d.cpp`.
 
 ![em_view3d — a crowd of champions](../../img/33-view3d-crowd.png)
 
