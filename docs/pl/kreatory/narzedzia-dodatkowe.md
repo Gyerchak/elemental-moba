@@ -56,11 +56,14 @@ Opcje `--nogui` (nadpisują `server.cfg`): `--port N`, `--bind IP`, `--public IP
 | *Game* | wersja gry, mapa, tryb, systemy, miękki limit poziomu po 30, zasady treningu (kody, boty wypełniają drużyny), narzędzia treningu dla każdego gracza |
 | *Match features (off by default)* | odkupienie, kurier, przedmioty neutralne, berło, talenty, niewidzialność, glif [Z: Dota 2] |
 | *Players* | faza banów, głos (radio drużyny / blisko / jeden wspólny kanał), ranking MMR + LP [Z: LoL], dobór wg umiejętności, kolejka, akceptacja znalezionego meczu (jak w League) [Z: LoL], koniec wyboru po czasie, duplikaty nicków, unikalne nicki z rejestracją i logowaniem, wymuszenie tekstur serwera, **wysyłanie własnych bohaterów**, przekazywanie własnych emotek, widzowie, zapis powtórek, dozwolone systemy |
-| *Numbers* | tik (Hz), migawka co N tików, pierwsza fala (s), czas wyboru (s, 0 = wyłączony), liczba graczy w kolejce, start nieba (min), czas na akceptację (s) |
+| *Numbers* | tik (Hz), migawka co N tików, pierwsza fala (s), czas wyboru (s, 0 = wyłączony), liczba graczy w kolejce, start nieba (min), czas na akceptację (s), minimalny czas i limit ładowania (s) |
 
 Ważne: *„Settings count from the next start. They are kept in server.cfg”* — ustawienia działają od następnego startu.
 
 ### 1.3 Plik `server.cfg` — najważniejsze klucze
+
+W treningu i przy zakładaniu meczu ustaw czas w **Opcje → Gra → Nowe treningi i gry na własnym serwerze → Min. czas ładowania (s)**.
+Suwak przy zakładaniu meczu zmienia tę samą wartość. Po dołączeniu do cudzego serwera obowiązuje jego ustawienie.
 
 Format: jedna linia `klucz=wartość`; brak linii = wartość domyślna. Plik leży w folderze gry i jest pomijany przez git.
 
@@ -81,6 +84,8 @@ Format: jedna linia `klucz=wartość`; brak linii = wartość domyślna. Plik le
 | `ranked` / `matchmaking` | `1` / `1` | ranking MMR + LP / wyrównywanie drużyn |
 | `queue_mode` / `queue_min` | `0` / `2` | kolejka i liczba graczy do startu |
 | `match_accept` / `accept_seconds` | `1` / `12` | akceptacja znalezionego meczu |
+| `load_min_s` | `10` | minimalny czas ładowania w sekundach, ograniczony przez `load_max_s`. Przy 0 mecz rusza po załadowaniu gry przez wszystkich graczy. |
+| `load_max_s` | `180` | limit czasu w sekundach. Jeśli ktoś nie zdąży, gracze wracają do lobby. |
 | `allow_custom_champions` | `1` | własni bohaterowie wysyłani dołączającym |
 | `allow_own_emotes` | `1` | własne emotki graczy przekazywane dalej |
 | `allow_spectators` / `record_replays` | `1` / `1` | widzowie / zapis powtórek |

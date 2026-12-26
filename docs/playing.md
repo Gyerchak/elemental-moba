@@ -10,6 +10,12 @@ In **Champions**, search by name or open **Filters** for roles and elements. Rig
 
 **Collection → Loadouts** stores your setups between matches. Link a setup to a champion to make it an initial choice. A champion’s last-used setup takes priority. In the lobby, **Loadout** edits a copy for this match.
 
+## While the match loads
+
+The name and readiness strip sits below each splash. Select a portrait to enlarge it, then select an ability, aspect, rune or item to inspect it. Use the wheel or swipe to scroll. Select the portrait again, press **Esc** or use **Close** to return. Hold the scoreboard key (default **Tab**) for a quick comparison of all loadouts.
+
+The default minimum is **10 seconds**. In **Options → Game → New practice and hosted games**, set **Minimum loading time (s)** from 0 to 180. The hosting form uses the same setting. Zero starts as soon as everyone is ready. The host sets the timing for the whole lobby. A dedicated server has [separate minimum and timeout settings](en/creators/extra-tools.md).
+
 ## Follow the lane
 
 On **Elemental World**, the outer lanes cross the frozen poles and the middle lane crosses a land bridge. Let your wave reach an enemy turret before you move in. Return to the gold ring at your fountain to shop. In the shop, **Ctrl+L** focuses the search field.

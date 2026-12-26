@@ -1081,3 +1081,9 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 ## 26 December 2026 · Two-lane 3v3
 
 - [U-784] Revisit the archived Twisted Treeline discussion and finish the compatible work in U-421, U-691 and U-697–702, U-708. Make both Hollow Altars eras easy to play, with a distinctive map pack, classic setups, era-specific spells and items, two altars and a team boss. Keep the project's original map and mechanics, the current roster, and the private-content rules in U-711 and U-769.
+
+## 26 December 2026 · Custom content and menu access
+
+- [U-785] Make the twelve original U-709 champions and Crescent Hollow editable custom content. Keep player edits on update and keep private files local.
+- [U-786] Show loading portraits unobstructed. Place information below them or open it on selection. Give the loading screen a longer, adjustable minimum.
+- [U-787] Check the reorganized menus against the earlier game and keep access to all supported actions.

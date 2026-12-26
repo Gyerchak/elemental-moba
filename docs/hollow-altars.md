@@ -10,6 +10,10 @@ them spectate before changing modes. The server keeps everyone's picks if it ref
 
 ## Choose an era
 
+For the optional lineup, enable any of the [12 custom champions](own-champions.md) under **Collection → Own champions** before opening the lobby.
+Open **Collection → Own maps → Crescent Hollow** to edit the map or start a practice game. **Save as new** keeps your original layout.
+The map file is `custom_maps/crescent_hollow.emap`. A built-in fallback preserves its slot in older saves.
+
 | Game loadout | One altar | Both altars | Spells |
 |---|---|---|---|
 | **3v3: two lanes** | Move 10% faster | Also heal 1% of max health per unit kill | Standard Hollow selection |

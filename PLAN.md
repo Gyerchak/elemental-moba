@@ -443,3 +443,9 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Show both captures and the boss clock, announce the winning side and correct the Crest, Swamp boss and AI vision rules.
 - [x] Supply original terrain, four ambient loops and two directional effects. Support local Vorbis, ordered variants, numbered JSON data and full game loadouts in manifests.
 - [x] Check [the mode](docs/hollow-altars.md) in both languages, full bot matches, headless rules, the mixer and a real loopback lobby. Make the final interaction rules reachable on short screens.
+
+## 26 December 2026 · Custom content and menu access [U-785–787]
+
+- [x] Restore only the [twelve original champions](docs/own-champions.md) as standalone custom files. Open and test the editable Crescent Hollow map from Collection. Keep the existing map slot and protect custom content during installation.
+- [x] Fit splash art above a separate name and progress strip. Selecting a portrait opens its abilities and loadout. Start at a 10-second minimum, adjustable for practice, hosting and the dedicated server.
+- [x] Compare [menu routes](docs/menu-routes.md) before and after the redesign, repair nested navigation and test the English and Polish screens.
