@@ -396,7 +396,7 @@ void App::server_edit() {  // add / edit / direct connect
         }
         save_edited_server();
     }
-    if (button(ren_, ui_, x + 270, y + (direct ? 46 : 0), 250, 36, tr("Cancel"))) go(Screen::Multiplayer);
+    if (button(ren_, ui_, x + 270, y + (direct ? 46 : 0), 250, 36, tr("Cancel"))) go(back_);
 }
 
 // [U-102][U-103][U-212] hosting: one screen, sensible defaults, "Start" and it runs

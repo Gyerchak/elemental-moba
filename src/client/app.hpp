@@ -83,6 +83,8 @@ private:
     std::vector<HistoryEntry> history_;
     bool history_loaded_ = false, history_view_ = false;  // history_view_: the post-game screen shows a match of the history
     void show_history_details(const HistoryEntry& e);
+    void close_history_details();
+    int post_page_ = 0;
     bool watch_next_ = false, replay_starting_ = false;
     std::string last_replay_;  // [U-549]
     std::string version_offer_, last_address_;  // [U-374]
@@ -309,6 +311,7 @@ private:
     bool graph_teams_ = false;  // [U-585] the graphs: one line per team (sums) instead of one per player
     int post_view_ = 0;         // [U-587] 0 statistics, 1 the damage record (also Alt held), 2 loadouts and the keystones' effects
     std::string post_chat_;
+    Screen server_edit_origin_ = Screen::Multiplayer;
     int edit_index_ = -1, selected_server_ = -1;
     std::vector<std::future<ServerInfo>> pings_;
     std::vector<ServerInfo> infos_;

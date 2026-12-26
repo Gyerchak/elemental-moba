@@ -310,6 +310,13 @@ void App::screen_tour() {
 
 void App::go(Screen s) {
     const auto previous = screen_;
+    // [U-787] Hosting and replay lists borrow back_. Restore the parent
+    // when returning from either, including Direct connect on phone home.
+    if (s == Screen::Multiplayer) back_ = Screen::Menu;
+    if (s == Screen::ServerEdit) {
+        if (previous != Screen::ServerReplays) server_edit_origin_ = previous;
+        back_ = server_edit_origin_;
+    }
     if (s == Screen::CustomChampions) custom_scan_t_ = -10;
     reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
@@ -1044,7 +1051,10 @@ void App::back_key(bool typing) {
     else if (screen_ == Screen::Menu && !version_offer_.empty()) version_offer_.clear();
     else if (screen_ == Screen::Menu) home_group_ = 0;
     else if (ingame_menu_) ingame_menu_ = false;  // back into the match
-    else if (screen_ != Screen::Menu && screen_ != Screen::ChampSelect && screen_ != Screen::Game) go(back_);
+    else if (screen_ == Screen::PostGame) {
+        if (history_view_) close_history_details();
+        // Live results have dedicated Continue and Leave actions.
+    } else if (screen_ != Screen::ChampSelect && screen_ != Screen::Game && screen_ != Screen::Loading) go(back_);
 }
 
 // [U-771] the UI's size: Options (Window → UI size), else by the screen — a phone: its pixel density, but never less than 720 points

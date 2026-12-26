@@ -528,7 +528,7 @@ void App::postgame() {
     const bool loadouts = post_view_ == 2 && !record;
     const float bottom = history_view_ ? (small ? 52.f : 72.f) : (small ? 78.f : 94.f);
     float y = top + (small ? 6.f : 14.f);
-    static int page = 0;
+    int& page = post_page_;
     std::string hover_text;
     if (post_view_ != 3) {
         std::vector<const net::FinalRow*> rows;
@@ -663,13 +663,8 @@ void App::postgame() {
     fill_rect(ren_, 0, H-bottom, W, bottom, ink);
     line(ren_, 0, H-bottom, W, H-bottom, edge);
     if (history_view_) {  // [U-587] a match of the history: only the way back
-        if (button(ren_, ui_, W / 2 - 160, H-bottom/2-19, 320, 38, tr("Back to the match history"))) {
-            page = 0;
-            history_view_ = false;
-            net_.final_stats.clear(), net_.timeline.clear(), net_.roster.clear();
-            net_.winner = -1, net_.my_unit = 0, net_.spectator = false;
-            go(Screen::Replays);
-        }
+        if (button(ren_, ui_, W / 2 - 160, H-bottom/2-19, 320, 38, tr("Back to the match history")))
+            close_history_details();
         return;
     }
     const float leave_w = std::min(180.f, width*.18f), continue_w = std::min(320.f, width*.36f);
@@ -703,6 +698,14 @@ void App::postgame() {
         stop_server();
         go(Screen::Menu);
     }
+}
+
+void App::close_history_details() {
+    post_page_ = 0;
+    history_view_ = false;
+    net_.final_stats.clear(), net_.timeline.clear(), net_.roster.clear();
+    net_.winner = -1, net_.my_unit = 0, net_.spectator = false;
+    go(Screen::Replays);
 }
 
 }  // namespace em

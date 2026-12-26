@@ -136,7 +136,7 @@ void App::phone_edit() { // direct connect / add / edit, big
     const float top = 22 + bh, step = (y - top) / 3, fs = std::min(2.1f, step / 49);
     const bool direct = edit_index_ == -2;
     if (big_button(x, 10, bw * .72f, bh, tr("Back")))
-        return go(direct ? Screen::Menu : Screen::Multiplayer);
+        return go(back_);
     display_text(ren_, x + bw * .72f + 18, 10,
                  direct            ? tr("Direct connect")
                  : edit_index_ < 0 ? tr("Add server")

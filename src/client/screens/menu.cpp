@@ -240,6 +240,7 @@ void fade(SDL_Renderer *r, float width, float h, float opaque) {
 
 void App::home_versions() {
     home_versions_.clear();
+    menu_version_.clear(); // A maker can edit the active version in place between visits.
     for (const auto &name : list_versions())
         home_versions_.emplace_back(name, name == kOfficialVersion ? tr("Official") : version_description(name));
     choosing_version_ = true;
@@ -388,7 +389,7 @@ void App::menu() {
             go(Screen::HostMatch);
             break;
         case Choice::Server:
-            go(Screen::HostServer);
+            go(server_ ? Screen::ServerRunning : Screen::HostServer);
             break;
         case Choice::History:
             history_loaded_ = false;
@@ -452,7 +453,8 @@ void App::menu() {
         const auto ink = first ? hex(0x172b32) : hot ? ivory : hex(0xe4ebe9);
         glyph(ren_, entry.choice, x + 20 * u, cy - 12 * u, 24 * u, first ? ink : hot ? jade : gold);
         const float scale = std::clamp(u * (first ? 2.05f : 1.75f), 1.f, 3.1f);
-        text_fit(ren_, x + 62 * u, cy - scale * 4, tr(entry.label), bw - 108 * u, ink, scale);
+        const auto label = entry.choice == Choice::Server && server_ ? "Server running" : entry.label;
+        text_fit(ren_, x + 62 * u, cy - scale * 4, tr(label), bw - 108 * u, ink, scale);
         line(ren_, x + bw - 32 * u, cy - 5 * u, x + bw - 26 * u, cy, first ? ink : quiet);
         line(ren_, x + bw - 32 * u, cy + 5 * u, x + bw - 26 * u, cy, first ? ink : quiet);
         if (control(ren_, ui_, x, y, bw, rh)) {
