@@ -1911,8 +1911,10 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     }
     // kill feed under it
     const SDL_FRect altar_ribbon = altar_ribbon_bounds(net);
+    const float altar_feed_end = altar_feed_bottom(net);
+    const float feed_end = altar_feed_end > 0 ? altar_feed_end : std::min(236.f, H - 112);
     float fy = 72;
-    for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < std::min(236.f,H-112); ++itf, fy += 17) {
+    for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < feed_end; ++itf, fy += 17) {
         const std::string& ftext = tr_feed(itf->text);
         const bool beside_ribbon = altar_ribbon.w > 0 && fy - 3 < altar_ribbon.y + altar_ribbon.h;
         const float feed_w = beside_ribbon ? W - altar_ribbon.x - altar_ribbon.w - 24 : W - 56;

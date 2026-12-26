@@ -34,6 +34,11 @@ const SkillDef* ultimate_of(const ChampionDef& c) {  // (as the Avatar Scroll's 
 }
 }  // namespace
 
+float GameView::altar_feed_bottom(const NetClient& net) const {
+    if (view_.sw < 900 || view_.sh < 480 || !twin_altar_ribbon(net)) return 0;
+    return view_.sh < 640 ? 118.f : 174.f;
+}
+
 SDL_FRect GameView::altar_ribbon_bounds(const NetClient& net) const {
     if (!twin_altar_ribbon(net) || show_shop_ || show_score_ || show_events_ || view_.sw < 600) return {};
     const float w = std::min(452.f, view_.sw - 254.f);

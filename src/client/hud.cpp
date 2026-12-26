@@ -1441,8 +1441,9 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
     const float right_end = set_.minimap ? mini.y-10 : view_.sh-158;
     const bool small = view_.sh < 480;
     const float step = small ? 28.f : 54.f;
-    const bool beside = set_.minimap && !small && right_end < 76 + float(n_right)*step;
-    const float right_top = small || beside ? 76.f : std::clamp(right_end-float(n_right)*step, 76.f, 180.f);
+    const float right_start = std::max(76.f, altar_feed_bottom(net) + 4);
+    const bool beside = set_.minimap && !small && right_end < right_start + float(n_right) * step;
+    const float right_top = small || beside ? right_start : std::clamp(right_end - float(n_right) * step, right_start, 180.f);
     const float right_edge = beside ? mini.x-5 : W-2;
     const float pw = small ? 19.f : std::clamp(W*.072f, 78.f, 104.f), barw = small ? 11.f : pw-12;
     for (const auto& s : cur.scores) {
