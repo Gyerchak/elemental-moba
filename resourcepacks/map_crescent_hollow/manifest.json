@@ -1,0 +1,118 @@
+{
+ "format": 1,
+ "pack": "map_crescent_hollow",
+ "name": "Crescent Hollow",
+ "description": "Moonstone courts, bronze lane markers, mossy slate and jade pools around a ruined observatory.",
+ "kind": "map",
+ "generated": "2026-12-26",
+ "assets": [
+  {
+   "id": "sounds/ambience/dusk",
+   "kind": "sound",
+   "path": "sounds/ambience/dusk.ogg",
+   "size": 272654,
+   "hash": "23dd92ce7c5d8961"
+  },
+  {
+   "id": "sounds/ambience/highland",
+   "kind": "sound",
+   "path": "sounds/ambience/highland.ogg",
+   "size": 250732,
+   "hash": "d979504d419cc206"
+  },
+  {
+   "id": "sounds/ambience/leaves",
+   "kind": "sound",
+   "path": "sounds/ambience/leaves.ogg",
+   "size": 226894,
+   "hash": "e249781b0e9c84e0"
+  },
+  {
+   "id": "sounds/ambience/stream",
+   "kind": "sound",
+   "path": "sounds/ambience/stream.ogg",
+   "size": 220324,
+   "hash": "1c0cd48e3cd9b0ea"
+  },
+  {
+   "id": "sounds/world/altar_east",
+   "kind": "sound",
+   "path": "sounds/world/altar_east.wav",
+   "size": 189484,
+   "hash": "c41336ae0a67ef30"
+  },
+  {
+   "id": "sounds/world/altar_west",
+   "kind": "sound",
+   "path": "sounds/world/altar_west.wav",
+   "size": 189484,
+   "hash": "75b14f60e38452b6"
+  },
+  {
+   "id": "textures/dirt",
+   "kind": "texture",
+   "path": "textures/dirt.png",
+   "size": 289409,
+   "hash": "2a375130a0a4ce57"
+  },
+  {
+   "id": "textures/forest_path",
+   "kind": "texture",
+   "path": "textures/forest_path.png",
+   "size": 297519,
+   "hash": "c9b4ba446b866e96"
+  },
+  {
+   "id": "textures/glacier",
+   "kind": "texture",
+   "path": "textures/glacier.png",
+   "size": 206180,
+   "hash": "5fd0e43bfceb3a71"
+  },
+  {
+   "id": "textures/grass",
+   "kind": "texture",
+   "path": "textures/grass.png",
+   "size": 255172,
+   "hash": "1dc7ead8c90ea2c7"
+  },
+  {
+   "id": "textures/landscape",
+   "kind": "text",
+   "path": "textures/landscape.txt",
+   "size": 48,
+   "hash": "6c98ec21be7cde6c"
+  },
+  {
+   "id": "textures/mud",
+   "kind": "texture",
+   "path": "textures/mud.png",
+   "size": 156777,
+   "hash": "846db4423b96b290"
+  },
+  {
+   "id": "textures/shallow_water",
+   "kind": "texture",
+   "path": "textures/shallow_water.png",
+   "size": 157580,
+   "hash": "fdf71032f5d5aeed"
+  },
+  {
+   "id": "textures/stone_road",
+   "kind": "texture",
+   "path": "textures/stone_road.png",
+   "size": 283819,
+   "hash": "7cd3cadfe7df7534"
+  },
+  {
+   "id": "textures/structure_stone",
+   "kind": "texture",
+   "path": "textures/structure_stone.png",
+   "size": 288401,
+   "hash": "c6d810d07c4a439b"
+  }
+ ],
+ "data": [],
+ "champions": [],
+ "loadouts": []
+}

@@ -1,0 +1,4 @@
+paint = 56
+foliage = 80
+waves = 76
+shadows = 87

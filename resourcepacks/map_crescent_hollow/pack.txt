@@ -1,0 +1,3 @@
+name = Crescent Hollow
+description = Moonstone courts, bronze lane markers, mossy slate and jade pools around a ruined observatory.
+kind = map
