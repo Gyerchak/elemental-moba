@@ -301,6 +301,12 @@ private:
     void on_skin(Player& p, Reader& r);
     void on_status_query(Player& p, Reader& q);  // ([U-182] q: the friends asked about)
     void send_lobby();
+    // [U-784] Only the Hollow Altars trios have a strict cap. The same map also hosts a six-a-side event.
+    static constexpr int kHollowSeats = 3;
+    [[nodiscard]] static bool hollow_trios(std::uint8_t preset);
+    [[nodiscard]] std::array<int, 2> hollow_counts() const;
+    [[nodiscard]] bool hollow_fits(std::uint8_t preset, const Player* notify);
+    [[nodiscard]] int queue_capacity(int map) const;
     // [U-691] [sec-modes] champion select of the mode (pick.mode): random champions with a team bench and redraws
     std::array<std::vector<ChampId>, kMaxTeams> bench_;  // one per team (the slot's team index; [roster16] was int8)
     // [U-752] each team's bots' levels: seat k = the k-th bot that fills the team (kept for the lobby's life: every match uses them)

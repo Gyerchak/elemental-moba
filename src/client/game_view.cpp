@@ -1910,10 +1910,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
     }
     // kill feed under it
+    const SDL_FRect altar_ribbon = altar_ribbon_bounds(net);
     float fy = 72;
     for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < std::min(236.f,H-112); ++itf, fy += 17) {
         const std::string& ftext = tr_feed(itf->text);
-        const auto line = fit_text(ftext, std::min(W-56, 505.f));
+        const bool beside_ribbon = altar_ribbon.w > 0 && fy - 3 < altar_ribbon.y + altar_ribbon.h;
+        const float feed_w = beside_ribbon ? W - altar_ribbon.x - altar_ribbon.w - 24 : W - 56;
+        const auto line = fit_text(ftext, std::min(feed_w, 505.f));
         const float tw = text_w(line);
         fill_rect(r_, W-tw-20, fy-3, tw+14, 16, hex(0x081821, 206));
         text(r_, W-tw-13, fy, line, hex(0xffeed6));
@@ -2195,7 +2198,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, 0, 0, W, H, {40, 40, 40, 90});
         const std::string rs = me.respawn_ms / 1000.0 - since > 0 ? std::format("{} {:.0f} s", tr("Respawn in"), std::max(0.0, me.respawn_ms / 1000.0 - since))
                                                                   : tr("Your companion is bringing you home");  // [U-495]
-        text(r_, (W - text_w(rs, 3)) / 2, H * 0.3f - 60, rs, {255, 255, 255}, 3);  // [U-430] higher
+        const float respawn_y = std::max(H * 0.3f - 60, altar_ribbon.y + altar_ribbon.h + 4);
+        text(r_, (W - text_w(rs, 3)) / 2, respawn_y, rs, {255, 255, 255}, 3);  // [U-430] higher
         if (net.features & kFeatBuyback) {  // [U-478] pay to come back now
             const bool ready = me.buyback_left_ms == 0 && me.gold >= me.buyback_cost;
             const std::string bl = me.buyback_left_ms > 0 ? std::format("{} {} s", tr("Buyback in"), (me.buyback_left_ms + 999) / 1000)

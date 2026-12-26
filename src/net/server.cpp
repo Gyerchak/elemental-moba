@@ -277,6 +277,11 @@ bool Server::start(std::string* error, ChampionFiles enabled) {
         return false;
     }
     set_server_rules(cfg_.rules);
+    if (!replaying_ && hollow_trios(cfg_.preset)) {  // [U-784] a dedicated lobby may start directly in this preset
+        set_map(cfg_.map);
+        set_match_ruleset(cfg_.ruleset);
+        set_mode_preset(cfg_.preset, cfg_.blocks);
+    }
     set_lobby_parts(cfg_.parts);  // [U-742] the lobby's setup parts (the owner changes them: server_lobby.cpp)
     // [U-768] no packs set (server.cfg, practice, hosting): the packs with "lobby = on"; "none" = no packs
     if (cfg_.packs.empty()) cfg_.packs = default_lobby_packs();

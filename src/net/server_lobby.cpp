@@ -22,6 +22,31 @@
 
 namespace em::net {
 
+bool Server::hollow_trios(std::uint8_t preset) {
+    if (preset >= mode_presets().size()) return false;
+    const auto id = mode_presets()[preset].id;
+    return id == "hollow_altars" || id == "hollow_altars_2015" || id == "hollow_altars_classic";
+}
+
+std::array<int, 2> Server::hollow_counts() const {
+    // Match the team clamp used when a lobby changes from a mode with more teams.
+    std::array<int, 2> counts{};
+    for (const Player& p : players_)
+        if (p.connected && p.joined && p.slot.plays && !p.spectator)
+            ++counts[std::size_t(std::clamp<int>(p.slot.team, 0, 1))];
+    return counts;
+}
+
+bool Server::hollow_fits(std::uint8_t preset, const Player* notify) {
+    if (!hollow_trios(preset) || std::ranges::max(hollow_counts()) <= kHollowSeats) return true;
+    send_chat(Chat::System, "server", "3v3: Limit each team to three players before choosing this mode.", nullptr, notify);
+    return false;
+}
+
+int Server::queue_capacity(int map) const {
+    return 2 * (hollow_trios(cfg_.preset) ? kHollowSeats : maps()[map].team_size);
+}
+
 // ---------------------------------------------------------------- message dispatch
 void Server::receive(int pid, Reader& r) {
     Player& p = players_[std::size_t(pid)];
@@ -101,6 +126,11 @@ void Server::receive(int pid, Reader& r) {
                 const std::uint8_t pr = r.get<std::uint8_t>();
                 const std::uint64_t bl = r.get<std::uint64_t>();
                 const bool got_preset = !r.bad();
+                // [U-784] Refuse before applying any version, pack, map or rules from this request.
+                if (got_preset && !hollow_fits(pr, &p)) {
+                    send_lobby();
+                    break;
+                }
                 // [U-698][U-700] (at the end) step 1 the version, step 3 the resource packs, the game loadout's name. The version comes first:
                 // the map, the mode and the patches are resolved in it
                 if (got_preset) {
@@ -175,6 +205,7 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Queue: {  // [U-423] join / leave the queue for a map + mode
             const std::uint8_t on = r.get<std::uint8_t>(), m = r.get<std::uint8_t>(), rs = r.get<std::uint8_t>();
             if (r.bad() || !cfg_.queue_mode || world_ || (p.slot.plays && lobby_deadline_ms_ >= 0)) break;
+            if (p.spectator && hollow_trios(cfg_.preset)) break;
             if (p.slot.accept) {  // [U-623] leaving the queue while a match waits for me = declining it
                 if (!on) p.slot.accept = 0, p.slot.queued = false, check_accept(true);
                 break;
@@ -461,6 +492,11 @@ void Server::join(int pid, Hello h) {
     if (!cfg_.allow_duplicate_names || cfg_.registration)  // [U-102] ([U-103] a registered name is never there twice)
         for (const Player& o : players_)
             if (o.connected && o.joined && &o != &p && o.slot.name == name) return reject(p, "nickname already used");
+    // Running matches have already handled reconnects above. A spectator or a queue waiter needs no seat.
+    const bool trios = hollow_trios(cfg_.preset);
+    const auto counts = trios ? hollow_counts() : std::array<int, 2>{};
+    if (trios && !cfg_.queue_mode && !(watching && cfg_.allow_spectators) && std::ranges::min(counts) >= kHollowSeats)
+        return reject(p, "3v3: Both teams are full.");
     p.joined = true;
     p.allow_skins = h.allow_skins;
     p.secret = secret;
@@ -473,25 +509,35 @@ void Server::join(int pid, Hello h) {
     // [U-422] owner: the host of a hosted lobby; on a dedicated server the first player (until handed over / left)
     if (p.slot.host || owner_ < 0 || !players_[std::size_t(owner_)].joined) owner_ = pid;
     p.slot.plays = !cfg_.queue_mode;  // [U-423] in queue mode nobody plays until their queue pops
-    const int nteams = mode_team_count();  // [U-695] the mode's teams (2 unless a preset has more): the smallest one
-    int n[kMaxTeams] = {};
-    for (const Player& o : players_)
-        if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, nteams - 1)];
-    p.slot.team = std::int8_t(std::min_element(n, n + nteams) - n);
+    if (trios) p.slot.team = std::int8_t(counts[0] > counts[1]);
+    else {
+        const int nteams = mode_team_count();  // [U-695] the mode's teams (2 unless a preset has more): the smallest one
+        int n[kMaxTeams] = {};
+        for (const Player& o : players_)
+            if (o.connected && o.joined && &o != &p) ++n[std::clamp<int>(o.slot.team, 0, nteams - 1)];
+        p.slot.team = std::int8_t(std::min_element(n, n + nteams) - n);
+    }
     p.slot.champ = -1;
     if (watching && cfg_.allow_spectators) p.spectator = true, p.slot.plays = false;  // [X-20]
+    bool changed_team = false;
     // [U-636] back in the lobby after a drop: my team and pick again (the champion only when nobody took it meanwhile and it is not banned)
     if (const auto lp = std::ranges::find_if(left_picks_, [&](const LeftPick& l) { return l.name == name && l.secret == secret; });
         lp != left_picks_.end() && !p.spectator) {
         const LobbySlot& o = lp->slot;
-        p.slot.team = o.team;
+        const auto old_team = trios ? std::int8_t(std::clamp<int>(o.team, 0, 1)) : o.team;
+        if (!trios || counts[std::size_t(old_team)] < kHollowSeats) p.slot.team = old_team;
+        else changed_team = true;
         const bool held = std::ranges::any_of(players_, [&](const Player& q) { return &q != &p && q.connected && q.joined && q.slot.champ == o.champ; });
-        if (o.champ >= 0 && !held && !champion_banned(o.champ) && phase_ == DraftPhase::Picking && (!cfg_.queue_mode || o.plays))
+        const bool returning = o.plays && !changed_team && (!trios || lobby_deadline_ms_ >= 0);
+        if (o.champ >= 0 && !held && !champion_banned(o.champ) && phase_ == DraftPhase::Picking && (!cfg_.queue_mode || returning))
             p.slot.champ = o.champ, p.slot.q = o.q, p.slot.f = o.f, p.slot.g = o.g, p.slot.loadout = o.loadout, p.slot.plays = o.plays;
         left_picks_.erase(lp);
     }
     ++players;
     welcome(p, pid);
+    if (changed_team)
+        send_chat(Chat::System, "server", p.slot.plays ? "3v3: Your previous team is full. You joined the other team."
+                                                       : "3v3: Your previous team is full. Queue again to play.", nullptr, &p);
     send_voice_info(p, pid);
     send_chat(Chat::System, "server", std::format("{} joined", name), nullptr, nullptr);
     send_lobby();
@@ -576,6 +622,15 @@ void Server::on_pick(Player& p, Reader& r) {
     const bool ready = r.get<std::uint8_t>() != 0;
     const Loadout lo = r.get<Loadout>();
     if (r.bad()) return;
+    const bool trios = hollow_trios(cfg_.preset);
+    const int last_team = trios ? 1 : mode_team_count() - 1;
+    int requested = std::clamp<int>(team, 0, last_team);
+    if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) requested = std::clamp(std::atoi(tt), 0, last_team);  // [U-710]
+    if (trios && p.slot.plays && requested != p.slot.team && hollow_counts()[std::size_t(requested)] >= kHollowSeats) {
+        send_chat(Chat::System, "server", "3v3: This team already has three players. You stayed on your team.", nullptr, &p);
+        lobby_dirty_ = true;
+        return;
+    }
     if (const std::uint8_t want = r.get<std::uint8_t>(), want2 = r.get<std::uint8_t>(); !r.bad())  // [sec-roles] [U-687] (an older client sends none)
         p.slot.position = want <= 5 ? want : 255, p.slot.position2 = want2 <= 5 ? want2 : 255;
     ChampId champ = asked;
@@ -597,8 +652,7 @@ void Server::on_pick(Player& p, Reader& r) {
         }
         champ = p.slot.champ;
     }
-    p.slot.team = std::int8_t(std::clamp<int>(team, 0, mode_team_count() - 1));  // ([U-695] the mode's teams)
-    if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) p.slot.team = std::int8_t(std::clamp(std::atoi(tt), 0, mode_team_count() - 1));  // [U-710] (a test: my team)
+    p.slot.team = std::int8_t(requested);
     voice_join(p, int(&p - players_.data()));  // [U-553] (the team may have changed)
     // [U-08] unique: nobody else may hold this champion; [U-181] banned ones are out
     bool free = champ >= 0 && champ < int(champions().size()) && phase_ == DraftPhase::Picking && !champion_banned(champ);  // ([roster16] int8(size) went negative past 127)
@@ -883,7 +937,7 @@ void Server::try_pop_queue() {
         std::vector<Player*> same;
         for (Player& b : players_)
             if (b.connected && b.joined && b.slot.queued && b.slot.q_map == a.slot.q_map && b.slot.q_rules == a.slot.q_rules) same.push_back(&b);
-        const int team_cap = 2 * maps()[a.slot.q_map].team_size;
+        const int team_cap = queue_capacity(a.slot.q_map);
         if (int(same.size()) < std::min(cfg_.queue_min, team_cap)) continue;
         if (int(same.size()) > team_cap) same.resize(std::size_t(team_cap));
         if (!cfg_.match_accept) return start_queue_match(std::move(same));
@@ -896,6 +950,7 @@ void Server::try_pop_queue() {
 }
 
 void Server::start_queue_match(std::vector<Player*> same) {
+    if (hollow_trios(cfg_.preset)) left_picks_.clear();  // a pick in an earlier queue cannot claim a seat in this draft
     cfg_.map = same.front()->slot.q_map;
     cfg_.mode = std::uint8_t(std::min<int>(same.front()->slot.q_rules, int(GameMode::Count) - 1));  // [U-454] the queue is map + game mode
     set_map(cfg_.map);
@@ -921,7 +976,7 @@ void Server::check_accept(bool declined) {
     bool all = true;
     for (Player& p : players_)
         if (p.connected && p.joined && p.slot.accept) group.push_back(&p), all = all && p.slot.accept == 2;
-    const bool enough = !group.empty() && int(group.size()) >= std::min(cfg_.queue_min, 2 * maps()[group.front()->slot.q_map].team_size);
+    const bool enough = !group.empty() && int(group.size()) >= std::min(cfg_.queue_min, queue_capacity(group.front()->slot.q_map));
     if (!declined && enough && all) {
         accept_deadline_ms_ = -1;
         for (Player* p : group) p->slot.accept = 0;
@@ -1009,7 +1064,8 @@ void Server::send_lobby() {
         w.long_str(pack_data());  // [U-698] the lobby's packs' data as the server read it (every player uses this text, not its own files)
         w.str(cfg_.parts);        // [U-742] (at the end) the setup parts
         // [U-752] (at the end) each team's bots' levels, a seat per place of the team (the k-th bot that fills it)
-        const int seats = std::clamp(mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size, 1, kMaxBotSeats);
+        const int team_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;
+        const int seats = hollow_trios(cfg_.preset) ? kHollowSeats : std::clamp(team_size, 1, kMaxBotSeats);
         w.put<std::uint8_t>(std::uint8_t(mode_team_count()));
         for (int t = 0; t < mode_team_count(); ++t) {
             w.put<std::uint8_t>(std::uint8_t(seats));

@@ -5,9 +5,11 @@
 // drew it, so a player could not pick a charm.)
 #include <algorithm>
 #include <format>
+#include <span>
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
+#include "core/modifiers.hpp"
 #include "game/content.hpp"
 #include "game/match/maps.hpp"
 
@@ -17,6 +19,13 @@ using namespace gfx;
 
 namespace {
 std::string team_label(int t) { return t == 0 ? tr("Fire") : t == 1 ? tr("Earth") : trf("Team {}", t + 1); }
+bool twin_altar_ribbon(const NetClient& net) {
+    const auto presets = mode_presets();
+    if (!net.cur.has_mode || net.cur.mode.teams != 2 || net.cur.points.size() != 2 || net.preset >= presets.size()) return false;
+    const std::string_view id = presets[net.preset].id;
+    return id == "hollow_altars" || id == "hollow_altars_classic" || id == "hollow_altars_2015" || id == "twin_altars" || id == "old_altars";
+}
+std::string objective_time(int seconds) { return std::format("{}:{:02}", seconds / 60, seconds % 60); }
 constexpr const char* kOmens[] = {"", "Closing Flame", "Hill of Spirits", "Escort the Boat", "Training Dummy"};
 const SkillDef* ultimate_of(const ChampionDef& c) {  // (as the Avatar Scroll's offers: lol_arena.cpp)
     for (const SkillDef* s : {&c.t, &c.y, &c.r, &c.e, &c.w})
@@ -24,6 +33,72 @@ const SkillDef* ultimate_of(const ChampionDef& c) {  // (as the Avatar Scroll's 
     return nullptr;
 }
 }  // namespace
+
+SDL_FRect GameView::altar_ribbon_bounds(const NetClient& net) const {
+    if (!twin_altar_ribbon(net) || show_shop_ || show_score_ || show_events_ || view_.sw < 600) return {};
+    const float w = std::min(452.f, view_.sw - 254.f);
+    const float x = selected_ ? std::clamp(378.f, (view_.sw - w) / 2, view_.sw - w - 12) : (view_.sw - w) / 2;
+    return {x, 68.f, w, 46.f};
+}
+
+void GameView::draw_altar_ribbon(const NetClient& net, const Ui& ui, const SDL_FRect& ribbon) {
+    const Snapshot& cur = net.cur;
+    const ModeRules& rules = mode_rules();
+    constexpr Rgba surface{11, 26, 37, 238}, edge{59, 87, 101}, muted{176, 198, 208}, ivory{244, 239, 222},
+                   amber{240, 194, 122}, mint{123, 220, 195};
+    const float x = ribbon.x, y = ribbon.y, w = ribbon.w;
+    fill_rect(r_, x, y, w, ribbon.h, surface);
+    rect(r_, x, y, w, ribbon.h, edge);
+    mouse_on_hud_ |= hover(ui, x, y, w, ribbon.h);
+
+    const bool west_first = cur.points[0].x < cur.points[1].x;
+    const std::string_view boss_name = rules.boss;
+    const bool show_boss = !boss_name.empty() && mode_on(MB::Boss);
+    const float altar_w = w * (show_boss ? 0.315f : 0.5f);
+    for (int i = 0; i < 2; ++i) {
+        const net::NetModePoint& point = cur.points[std::size_t(west_first ? i : 1 - i)];
+        const float left = x + float(i) * altar_w;
+        const Rgba owner = point.owner < 2 ? team_colour(point.owner) : muted;
+        const Rgba claim = point.toward < 2 ? team_colour(point.toward) : muted;
+        std::string title = tr(i == 0 ? "West altar" : "East altar");
+        if (point.owner < 2) title += " · " + team_label(point.owner);
+        std::string state;
+        if (point.sealed_s) state = trf(point.owner < 2 ? "Sealed {}" : "Unlocks in {}", objective_time(point.sealed_s));
+        else if (point.pct && point.toward < 2) state = trf("{} claim {}%", team_label(point.toward), int(point.pct));
+        else state = tr(point.owner < 2 ? "Open to contest" : "Open to claim");
+        fill_rect(r_, left + 6, y + 5, 2, 9, owner);
+        text_fit(r_, left + 12, y + 4, title, altar_w - 18, ivory, 0.98f);
+        text_fit(r_, left + 6, y + 16, state, altar_w - 12, point.sealed_s ? amber : point.pct ? claim : muted, 0.9f);
+        if (point.pct && !point.sealed_s) fill_rect(r_, left + 6, y + 28, (altar_w - 12) * point.pct / 100.f, 2, claim);
+        if (i == 0 || show_boss) fill_rect(r_, left + altar_w, y + 3, 1, 26, edge);
+    }
+
+    const float boss_x = x + 2 * altar_w + 7, boss_w = x + w - boss_x - 8;
+    if (show_boss) {
+        const auto camp = std::ranges::find_if(cur.camps, [&](const net::NetCamp& c) {
+            return c.epic && c.name_id < std::size(net::kMobNames) && boss_name == net::kMobNames[c.name_id];
+        });
+        text_fit(r_, boss_x, y + 4, tr(boss_name), boss_w, ivory, 0.98f);
+        const std::string state = camp == cur.camps.end() ? tr("Timer unavailable")
+                                : camp->respawn_s ? trf("Spawns in {}", objective_time(camp->respawn_s)) : tr("Boss alive");
+        text_fit(r_, boss_x, y + 16, state, boss_w, camp != cur.camps.end() && !camp->respawn_s ? mint : amber, 0.9f);
+    }
+
+    std::string crest;
+    if (!net.spectator && boss_name == "Web Mother")
+        for (const net::NetMe::St& status : std::span(cur.me.status).first(std::min<std::size_t>(cur.me.nstatus, std::size(cur.me.status))))
+            if (status.kind == kModWireBase + std::uint8_t(ModKind::MothersWrath) && status.left_ms > 0) {
+                crest = trf("Mother's Wrath {}", objective_time((status.left_ms + 999) / 1000));
+                break;
+            }
+    const float crest_w = crest.empty() ? 0.f : std::min(text_w(crest, 0.86f) + 10, w * 0.39f);
+    fill_rect(r_, x + 1, y + 31, w - 2, 1, edge);
+    std::string bonus;
+    if (rules[MK::CapBuffStyle] == 1) bonus = trf("1 altar +{}% move speed · 2 heal {}% max HP on kill", rules[MK::CapBuffSpeedPct], rules[MK::CapBuffHealPct]);
+    if (rules[MK::CapBuffStyle] == 2) bonus = trf("1 altar +{} gold on kill · 2 give +{}% damage", rules[MK::CapBuffGold], rules[MK::CapBuffDamagePct]);
+    text_fit(r_, x + 6, y + 34, bonus, w - crest_w - 12, muted, 0.9f);
+    if (!crest.empty()) text_fit(r_, x + w - crest_w, y + 34, crest, crest_w - 5, mint, 0.86f);
+}
 
 void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
     const Snapshot& cur = net.cur;
@@ -70,7 +145,10 @@ void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
         if (hover(ui, W / 2 - 80, y, 160, 22)) mouse_on_hud_ = true;
         y += 26;
     }
-    if (!cur.points.empty()) {  // every capture point: its owner's colour, the progress toward a team, seconds still sealed
+    if (twin_altar_ribbon(net)) {
+        const SDL_FRect ribbon = altar_ribbon_bounds(net);
+        if (ribbon.w > 0) draw_altar_ribbon(net, ui, ribbon);
+    } else if (!cur.points.empty()) {  // every capture point: its owner's colour, the progress toward a team, seconds still sealed
         const float pw = 64, x0 = W / 2 - float(cur.points.size()) * pw / 2;
         for (std::size_t i = 0; i < cur.points.size(); ++i) {
             const net::NetModePoint& p = cur.points[i];

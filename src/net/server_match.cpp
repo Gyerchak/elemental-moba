@@ -34,6 +34,13 @@ std::uint64_t status_bits(const StatusSet& s) {  // [U-612] up to 64 kinds (NetU
 }  // namespace
 
 void Server::start_match() {
+    // [U-784] Include manual starts, pick deadlines and bot-only practice. Check before resetting anyone's state.
+    if (!hollow_fits(cfg_.preset, nullptr)) return;
+    const bool trios = hollow_trios(cfg_.preset);
+    if (trios && mode_team_count() != 2) {
+        send_chat(Chat::System, "server", "3v3: Set the number of teams to two before starting.", nullptr, nullptr);
+        return;
+    }
     if (champions().empty()) {  // [U-769] nobody could play (no pack of the lobby carries a champion, no own one): the lobby stays
         send_chat(Chat::System, "server", "No champions: add a champion pack (Game loadout, 3 Resource packs)", nullptr, nullptr);
         return;
@@ -152,7 +159,7 @@ void Server::start_match() {
     }
     const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
     // [U-753] Let the learner take their time against just the waves and structures.
-    const int per_team = cfg_.map == kTutorialMap ? 0 : std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
+    const int per_team = cfg_.map == kTutorialMap ? 0 : trios ? kHollowSeats : std::max(map_size, *std::max_element(count, count + nteams));  // [U-420] 5 v 5, 3 v 3 …
     // [U-752] Fill gaps in the team's own picks. Ties follow the shuffled pool [U-449].
     const auto draft_bot = [&](int team, BotLevel level, std::uint8_t position) {
         if (forced[std::size_t(team)] >= 0) return forced[std::size_t(team)];

@@ -560,6 +560,16 @@ int App::run() {
         const unsigned snap_count = net_.good_snapshots;
         const auto w0 = clock::now();
         if (!sim_frames) net_.poll(now_s_);
+        // Team-change refusals are direct replies to a lobby action. Keep the
+        // feedback visible even when the general system chat is muted.
+        if (screen_ == Screen::ChampSelect) {
+            for (auto line = net_.chat.rbegin(); line != net_.chat.rend() && line->born == now_s_; ++line) {
+                if (line->channel == net::Chat::System && line->text.starts_with("3v3: ")) {
+                    status_ = tr_server(line->text);
+                    break;
+                }
+            }
+        }
         const auto w1 = clock::now();
         const bool nav_press = ui_.clicked && (screen_ != Screen::Game || ingame_menu_);
         const Screen from = screen_;

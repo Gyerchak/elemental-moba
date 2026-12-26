@@ -88,6 +88,7 @@ const std::vector<std::string>& Resources::search_dirs() const {
     found_gen_ = gen;
     found_.clear();
     images_.clear();
+    resolved_sounds_.clear();
     skins_.clear();
     aliases_loaded_ = false;
     aliases_.clear();
@@ -386,9 +387,26 @@ std::vector<std::uint8_t> Resources::skin_upload(int champ, const std::string& s
     return b;
 }
 
+// [U-784] Resolve the variant first, then the pack, then the encoding. Cache
+// misses as well as hits until the rules or the pack search order change.
+const Sound* Resources::pack_sound(const std::string& stem) {
+    const auto& dirs = search_dirs();
+    auto [it, fresh] = resolved_sounds_.try_emplace(stem, nullptr);
+    if (!fresh) return it->second;
+    for (const auto& wav : variant_names(stem + ".wav")) {
+        const auto ogg = wav.substr(0, wav.size() - 4) + ".ogg";
+        for (const auto& dir : dirs)
+            for (const auto* name : {&wav, &ogg})
+                if (in_pack(dir, *name))
+                    if (const auto* s = load_sound((fs::path(dir) / *name).string())) return it->second = s;
+    }
+    return nullptr;
+}
+
 const Sound* Resources::load_sound(const std::string& path) {
     if (path.empty()) return nullptr;
     if (auto it = sounds_.find(path); it != sounds_.end()) return it->second.get();
+    if (path.ends_with(".ogg")) return sounds_.emplace(path, load_vorbis(path)).first->second.get();
     std::unique_ptr<Sound> snd;
     SDL_AudioSpec spec{};
     Uint8* buf = nullptr;
@@ -446,11 +464,11 @@ const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std:
 }
 
 int Resources::preload_sounds(const std::vector<std::string>& champions) {  // [U-721]
-    std::vector<std::string> rel{"music/match.wav", "music/victory.wav", "music/defeat.wav"};
+    std::vector<std::string> rel{"music/match", "music/victory", "music/defeat"};
     const auto take = [&](const std::string& r) {
-        if (!r.starts_with("sounds/") || !r.ends_with(".wav")) return;
+        if (!r.starts_with("sounds/") || !(r.ends_with(".wav") || r.ends_with(".ogg"))) return;
         if (r.starts_with("sounds/champions/") && std::ranges::find(champions, r.substr(17, r.find('/', 17) - 17)) == champions.end()) return;
-        rel.push_back(r);
+        rel.push_back(r.substr(0, r.size() - 4));
     };
     for (const std::string& d : search_dirs()) {
         if (const PackManifest* m = pack_manifest(d)) {
@@ -469,13 +487,13 @@ int Resources::preload_sounds(const std::vector<std::string>& champions) {  // [
 int Resources::preload_sounds_step(double ms) {
     const Uint64 t0 = SDL_GetTicksNS();
     while (!to_preload_.empty() && double(SDL_GetTicksNS() - t0) / 1e6 < ms) {
-        (void)load_sound(find(to_preload_.back()));  // (the same path a later sound() / music() finds: read only once)
+        (void)pack_sound(to_preload_.back());
         to_preload_.pop_back();
     }
     return int(to_preload_.size());
 }
 
-const Sound* Resources::sound(const std::string& name) { return load_sound(find("sounds/" + name + ".wav")); }
-const Sound* Resources::music(const std::string& name) { return load_sound(find("music/" + name + ".wav")); }
+const Sound* Resources::sound(const std::string& name) { return pack_sound("sounds/" + name); }
+const Sound* Resources::music(const std::string& name) { return pack_sound("music/" + name); }
 
 }  // namespace em

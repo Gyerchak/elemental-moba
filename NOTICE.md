@@ -9,6 +9,8 @@ elemental-moba is a free, noncommercial fan project. Nobody may sell it or use i
 | Third-party files | **their own licences**, which are kept unchanged (list below) |
 
 ## Third-party files (their own licences)
+
+- [stb_vorbis 1.25](https://github.com/nothings/stb/blob/master/stb_vorbis.c) by Sean Barrett and contributors decodes local Ogg Vorbis files. The source and its MIT / public domain terms are in `third_party/stb/stb_vorbis.c`.
 - The original River and Sky music and sound cues use CC0 instrument recordings from [Versilian Studios, VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/). The source list is in `tools/art/audio/recordings.tsv`.
 - `hand_models/`: MediaPipe models (Apache 2.0; `hand_models/MediaPipe-LICENSE.txt`, `MediaPipe-NOTICE.txt`).
 - `face_models/`: OpenSeeFace models (`face_models/OpenSeeFace-LICENSE.txt`).
