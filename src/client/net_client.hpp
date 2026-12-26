@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -262,9 +263,12 @@ public:
         double since_s = 0, at = 0;  // seconds of loading when it came; my clock then
         int min_s = net::kLoadMinS, max_s = net::kLoadMaxS;
         std::unordered_map<std::uint32_t, std::uint8_t> pct;
+        bool can_hold = false;
+        std::unordered_set<std::uint32_t> holders;
         std::vector<std::string> late;
         [[nodiscard]] int of(std::uint32_t unit) const { const auto it = pct.find(unit); return it == pct.end() ? 100 : it->second; }
     } load;
+    void send_load_hold(bool hold);
     void send_load(int pct);  // how much of the match I have loaded (100 = ready)
     // [U-722] the pause as the server tells me (net::NetPause), who paused, my clock when it came
     net::NetPause pause{};

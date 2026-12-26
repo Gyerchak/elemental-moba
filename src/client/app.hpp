@@ -203,6 +203,7 @@ private:
     bool show_loadout_ = false;    // champion select: the loadout editor is folded until opened
     void draw_chat_box(float x, float y, float w, float h, net::Chat channel);
     // ---- screens/postgame.cpp
+    bool loading_limits(float x, float& y, float width);
     void loading(double now_s);
     // [U-786] A selected portrait is local to this loading screen. Resolve its id anew each frame.
     std::uint32_t loading_player_ = 0;

@@ -336,6 +336,7 @@ void Server::drop(int pid) {
     voice_line(std::format("leave {}", pid));  // [U-553]
     p.connected = false;
     p.peer = nullptr;
+    if (loading_ && p.unit) load_dirty_ = true;
     p.new_match();  // [U-572] a new connection starts from whole snapshots
     p.friends_sent.clear(), p.hello.asked_ms = -1;  // [U-182] (a new connection learns its online friends again) [U-103]
     if (p.joined) --players;

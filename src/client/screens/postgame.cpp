@@ -155,7 +155,8 @@ void App::loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool 
 
     const float pad = std::clamp(w * .05f, 4.f, 14.f);
     const float text_scale = std::clamp(footer / 46, .78f, 1.36f);
-    const auto state = pct == 100 && w >= 114 ? tr("Ready") : std::format("{}%", pct);
+    const bool on_break = net_.load.holders.contains(e.id);
+    const auto state = on_break && pct == 100 ? tr("Pause") : pct == 100 && w >= 114 ? tr("Ready") : std::format("{}%", pct);
     const float sw = std::min(text_w(state, text_scale), w - 2 * pad);
     fill_rect(ren_, x + 1, top, w - 2, footer - 1, pointed ? chrome::raised : me ? chrome::indigo : chrome::ink);
     fill_rect(ren_, x + 1, top - 1, w - 2, 1, mixc(tone, amber, 42));
@@ -166,7 +167,7 @@ void App::loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool 
         const float ly = top + footer * .54f;
         const float player_w = w - 2 * pad - sw - 5;
         if (player_w > 15) text_fit(ren_, x + pad, ly, player_label(e.name), player_w, me ? amber : muted, text_scale);
-        text_fit(ren_, x + w - sw - pad, ly, state, sw + 1, pct == 100 ? mint : amber, text_scale);
+        text_fit(ren_, x + w - sw - pad, ly, state, sw + 1, !on_break && pct == 100 ? mint : amber, text_scale);
     }
     const float bar = std::clamp(std::floor(footer / 15), 2.f, 4.f);
     fill_rect(ren_, x + 1, y + h - bar - 1, w - 2, bar, edge);
@@ -368,7 +369,6 @@ void App::loading(double now_s) {
     const float prog = now_s > loading_since_ ? view_->preload(net_, now_s) : 0.f;
     int pct = view_->preloaded() ? 100 : std::min(99, int(prog * 100));
     if (const char* st = SDL_getenv("EM_LOAD_STALL")) pct = std::min(pct, std::atoi(st));  // (a test: a client that never finishes)
-    if (pct != load_sent_pct_ && (pct == 100 || now_s - load_sent_at_ >= 0.1)) net_.send_load(pct), load_sent_pct_ = pct, load_sent_at_ = now_s;
     if (const char* at = SDL_getenv("EM_LOAD_HOVER"))  // (a test: the mouse rests there)
         ui_.mx = float(std::atoi(at)), ui_.my = float(std::atoi(std::strchr(at, ',') ? std::strchr(at, ',') + 1 : at));
     int w = 0, h = 0;
@@ -398,27 +398,43 @@ void App::loading(double now_s) {
     if (const auto it = by_team.find(net_.my_team); it != by_team.end()) teams.push_back(it->second);
     // ---- the top bar: what it waits for, the time (and its limit); the help line at the bottom
     const float ui_s = H >= 900 ? 1.4f : 1.f;  // (the bars' text: bigger on a big screen)
-    const float top = std::clamp(H * .092f, 40.f, 78.f), help_h = 14 + 14 * ui_s;
+    const float top = std::clamp(H * .092f, 52.f, 78.f), help_h = 14 + 14 * ui_s;
     const float margin = std::clamp(W * .035f, 14.f, 72.f);
     const double since = net_.load.got ? net_.load.since_s + (now_s - net_.load.at) : now_s - loading_since_;
-    std::string waiting;
+    const bool mine = net_.load.holders.contains(net_.my_unit);
+    const bool paused = !net_.load.holders.empty();
+    std::string waiting, breaks;
     int n_wait = 0;
-    for (const auto& list : teams)
-        for (const RosterEntry* e : list)
+    for (const auto& list : teams) {
+        for (const RosterEntry* e : list) {
+            if (net_.load.holders.contains(e->id)) breaks += (breaks.empty() ? "" : ", ") + e->name;
             if (net_.load.of(e->id) < 100) waiting += (waiting.empty() ? "" : ", ") + e->name, ++n_wait;
-    const std::string status = teams.empty() || net_.load.phase == net::LoadPhase::Started ? trf("Loading match · {}%", pct)
+        }
+    }
+    const std::string status = paused ? trf("Start paused · {}", breaks)
+                             : teams.empty() || net_.load.phase == net::LoadPhase::Started ? trf("Loading match · {}%", pct)
                              : n_wait == 0 ? trf("Match starts in {} s", std::max(0, int(std::ceil(net_.load.min_s - since))))
-                                           : trf("Players loading · {}", n_wait);
-    const std::string clock = trf("{} (limit {})", mm_ss(since), mm_ss(net_.load.max_s));
+                                           : trf("Players loading · {}", n_wait) + "   ·   " + waiting;
+    // Keep the action and the absolute timeout visible even when inspecting a portrait.
     fill_rect(ren_, 0, 0, W, top, ink);
-    const float title_w = std::min(W * .32f, 465.f), title_h = std::min(32.f, top * .48f);
-    display_text(ren_, margin, (top - title_h) / 2, tr(cur_map().name), title_w, ivory, title_h);
-    const float clock_w = std::min(W * .23f, text_w(clock, ui_s) + 10);
-    text_fit(ren_, W - margin - clock_w, top / 2 - 4 * ui_s, clock, clock_w, muted, ui_s);
-    const float left = margin + title_w + 18, room = W - margin - clock_w - left - 12;
-    const auto summary = fit_text(waiting.empty() ? status : status + "   ·   " + waiting, room, ui_s);
-    const float centre = left + room / 2;
-    text(ren_, centre - text_w(summary, ui_s) / 2, top / 2 - 4 * ui_s, summary, n_wait ? amber : mint, ui_s);
+    float right = W - margin;
+    if (net_.load.can_hold) {
+        const float bw = std::clamp(W * .21f, 148.f, 230.f);
+        if (button(ren_, ui_, right - bw, 3, bw, top - 8, mine ? tr("Ready again") : tr("Pause start"), mine))
+            net_.send_load_hold(!mine);
+        right -= bw + 14;
+    }
+    // Send a hold before a same-frame 100% report, including on zero-minimum servers.
+    if (pct != load_sent_pct_ && (pct == 100 || now_s - load_sent_at_ >= 0.1)) net_.send_load(pct), load_sent_pct_ = pct, load_sent_at_ = now_s;
+    const auto clock = trf("{} left", mm_ss(std::ceil(net_.load.max_s - since)));
+    const auto limit = trf("Limit {}", mm_ss(net_.load.max_s));
+    const float clock_w = std::max(text_w(clock, ui_s), text_w(limit, ui_s)) + 4;
+    text(ren_, right - clock_w, top * .28f - 4 * ui_s, clock, paused ? amber : ivory, ui_s);
+    text(ren_, right - clock_w, top * .68f - 4 * ui_s, limit, muted, ui_s);
+    const float room = right - clock_w - margin - 12;
+    const float title_h = std::min(28.f, top * .37f);
+    display_text(ren_, margin, top * .08f, tr(cur_map().name), room, ivory, title_h);
+    text_fit(ren_, margin, top * .68f - 4 * ui_s, status, room, paused || n_wait ? amber : mint, ui_s);
     const float progress = W * std::clamp(float(pct) / 100, 0.f, 1.f);
     fill_rect(ren_, 0, top - 3, W, 3, edge);
     fill_rect(ren_, 0, top - 3, progress, 3, mint);

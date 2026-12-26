@@ -289,7 +289,9 @@ bool Settings::load(const std::string& path) {
         else if (k == "swing_move") swing_move = std::clamp(to_int(v, 0), 0, 1);
         else if (k == "attack_timer_bar") attack_timer_bar = b;
         else if (k == "last_hit_marker") last_hit_marker = b;
-        else if (k == "load_min_s") load_min_s = std::min(net::loading_seconds(v, net::kLoadMinS), net::kLoadMaxS);
+        else if (k == "load_min_s") load_min_s = net::loading_seconds(v, net::kLoadMinS);
+        else if (k == "load_max_s") load_max_s = std::max(1, net::loading_seconds(v, net::kLoadMaxS));
+        else if (k == "load_pauses") load_pauses = b;
         else if (k == "bot_level") bot_level = std::clamp(to_int(v, int(kDefaultBotLevel)), 0, int(BotLevel::Count) - 1);  // [U-752]
         else if (k == "hit_stop") hit_stop = b;
         else if (k == "hit_stop_ms") hit_stop_ms = std::clamp(to_int(v, 60), 10, 300);
@@ -531,6 +533,7 @@ bool Settings::load(const std::string& path) {
                 }
         }
     }
+    load_min_s = std::min(load_min_s, load_max_s);
     // [U-251] files from before version 2 had "centre on me" on F1; F1…F12 are the teammates now → Space
     if (file_version < 2 && keys[std::size_t(Action::CenterSelf)] == SDL_SCANCODE_F1) keys[std::size_t(Action::CenterSelf)] = SDL_SCANCODE_SPACE;
     // [U-289] version 3: six skills (Q W E R T Y), specials on G / H, camera lock U, autoattack J, shop O, X switches.
@@ -592,6 +595,8 @@ void Settings::save(const std::string& path) const {
     out << "attack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
         << "\nhit_stop=" << hit_stop << "\nhit_stop_ms=" << hit_stop_ms << "\nhit_flash=" << hit_flash << "\nhit_flash_pct=" << hit_flash_pct << "\nhit_flash_ms=" << hit_flash_ms
         << "\nhit_sound=" << hit_sound << "\nhit_sound_vol=" << hit_sound_vol << "\nhit_lean=" << hit_lean << "\nhit_lean_deg=" << hit_lean_deg << "\nhit_lean_ms=" << hit_lean_ms << '\n';
+    out << "load_pauses=" << load_pauses << '\n';
+    out << "load_max_s=" << load_max_s << '\n';
     out << "load_min_s=" << load_min_s << '\n';
     out << "bot_level=" << bot_level << '\n';  // [U-752]
     for (std::size_t m = 0; m < cam_tune.size(); ++m) {  // [U-706]

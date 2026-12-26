@@ -100,6 +100,7 @@ struct ServerConfig {
     bool allow_own_emotes = true;         // [U-414] players' own emotes are sent to everyone (separate from skins)
     // [U-721] the loading screen: the match starts when every player has loaded, not before load_min_s; somebody not loaded by
     // load_max_s disbands the game (everyone back in the lobby). (Tests: EM_LOAD_MIN_S / EM_LOAD_MAX_S.)
+    bool load_pauses = true;  // [U-788] players can delay the start up to the original loading deadline
     int load_min_s = kLoadMinS, load_max_s = kLoadMaxS;
     // [U-722] the pause, Dota-like (/pause, /unpause in the chat): every player once per pause_cooldown_s of match time, a team's
     // pauses at most pause_team_s in all (0 = no limit); practice: no limits, no countdowns
@@ -224,6 +225,7 @@ private:
         std::vector<std::pair<std::string, std::uint8_t>> friends_sent;  // … and the online friends it was told last
         std::uint8_t rerolls = 0;          // [U-690] (sec-smite) random champions (rule random_god): rerolls used this champion select
         std::uint8_t load_pct = 0;         // [U-721] how much of the match its client has loaded (100 = ready to play)
+        bool load_hold = false;           // [U-788] independent of asset progress and in-game pauses
         bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
         std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
         std::int64_t replays_asked_ms = -10'000;  // [U-771] its last ReplayList / ReplayGet (one a second)
@@ -238,6 +240,7 @@ private:
         void new_match() {
             acked = 0, sent = {};
             waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
+            load_hold = false;
             load_pct = 0;  // [U-721] (a new connection loads the match again)
         }
     };

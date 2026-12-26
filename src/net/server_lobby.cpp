@@ -236,6 +236,12 @@ void Server::receive(int pid, Reader& r) {
             }
             start_match();
             break;
+        case Msg::LoadHold: {  // [U-788] absolute, idempotent request for this connection only
+            const auto hold = r.get<std::uint8_t>();
+            if (r.bad() || hold > 1 || !loading_ || !cfg_.load_pauses || replaying_ || !must_load(p)) break;
+            if (p.load_hold != bool(hold)) p.load_hold = bool(hold), load_dirty_ = true;
+            break;
+        }
         case Msg::LoadProgress: {  // [U-721]
             const std::uint8_t pct = r.get<std::uint8_t>();
             if (r.bad() || !world_ || pct == p.load_pct) break;

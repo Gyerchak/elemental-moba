@@ -368,6 +368,12 @@ void NetClient::send_accept(bool yes) {  // [U-623]
     w.put(std::uint8_t(yes));
     send_raw(w, true);
 }
+void NetClient::send_load_hold(bool hold) {
+    Writer w;
+    w.put(Msg::LoadHold);
+    w.put<std::uint8_t>(hold);
+    send_raw(w, true);
+}
 void NetClient::send_load(int pct) {  // [U-721]
     Writer w;
     w.put(Msg::LoadProgress);
@@ -665,11 +671,13 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
         case Msg::LoadState: {  // [U-721]
             LoadInfo l;
             l.phase = r.get<LoadPhase>();
-            l.since_s = r.get<std::uint16_t>() / 10.0;
+            l.since_s = r.get<std::uint32_t>() / 1000.0;
             l.min_s = r.get<std::uint16_t>(), l.max_s = r.get<std::uint16_t>();
+            l.can_hold = r.get<std::uint8_t>() && my_unit && !spectator;
             for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i) {
                 const std::uint32_t unit = r.get<std::uint32_t>();
                 l.pct[unit] = r.get<std::uint8_t>();
+                if (r.get<std::uint8_t>()) l.holders.insert(unit);
             }
             if (l.phase == LoadPhase::Disbanded)
                 for (int i = 0, k = r.get<std::uint8_t>(); i < k && !r.bad(); ++i) l.late.push_back(r.str());

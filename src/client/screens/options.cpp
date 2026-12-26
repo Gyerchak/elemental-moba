@@ -15,6 +15,8 @@ void reset_options_page(Settings& s, int page) {
     switch (page) {
         case 0: s.attack_move_style = d.attack_move_style; s.swing_move = d.swing_move; s.attack_timer_bar = d.attack_timer_bar; s.last_hit_marker = d.last_hit_marker;  // [U-765]
             s.load_min_s = d.load_min_s;
+            s.load_max_s = d.load_max_s;
+            s.load_pauses = d.load_pauses;
             s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
             s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
             s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
@@ -29,6 +31,19 @@ void reset_options_page(Settings& s, int page) {
         case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; s.voice_keys_on = d.voice_keys_on; s.voice_keys_device = d.voice_keys_device; s.voice_keys_gate = d.voice_keys_gate; s.voice_keys_do = d.voice_keys_do; s.voice_keys_cal = d.voice_keys_cal; break;
         default: break;
     }
+}
+
+// [U-788] Both hosting forms and practice share the same bounds. Type longer times in the number box.
+bool App::loading_limits(float x, float& y, float width) {
+    bool changed = slider(ren_, ui_, 9107, x, y, width, set_.load_min_s, 0, std::min(net::kLoadMaxS, set_.load_max_s),
+                          tr("Minimum loading time (s)"), 0, set_.load_max_s);
+    y += 30;
+    if (slider(ren_, ui_, 9108, x, y, width, set_.load_max_s, 1, 600, tr("Loading timeout (s)"), 1, net::kLoadLimitS)) {
+        set_.load_min_s = std::min(set_.load_min_s, set_.load_max_s);
+        changed = true;
+    }
+    y += 30;
+    return changed;
 }
 
 void App::options(bool in_game) {
@@ -138,7 +153,8 @@ void App::options(bool in_game) {
             if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Systems (practice / hosting)"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
                 set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), changed = true;  // [U-416]
             y += 30;
-            slide(9107, tr("Minimum loading time (s)"), set_.load_min_s, 0, net::kLoadMaxS);
+            if (loading_limits(x, y, 640)) changed = true;
+            toggle(tr("Allow players to pause the start"), set_.load_pauses);
             section(tr("Match preferences"));
             toggle(tr("Use the system cursor"), set_.system_cursor);  // [U-727]
             {  // [U-407] the travel companion that comes when you recall (B)
