@@ -369,7 +369,7 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     // so only a small two-line score box and the bottom line stay (the numbers are in the Tab board)
     const bool compact = W < 900 || H < 480;
     // ---- the top: Fire | time | Earth
-    const float bw = std::min(560.f, W - 8), by = 4;  // [fin-ui] (narrow window: the box shrinks)
+    const float bw = std::min(560.f, W - 494), by = 4;  // reserve the sky and match clock on the right
     const float bx = std::max(4.f, std::min((W - bw) / 2, W - 480 - bw - 10));  // (never under the time / sky box on the right, when there is room)
     const float cbw = 150, cbh = 34;
     if (compact) {
@@ -381,24 +381,22 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     fill_rect(r_, bx, by, bw, 56, {8, 10, 18, 215});
     rect(r_, bx, by, bw, 56, {120, 110, 90, 255});
     const std::int64_t diff = side[0].gold - side[1].gold;
+    const std::string tm = mmss(double(now_ms));
+    const std::string tot = replay ? std::format("/ {}", mmss(double(std::max<std::int64_t>(replay_total_ms, now_ms)))) : std::string{};
+    const float side_w = (bw - std::max(text_w(tm, 2), text_w(tot))) / 2 - 19;
+    const auto side_text = [&](int t, float y, std::string text_value, Rgba color, float scale = 1.f) {
+        const std::string label = fit_text(std::move(text_value), side_w, scale);
+        const float x = t == 0 ? bx + 10 : bx + bw - 10 - text_w(label, scale);
+        text(r_, x, y, label, color, scale);
+    };
     for (int t = 0; t < 2; ++t) {
         const Side& s = side[t];
-        const std::string name = t == 0 ? tr("FIRE NATION") : tr("EARTH NATION");
-        const std::string line = trf("{} kills   {} gold   level {:.2f}", s.kills, kilo(s.gold), s.n ? s.levels / s.n : 0.0);
-        const float x = t == 0 ? bx + 10 : bx + bw - 10;
-        text(r_, t == 0 ? x : x - text_w(name, 1.5f), by + 6, name, team_colour(t), 1.5f);
-        text(r_, t == 0 ? x : x - text_w(line), by + 26, line, {230, 230, 235});
-        if ((t == 0 ? diff : -diff) > 0) {
-            const std::string d = trf("+{} gold", kilo(std::abs(diff)));
-            text(r_, t == 0 ? x : x - text_w(d), by + 40, d, {255, 210, 80});
-        }
+        side_text(t, by + 6, tr(t == 0 ? "FIRE NATION" : "EARTH NATION"), team_colour(t), 1.5f);
+        side_text(t, by + 26, trf("{} kills   {} gold   level {:.2f}", s.kills, kilo(s.gold), s.n ? s.levels / s.n : 0.0), {230, 230, 235});
+        if ((t == 0 ? diff : -diff) > 0) side_text(t, by + 40, trf("+{} gold", kilo(std::abs(diff))), {255, 210, 80});
     }
-    const std::string tm = mmss(double(now_ms));
     text(r_, bx + bw / 2 - text_w(tm, 2) / 2, by + 8, tm, {255, 255, 255}, 2);
-    if (replay) {
-        const std::string tot = std::format("/ {}", mmss(double(std::max<std::int64_t>(replay_total_ms, now_ms))));
-        text(r_, bx + bw / 2 - text_w(tot) / 2, by + 34, tot, {190, 190, 205});
-    }
+    if (replay) text(r_, bx + bw / 2 - text_w(tot) / 2, by + 34, tot, {190, 190, 205});
     }  // [fin-ui] (the full top box)
     // ---- the bottom: both teams' boards side by side
     constexpr float kRow = 18;
@@ -411,16 +409,20 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
         fill_rect(r_, tx, ty, kTab, th, {8, 10, 18, 215});
         rect(r_, tx, ty, kTab, th, mixc(team_colour(t), {0, 0, 0, 255}, 60));
         text(r_, tx + 26, ty + 4, fit_text(tr("Champion          Lvl   K / D / A   CS   gold"), kTab - 30), {200, 200, 210});
+        constexpr float item_step = 14.f, item_size = 13.f;
+        const float items_x = tx + kTab - 6 - (slim ? 0.f : float(kItemSlots) * item_step);
+        const float stats_x = tx + (slim ? 100.f : 134.f);
         float ry = ty + 18;
         for (const auto& s : cur.scores) {
             const auto r = net.roster.find(s.id);
             if (r == net.roster.end() || r->second.team != t) continue;
             draw_icon(r->second.champ, tx + 4, ry, 16, !s.alive);
-            text(r_, tx + 26, ry + 4, fit_text(r->second.name, slim ? 40 : 104), team_colour(t));
-            text(r_, tx + (slim ? 70.f : 134.f), ry + 4, std::format("{:5.2f}  {:>2} / {:>2} / {:>2}  {:>4}  {:>5}", double(s.level) + double(s.xp_pct) / 100.0, s.kills, s.deaths,
-                                                    s.assists, s.cs, kilo(std::max(0, s.gold))), {230, 230, 235});
+            text_fit(r_, tx + 26, ry + 4, r->second.name, stats_x - tx - 30, team_colour(t));
+            const auto stats = std::format("{:5.2f}  {:>2} / {:>2} / {:>2}  {:>4}  {:>5}", double(s.level) + double(s.xp_pct) / 100.0, s.kills,
+                                           s.deaths, s.assists, s.cs, kilo(std::max(0, s.gold)));
+            text_fit(r_, stats_x, ry + 4, stats, items_x - stats_x - 8, {230, 230, 235});
             for (int i = 0; i < kItemSlots && !slim; ++i)
-                if (s.items[i] >= 0) draw_item_icon(r_, s.items[i], tx + 326 + float(i) * 16, ry + 1, 15);
+                if (s.items[i] >= 0) draw_item_icon(r_, s.items[i], items_x + float(i) * item_step, ry + 2, item_size);
             if (!s.alive) text(r_, tx + 4, ry + 4, std::format("{}", std::max(0, s.respawn_ms / 1000)), {255, 90, 90});
             ry += kRow;
         }
