@@ -26,15 +26,36 @@ For a full game, open **Play → Practice**, choose a preset under **Game loadou
 
 ## Install
 
-The [build workflow](.github/workflows/build.yml) defines the desktop packages below. If you have a source checkout, [build the game locally](#build-from-source).
+**[Download the latest release](https://github.com/Gyerchak/elemental-moba/releases/latest)** · [Install and update](docs/install.md) · [Build from source](#build-from-source)
 
 | Platform | Package |
 | --- | --- |
 | Windows 10 or 11 | Run the `elemental-moba-setup-<version>.exe` installer. |
-| Linux x86-64 | Make the `.AppImage` executable and launch it, or extract the Linux `.tar.gz` and run `bash install.sh` inside it. |
+| Linux x86-64 | Arch package, Ubuntu/Debian DEB, Fedora RPM, AppImage, portable archive or container. See the commands below. |
 | macOS on Apple silicon | Open the `.dmg` and drag **Elemental MOBA** into **Applications**. |
+| Android ARM64 | Download the `.apk` and open it on the phone. |
+| iPhone / iPad, iOS 17+ | Download the unsigned `.ipa` and [sign it for your device](docs/MOBILE.md#ios-ipa). |
 
 Linux and Windows use Vulkan. macOS uses Metal. English and Polish are available. For Android and iOS build instructions, touch controls and controller bindings, see [Phones and gamepads](docs/MOBILE.md).
+
+### Install on Linux
+
+Download the versioned [installer helper](install/linux/get.sh) from the latest release. It verifies the files it downloads. Run it as your normal user.
+
+```bash
+curl -fLO https://github.com/Gyerchak/elemental-moba/releases/latest/download/elemental-moba-linux.sh
+```
+
+Choose **one** row. The same commands work on distributions based on the listed systems with matching package managers and libraries.
+
+| System | Native install | Container alternative |
+| --- | --- | --- |
+| Arch Linux | `bash elemental-moba-linux.sh arch` | `bash elemental-moba-linux.sh container` |
+| Ubuntu 24.04+ | `bash elemental-moba-linux.sh ubuntu` | `bash elemental-moba-linux.sh container` |
+| Fedora | `bash elemental-moba-linux.sh fedora` | `bash elemental-moba-linux.sh container` |
+| Debian 13+ | `bash elemental-moba-linux.sh debian` | `bash elemental-moba-linux.sh container` |
+
+Run `elemental-moba` after a native install. The [container method](docs/install.md#linux-containers) uses rootless Podman or a local Docker Engine. For a headless match server, use `bash elemental-moba-linux.sh server` (UDP 7777). [Direct package commands, graphics requirements, updates and removal](docs/install.md).
 
 ## Collection and creation
 

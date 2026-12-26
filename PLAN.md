@@ -430,3 +430,8 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Start a practice pick directly from Collection → Own champions. The maker and the collection use the same confirmed lobby selection. A refused file reports the problem instead of picking another champion with the same name.
 - [x] Keep private definitions and their test copies on the local machine. Use the same enabled files for practice and local replay playback. Shared hosts take the enabled, shareable files in roster order. Dedicated servers retain their allow switch.
 - [x] Check practice, changing packs, hosts, guests, private files and duplicate names with `check_custom_champions` and a new test directory. Inspect both menu languages and play a match from each champion folder.
+
+## 26 December 2026 · Cross-platform releases [U-783]
+
+- [x] Package Windows, macOS, Android, iOS and Linux from the same tagged revision. Include native Arch, DEB and RPM packages, portable Linux files, a Docker/Podman image, install helpers and checksums.
+- [x] Gate publication on the complete asset set, mobile checks, Linux package manager installs and isolated server startup. Document [installation](docs/install.md) and render commands in the release notes.

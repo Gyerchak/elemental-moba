@@ -1073,3 +1073,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 ## 26 December 2026 · Own champions
 
 - [U-782] Restore playable own champions, including the existing private example from U-757. Keep the registration and selection rules from U-210 and the privacy rules from U-735.
+
+## 26 December 2026 · Binary releases
+
+- [U-783] Publish built installers and binaries for every supported platform on GitHub Releases. Cover Arch, Ubuntu, Fedora and Debian families with native installation and a container method. Show usable commands on GitHub.

@@ -4,7 +4,7 @@ The desktop, Android and iOS targets share the `elemental_moba` client. Use **Di
 port and password. Choose **Join** to play, **Watch** to spectate or **Server replays** to browse recordings.
 Live connections require matching protocols. For this build, use a protocol 44 server.
 
-The Android ARM64 package has passed archive checks. Testing on a phone and compiling the iOS app in Xcode remain open.
+Get the [latest APK and unsigned IPA](https://github.com/Gyerchak/elemental-moba/releases/latest). The release workflow checks both archives before publication. Test the build on your device before relying on it for a match.
 
 ## 1. What stays, what changes
 

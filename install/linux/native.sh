@@ -82,6 +82,7 @@ depend = vulkan-icd-loader
 depend = libx11
 depend = libxkbcommon
 depend = wayland
+depend = liburing
 EOF
     owner=(--uid 0 --gid 0 --uname root --gname root)
     bsdtar -cf - "${owner[@]}" --format=mtree \
@@ -110,7 +111,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Gyerchak <Gyerchak@users.noreply.github.com>
 Installed-Size: $(du -sk usr | cut -f1)
-Depends: libc6 (>= 2.39), libstdc++6, libgcc-s1, libvulkan1, libx11-6, libxkbcommon0, libwayland-client0
+Depends: libc6 (>= 2.39), libstdc++6, libgcc-s1, libvulkan1, libx11-6, libxkbcommon0, libwayland-client0, liburing2
 Homepage: $url
 Description: $description
  Includes the desktop client, dedicated server and content creation tools.

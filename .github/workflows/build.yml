@@ -3,7 +3,7 @@
 #   Windows: elemental-moba-setup-<version>.exe (Inno Setup)   macOS: elemental-moba-<version>-macos.dmg (the .app)
 #   Linux: elemental-moba-<version>-x86_64.AppImage and elemental-moba-<version>-linux-x86_64.tar.gz (bash install.sh)
 #   [U-771] Android: elemental-moba-<version>-android.apk (job android), iOS: elemental-moba-<version>-unsigned.ipa (job ios);
-#   not on a release yet (docs/MOBILE.md)
+#   Arch, Ubuntu/Debian, Fedora and the Linux container are made from the same portable build.
 # A tag v* (git tag v1.0.0 && git push origin v1.0.0) also puts them on a GitHub release.
 name: build
 on:
@@ -11,8 +11,31 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
 jobs:
+  revision:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - id: plan
+        name: Build the release tag once when main advances with it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=true
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          elif [[ $GITHUB_EVENT_NAME == push ]]; then
+            tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].object.sha')
+            if grep -Fxq "$GITHUB_SHA" <<< "$tags"; then build=false; fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
   windows:
+    needs: revision
+    if: needs.revision.outputs.build == 'true'
     runs-on: windows-latest
     defaults:
       run:
@@ -22,6 +45,7 @@ jobs:
         shell: pwsh
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           fetch-depth: 0  # the version counts the commits
       - uses: msys2/setup-msys2@v2
         with:
@@ -70,12 +94,16 @@ jobs:
           name: elemental-moba-windows-setup
           path: out/*.exe
           compression-level: 0
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 14
   macos:
+    needs: revision
+    if: needs.revision.outputs.build == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           fetch-depth: 0
       - name: Tools
         run: brew install cmake ninja llvm sdl3 sdl3_ttf enet pkgconf dylibbundler
@@ -113,8 +141,11 @@ jobs:
           name: elemental-moba-macos-dmg
           path: out/*.dmg
           compression-level: 0
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 14
   linux:
+    needs: revision
+    if: needs.revision.outputs.build == 'true'
     runs-on: ubuntu-24.04  # glibc 2.39: the AppImage runs on this and newer Linux systems
     env:
       SDL_TAG: release-3.4.0
@@ -123,6 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           fetch-depth: 0
       - name: Tools
         run: |
@@ -166,10 +198,12 @@ jobs:
             out/*.AppImage
             out/*.tar.gz
           compression-level: 0
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 14
   android:  # [U-771] the APK for phones (docs/MOBILE.md); the runner has the Android SDK and NDK
+    needs: revision
+    if: needs.revision.outputs.build == 'true'
     runs-on: ubuntu-24.04
-    continue-on-error: true  # (new: a failure here does not fail the run)
     env:
       SDL_TAG: release-3.4.0
       SDL_TTF_TAG: release-3.2.2
@@ -177,6 +211,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
@@ -206,10 +241,12 @@ jobs:
           name: elemental-moba-android
           path: out/*.apk
           compression-level: 0
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 14
   ios:  # [U-771] the iPhone / iPad app, unsigned (docs/MOBILE.md: signing and installing it)
+    needs: revision
+    if: needs.revision.outputs.build == 'true'
     runs-on: macos-latest
-    continue-on-error: true  # (new: a failure here does not fail the run)
     env:
       SDL_TAG: release-3.4.0
       SDL_TTF_TAG: release-3.2.2
@@ -217,6 +254,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          filter: blob:none
           fetch-depth: 0
       - name: Tools and the libraries' sources (SDL3, SDL3_ttf, enet; the game's CMake builds them for iOS)
         run: |
@@ -233,27 +271,122 @@ jobs:
           name: elemental-moba-ios-unsigned
           path: out/*.ipa
           compression-level: 0
-          retention-days: 30
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, macos, linux]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+          if-no-files-found: error
+          retention-days: 14
+  linux-native:
+    needs: linux
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: elemental-moba-windows-setup
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: elemental-moba-macos-dmg
-          path: release
+          sparse-checkout: install
       - uses: actions/download-artifact@v4
         with:
           name: elemental-moba-linux
-          path: release
-      - uses: softprops/action-gh-release@v2
+          path: portable
+      - name: Build native Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rpm libarchive-tools zstd
+          tar -xzf portable/*-linux-x86_64.tar.gz
+          bash install/linux/native.sh elemental-moba-*-linux out
+          dpkg-deb -I out/*.deb
+          rpm -qip out/*.rpm
+          bsdtar -xOf out/*.pkg.tar.zst .PKGINFO
+      - uses: actions/upload-artifact@v4
         with:
-          files: release/*
-          generate_release_notes: true
+          name: elemental-moba-apt
+          path: out/*.deb
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-dnf
+          path: out/*.rpm
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-pacman
+          path: out/*.pkg.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  install-test:
+    needs: linux-native
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu, artifact: apt }
+          - { system: debian, artifact: apt }
+          - { system: fedora, artifact: dnf }
+          - { system: arch, artifact: pacman }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: install
+      - uses: actions/download-artifact@v4
+        with:
+          name: elemental-moba-${{ matrix.artifact }}
+          path: packages
+      - name: Install and launch the packaged server as an ordinary user
+        run: bash install/linux/test-native.sh "${{ matrix.system }}" packages
+
+  linux-container:
+    needs: linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: install
+      - uses: actions/download-artifact@v4
+        with:
+          name: elemental-moba-linux
+          path: portable
+      - name: Make the offline image and test the launcher
+        run: |
+          tar -xzf portable/*-linux-x86_64.tar.gz
+          stage=(elemental-moba-*-linux)
+          read -r _ _ version _ < "$stage/VERSION.txt"
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="elemental-moba:$version"
+          docker build --tag "$image" --file install/container/Dockerfile "$stage"
+          docker run --rm -i --network none --entrypoint bash "$image" -s -- /opt/elemental-moba /opt/elemental-moba/elemental-moba < install/linux/smoke.sh
+          mkdir out
+          docker save "$image" | gzip -1 > "out/elemental-moba-$version-container-linux-x86_64.tar.gz"
+          cp install/container/run.sh out/elemental-moba-container.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elemental-moba-container
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux, android, ios, linux-native, install-test, linux-container]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: install
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'elemental-moba-{windows-setup,macos-dmg,linux,android,ios-unsigned,apt,dnf,pacman,container}'
+          merge-multiple: true
+          path: release
+      - name: Verify the full release and prepare checksums
+        run: python3 install/release.py "$GITHUB_REF_NAME" release > "$RUNNER_TEMP/notes.md"
+      - name: Publish only after every upload succeeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash install/publish.sh "$GITHUB_REF_NAME" release "$RUNNER_TEMP/notes.md"
