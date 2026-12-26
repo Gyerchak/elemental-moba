@@ -598,7 +598,7 @@ i zastąpione prawdziwym 3D na życzenie autora: *„models shouldnt be like cha
 | `tools/build_shaders.py` | GLSL → SPIR-V → nagłówki C++ (`--msl` dla macOS) |
 | `tools/pack_index.py` | indeks paczki zasobów `manifest.json`, `README.txt`, sprawdzenie paczki, „skąd pochodzi każdy plik” [U-698][X-303] |
 | `tools/lang_fill.py`, `tools/lang_proof.py` | szkic tłumaczenia i korekta polskiego pliku językowego lokalnym modelem (Ollama) [U-508][U-512] |
-| `tools/skill_audit.py` | szuka umiejętności, których liczby nie zgadzają się z opisem [U-508] |
+| `debug/automated/skill_audit.py` | szuka umiejętności, których liczby nie zgadzają się z opisem [U-508] |
 | `tools/make_icons.py` | ikony instalatorów |
 | `tools/items/dota_items.py` | generuje zestaw przedmiotów w stylu Dota 2 jako **własne** przedmioty gry (własne nazwy, przeskalowane liczby) [U-656] |
 | `tools/art/*.py` | grafiki, modele i dźwięki — rozdział 1 |

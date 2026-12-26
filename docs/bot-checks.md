@@ -19,8 +19,8 @@ Build `sim_run` and `dump_content` in the game folder. Run one simulation at a t
 ```sh
 ./build/dump_content --check-roster
 ./build/sim_run 8 7 --bots master --profile --hash 1280 --skills
-python3 tools/bot_coverage.py build/sim_run
-python3 tools/bot_coverage.py build/sim_run --include-own
+python3 debug/automated/bot_coverage.py build/sim_run
+python3 debug/automated/bot_coverage.py build/sim_run --include-own
 ```
 
 Compare the lines starting with `hash` between builds. An eight-minute run at 128 Hz yields 48 checkpoints. The performance report lists total CPU time and wall time by subsystem. A tick at 128 Hz has 7.8125 ms available. The bot estimate is only part of that budget.

@@ -599,7 +599,7 @@ and replaced with real 3D at the author's request: *"models shouldnt be like cha
 | `tools/build_shaders.py` | GLSL → SPIR-V → C++ headers (`--msl` for macOS) |
 | `tools/pack_index.py` | resource pack index `manifest.json`, `README.txt`, pack check, "where each file comes from" [U-698][X-303] |
 | `tools/lang_fill.py`, `tools/lang_proof.py` | draft translation and proofreading of the Polish language file with a local model (Ollama) [U-508][U-512] |
-| `tools/skill_audit.py` | looks for abilities whose numbers do not match the description [U-508] |
+| `debug/automated/skill_audit.py` | looks for abilities whose numbers do not match the description [U-508] |
 | `tools/make_icons.py` | installer icons |
 | `tools/items/dota_items.py` | generates a Dota 2-style item set as the game's **own** items (own names, rescaled numbers) [U-656] |
 | `tools/art/*.py` | graphics, models and sounds — chapter 1 |

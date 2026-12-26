@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
     std::vector<BotLevel> team_level;  // [U-752] --bots: per team (the last one for the teams after it)
-    std::string_view drill;  // [U-752] --drill mid|pond|retreat|close|assist (tools/bot_coverage.py)
+    std::string_view drill;  // [U-752] --drill mid|pond|retreat|close|assist (debug/automated/bot_coverage.py)
     bool skills_report = false;        // [U-752] --skills
     for (int a = 3; a < argc; ++a) {
         if (std::string_view(argv[a]) == "--drill") {
