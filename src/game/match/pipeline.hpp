@@ -102,6 +102,11 @@ inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", 
 [[nodiscard]] std::vector<std::string> game_key_list(GK k, int champ = -1);   // a list key split at the commas
 [[nodiscard]] bool list_has(GK k, std::string_view item, int champ = -1);     // e.g. list_has(GK::HudStats, "strength")
 [[nodiscard]] bool loadout_part_on(LoadoutPart p);
+[[nodiscard]] inline bool classic_loadout_only() {
+    using P = LoadoutPart;
+    return loadout_part_on(P::Runes) && loadout_part_on(P::Quints) && loadout_part_on(P::Masteries) &&
+           !loadout_part_on(P::Keystone) && !loadout_part_on(P::Tree) && !loadout_part_on(P::Shards) && !loadout_part_on(P::Aspects);
+}
 [[nodiscard]] Loadout match_loadout(Loadout l);  // the parts this match does not use are cleared (the server and the world use it)
 [[nodiscard]] bool champion_available(int champ);
 [[nodiscard]] std::uint8_t match_ruleset();      // the lobby's rule set (RuleSet), as set_match_ruleset got it

@@ -88,6 +88,7 @@ enum class MK : std::uint16_t {
     WaveEveryMs, WaveCount, WaveGrow, WaveBossAt, WaveTeam, DoomDmgPct, DoomXpPct, DoomHaste,
     // the book of ultimates (Ultimate Spellbook)
     BookOffers, BookPickMs, BookCdMs, BookSwapFirstMs, BookSwapEveryMs, BookSwapGold, BookSwapBonus,
+    PickSummonersOnly,  // [U-784] keep earlier key indices stable
     Count
 };
 // which block a key belongs to (its Mech switch)
@@ -219,6 +220,7 @@ void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules 
 [[nodiscard]] int mode_team_count();
 // [U-699] whether a summoner spell (its Summoner value) may be picked (the list pick.summoners); [leftovers] the loadout parts a mode allows
 // are the game key loadout.parts (pick.loadout is its alias)
+[[nodiscard]] inline bool mode_summoners_only() { return mode_on(MB::Pick) && mode_rules()[MK::PickSummonersOnly]; }
 [[nodiscard]] bool mode_summoner_allowed(std::uint8_t summoner);
 [[nodiscard]] bool mode_summoner_listed(std::uint8_t summoner);  // (named in that list: a mode's own spell, Moon Calm)
 // a named in-match item list ("a, b, c"): is `name` one of them

@@ -10,6 +10,7 @@
 #include "client/presentation.hpp"
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
+#include "game/match/pipeline.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
@@ -369,12 +370,19 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
     static const char* kTabs[] = {"Runes", "Masteries", "Specialisation & Keystone", "Build", "Levelling", "Aspects"};  // ([U-680] [fin-aspects] 6)
     constexpr int kTabCount = int(std::size(kTabs));
     // [U-596] each tab as wide as its name; all of them left of the summary panel (narrower together when the room is small)
-    float tab_w[kTabCount], sum = 0;
-    for (int t = 0; t < kTabCount; ++t) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30;
+    // [U-784] Only the match copy follows lobby rules. The collection still edits every part.
+    const bool classic = &s == &match_setup_ && classic_loadout_only();
+    const auto visible = [classic](int t) { return !classic || (t != 2 && t != 5); };
+    if (!visible(setup_tab_)) setup_tab_ = 0, setup_scroll_ = 0, build_adding_ = false;
+    float tab_w[kTabCount]{}, sum = 0;
+    int shown = 0;
+    for (int t = 0; t < kTabCount; ++t)
+        if (visible(t)) sum += tab_w[t] = text_w(tr(kTabs[t])) + 30, ++shown;
     const float panel_w = std::clamp(w * .22f, 160.f, 270.f);
-    const float room = w - panel_w - 12 - float(kTabCount - 1) * 6, k = std::min(1.45f, room / sum);
+    const float room = w - panel_w - 12 - float(shown - 1) * 6, k = std::min(1.45f, room / sum);
     float tx = x;
     for (int t = 0; t < kTabCount; ++t) {
+        if (!visible(t)) continue;
         if (chrome::tab(ren_, ui_, tx, y, tab_w[t] * k, 30, tr(kTabs[t]), setup_tab_ == t)) setup_tab_ = t, build_adding_ = false, setup_scroll_ = 0;
         tx += tab_w[t] * k + 6;
     }
@@ -550,7 +558,7 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
         const SDL_Rect summary_clip{int(px), int(top), int(panel_w), int(h)};
         SDL_SetRenderClipRect(ren_, &summary_clip);
         float ly = top - offset;
-        const auto gives = loadout_stat_lines(lo);
+        const auto gives = loadout_stat_lines(classic ? match_loadout(lo) : lo);
         for (const auto& g : gives) {
             for (const auto& part : wrap_lines(g, inner - 8)) {
                 text_fit(ren_, left, ly + 3, part, inner, kAccent, 1.15f);
@@ -589,15 +597,17 @@ void App::setup_editor(float x, float y, float w, float h, SavedSetup& s) {
             text_fit(ren_, left + inset, ly + 19, value, inner - inset, kText, 1.18f);
             ly += 43;
         };
-        if (lo.keystone >= 0 && std::size_t(lo.keystone) < keystones().size()) {
-            const auto& key = keystones()[std::size_t(lo.keystone)];
-            choice(tr("Keystone"), tr(key.name), loadout_icon("keystones", key.name, key.mod.key));
-        } else choice(tr("Keystone"), tr("none"));
-        if (lo.tree >= 0 && std::size_t(lo.tree) < spec_trees().size()) {
-            const auto& tree = spec_trees()[std::size_t(lo.tree)];
-            choice(tr("Tree"), tr(tree.name), loadout_icon("loadout", tree.name, StatKey::Count));
-        } else choice(tr("Tree"), tr("none"));
-        if (&s == &match_setup_) choice(tr("Aspects"), aspects_text(aspect_champ_, lo.aspects));
+        if (!classic) {
+            if (lo.keystone >= 0 && std::size_t(lo.keystone) < keystones().size()) {
+                const auto& key = keystones()[std::size_t(lo.keystone)];
+                choice(tr("Keystone"), tr(key.name), loadout_icon("keystones", key.name, key.mod.key));
+            } else choice(tr("Keystone"), tr("none"));
+            if (lo.tree >= 0 && std::size_t(lo.tree) < spec_trees().size()) {
+                const auto& tree = spec_trees()[std::size_t(lo.tree)];
+                choice(tr("Tree"), tr(tree.name), loadout_icon("loadout", tree.name, StatKey::Count));
+            } else choice(tr("Tree"), tr("none"));
+            if (&s == &match_setup_) choice(tr("Aspects"), aspects_text(aspect_champ_, lo.aspects));
+        }
         divider();
         std::int64_t total = 0;
         for (const auto& step : s.build)

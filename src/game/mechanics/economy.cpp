@@ -340,6 +340,8 @@ std::int32_t World::sell_value(const Unit& u, int slot, std::string_view* why) c
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return no({});
     if (!(shop_places(u) & kShopAtSells)) return no("stand inside the shop ring to sell");  // [X-100][U-617] ([sec-dota] any shop of the map)
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    // [U-784] A mode-only starter such as the Crescent Lamp has no replacement in the shop.
+    if (d.mode_only && mode_on(MB::Economy) && name_listed(mode_rules().shop_start, d.name) && !mode_item_allowed(d)) return no("this item cannot be sold");
     if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return no("this item cannot be sold");  // [sec-roles] [U-687]
     const std::int64_t worth = d.charges ? std::int64_t(d.cost) * u.item_charges[std::size_t(slot)] / d.charges : d.cost;
     std::int64_t pct = rule_value(item_starter(d) || d.consumed ? RuleKey::SellStarterPct : RuleKey::SellPct);  // (hundredths of %)

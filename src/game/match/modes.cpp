@@ -295,6 +295,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"book.swap_every_ms", "… then every (ms)", 360'000, 10'000, 7'200'000, MB::Book},
     {"book.swap_gold", "… a swap gives gold", 300, 0, 10'000, MB::Book},
     {"book.swap_bonus", "… the first swaps that give gold and stats", 4, 0, 50, MB::Book},
+    {"pick.summoners_only", "Allow only summoner spells on G/H", 0, 0, 1, MB::Pick},
 };
 
 namespace {
@@ -550,7 +551,9 @@ constexpr ModePreset kModePresets[] = {
      "crescent_hollow",
      "allow.league 1\nallow.dota 0\nallow.smite 0\nallow.margonem 0\nallow.mode_economy 1\nallow.mode_picks 1\nallow.capture_points 1\nallow.map_pads 1\n"
      "allow.boss_buff 1\nallow.objectives 1\nallow.summoner_spells 1\nallow.aspects 0\nallow.snowball 0\nallow.objective_score 0\nallow.mode_quests 0\n"
-     "pick.loadout 24\npick.summoners 1,2,3,4,5,6,7,8,9,10\n"
+     // [U-784] Keep lane assignment for the jungle bot, without modern role trials, companions or ward quests.
+     "rule.lol_position_era 1\nrule.level_cap 18\nrule.lol_smite_era 3\nrule.lol_jungle_item_era 3\nrule.lol_support_era 2\nrule.ward_era 2\n"
+     "loadout.parts runes, quints, masteries\npick.summoners_only 1\npick.summoners 1,2,3,4,5,6,7,8,9\n"
      "shop.no_wards 1\nshop.start Crescent Lamp\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
      "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
@@ -578,14 +581,16 @@ constexpr ModePreset kModePresets[] = {
      "unit.Wandering_Spirit.hp 45\nunit.Spirit_Wolf.respawn 62\nunit.Spirit_Wolf.gold 45\nunit.Spirit_Wolf.xp 67\nunit.Spirit_Wolf.hp 45\n"
      "object altar 206 256 m\nobject wisp 256 330"},
     {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
-     "crescent_hollow", "@hollow_altars_classic\npick.summoners 1,2,3,4,5,6,7,8,9,10,12"},
+     "crescent_hollow", "@hollow_altars_classic\nrule.ward_era 3\npick.summoners 1,2,3,4,5,6,7,8,9,10,12"},
     // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
     {"ember_pit_6", "Ember Pit: six trios", "6 teams of three in the pits (an event of the bouts)", "ember_pit",
      "@ember_pit\nmatch.teams 6\nmatch.team_size 3\nround.winners 3"},
     {"duel_pit_2v2", "Duel Pit: two on two", "2 v 2 on one lane; the team's kills and minion kills count together", "howling_gorge",
      "@duel_pit\nmatch.team_size 2"},
     {"six_winds_hollow", "Six Winds of the Hollow", "Six players a team in the Crescent Hollow (the 3 v 3 map's six-a-side event)", "crescent_hollow",
-     "@hollow_altars\nallow.mode_match 1\nmatch.team_size 6"},
+     // [U-784] The six-a-side event keeps its existing unrestricted specials and default equipment eras.
+     "@hollow_altars\nallow.mode_match 1\nmatch.team_size 6\npick.summoners_only 0\npick.summoners 1,2,3,4,5,6,7,8,9,10\npick.loadout 24\n"
+     "rule.lol_position_era -\nrule.level_cap -\nrule.lol_smite_era -\nrule.lol_jungle_item_era -\nrule.lol_support_era -\nrule.ward_era -"},
     {"pup_king", "Legend of the Pup King", "The single lane before the Ice Seeker: everyone throws the frost pup's first snowball (long, quick, weak), random champions",
      "howling_gorge",
      "@frostbridge\npick.mode 1\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\nsnowball.damage 5\nsnowball.damage_level 3\n"

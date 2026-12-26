@@ -210,6 +210,7 @@ bool summoner_offered(int special) {
 }  // namespace
 bool special_allowed(int special, Element e) {
     if (is_summoner_special(special)) return summoner_offered(special);  // [fin-sections] [U-575] any champion, in the League section
+    if (mode_summoners_only()) return false;
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;  // ([U-520] own ones: only their owner)
     // [U-448] no magic stance as a pick: non-benders get the stances (the whole set) only at the 60:00 alignment
     if (data::kSpecialRows[std::size_t(special)].def.kind == SkillKind::MagicStance) return false;
@@ -223,6 +224,7 @@ bool special_after_ok(int special, int first, const ChampionDef& c) {
 }
 bool special_allowed(int special, const ChampionDef& c) {
     if (is_summoner_special(special)) return summoner_offered(special);  // [fin-sections] [U-575] ([sec-vision] its era)
+    if (mode_summoners_only()) return false;
     if (special >= int(kSpecials.size()) && special < int(specials_store().size()))
         return g_own_special[std::size_t(special) - kSpecials.size()] == c.name;  // [U-520] ([fin-sections] after the summoner spells)
     if (special < 0 || special >= int(std::size(data::kSpecialRows))) return false;
