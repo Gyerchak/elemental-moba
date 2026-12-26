@@ -7,11 +7,14 @@
 // "current value" = what the key had before this line (the base champion's / the official number).
 #include <algorithm>
 #include <charconv>
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
 #include <cerrno>
 #include <cstdlib>
 #include <locale.h>
 #include <string>
+#if defined(__APPLE__) && __has_include(<xlocale.h>)
+#include <xlocale.h>
+#endif
 #endif
 #include <cmath>
 #include <cstdint>
@@ -39,9 +42,9 @@ struct NumExpr {
     const bool pct = !s.empty() && s.back() == '%';
     if (pct) s.remove_suffix(1);
     double x = 0;
-#if defined(__ANDROID__)
-    // [U-771] NDK r28 lacks floating-point from_chars. Keep the same decimal
-    // syntax and dot separator even if the device uses a different locale.
+#if defined(__ANDROID__) || defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+    // Floating-point from_chars is unavailable in NDK r28 and before iOS 26.
+    // Read the same decimal syntax regardless of the phone's regional settings.
     if (s.empty() || s.front() == '+' || s.find_first_not_of("0123456789-+.eE") != std::string_view::npos) return std::nullopt;
     static const locale_t numeric = newlocale(LC_NUMERIC_MASK, "C", nullptr);
     if (!numeric) return std::nullopt;
