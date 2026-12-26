@@ -449,3 +449,9 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Restore only the [twelve original champions](docs/own-champions.md) as standalone custom files. Open and test the editable Crescent Hollow map from Collection. Keep the existing map slot and protect custom content during installation.
 - [x] Fit splash art above a separate name and progress strip. Selecting a portrait opens its abilities and loadout. Start at a 10-second minimum, adjustable for practice, hosting and the dedicated server.
 - [x] Compare [menu routes](docs/menu-routes.md) before and after the redesign, repair nested navigation and test the English and Polish screens.
+
+## 26 December 2026 · Loading breaks, diagnostics and frame timing [U-788–790]
+
+- [x] Server-authoritative loading breaks with independent player state, deadline, reconnect and spectator handling. Protocol 45. Keep the in-game pause budget separate.
+- [x] Publish [manual, automated and AI-assisted debugging tools](debug/README.md), isolated desktop profiles, offline frame reports, a serial test runner and structured local model review.
+- [x] Pace to the active display or manual limit, discard missed deadlines, reuse visibility calculations for unchanged structures and recheck the result against full ray casting.

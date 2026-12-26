@@ -64,7 +64,7 @@ Run `elemental-moba` after a native install. The [container method](docs/install
 
 Open **Collection → Own champions** to try [12 optional champions](docs/own-champions.md). **Enable and test** opens practice with your choice already selected. In **Collection → Own maps**, select **Edit** or **Test in practice** beside Crescent Hollow. Updates keep your saved champion and map files.
 
-On the loading screen, select any portrait to inspect its abilities and loadout. Select the portrait again to return. The default minimum is 10 seconds. Change it in **Options → Game → New practice and hosted games**. See [the menu guide](docs/menu-routes.md) for other controls.
+On the loading screen, select any portrait to inspect its abilities and loadout. **Pause start** requests a break until you select **Ready again** or the original loading deadline arrives. It leaves your in-game pause allowance intact. Hosts can change the default 10-second minimum, 180-second timeout and break permission in **Options → Game → New practice and hosted games**. See [the menu guide](docs/menu-routes.md) for other controls.
 
 **Collection** lets you inspect champions in 3D, plan purchases in **Items and builds**, and link saved **Loadouts** to your champions. **Game rules** lists elemental interactions. The default [Avatar Legends pack](resourcepacks/avatar_legends/pack.txt) contains 72 champions.
 
@@ -107,6 +107,12 @@ For platform-specific setup, see [Linux](install/linux.sh), [macOS with Homebrew
 - Identify a build with `bash install/version.sh --line`. [Packaging](install/stage.sh) collects the programs and [game data](install/game-files.txt).
 
 [Match configuration](docs/game-setup.md) · [Map layout](docs/map-layout.md) · [Element interactions](docs/INTERACTIONS.md) · [Time and sky](docs/time-and-sky.md) · [3D renderer](docs/RENDER3D.md) · [Art tools](tools/art/)
+
+## Performance and debugging
+
+**Options → Window → Stable FPS** is enabled by default. It targets the active display's refresh rate unless you choose an explicit FPS limit. V-sync is independent.
+
+The [debugging guide](debug/README.md) covers [manual captures and interactive frame reports](debug/manual/README.md), [automated regression and stress tests](debug/automated/README.md) and [optional AI analysis](debug/ai/README.md).
 
 ## Licence and credits
 

@@ -18,6 +18,10 @@ At 128 Hz there are 7.8125 ms available per tick. The profile separates unit upd
 
 ## Client
 
+**Stable FPS** is on by default in **Options → Window**. With no explicit cap, the desktop client follows the active display, including fractional refresh rates. A manual limit takes priority. Time spent waiting for presentation counts toward the interval. After a stall the limiter skips missed deadlines. The simulation and network keep their own clocks.
+
+The [manual capture and analysis tools](../debug/manual/README.md) can launch an isolated game and turn these measurements into an offline interactive report. To compare two builds, keep the same explicit limit and display. `EM_NO_VSYNC=1` is a diagnostic override that disables both V-sync and automatic pacing. Set just the V-sync option to off if you want to measure the pacer.
+
 The environment variables below opt into local measurements. They are off by default. Give each recording an unused filename in a writable location. Absolute paths remain unambiguous if the launcher changes directories.
 
 ```sh

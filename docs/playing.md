@@ -14,7 +14,11 @@ In **Champions**, search by name or open **Filters** for roles and elements. Rig
 
 The name and readiness strip sits below each splash. Select a portrait to enlarge it, then select an ability, aspect, rune or item to inspect it. Use the wheel or swipe to scroll. Select the portrait again, press **Esc** or use **Close** to return. Hold the scoreboard key (default **Tab**) for a quick comparison of all loadouts.
 
-The default minimum is **10 seconds**. In **Options → Game → New practice and hosted games**, set **Minimum loading time (s)** from 0 to 180. The hosting form uses the same setting. Zero starts as soon as everyone is ready. The host sets the timing for the whole lobby. A dedicated server has [separate minimum and timeout settings](en/creators/extra-tools.md).
+Select **Pause start** for a break. Your assets continue loading. Everyone can see who is waiting and how much time remains. Select **Ready again** when you return. Each player controls their own break. Releasing yours leaves other players' breaks active. Spectators can see the countdown. The break controls are unavailable in replays.
+
+The host sets the timing for the whole lobby. The default minimum is **10 seconds**. The **180-second** maximum starts when loading begins. Repeated breaks never reset it. At that deadline, a fully loaded lobby starts automatically. If anyone still needs to load, everyone returns to champion selection. The break has no effect on `/pause` during the match.
+
+In **Options → Game → New practice and hosted games**, adjust **Minimum loading time (s)**, **Loading timeout (s)** and **Allow players to pause the start**. The hosting form saves the same preferences. Type a longer timeout in the number field. Dedicated servers use [server.cfg](en/creators/extra-tools.md). Set the minimum to zero to start as soon as everyone is ready and there are no active breaks.
 
 ## Follow the lane
 

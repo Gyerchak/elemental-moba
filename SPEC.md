@@ -1087,3 +1087,9 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-785] Make the twelve original U-709 champions and Crescent Hollow editable custom content. Keep player edits on update and keep private files local.
 - [U-786] Show loading portraits unobstructed. Place information below them or open it on selection. Give the loading screen a longer, adjustable minimum.
 - [U-787] Check the reorganized menus against the earlier game and keep access to all supported actions.
+
+## 26 December 2026 · Loading breaks, diagnostics and frame timing
+
+- [U-788] Players can delay the start on the loading screen. Enable this by default and let the host disable it or change the maximum loading time. Keep the original deadline and the entire in-game pause allowance.
+- [U-789] Make the project's debugging tools reusable under `debug/manual`, `debug/automated` and `debug/ai`. Keep conventional automation independent of AI. Include deeper repeatable checks.
+- [U-790] Stabilize the default frame rate and offer a switch in Options.
