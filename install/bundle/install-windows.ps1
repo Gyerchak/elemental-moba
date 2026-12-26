@@ -22,7 +22,16 @@ if ($setup) {
 $game = Join-Path $Parent "elemental-moba"
 Write-Host "== 1/2 game files -> $game"
 New-Item -ItemType Directory -Force -Path $Parent | Out-Null
-tar.exe -xzf (Join-Path $here "elemental-moba-source.tar.gz") -C $Parent
+$archive = Join-Path $here "elemental-moba-source.tar.gz"
+$manifest = tar.exe -xOzf $archive elemental-moba/install/game-files.txt
+if ($LASTEXITCODE -ne 0) { throw "Could not read the file list." }
+$exclude = @(foreach ($path in $manifest) {
+    if (($path -like "custom_champions/*.champ" -or $path -like "custom_maps/*.emap") -and
+        (Test-Path -LiteralPath (Join-Path $game $path))) {
+        "--exclude=elemental-moba/$path"
+    }
+})
+tar.exe -xzf $archive -C $Parent @exclude
 if ($LASTEXITCODE -ne 0) { throw "Could not unpack the game (tar.exe failed)." }
 
 Write-Host "== 2/2 programs and shortcut"

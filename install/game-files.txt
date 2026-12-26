@@ -2,7 +2,21 @@
 # Used by every installer: install/linux.sh, the Windows setup, the macOS app, the AppImage, install/launcher.sh.
 resourcepacks
 lang
-custom_champions
+# [U-785] Only these files in the editable champion and map folders ship.
+custom_champions/README.txt
+custom_champions/bedrock_abbot.champ
+custom_champions/cinder_ronin.champ
+custom_champions/copper_coilwright.champ
+custom_champions/dawnmirror_elder.champ
+custom_champions/elder_bamboo.champ
+custom_champions/fen_ferrier.champ
+custom_champions/frost_chanter.champ
+custom_champions/moonblade_raider.champ
+custom_champions/squall_corsair.champ
+custom_champions/stormtusk_brawler.champ
+custom_champions/sulphur_runner.champ
+custom_champions/tempest_exile.champ
+custom_maps/crescent_hollow.emap
 custom_emotes
 versions
 face_models

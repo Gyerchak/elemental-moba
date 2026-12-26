@@ -13,6 +13,8 @@ for binary in elemental_moba em_*; do
     fi
 done
 [[ -f resourcepacks/avatar_legends/manifest.json && -x "$start" ]]
+diff -u <(grep -E '^custom_(champions|maps)/' game-files.txt | LC_ALL=C sort) \
+        <(find custom_champions custom_maps ! -type d | LC_ALL=C sort)
 if [[ $start == /usr/bin/* ]]; then
     test -f /usr/share/applications/elemental-moba.desktop
     test -s /usr/share/icons/hicolor/256x256/apps/elemental-moba.png
@@ -31,6 +33,11 @@ for ((i=0; i<120; ++i)); do
         cmp VERSION.txt "$data/VERSION.txt"
         test -w "$data/resourcepacks"
         test -f "$data/tools/art/rig_transfer.py"
+        while IFS= read -r path; do
+            case "$path" in
+                custom_champions/*.champ|custom_maps/*.emap) cmp "$path" "$data/$path" ;;
+            esac
+        done < game-files.txt
         echo "Server ready on loopback. $(cat VERSION.txt)"
         kill -TERM "$pid"
         wait "$pid"

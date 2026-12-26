@@ -98,12 +98,27 @@ done
 FILES=()
 while IFS= read -r f; do
     case "$f" in '' | '#'*) continue ;; esac
+    case "$f" in
+        custom_champions/*|custom_maps/*)
+            if [ ! -f "$FROM/$f" ] || [ -L "$FROM/$f" ] || [ -L "$FROM/${f%%/*}" ]; then
+                echo "Missing or non-regular default: $f" >&2
+                exit 1
+            fi ;;
+    esac
     [ -e "$FROM/$f" ] && FILES+=("$f")
 done < "$LIST"
 [ -d "$FROM/lib" ] && [ "$BUILT" = "$FROM" ] && FILES+=(lib)  # the libraries of a ready package
 for f in "${FILES[@]}"; do
     dest="$PREFIX/$(dirname "$f")"
     $SUDO mkdir -p "$dest"
+    case "$f" in
+        custom_champions/*.champ|custom_maps/*.emap)
+            # The first copy belongs to the player, also on ordinary uninstall.
+            if [ ! -e "$PREFIX/$f" ] && [ ! -L "$PREFIX/$f" ]; then
+                $SUDO cp "$FROM/$f" "$PREFIX/$f"
+            fi
+            continue ;;
+    esac
     $SUDO cp -Rf "$FROM/$f" "$dest/"
     mapfile -t -O "${#MANIFEST[@]}" MANIFEST < <(cd "$FROM" && find "$f" -type f -o -type l)
 done
@@ -147,7 +162,9 @@ command -v update-desktop-database >/dev/null && $SUDO update-desktop-database -
 
 echo "== 4/4 uninstaller"
 # with what an older version put there: the uninstaller removes that too
-{ printf '%s\n' "${MANIFEST[@]}"; cat "$PREFIX/.installed-files" 2>/dev/null || true; } | sort -u | $SUDO tee "$PREFIX/.installed-files.new" > /dev/null
+{ printf '%s\n' "${MANIFEST[@]}"; cat "$PREFIX/.installed-files" 2>/dev/null || true; } |
+    sed -E '/^custom_champions\/.*\.champ$/d; /^custom_maps\/.*\.emap$/d' |
+    sort -u | $SUDO tee "$PREFIX/.installed-files.new" > /dev/null
 $SUDO mv -f "$PREFIX/.installed-files.new" "$PREFIX/.installed-files"
 {
     echo '#!/usr/bin/env bash'

@@ -61,7 +61,10 @@ pl.UnitMaker=Kreator jednostek
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\custom_champions\*.champ,\custom_maps\*.emap"; Flags: ignoreversion recursesubdirs createallsubdirs
+; stage.sh copies only the defaults listed in game-files.txt. These become the player's files on first install.
+Source: "{#SourceDir}\custom_champions\*.champ"; DestDir: "{app}\custom_champions"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#SourceDir}\custom_maps\*.emap"; DestDir: "{app}\custom_maps"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
 Name: "{group}\Elemental MOBA"; Filename: "{app}\elemental_moba.exe"; WorkingDir: "{app}"

@@ -91,27 +91,41 @@ bool unpack_game_files() {
     };
     const std::vector<std::string> now = files(want);
     if (now.empty()) return false;
+    // [U-785] Once copied these are editable, including after a default is retired.
+    const auto editable = [](const std::string& f) {
+        return (f.starts_with("custom_champions/") && f.ends_with(".champ")) ||
+               (f.starts_with("custom_maps/") && f.ends_with(".emap"));
+    };
     for (const std::string& f : files(done))  // what the new version no longer has
-        if (std::ranges::find(now, f) == now.end()) {
+        if (!editable(f) && std::ranges::find(now, f) == now.end()) {
             fs::remove(f, ec);
             if (ec) return false;
         }
     SDL_Log("copying %zu game files", now.size());
     std::vector<char> buf(1 << 20);
     for (const std::string& f : now) {
-        fs::remove(f, ec);
+        const bool seed = editable(f);
+        if (seed) {
+            if (fs::exists(f, ec)) continue;
+        } else fs::remove(f, ec);
         if (ec) return false;
         const fs::path parent = fs::path(f).parent_path();
         if (!parent.empty()) fs::create_directories(parent, ec);
         if (ec) return false;
         SDL_IOStream* from = SDL_IOFromFile(f.c_str(), "rb");
         if (!from) return SDL_Log("%s: %s", f.c_str(), SDL_GetError()), false;
-        std::ofstream to(f, std::ios::binary);
+        // An interrupted first copy must never be mistaken for an existing edit.
+        const std::string output = seed ? f + ".installing" : f;
+        std::ofstream to(output, std::ios::binary);
         for (std::size_t got; to && (got = SDL_ReadIO(from, buf.data(), buf.size())) > 0;) to.write(buf.data(), std::streamsize(got));
         const bool complete = SDL_GetIOStatus(from) == SDL_IO_STATUS_EOF;
         const bool closed = SDL_CloseIO(from);
         to.close();
         if (!complete || !closed || !to) return SDL_Log("%s: copy failed", f.c_str()), false;
+        if (seed) {
+            fs::rename(output, f, ec);
+            if (ec) return false;
+        }
     }
     // A failed or interrupted write must never mark a partial installation as complete.
     std::ofstream marker("files.done.tmp", std::ios::binary);
@@ -140,8 +154,9 @@ bool link_game_files() {
         fs::create_directory_symlink(source, d, ec);
         if (ec) return false;
     }
-    for (const char* d : {"custom_champions", "versions"}) {
-        fs::copy(fs::path(base) / d, d, fs::copy_options::recursive | fs::copy_options::update_existing, ec);
+    for (const char* d : {"custom_champions", "custom_maps", "versions"}) {
+        const auto policy = std::string_view(d) == "versions" ? fs::copy_options::update_existing : fs::copy_options::skip_existing;
+        fs::copy(fs::path(base) / d, d, fs::copy_options::recursive | policy, ec);
         if (ec) return false;
     }
     return true;

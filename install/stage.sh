@@ -12,6 +12,14 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$(cd "${1:?usage: stage.sh <build folder> <out folder> [--linux]}" && pwd)"
 OUT="${2:?usage: stage.sh <build folder> <out folder> [--linux]}"
 mkdir -p "$OUT"
+# [U-785] Later steps archive the whole stage. Never mix it with an old
+# installation, even when staging Windows or macOS into a reused directory.
+for dir in custom_champions custom_maps; do
+    if [ -e "$OUT/$dir" ] || [ -L "$OUT/$dir" ]; then
+        echo "Use a fresh staging directory ($OUT/$dir already exists)" >&2
+        exit 1
+    fi
+done
 for p in "${PROGRAMS[@]}"; do
     if [ -f "$BUILD/$p.exe" ]; then cp "$BUILD/$p.exe" "$OUT/"; else cp "$BUILD/$p" "$OUT/"; fi
 done
@@ -20,6 +28,13 @@ for p in "${OPTIONAL[@]}"; do
 done
 while IFS= read -r f; do
     case "$f" in '' | '#'*) continue ;; esac
+    case "$f" in
+        custom_champions/*|custom_maps/*)
+            if [ ! -f "$SRC/$f" ] || [ -L "$SRC/$f" ] || [ -L "$SRC/${f%%/*}" ]; then
+                echo "Missing or non-regular default: $f" >&2
+                exit 1
+            fi ;;
+    esac
     dest="$OUT/$(dirname "$f")"
     mkdir -p "$dest"
     cp -R "$SRC/$f" "$dest/"

@@ -30,6 +30,13 @@ if [ -n "$USER_DIR" ] && ! cmp -s "$GAME/VERSION.txt" "$USER_DIR/VERSION.txt"; t
     while IFS= read -r f; do
         case "$f" in '' | '#'*) continue ;; esac
         [ -e "$GAME/$f" ] || continue
+        case "$f" in
+            custom_champions/*.champ|custom_maps/*.emap)
+                [ -f "$GAME/$f" ] && [ ! -L "$GAME/$f" ] || exit 1
+                if [ -e "$USER_DIR/$f" ] || [ -L "$USER_DIR/$f" ]; then continue; fi ;;
+            custom_champions/README.txt)
+                [ -f "$GAME/$f" ] && [ ! -L "$GAME/$f" ] || exit 1 ;;
+        esac
         dest="$USER_DIR/$(dirname "$f")"
         mkdir -p "$dest"
         # macOS: -c makes copy-on-write clones (instant, no extra space) when both are on one disk
