@@ -21,7 +21,8 @@ import re
 import sys
 
 SKIP = {"manifest.json", "pack.txt"}
-VARIANT = re.compile(r"^(.*)_(\d{2,3})$")  # <id>_01, <id>_02 … (two or three digits: "loading_1" is no variant)
+VARIANT = re.compile(r"^(.+)_([0-9]{2,3})$")  # <id>_01, <id>_02 … ("loading_1" is no variant)
+VARIANT_KINDS = {"model", "texture", "icon", "picture", "emote", "sound", "music"}
 
 
 def kind_of(rel):
@@ -90,12 +91,12 @@ def read_pack_txt(root):
 
 
 def loadout_json(line, pack):
-    """the game's line 'name | version | map | packs | mode | systems | features | description' as the manifest's object"""
+    """Mirror parse_game_loadout, including the optional description and setup parts."""
     f = [x.strip() for x in line.split("|")]
     if len(f) < 7 or not f[0]:
-        sys.exit(f"pack.txt: a loadout needs 7 or 8 fields: {line}")
+        sys.exit(f"pack.txt: a loadout needs 7 to 9 fields: {line}")
     return {"name": f[0], "version": f[1], "map": f[2], "packs": f[3] or pack, "mode": f[4], "systems": int(f[5] or 0),
-            "features": int(f[6] or 0), "desc": f[7] if len(f) > 7 else ""}
+            "features": int(f[6] or 0), "desc": f[7] if len(f) > 7 else "", "parts": f[8] if len(f) > 8 else ""}
 
 
 def build(root, hashes=True):
@@ -105,9 +106,10 @@ def build(root, hashes=True):
     groups = {}  # id → {"base": rel, "variants": {nn: rel}}
     for rel in files_of(root):
         stem, ext = os.path.splitext(rel)
-        m = VARIANT.match(stem)
+        # [U-784] Numbered data and champion files are independent definitions.
+        m = VARIANT.fullmatch(stem) if kind_of(rel) in VARIANT_KINDS else None
         base_id, var = (m.group(1), m.group(2)) if m else (stem, None)
-        # a _NN file is always a variant of <id> (its base may be in another pack: the default's model, this pack's variant)
+        # A variant's base may live in a different pack.
         g = groups.setdefault((base_id, ext), {"base": None, "variants": {}})
         if var is None:
             g["base"] = rel
@@ -131,7 +133,7 @@ def build(root, hashes=True):
         "kind": info.get("kind", "full"),
         "generated": datetime.date.today().isoformat(),
         "assets": assets,
-        "data": [a["path"] for a in assets if a["kind"] == "data" and a["path"]],
+        "data": sorted(a["path"] for a in assets if a["kind"] == "data" and a["path"]),
         "champions": [a["path"] for a in assets if a["kind"] == "champion" and a["path"]],  # [U-719]
         "loadouts": [loadout_json(l, pack) for l in info["loadouts"]],
     }

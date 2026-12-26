@@ -8,6 +8,7 @@
 #include "client/presentation.hpp"
 #include <unordered_map>
 #include "game/match/maps.hpp"
+#include "game/match/game_rules.hpp"
 #include "game/reference/interactions.hpp"
 #include "client/custom_champions.hpp"
 #include "client/item_browser.hpp"
@@ -711,41 +712,23 @@ void App::show_history_details(const HistoryEntry& e) {
     go(Screen::PostGame);
 }
 
-// [U-397] every interaction of the systems, generated from the game's own tables (game/reference/interactions.cpp);
-// [U-640] its first tab: the combined abilities (core/combos.hpp) as tables, translated
-void App::interactions() {
-    int w = 0, h = 0;
-    gfx::screen_size(ren_, &w, &h);
-    const float W = float(w), H = float(h);
-    static const std::vector<std::string> lines = [] {  // [fin-lang] (the combined abilities and the clash are the first tab: translated there as tables)
-        std::vector<std::string> all = interaction_lines();
-        const auto from = std::ranges::find_if(all, [](const std::string& l) { return l.starts_with("## Skills against walls"); });
-        return std::vector<std::string>(from, all.end());
-    }();
-    display_text(ren_, 20, 12, tr("Game rules"), 285, kPaper, 28);
-    for (int t = 0; t < 2; ++t)
-        if (chrome::tab(ren_, ui_, 330 + 250 * float(t), 16, 240, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
-            interactions_tab_ = t, interactions_scroll_ = 0;
-    text(ren_, 20, 52, tr(interactions_tab_ == 0 ? "How skills combine and clash, straight from the game's tables. Mouse wheel = scroll."
-                                                 : "Every rule of the systems, straight from the game's tables. Mouse wheel = scroll."), {170, 170, 190});
-    const float top = 80, bottom = H - 64, row = 18;
-    chrome::sheet(ren_, 10, top - 6, W - 20, bottom - top + 12, with_alpha(chrome::ink, 240));  // ([U-640] readable over the menu picture)
-    const SDL_Rect clip{0, int(top), int(W), int(bottom - top)};
-    SDL_SetRenderClipRect(ren_, &clip);
-    float y = top - interactions_scroll_;
-    if (interactions_tab_ == 0) {
-        const auto head = [&](const std::string& s) { text(ren_, 20, y + 6, s, {255, 210, 120}, 1.3f), y += row + 14; };
-        const auto line = [&](const std::string& s, Rgba c = {225, 225, 235}) { text(ren_, 36, y, fit_text(s, W - 60), c), y += row; };
-        // one table row: cells at x positions (the first one may have a colour sample)
-        const auto cells = [&](std::initializer_list<std::pair<float, std::string>> cs, Rgba c, std::uint32_t sample = 0) {
-            if (sample) fill_rect(ren_, 22, y + 3, 10, 10, hex(sample)), rect(ren_, 21, y + 2, 12, 12, {20, 16, 24, 255});
-            float next = W;
-            std::vector<std::pair<float, std::string>> v(cs);
-            for (std::size_t i = 0; i < v.size(); ++i) {
-                next = i + 1 < v.size() ? v[i + 1].first : W - 20;
-                text(ren_, v[i].first, y, fit_text(v[i].second, next - v[i].first - 10), c);
-            }
-            y += row;
+namespace {
+// [U-397][U-640] Both tabs use the same flow layout. Keep the table cells
+// separate until we have the translated widths of every row in the table.
+struct RuleRow {
+    std::vector<std::string> cells;
+    Rgba colour{225, 225, 235};
+    std::uint32_t sample = 0;
+    bool heading = false;
+};
+
+std::vector<RuleRow> rule_rows(int tab) {
+    std::vector<RuleRow> rows;
+    const auto head = [&](const std::string& s) { rows.push_back({{s}, {255, 210, 120}, 0, true}); };
+    if (tab == 0) {
+        const auto line = [&](const std::string& s, Rgba c = {225, 225, 235}) { rows.push_back({{s}, c}); };
+        const auto cells = [&](std::vector<std::string> values, Rgba c, std::uint32_t sample = 0) {
+            rows.push_back({std::move(values), c, sample});
         };
         head(tr("When do skills meet?"));
         line(tr("Touch: a moving skill (a bolt, a wave, a tornado) passes through another skill's area."));
@@ -756,18 +739,16 @@ void App::interactions() {
         line(tr("An own skill with an ally's: the table below. Every skill still deals its own damage, nothing disappears."));
         line(tr("Against an enemy: the skills clash (the table at the end)."));
         head(tr("The four levels (damage of every joined skill)"));
-        const float c1 = 36, c2 = 220, c3 = 400, c4 = 560, c5 = 720;
-        cells({{c1, tr("Level")}, {c2, tr("Per ability")}, {c3, tr("2 abilities")}, {c4, tr("3 abilities")}, {c5, tr("What happens")}}, {170, 200, 255});
+        cells({tr("Level"), tr("Per ability"), tr("2 abilities"), tr("3 abilities"), tr("What happens")}, {170, 200, 255});
         for (int lv = 0; lv < 4; ++lv)
-            cells({{c1, tr(kMixLevelNames[std::size_t(lv)])}, {c2, trf("+{}%", kMixLevelPct[std::size_t(lv)])}, {c3, trf("+{}%", mix_pct(MixLevel(lv), 2))},
-                   {c4, trf("+{}%", mix_pct(MixLevel(lv), 3))}, {c5, tr(lv == 0 ? "only the effect of the pair spreads" : "the effect of the pair + more damage")}},
+            cells({tr(kMixLevelNames[std::size_t(lv)]), trf("+{}%", kMixLevelPct[std::size_t(lv)]), trf("+{}%", mix_pct(MixLevel(lv), 2)),
+                   trf("+{}%", mix_pct(MixLevel(lv), 3)), tr(lv == 0 ? "only the effect of the pair spreads" : "the effect of the pair + more damage")},
                   {225, 225, 235});
         head(tr("Own and ally skills that meet (the first row that fits)"));
-        const float d1 = 36, d2 = 290, d3 = 470, d4 = 620, d5 = 720;
-        cells({{d1, tr("Skills")}, {d2, tr("Name")}, {d3, tr("Level")}, {d4, tr("2 abilities")}, {d5, tr("What spreads")}}, {170, 200, 255});
+        cells({tr("Skills"), tr("Name"), tr("Level"), tr("2 abilities"), tr("What spreads")}, {170, 200, 255});
         for (const MixRule& r : kMixRules)
-            cells({{d1, mix_part_text(r.parts[0]) + " + " + mix_part_text(r.parts[1])}, {d2, tr(r.name)}, {d3, tr(kMixLevelNames[std::size_t(r.level)])},
-                   {d4, trf("+{}%", mix_pct(r.level, 2))}, {d5, tr(kMixFx[std::size_t(r.fx)].says)}},
+            cells({mix_part_text(r.parts[0]) + " + " + mix_part_text(r.parts[1]), tr(r.name), tr(kMixLevelNames[std::size_t(r.level)]),
+                   trf("+{}%", mix_pct(r.level, 2)), tr(kMixFx[std::size_t(r.fx)].says)},
                   {225, 225, 235}, kMixFx[std::size_t(r.fx)].colour);
         head(tr("Champions' own combined abilities (they come before the table)"));
         for (const ChampionDef& c : champions())
@@ -777,57 +758,129 @@ void App::interactions() {
                 for (const MixPart& p : k.meet.parts)
                     if (p.by != MixBy::None) parts += (parts.empty() ? "" : " + ") + mix_part_text(p);
                 const SkillDef* out = k.skill.kind != SkillKind::None ? &k.skill : nullptr;
-                cells({{d1, tr(c.name) + ": " + parts}, {d2 + 80, mix_rule_name(k.meet, out)},
-                       {d3 + 80, tr(k.meet.who == kMixOwn ? "own" : k.meet.who == kMixAlly ? "ally" : "own / ally") + ", " + tr(kMixLevelNames[std::size_t(k.meet.level)])},
-                       {d5, out ? tr(k.meet.outcome == 1 ? "its own skill replaces them" : "its own skill appears") : tr("its level")}},
+                cells({tr(c.name) + ": " + parts, mix_rule_name(k.meet, out),
+                       tr(k.meet.who == kMixOwn ? "own" : k.meet.who == kMixAlly ? "ally" : "own / ally") + ", " + tr(kMixLevelNames[std::size_t(k.meet.level)]),
+                       out ? tr(k.meet.outcome == 1 ? "its own skill replaces them" : "its own skill appears") : tr("its level")},
                       {150, 230, 255});
             }
         head(tr("Against an enemy: the clash"));
         line(tr("Strength = damage x edge. The stronger goes on with (1 - weaker / stronger) of its damage and size; the weaker is gone; equal: both gone."));
-        cells({{d1, tr("Skills")}, {d2, tr("Strength edge")}, {d3 + 80, tr("What happens")}}, {170, 200, 255});
+        cells({tr("Skills"), tr("Strength edge"), tr("What happens")}, {170, 200, 255});
         for (const ClashRule& r : kClashRules)
-            cells({{d1, mix_part_text(r.a) + " " + tr("against") + " " + mix_part_text(r.b)}, {d2, trf("{}% / {}%", r.edge_a, r.edge_b)}, {d3 + 80, tr(r.says)}},
+            cells({mix_part_text(r.a) + " " + tr("against") + " " + mix_part_text(r.b), trf("{}% / {}%", r.edge_a, r.edge_b), tr(r.says)},
                   {225, 225, 235});
         line(tr("Every other pair passes each other; a skill without an element never clashes."), {190, 190, 200});
-        interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, y + interactions_scroll_ - top - (bottom - top) + 20));
     } else {
-        // [U-702] the limit is the measured height: a heading is row + 8 tall (counted as row before, so the last ~50 lines stayed below the screen)
-        static const float content_h = [&] {
-            float hgt = 20;
-            for (const std::string& ln : lines) hgt += ln.starts_with("## ") ? row + 8 : row;
-            return hgt;
-        }();
-        interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, std::max(0.f, content_h - (bottom - top)));
-        // [fin-lang] table rows: the columns of a block of rows with the same number of cells are as wide as their widest cell (Polish is longer)
-        std::vector<std::vector<std::string>> cells(lines.size());
-        std::vector<std::vector<float>> col_x(lines.size());
-        for (std::size_t i = 0; i < lines.size(); ++i)
-            if (!lines[i].starts_with("## ")) cells[i] = tr_rule_cells(lines[i]);
-        for (std::size_t i = 0; i < lines.size();) {
-            std::size_t j = i + 1;
-            while (j < lines.size() && cells[i].size() > 1 && cells[j].size() == cells[i].size()) ++j;
-            if (cells[i].size() > 1) {
-                std::vector<float> wmax(cells[i].size(), 0.f);
-                for (std::size_t k = i; k < j; ++k)
-                    for (std::size_t c = 0; c < cells[k].size(); ++c) wmax[c] = std::max(wmax[c], text_w(cells[k][c]));
-                std::vector<float> xs(wmax.size(), 36.f);
-                for (std::size_t c = 1; c < xs.size(); ++c) xs[c] = xs[c - 1] + wmax[c - 1] + 24;
-                for (std::size_t k = i; k < j; ++k) col_x[k] = xs;
-            }
-            i = j;
-        }
-        std::size_t li = 0;
-        for (const std::string& ln : lines) {
-            const std::size_t idx = li++;
-            if (y > top - row && y < bottom) {
-                if (ln.starts_with("## ")) text(ren_, 20, y + 2, tr_rule(ln.substr(3)), {255, 210, 120}, 1.2f);  // [fin-lang]
-                else if (!col_x[idx].empty())
-                    for (std::size_t c = 0; c < cells[idx].size(); ++c) text(ren_, col_x[idx][c], y, fit_text(cells[idx][c], W - 40 - col_x[idx][c]), {225, 225, 235});
-                else text_fit(ren_, 36, y, cells[idx].empty() ? ln : cells[idx][0], W - 60, {225, 225, 235}, 1, 0.75f);
-            }
-            y += ln.starts_with("## ") ? row + 8 : row;
+        const auto all = interaction_lines();
+        const auto from = std::ranges::find_if(all, [](const auto& s) { return s.starts_with("## Skills against walls"); });
+        for (auto it = from; it != all.end(); ++it) {
+            if (it->starts_with("## ")) head(tr_rule(it->substr(3)));
+            else rows.push_back({tr_rule_cells(*it)});
         }
     }
+    return rows;
+}
+
+// [U-784] Leave short columns at their natural width and share the remaining
+// space between longer ones. Measure once on reflow, never truncate a cell.
+struct RulePage {
+    struct Run {
+        float x, y, scale;
+        std::string value;
+        Rgba colour;
+        std::uint32_t sample;
+    };
+    std::vector<Run> runs;
+    float height = 0;
+
+    void layout(const std::vector<RuleRow>& rows, float width) {
+        runs.clear();
+        height = 0;
+        constexpr float gap = 16;
+        for (std::size_t i = 0; i < rows.size();) {
+            const auto count = rows[i].cells.size();
+            std::size_t end = i + 1;
+            while (count > 1 && end < rows.size() && rows[end].cells.size() == count) ++end;
+            std::vector<float> widths(count);
+            for (std::size_t j = i; j < end; ++j)
+                for (std::size_t c = 0; c < count; ++c) widths[c] = std::max(widths[c], text_w(rows[j].cells[c]));
+            const bool stacked = count > 1 && width < count * 76;
+            float left = stacked ? width : width - gap * (count - 1);
+            auto sorted = widths;
+            std::ranges::sort(sorted);
+            float cap = width;
+            for (std::size_t c = 0; !stacked && c < count; ++c) {
+                cap = left / (count - c);
+                if (sorted[c] >= cap) break;
+                left -= sorted[c];
+            }
+            for (; i < end; ++i) {
+                const auto& row = rows[i];
+                if (row.heading) height += 9;
+                float x = row.heading ? 20 : 36, next = height;
+                for (std::size_t c = 0; c < count; ++c) {
+                    const float room = stacked || count == 1 ? width : std::min(cap, widths[c]);
+                    float y = stacked ? next : height;
+                    for (auto& part : wrap_lines(row.cells[c], row.heading ? room / 1.3f : room)) {
+                        const float scale = row.heading && text_w(part, 1.2f) <= room ? 1.2f : 1.f;
+                        runs.push_back({x, y, scale, std::move(part), row.colour, c == 0 && y == height ? row.sample : 0});
+                        y += row.heading ? 22 : 18;
+                    }
+                    next = std::max(next, y);
+                    if (!stacked) x += room + gap;
+                }
+                height = next + (stacked ? 9 : count > 1 ? 3 : 0);
+            }
+        }
+        height += 16;
+    }
+};
+}  // namespace
+
+void App::interactions() {
+    int w = 0, h = 0;
+    gfx::screen_size(ren_, &w, &h);
+    const float W = float(w), H = float(h);
+    const bool narrow = W < 660;
+    const float tab_x = narrow ? 20 : std::min(330.f, W - 420), tab_y = narrow ? 46 : 16;
+    const float tab_w = std::min(240.f, (W - tab_x - 30) / 2);
+    display_text(ren_, 20, 12, tr("Game rules"), narrow ? W - 40 : tab_x - 32, kPaper, 28);
+    for (int t = 0; t < 2; ++t)
+        if (chrome::tab(ren_, ui_, tab_x + (tab_w + 10) * t, tab_y, tab_w, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
+            interactions_tab_ = t, interactions_scroll_ = 0;
+    const auto& hint = tr(interactions_tab_ == 0 ? "How skills combine and clash, straight from the game's tables. Mouse wheel = scroll."
+                                                : "Every rule of the systems, straight from the game's tables. Mouse wheel = scroll.");
+    float top = tab_y + 36;
+    for (const auto& part : wrap_lines(hint, W - 40)) {
+        text(ren_, 20, top, part, {170, 170, 190});
+        top += 18;
+    }
+    top += 10;
+    const float view = std::max(1.f, H - 64 - top);
+    static RulePage page;
+    static int prior_width = 0, prior_tab = -1;
+    static std::string language;
+    static unsigned generation = 0;
+    static std::size_t roster = 0;
+    if (prior_width != w || prior_tab != interactions_tab_ || language != loc::current() || generation != rules_gen() || roster != champions().size()) {
+        prior_width = w, prior_tab = interactions_tab_, language = loc::current(), generation = rules_gen(), roster = champions().size();
+        page.layout(rule_rows(prior_tab), std::max(1.f, W - 68));
+    }
+    const float limit = std::max(0.f, page.height - view);
+    interactions_scroll_ = std::clamp(interactions_scroll_ - ui_.wheel * 60, 0.f, limit);
+    chrome::sheet(ren_, 10, top - 6, W - 20, view + 12, with_alpha(chrome::ink, 240));
+    const SDL_Rect clip{10, int(top), w - 20, int(view)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    for (const auto& run : page.runs) {
+        const float y = top + run.y - interactions_scroll_;
+        if (y + 22 < top || y >= top + view) continue;
+        if (run.sample) {
+            fill_rect(ren_, 22, y + 3, 10, 10, hex(run.sample));
+            rect(ren_, 21, y + 2, 12, 12, {20, 16, 24, 255});
+        }
+        text(ren_, run.x, y, run.value, run.colour, run.scale);
+    }
+    chrome::scroll_mark(ren_, W - 19, top, view, interactions_scroll_, limit);
     SDL_SetRenderClipRect(ren_, nullptr);
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }

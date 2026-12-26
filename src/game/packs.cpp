@@ -71,6 +71,28 @@ GameLoadout loadout_of(const Json* j, const std::string& pack) {
     if (g.packs.empty()) g.packs = pack;  // (its own pack comes with it)
     return g;
 }
+
+// [U-784] JSON can carry a variant priority list directly. Keep the leading
+// zeroes in string suffixes and pass validation to the normal map rule parser.
+std::string json_rule_value(std::string_view key, const Json& value) {
+    if (std::holds_alternative<double>(value.v)) return std::format("{:g}", value.num());
+    if (std::holds_alternative<bool>(value.v)) return value.boolean() ? "1" : "0";
+    if (!key.starts_with("variant.") || !value.size()) return std::string(value.str());
+    std::string order;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const Json& entry = *value.at(i);
+        if (i) order += ", ";
+        if (std::holds_alternative<double>(entry.v)) {
+            const double n = entry.num();
+            if (!(n >= 0 && n <= 999) || n != int(n)) return {};
+            order += std::format("{:02}", int(n));
+        } else {
+            if (entry.str().empty()) return {};
+            order += entry.str();
+        }
+    }
+    return order;
+}
 }  // namespace
 
 PackManifest read_pack_manifest(const std::string& dir, bool check_files) {
@@ -95,6 +117,7 @@ PackManifest read_pack_manifest(const std::string& dir, bool check_files) {
         else if (real != std::uint64_t(size)) m.problem = std::format("{} has another size ({} bytes, the manifest says {})", path, real, std::uint64_t(size));
     };
     const Json* assets = root->get("assets");
+    std::vector<std::string> numbered_data;
     for (std::size_t i = 0; i < assets->size(); ++i) {
         const Json* a = assets->at(i);
         PackAsset pa{.id = std::string(str(a, "id")), .kind = std::string(str(a, "kind")), .path = std::string(str(a, "path")),
@@ -105,14 +128,32 @@ PackManifest read_pack_manifest(const std::string& dir, bool check_files) {
                 const Json* v = vs->at(k);
                 pa.variants.emplace_back(str(v, "variant"));
                 check(str(v, "path"), num(v, "size"));
+                // Older indexes grouped rules_01.json as a variant and left it out of data.
+                if (pa.kind == "data") numbered_data.emplace_back(str(v, "path"));
             }
         m.assets.push_back(std::move(pa));
     }
     if (const Json* d = root->get("data"))
         for (std::size_t i = 0; i < d->size(); ++i) m.data.emplace_back(d->at(i)->str());  // (checked as assets of the kind "data")
+    if (!numbered_data.empty()) {
+        m.data.insert(m.data.end(), numbered_data.begin(), numbered_data.end());
+        std::ranges::sort(m.data);
+        m.data.erase(std::ranges::unique(m.data).begin(), m.data.end());
+    }
     if (const Json* l = root->get("loadouts"))
-        for (std::size_t i = 0; i < l->size(); ++i)
-            if (GameLoadout g = loadout_of(l->at(i), m.pack); !g.name.empty()) m.loadouts.push_back(std::move(g));
+        for (std::size_t i = 0; i < l->size(); ++i) {
+            const Json* entry = l->at(i);
+            GameLoadout g = loadout_of(entry, m.pack);
+            if (g.name.empty()) continue;
+            // Indexes written before U-784 omitted the ninth field.
+            if (!entry->get("parts"))
+                for (const auto& line : t.loadouts)
+                    if (GameLoadout old; parse_game_loadout(line, old) && old.name == g.name) {
+                        g.parts = std::move(old.parts);
+                        break;
+                    }
+            m.loadouts.push_back(std::move(g));
+        }
     if (check_files && m.problem.empty()) {  // a file added after the manifest was written would stay hidden: the manifest is old then
         for (auto it = fs::recursive_directory_iterator(dir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
@@ -169,19 +210,31 @@ std::string default_lobby_packs() {  // [U-768]
 std::string pack_data_text(const std::vector<std::string>& packs, std::string* error) {
     std::string out;
     for (auto p = packs.rbegin(); p != packs.rend(); ++p) {  // the first pack's lines last: it wins
+        if (p->empty() || p->find_first_of("/\\") != std::string::npos || *p == "." || *p == "..") continue;
         const fs::path dir = fs::path("resourcepacks") / *p;
         std::vector<std::string> files;
         if (const PackManifest* m = pack_manifest(dir.string())) files = m->data;
         else {  // (no manifest: the data folder as it is)
             std::error_code ec;
-            for (const auto& e : fs::directory_iterator(dir / "data", ec))
-                if (e.is_regular_file() && (e.path().extension() == ".txt" || e.path().extension() == ".json")) files.push_back("data/" + e.path().filename().string());
+            for (auto it = fs::recursive_directory_iterator(dir / "data", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                const auto name = it->path().filename().string();
+                if (name.starts_with(".") || name == "__pycache__") {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (it->is_regular_file(ec) && !name.starts_with("README")) files.push_back(it->path().lexically_relative(dir).generic_string());
+            }
             std::ranges::sort(files);
         }
         for (const std::string& f : files) {
+            const fs::path path(f);
+            if (!f.starts_with("data/") || path.lexically_normal() != path || !path.has_filename()) continue;
+            std::string ext = path.extension().string();
+            std::ranges::transform(ext, ext.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+            if (ext != ".txt" && ext != ".json") continue;
             const std::string text = read_file(dir / f);
             out += std::format("[version]\n# ---- pack {}: {}\n", *p, f);  // ("[version]": a patch of the file before ends here)
-            if (!f.ends_with(".json")) {
+            if (ext != ".json") {
                 out += text + "\n";
                 continue;
             }
@@ -193,8 +246,7 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
             auto lines = [&](const Json* l) {  // a list of "key = value" texts, or an object key → value
                 if (!l) return;
                 if (const auto* o = std::get_if<std::map<std::string, JsonPtr, std::less<>>>(&l->v)) {
-                    for (const auto& [k, v] : *o)
-                        out += std::format("{} = {}\n", k, v->str().empty() && std::holds_alternative<double>(v->v) ? std::format("{:g}", v->num()) : std::string(v->str()));
+                    for (const auto& [k, v] : *o) out += std::format("{} = {}\n", k, json_rule_value(k, *v));
                     return;
                 }
                 for (std::size_t i = 0; i < l->size(); ++i) out += std::string(l->at(i)->str()) + "\n";
@@ -287,7 +339,7 @@ std::vector<GameLoadout> pack_game_loadouts() {
     std::vector<GameLoadout> out;
     for (const std::string& p : pack_folders()) {
         const std::string dir = (fs::path("resourcepacks") / p).string();
-        if (const PackManifest* m = pack_manifest(dir)) {
+        if (const PackManifest* m = pack_manifest(dir); m && !m->loadouts.empty()) {
             out.insert(out.end(), m->loadouts.begin(), m->loadouts.end());
             continue;
         }
