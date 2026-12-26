@@ -59,6 +59,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("share_replays_kb", c.share_replays_kb);
     f("load_min_s", c.load_min_s);  // [U-721]
     f("load_max_s", c.load_max_s);
+    f("load_pauses", c.load_pauses);
     f("pauses", c.pauses);  // [U-722]
     f("pause_cooldown_s", c.pause_cooldown_s);
     f("pause_team_s", c.pause_team_s);

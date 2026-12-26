@@ -247,9 +247,15 @@ void Server::begin_loading() {
 void Server::step_loading() {
     const std::int64_t t = wall_ms(), since = t - load_from_ms_;
     std::vector<std::string> late;
-    for (const Player& p : players_)
-        if (must_load(p) && !(p.connected && p.load_pct >= 100)) late.push_back(p.slot.name);
-    if (late.empty() && since >= load_min_ms_) {
+    bool held_start = false;
+    for (const Player& p : players_) {
+        if (!must_load(p)) continue;
+        if (!p.connected || p.load_pct < 100) late.push_back(p.slot.name);
+        held_start |= p.load_hold;
+    }
+    // [U-788] Only voluntary breaks expire. A missing player still disbands the match.
+    if (late.empty() && since >= load_min_ms_ && (!held_start || since >= load_max_ms_)) {
+        for (Player& p : players_) p.load_hold = false;
         loading_ = false;
         send_load_state(LoadPhase::Started);
         if (SDL_getenv("EM_NET_LOG")) std::fprintf(stderr, "[%lld] everyone loaded in %.1f s: the match starts\n", static_cast<long long>(t % 1'000'000), double(since) / 1000.0);
@@ -271,13 +277,19 @@ void Server::send_load_state(LoadPhase phase, const std::vector<std::string>& la
     Writer w;
     w.put(Msg::LoadState);
     w.put(phase);
-    w.put<std::uint16_t>(std::uint16_t(std::clamp<std::int64_t>((wall_ms() - load_from_ms_) / 100, 0, 65'535)));
+    w.put<std::uint32_t>(std::uint32_t(std::clamp<std::int64_t>(wall_ms() - load_from_ms_, 0, load_max_ms_)));
     w.put<std::uint16_t>(std::uint16_t(load_min_ms_ / 1000)), w.put<std::uint16_t>(std::uint16_t(load_max_ms_ / 1000));
+    w.put<std::uint8_t>(phase == LoadPhase::Loading && cfg_.load_pauses && !replaying_);
     std::vector<const Player*> list;  // the players' champions (a champion not in it is a bot's: ready)
     for (const Player& p : players_)
         if (p.unit && !p.spectator) list.push_back(&p);
     w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(list.size(), 255)));
-    for (std::size_t i = 0; i < list.size() && i < 255; ++i) w.put(list[i]->unit), w.put<std::uint8_t>(list[i]->connected ? list[i]->load_pct : 0);
+    for (std::size_t i = 0; i < list.size() && i < 255; ++i) {
+        const Player& p = *list[i];
+        w.put(p.unit);
+        w.put<std::uint8_t>(p.connected ? p.load_pct : 0);
+        w.put<std::uint8_t>(phase == LoadPhase::Loading && p.load_hold);
+    }
     if (phase == LoadPhase::Disbanded) {
         w.put<std::uint8_t>(std::uint8_t(std::min<std::size_t>(late.size(), 255)));
         for (std::size_t i = 0; i < late.size() && i < 255; ++i) w.str(late[i]);

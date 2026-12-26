@@ -21,7 +21,8 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 44;  // [U-752] BotLevels, per-seat levels in Lobby and EBL1 in replays
+inline constexpr std::uint16_t kProtocol = 45;  // [U-788] LoadHold, LoadState with holds and a full-range clock
+//inline constexpr std::uint16_t kProtocol = 44;  // [U-752] BotLevels, per-seat levels in Lobby and EBL1 in replays
 //inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
 //inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
 //inline constexpr std::uint16_t kProtocol = 41;  // 41: [U-765] Welcome last_hit_marker, NetMe autoattack timer + my last-hit units, Move / attack-move bits (finish the swing, cursor first)
@@ -119,8 +120,8 @@ enum class Msg : std::uint8_t {
     PositionSwap,  // [sec-roles] [U-687] client → server: u8 slot id — I ask this ally to swap positions (or accept its ask)
     // [U-721] the one loading screen: the match starts when every player has loaded (at least load_min_s, at most load_max_s)
     LoadProgress,  // client → server: u8 % of the match loaded on my side (100 = ready to play)
-    LoadState,     // server → players: u8 LoadPhase, u16 time since the loading began (0.1 s), u16 min s, u16 max s, u8 n + n × (u32 unit,
-                   //   u8 %); LoadPhase::Disbanded: then u8 m + m × str name (who did not load in time)
+    LoadState,     // server → players: u8 LoadPhase, u32 elapsed ms, u16 min s, u16 max s, u8 holds enabled, u8 n + n × (u32 unit,
+                   //   u8 %, u8 holding); LoadPhase::Disbanded: then u8 m + m × str name (who did not load in time)
     PauseState,    // [U-722] server → player: NetPause (its numbers seen by that player), str the name of who paused
     // [U-735] shared development data (net/dev_share.hpp: u8 DevOp, then what it carries)
     DevShare,      // client → server: list the collection, upload my makers' files, ask for some
@@ -137,11 +138,12 @@ enum class Msg : std::uint8_t {
     // [U-752] the lobby owner sets bots' levels (BotLevel): u8 team (255 = every team), u8 seat (the k-th bot of that team; 255 = all of
     // them), u8 level. The levels go out at the end of Msg::Lobby: u8 teams, then each team: u8 seats + one BotLevel per seat
     BotLevels,
+    LoadHold,      // [U-788] client → server: u8 set (1) or release (0) my hold on match start
 };
 inline constexpr int kMaxBotSeats = 16;  // [U-752] bots' level seats kept per team
 // [U-769][U-771] Replays before 42 lack the champion names needed after the roster changed.
 // 43 only adds replay browsing messages. Keep the player and Watch button in sync.
-[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == 43 || proto == kProtocol; }
+[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == 43 || proto == 44 || proto == kProtocol; }
 
 // [U-771] the answer to ReplayList / ReplayGet
 enum class ReplayShare : std::uint8_t { Ok, Off, WrongPassword, Missing, TooOften };
