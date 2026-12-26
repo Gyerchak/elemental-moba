@@ -4,6 +4,7 @@
 #include "game/packs.hpp"
 #include "client/app.hpp"
 #include "client/frame_profile.hpp"
+#include "client/frame_pacing.hpp"
 #include "apps/makers.hpp"
 #include "client/tool_shell.hpp"
 #include <fstream>
@@ -393,6 +394,10 @@ int App::run() {
     if (server_ && !net_.spectator && opt_.replay.empty() && !opt_.practice_name.empty()) pending_practice_name_ = opt_.practice_name;
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
     FrameProfile frame_profile;
+    FramePacer pacer;
+    const bool uncapped_test = SDL_getenv("EM_NO_VSYNC") != nullptr;
+    auto frame_start = clock::now();
+    double refresh = 0;
     bool menu_was = false, focus_lost = false;
     while (!quit_) {
         apply_ui_scale();  // [U-771]
@@ -465,6 +470,9 @@ int App::run() {
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || e.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
+                e.type == SDL_EVENT_WINDOW_RESTORED || e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)
+                refresh = 0;
             if (ren_) SDL_ConvertEventToRenderCoordinates(ren_, &e);  // [U-389] mouse in render pixels (HiDPI / scaled screens)
 #if defined(SDL_PLATFORM_ANDROID)
             if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) && e.key.scancode == SDL_SCANCODE_AC_BACK)  // [U-771]
@@ -755,15 +763,20 @@ int App::run() {
         }
         SDL_RenderPresent(ren_);
         gfx::end_frame_text(screen_ == Screen::Menu || screen_ == Screen::ChampSelect || screen_ == Screen::Loading);
-        if (set_.fps_limit > 0) {  // [U-488] FPS limit: wait out the rest of the frame
-            static auto next = clock::now();
-            next += std::chrono::nanoseconds(1'000'000'000LL / set_.fps_limit);
-            const auto now = clock::now();
-            if (next > now) SDL_DelayPrecise(std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
-            else if (now - next > std::chrono::milliseconds(100)) next = now;
+        // [U-790] Count any wait inside present toward this frame. Sleep before the next input poll.
+        const bool automatic = set_.stable_frames && !uncapped_test && !set_.fps_limit;
+        if (automatic && !refresh) {
+            const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win_));
+            refresh = mode ? display_hz(mode->refresh_rate_numerator, mode->refresh_rate_denominator, mode->refresh_rate) : 60.0;
         }
+        const auto period = frame_period(set_.fps_limit, automatic, refresh);
+        if (period.count()) {
+            const auto delay = pacer.wait(frame_start, clock::now(), period);
+            if (delay.count() > 0) SDL_DelayPrecise(std::uint64_t(delay.count()));
+        } else pacer = {};
         auto ms = [](auto d) { return std::chrono::duration<double, std::milli>(d).count(); };
         const auto w3 = clock::now();
+        frame_start = w3;
         frame_parts_ms_ = {ms(w1 - w0), ms(w2 - w1), ms(w3 - w2)};  // [U-636]
         frame_profile.push(int(screen_), now_s_, net_.good_snapshots >= snap_count ? net_.good_snapshots - snap_count : net_.good_snapshots, w0, w3, frame_parts_ms_);
         // [U-721] the loading screen too, every second (its frames must stay short while the match loads behind it)

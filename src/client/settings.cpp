@@ -312,6 +312,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "window") window = WindowMode(std::clamp(to_int(v, 0), 0, 2));
         else if (k == "confine_mouse") confine_mouse = b;
         else if (k == "vsync") vsync = b;
+        else if (k == "stable_frames") stable_frames = b;
         else if (k == "show_perf") show_perf = b;  // [U-488]
         else if (k == "fps_limit") fps_limit = std::clamp(to_int(v, 0), 0, 1'000);
         else if (k == "ui_scale") ui_scale = to_int(v, 0) == 0 ? 0 : std::clamp(to_int(v, 0), 75, 300);  // [U-771]
@@ -608,7 +609,7 @@ void Settings::save(const std::string& path) const {
     for (int i = 0; i < kGestures; ++i) out << "gesture_" << kGestureIds[i] << '=' << do_id(gesture_do[std::size_t(i)]) << '\n';  // [U-704]
     out << "voice_keys_on=" << voice_keys_on << "\nvoice_keys_device=" << voice_keys_device << "\nvoice_keys_gate=" << voice_keys_gate << "\nvoice_keys_cal=" << voice_keys_cal << '\n';  // [U-705]
     for (int i = 0; i < kSounds; ++i) out << "voice_key_" << kSoundIds[i] << '=' << do_id(voice_keys_do[std::size_t(i)]) << '\n';
-    out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << "\nui_scale=" << ui_scale << '\n';
+    out << "# ---- window\nwindow=" << int(window) << "\nconfine_mouse=" << confine_mouse << "\nvsync=" << vsync << "\nstable_frames=" << stable_frames << "\nshow_perf=" << show_perf << "\nfps_limit=" << fps_limit << "\nui_scale=" << ui_scale << '\n';
     out << "# ---- graphics\ndev_mode=" << dev_mode << "\nhitbox_opacity=" << hitbox_opacity << "\nsmooth_fog=" << smooth_fog
         << "\ndamage_numbers=" << damage_numbers << "\nmix_labels=" << mix_labels << "\ncc_timers=" << cc_timers << "\nshow_paths=" << show_paths
         << "\nshow_rewards=" << show_rewards << "\nshow_names=" << show_names << "\ncolourblind=" << colourblind

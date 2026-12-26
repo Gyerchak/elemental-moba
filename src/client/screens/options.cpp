@@ -18,7 +18,7 @@ void reset_options_page(Settings& s, int page) {
             s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
             s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
             s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
-        case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.window = d.window; s.ui_scale = d.ui_scale; s.phone_layout = d.phone_layout; break;
+        case 1: s.confine_mouse = d.confine_mouse; s.fps_limit = d.fps_limit; s.show_perf = d.show_perf; s.vsync = d.vsync; s.stable_frames = d.stable_frames; s.window = d.window; s.ui_scale = d.ui_scale; s.phone_layout = d.phone_layout; break;
         case 2: s.cc_timers = d.cc_timers; s.colourblind = d.colourblind; s.damage_numbers = d.damage_numbers; s.mix_labels = d.mix_labels; s.dev_mode = d.dev_mode; s.hitbox_opacity = d.hitbox_opacity; s.render_quality = d.render_quality; s.resource_pack = d.resource_pack; s.show_paths = d.show_paths; s.smooth_fog = d.smooth_fog; s.tree_models = d.tree_models; break;
         case 3: s.vol_ambient = d.vol_ambient; s.vol_effects = d.vol_effects; s.vol_master = d.vol_master; s.vol_music = d.vol_music; s.vol_ui = d.vol_ui; s.vol_voice = d.vol_voice; break;
         case 4: s.default_keys(), s.default_pad(), s.pad_on = d.pad_on, s.touch_controls = d.touch_controls, s.touch_move = d.touch_move, s.smite_click_attack = d.smite_click_attack, s.smite_aim_assist = d.smite_aim_assist, s.smite_hold_attack = d.smite_hold_attack, s.smite_flat_aim = d.smite_flat_aim; break;  // ([U-690] the Smite-like control)
@@ -76,6 +76,7 @@ void App::options(bool in_game) {
     const SDL_Rect clip{int(x), int(top), 640, int(bot - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     float y = top + 5 - options_scroll_;
+    const bool old_vsync = set_.vsync;
     bool changed = false, window_changed = false;
     auto toggle = [&](std::string_view label, bool& v) {
         const float cy = y+16;
@@ -208,13 +209,12 @@ void App::options(bool in_game) {
             const bool before = set_.confine_mouse;
             toggle(tr("Keep the mouse inside the game window"), set_.confine_mouse);
             if (before != set_.confine_mouse) window_changed = true;
-            const bool vs = set_.vsync;
             toggle(tr("V-sync"), set_.vsync);
-            if (vs != set_.vsync) SDL_SetRenderVSync(ren_, set_.vsync ? 1 : 0);
+            toggle(tr("Stable FPS (when no manual limit is set)"), set_.stable_frames);
             toggle(tr("Show ping and FPS"), set_.show_perf);  // [U-488]
             {  // [U-488] FPS limit: a click = the next step
                 constexpr int kLimits[] = {0, 30, 60, 90, 120, 144, 165, 240, 360};
-                if (button(ren_, ui_, x, y, 320, 26, std::format("{}: {}", tr("FPS limit"), set_.fps_limit ? std::to_string(set_.fps_limit) : tr("none")), false)) {
+                if (button(ren_, ui_, x, y, 320, 26, std::format("{}: {}", tr("FPS limit"), set_.fps_limit ? std::to_string(set_.fps_limit) : tr(set_.stable_frames ? "by the screen" : "none")), false)) {
                     int i = 0;
                     while (i < int(std::size(kLimits)) && kLimits[i] != set_.fps_limit) ++i;
                     set_.fps_limit = kLimits[(i + 1) % int(std::size(kLimits))];
@@ -727,6 +727,7 @@ void App::options(bool in_game) {
     }
     if (changed) set_.save();
     if (window_changed) apply_window();
+    if (old_vsync != set_.vsync) SDL_SetRenderVSync(ren_, set_.vsync && !SDL_getenv("EM_NO_VSYNC") ? 1 : 0);
     if (!in_game && button(ren_, ui_, left, by, 200, 36, tr("Back"))) {
         set_.save();
         go(back_);

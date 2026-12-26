@@ -220,8 +220,9 @@ struct Settings {
     WindowMode window = WindowMode::Fullscreen;  // true fullscreen by default
     bool confine_mouse = true;             // the mouse can't leave the game window (off = two screens / windowed)
     bool vsync = true;
+    bool stable_frames = true;  // [U-790] use the display rate when no manual limit is set
     bool show_perf = true;   // [U-488] ping + FPS on screen
-    int fps_limit = 0;       // [U-488] 0 = no limit
+    int fps_limit = 0;       // [U-488] 0 = no manual limit
     // [U-771] the size of everything drawn (menus, the HUD, the world's labels), %: 0 = by the screen (phones: its pixel density;
     // PC: 100), 150 = TV / large. The 3D world is drawn at the same logical size (bigger pixels: cheaper on phones and TVs)
     int ui_scale = 0;
