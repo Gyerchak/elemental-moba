@@ -14,7 +14,7 @@ OUT="${2:?usage: stage.sh <build folder> <out folder> [--linux]}"
 mkdir -p "$OUT"
 # [U-785] Later steps archive the whole stage. Never mix it with an old
 # installation, even when staging Windows or macOS into a reused directory.
-for dir in custom_champions custom_maps; do
+for dir in custom_champions custom_maps resourcepacks; do
     if [ -e "$OUT/$dir" ] || [ -L "$OUT/$dir" ]; then
         echo "Use a fresh staging directory ($OUT/$dir already exists)" >&2
         exit 1
@@ -26,6 +26,7 @@ done
 for p in "${OPTIONAL[@]}"; do
     if [ -f "$BUILD/$p.exe" ]; then cp "$BUILD/$p.exe" "$OUT/"; elif [ -f "$BUILD/$p" ]; then cp "$BUILD/$p" "$OUT/"; else echo "(no $p in this build)"; fi
 done
+payload=()
 while IFS= read -r f; do
     case "$f" in '' | '#'*) continue ;; esac
     case "$f" in
@@ -35,10 +36,21 @@ while IFS= read -r f; do
                 exit 1
             fi ;;
     esac
-    dest="$OUT/$(dirname "$f")"
-    mkdir -p "$dest"
-    cp -R "$SRC/$f" "$dest/"
+    payload+=("$f")
 done < "$SRC/install/game-files.txt"
+# A local checkout may also have private models inside an otherwise public
+# resource pack. Use tracked paths only, including for the map and champion
+# seeds. A distribution source tarball already contains its exported files.
+if [ -e "$SRC/.git" ]; then
+    git -C "$SRC" ls-files -z --error-unmatch -- "${payload[@]}" |
+        tar -C "$SRC" -cf - --null -T - | tar -C "$OUT" -xf -
+else
+    for f in "${payload[@]}"; do
+        dest="$OUT/$(dirname "$f")"
+        mkdir -p "$dest"
+        cp -R "$SRC/$f" "$dest/"
+    done
+fi
 cp "$SRC/install/game-files.txt" "$OUT/"
 bash "$SRC/install/version.sh" --line > "$OUT/VERSION.txt"
 if [ "${3:-}" = "--linux" ]; then
