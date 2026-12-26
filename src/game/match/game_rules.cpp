@@ -49,7 +49,12 @@ const Levels& levels() {
             }
         // [U-591][U-698] lowest first: the map, the version (every map, this map), the mode preset, the rules (the lobby's rule set,
         // the blocks the owner switched, the server's lines), the active patches ([U-742] under them all: the setup parts' versions)
-        const AllowList* lv[] = {&part_allow_level(), &m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &g_match_allow, &lobby_block_allow(),
+        // [U-784] Selecting the same system as a preset already selected must
+        // preserve its per-mechanic exclusions (e.g. no snowballs in 3v3).
+        auto lobby = g_match_allow;
+        for (std::size_t i = 0; i < lobby.section.size(); ++i)
+            if (lobby.section[i] == 1 && pm.allow.section[i] == 1) lobby.section[i] = -1;
+        const AllowList* lv[] = {&part_allow_level(), &m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &lobby, &lobby_block_allow(),
                                  &server_rule_level().allow, &patch_rules().allow};
         c.allowed = resolve_allowed(lv);
     }

@@ -101,7 +101,7 @@ private:
     std::vector<std::pair<std::string, std::string>> home_versions_;
     bool choosing_version_ = false;
 
-    void start_practice(bool watch, bool tutorial = false);
+    void start_practice(bool watch, bool tutorial = false, std::string_view preset = {});
     void tutorial_lobby(float w, float h);  // [U-753]
     int lesson_page_ = -1, lesson_first_ = 0;
     // ---- [U-771] screens/phone.cpp: the phone layout (Settings::phone_layout) — home, the saved servers, direct connect / add / edit

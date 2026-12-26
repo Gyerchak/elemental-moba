@@ -378,8 +378,10 @@ std::vector<GameLoadout> builtin_game_loadouts() {
     std::vector<GameLoadout> out = {
         {.name = "Elemental-Moba", .desc = "the game as it is meant: the official version on the Elemental World, every system of our own",
          .version = "official-0.1", .map = "elemental_world", .mode = "normal"},
-        {.name = "3v3: two lanes", .desc = "the old 3 v 3 mode: two lanes, the Spirit Altars, the boss's crest, the old runes and masteries",
+        {.name = "3v3: two lanes", .desc = "One altar grants speed. Hold both to heal on kills. Defeat the Web Mother to push with your minions.",
          .version = "official-0.1", .map = "", .mode = std::string(kThreeVThreeMode), .systems = 1},
+        {.name = "3v3: early altars", .desc = "The 2015 rules. One altar grants extra gold on kills. Hold both for bonus damage.",
+         .version = "official-0.1", .map = "crescent_hollow", .mode = "hollow_altars_2015", .systems = 1},
         {.name = "League-like", .desc = "the League-like section: its systems, items and the League-like stats of every champion",
          .version = "lol-mod/official-0.1", .map = "elemental_world", .mode = "normal", .systems = 1},
         {.name = "Dota-like", .desc = "the Dota-like section: attributes, denies, buyback, courier, neutral items, scepter, talents, glyph",
@@ -389,11 +391,13 @@ std::vector<GameLoadout> builtin_game_loadouts() {
     };
     // [U-698] the packs' own entries (their manifests), next to Elemental-Moba and the 3v3 preset
     const auto from_packs = pack_game_loadouts();
-    out.insert(out.begin() + 2, from_packs.begin(), from_packs.end());
+    out.insert(out.begin() + 3, from_packs.begin(), from_packs.end());
     const std::string three = first_existing(kThreeVThreeMode, false);  // (already the second one)
     for (const ModePreset& p : mode_presets()) {  // then every mode preset (on its own map)
-        if (p.id == "normal" || p.id == three) continue;
-        out.push_back({.name = std::string(p.name), .desc = std::string(p.desc), .map = std::string(p.map), .mode = std::string(p.id)});
+        if (p.id == "normal" || p.id == three || p.id == "hollow_altars_2015") continue;
+        GameLoadout g{.name = std::string(p.name), .desc = std::string(p.desc), .map = std::string(p.map), .mode = std::string(p.id)};
+        if (p.id == "hollow_altars_classic") g.systems = 1, g.version = "official-0.1";
+        out.push_back(std::move(g));
     }
     return out;
 }

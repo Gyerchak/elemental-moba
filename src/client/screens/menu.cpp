@@ -10,6 +10,7 @@
 #include "game/versions.hpp"
 #include "client/app.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/modes.hpp"
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
 
@@ -18,13 +19,23 @@ namespace em {
 using namespace gfx;
 
 // [U-100] practice against bots on a server of my own (watch: only the bots play) ([U-771] the phone's home screen too)
-void App::start_practice(bool watch, bool tutorial) {
+void App::start_practice(bool watch, bool tutorial, std::string_view preset) {
     net::ServerConfig c;
     c.version = set_.version; // [U-95]
     c.port = std::uint16_t(7790 + std::random_device{}() % 200);
     c.practice = true;
     c.ruleset = std::uint8_t(set_.ruleset);                  // [U-416] Options → Game
     c.map = std::clamp(set_.map, 0, int(maps().size()) - 1); // [U-420]
+    if (const int index = mode_preset_index(preset); !preset.empty() && index > 0) {
+        c.preset = std::uint8_t(index);
+        c.map = map_index(mode_presets()[std::size_t(index)].map);
+        if (c.map < 0) {
+            status_ = tr("This map is unavailable.");
+            return;
+        }
+        c.ruleset = 1;
+        c.game_loadout = "3v3: two lanes";
+    }
     if (tutorial) {                                          // [U-753] the default rules, independent of the last practice
         c.map = kTutorialMap;
         c.ruleset = 0;
@@ -36,6 +47,7 @@ void App::start_practice(bool watch, bool tutorial) {
     watch_next_ = watch;
     if (start_server(c, &err)) {
         connect_local(c.port);
+        if (c.preset) lobby_tab_auto_ = false;
         if (tutorial)
             lesson_page_ = lesson_first_ = pick_team_ = 0, pick_champ_ = -1;
     } else
@@ -46,6 +58,7 @@ namespace {
 constexpr Rgba ivory{246, 239, 218}, gold{241, 196, 125}, quiet{165, 190, 195}, jade{117, 215, 187};
 enum class Choice {
     Practice,
+    Hollow,
     Multiplayer,
     Tutorial,
     Watch,
@@ -69,7 +82,8 @@ struct Entry {
     Choice choice;
     const char *label;
 };
-constexpr Entry play[] = {{Choice::Practice, "Practice"},    {Choice::Multiplayer, "Multiplayer"}, {Choice::Tutorial, "Tutorial"},
+constexpr Entry play[] = {{Choice::Practice, "Practice"},    {Choice::Hollow, "3v3 · Hollow Altars"},
+                          {Choice::Multiplayer, "Multiplayer"}, {Choice::Tutorial, "Tutorial"},
                           {Choice::Watch, "Watch bots"},     {Choice::Host, "Host a match"},       {Choice::Server, "Host a server"},
                           {Choice::History, "Match history"}};
 constexpr Entry collection[] = {{Choice::Heroes, "Champions"},
@@ -105,6 +119,16 @@ void glyph(SDL_Renderer *r, Choice key, float x, float y, float side, Rgba c) {
         edge(6, 4, 13, 11);
         edge(13, 15, 19, 21);
         edge(15, 18, 20, 13);
+        break;
+    case Choice::Hollow:
+        edge(2, 9, 8, 4);
+        edge(8, 4, 16, 4);
+        edge(16, 4, 22, 9);
+        edge(2, 15, 8, 20);
+        edge(8, 20, 16, 20);
+        edge(16, 20, 22, 15);
+        ring(7, 12, 2.4f);
+        ring(17, 12, 2.4f);
         break;
     case Choice::Multiplayer:
         ring(12, 7, 3.8f);
@@ -351,6 +375,8 @@ void App::menu() {
         switch (choice) {
         case Choice::Practice:
             return start_practice(false);
+        case Choice::Hollow:
+            return start_practice(false, false, "hollow_altars");
         case Choice::Watch:
             return start_practice(true);
         case Choice::Tutorial:

@@ -119,7 +119,9 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                     std::string map = first_existing(g.map, true);
                     if (map.empty() && !mode_presets()[std::size_t(pr)].map.empty()) map = std::string(mode_presets()[std::size_t(pr)].map);
                     const int mi = map.empty() ? map_now : std::max(0, map_index(map));
-                    net_.send_lobby_setup(mi, g.systems, net_.mode, g.features, pr, 0, ver, g.packs.empty() ? net_.lobby_packs : g.packs, g.name, g.parts);  // ([U-742] its parts)
+                    // A ready 3v3 setup should not inherit All Random from the preceding lobby.
+                    const int pick = !g.own && mode.starts_with("hollow_altars") ? int(GameMode::Classic) : net_.mode;
+                    net_.send_lobby_setup(mi, g.systems, pick, g.features, pr, 0, ver, g.packs.empty() ? net_.lobby_packs : g.packs, g.name, g.parts);
                     status_ = trf("Game loadout: {}", tr(g.name));
                 }
                 if (seen && hover(ui_, lx, ry, bw, kRow - 4)) tip = std::format("{} — {}", tr(g.name), g.desc.empty() ? tr("(own)") : tr(g.desc));
