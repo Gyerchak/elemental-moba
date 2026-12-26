@@ -34,7 +34,9 @@ license="PolyForm-Noncommercial-1.0.0 AND CC-BY-NC-SA-4.0"
     while IFS= read -r path; do
         case "$path" in
             ''|'#'*) continue ;;
-            custom_champions) cp --parents custom_champions/README.txt "$game/" ;;
+            custom_champions/*|custom_maps/*)
+                [[ -f $path && ! -L $path && ! -L ${path%%/*} ]]
+                cp --parents "$path" "$game/" ;;
             custom_emotes) cp --parents custom_emotes/{README.txt,example_wave/{emote.png,sound.wav}} "$game/" ;;
             *) cp -R --parents "$path" "$game/" ;;
         esac

@@ -38,7 +38,16 @@ echo "== 1/3 build tools"
 brew install cmake ninja llvm sdl3 sdl3_ttf enet pkgconf
 echo "== 2/3 game files -> $GAME"
 mkdir -p "$(dirname "$GAME")"
-tar xzf "$HERE/elemental-moba-source.tar.gz" -C "$(dirname "$GAME")"
+archive="$HERE/elemental-moba-source.tar.gz"
+manifest=$(tar -xOzf "$archive" elemental-moba/install/game-files.txt)
+args=(-xzf "$archive" -C "$(dirname "$GAME")")
+while IFS= read -r path; do
+    case "$path" in
+        custom_champions/*.champ|custom_maps/*.emap)
+            if [ -e "$GAME/$path" ] || [ -L "$GAME/$path" ]; then args+=("--exclude=elemental-moba/$path"); fi ;;
+    esac
+done <<< "$manifest"
+tar "${args[@]}"
 echo "== 3/3 build (a few minutes)"
 cd "$GAME"
 export CXX="$(brew --prefix llvm)/bin/clang++"

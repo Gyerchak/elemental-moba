@@ -22,6 +22,11 @@ def plan():
         roots = [l.strip() for l in f if l.strip() and not l.startswith(("#", "tools/")) and l.strip() not in LEFT_OUT]
     out = subprocess.run(["git", "-C", SRC, "ls-files", "-z", "--", *roots], capture_output=True, check=True).stdout
     have = {p for p in out.decode("utf-8").split("\0") if p}
+    for path in roots:
+        if path.startswith(("custom_champions/", "custom_maps/")):
+            source = os.path.join(SRC, path)
+            if path not in have or not os.path.isfile(source) or os.path.islink(source) or os.path.islink(os.path.dirname(source)):
+                sys.exit(f"Missing or non-regular default: {path}")
     files = []
     for p in sorted(have):
         folder, name = os.path.split(p)
@@ -73,7 +78,7 @@ def verify(package):
         for path in members:
             if path.startswith(root) and not path.endswith("/"):
                 rel = path[len(root):]
-                if (android or rel.partition("/")[0] in {"resourcepacks", "lang", "versions", "custom_emotes", "custom_champions"}) and rel != "files.txt" and rel not in expected:
+                if (android or rel.partition("/")[0] in {"resourcepacks", "lang", "versions", "custom_emotes", "custom_champions", "custom_maps"}) and rel != "files.txt" and rel not in expected:
                     sys.exit(f"Unexpected data in package: {path}")
         print(f"Verified {len(listed)} files in {version}")
 

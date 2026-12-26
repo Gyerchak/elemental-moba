@@ -14,6 +14,10 @@ RUN="$(gh run list --commit "$HEAD" --status success --json databaseId -q '.[0].
 mkdir -p "$DEST"
 VERSION_LINE="$(bash install/version.sh --line)"
 # the source knows its version even without git (install/version.sh reads VERSION.txt)
+# [U-785] git archive includes every tracked file. Check the editable folders
+# against the same list used by the desktop installers before packaging.
+diff -u <(grep -E '^custom_(champions|maps)/' install/game-files.txt | LC_ALL=C sort) \
+        <(git ls-tree -r --name-only HEAD -- custom_champions custom_maps | LC_ALL=C sort)
 git archive --format=tar.gz --prefix=elemental-moba/ --add-virtual-file="elemental-moba/VERSION.txt:$VERSION_LINE
 " HEAD -o "$DEST/elemental-moba-source.tar.gz"
 TMP="$(mktemp -d)"

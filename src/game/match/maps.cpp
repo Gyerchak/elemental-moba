@@ -233,6 +233,8 @@ std::vector<MapDef> make_maps() {
         .nexus_turrets = {{46, 248}, {46, 264}},
         .minions = {.melee = 2, .ranged = 2, .siege_every = 3, .first_ms = 65'000, .period_ms = 30'000},
     });
+    // [U-785] Keep slot 5 for old saves and as a fallback. load_custom_maps() replaces it
+    // in place with custom_maps/crescent_hollow.emap, including the player's edits.
     // ---- [U-699] the Crescent Hollow (map/mode_maps.cpp: our own 3 v 3 two-lane map, made for the Hollow Altars preset): three turrets and
     // an inhibitor a lane, one turret at the Nation Shrine (the old 3v3 mode's 7 a team), three camps a side, the Web Mother's pit at the top centre
     m.push_back(MapDef{
