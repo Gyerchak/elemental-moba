@@ -79,7 +79,7 @@ public:
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
     void preload_lobby_model(int champ, const std::string& skin, double now_s);  // [U-669] the stage model read in the background (a hovered champion)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
-    float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally);
+    float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally, bool embedded = false);
     void draw_special_icons(const RosterEntry& e, float x, float y, float size);  // [U-586] the Q / G / H skills in a row
 
     [[nodiscard]] gfx::Rgba team_colour(int team) const;  // ([U-695] also the champion select's other teams)

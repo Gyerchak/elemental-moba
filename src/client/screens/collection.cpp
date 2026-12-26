@@ -423,6 +423,70 @@ void App::champion_info() {
     if (button(ren_, ui_, 20, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
 }
 
+// [U-785] Use the loaded .emap documents, including edits that replaced an existing map ID.
+void App::custom_maps() {
+    int w = 0, h = 0;
+    screen_size(ren_, &w, &h);
+    const float width = std::min(float(w) - 48, 1080.f), x = (w - width) / 2;
+    const float H = float(h), row_w = width - 10;
+    const bool narrow = width < 735;
+    const float row_h = narrow ? 148 : 121, start = 100;
+    const bool can_open = !server_ && net_.state != NetClient::State::Connecting && net_.state != NetClient::State::Lobby &&
+                          net_.state != NetClient::State::Match;
+    display_text(ren_, x, 20, tr("Own maps"), width - 196, kPaper, 30);
+    if (button(ren_, ui_, x + width - 180, 17, 180, 36, tr("Map maker"), true, can_open)) open_maker_ = 2;
+    text_fit(ren_, x, 64, tr("Maps from custom_maps/. Edit a map or open it in a practice lobby."), width, kSoftText, 1.15f);
+    chrome::rule(ren_, x, start - 13, width);
+
+    std::vector<int> entries;
+    for (int i = 0; i < int(maps().size()); ++i)
+        if (map_at(i).cells) entries.push_back(i);
+    int play = -1;
+    list_rows(ren_, ui_, x, start, width, H - start - 75, row_h, int(entries.size()), custom_maps_scroll_, [&](int i, float y) {
+        const int index = entries[std::size_t(i)];
+        const auto& m = map_at(index);
+        fill_rect(ren_, x, y, row_w, row_h - 10, chrome::panel);
+        const float side = narrow ? 72.f : 90.f;
+        const float ox = x + 12, oy = y + 10;
+        fill_rect(ren_, ox, oy, side, side, chrome::ink);
+        // A diagram of the actual lanes and both bases, independent of any pack artwork.
+        const auto point = [&](CellPt cell) {
+            return std::pair{ox + 5 + float(cell.first) * (side - 10) / kGridSize,
+                             oy + 5 + float(cell.second) * (side - 10) / kGridSize};
+        };
+        for (const auto& lane : m.lanes) {
+            auto prev = point(m.base);
+            for (const auto& cell : lane) {
+                const auto next = point(cell);
+                line(ren_, prev.first, prev.second, next.first, next.second, chrome::jade);
+                prev = next;
+            }
+            const auto end = point(mirror(m.base));
+            line(ren_, prev.first, prev.second, end.first, end.second, chrome::jade);
+        }
+        for (bool far : {false, true}) {
+            const auto [cx, cy] = point(far ? mirror(m.base) : m.base);
+            chrome::diamond(ren_, cx, cy, 4.f, far ? chrome::jade : chrome::vermilion);
+        }
+        const float info = ox + side + 16, room = x + row_w - info - (narrow ? 14 : 269);
+        display_text(ren_, info, y + 13, tr(m.name), room, kPaper, 23);
+        text_fit(ren_, info, y + 44, trf("{} per team · {} lanes", m.team_size, m.lanes.size()), room, chrome::jade, 1.13f);
+        text_fit(ren_, info, y + 66, std::format("{}  ·  {}", m.id, m.pack), room, kSoftText);
+        if (!narrow) text_fit(ren_, info, y + 87, tr(m.desc), room, kSoftText);
+        const float bw = narrow ? (row_w - 32) / 2 : 227.f, bx = narrow ? x + 12 : x + row_w - bw - 14;
+        if (button(ren_, ui_, bx, y + (narrow ? 92 : 16), bw, 35, tr("Test in practice"), false, can_open)) play = index;
+        if (button(ren_, ui_, narrow ? bx + bw + 8 : bx, y + (narrow ? 92 : 59), bw, 35, tr("Edit"), false, can_open)) {
+            edit_map_ = m.id;
+            open_maker_ = 2;
+        }
+    });
+    if (entries.empty()) text_fit(ren_, x, start + 10, tr("Save a map in Map maker to see it here."), width, kSoftText);
+    if (button(ren_, ui_, x, H - 53, 180, 36, tr("Back"))) return go(Screen::Menu);
+    if (!can_open || !status_.empty())
+        text_fit(ren_, x + 194, H - 43, can_open ? status_ : tr("Leave the lobby or stop the running server to edit or test maps."), width - 194, chrome::vermilion);
+    if (play >= 0) start_practice(false, false, map_at(play).id == "crescent_hollow" ? "hollow_altars" : "", play);
+}
+
 // ---------------------------------------------------------------- own champions [U-210]
 void App::custom_champions() {
     int w = 0, h = 0;
@@ -447,7 +511,9 @@ void App::custom_champions() {
     std::string chosen;
     const float row_h = narrow ? 134 : 91;
     const float row_w = width - 10;
-    const float info_w = narrow ? row_w - 48 : row_w - 480;
+    const float info_w = narrow ? row_w - 114 : row_w - 540;
+    res_.load_async(true);
+    res_.load_budget(3);
     list_rows(ren_, ui_, x, list_y, width, H - list_y - 110, row_h, int(custom_scan_.size()), scroll, [&](int i, float y) {
         const auto& f = custom_scan_[std::size_t(i)];
         const bool on = std::ranges::contains(set_.custom_champions, f.file);
@@ -455,13 +521,19 @@ void App::custom_champions() {
         const auto status = valid ? (on ? tr("Enabled") : tr("Disabled")) : tr("Unavailable");
         const auto accent = !valid ? chrome::vermilion : on ? chrome::jade : chrome::soft;
         fill_rect(ren_, x, y, row_w, row_h - 8, on ? chrome::selected : chrome::panel);
-        chrome::diamond(ren_, x + 18, y + 22, 5, accent);
-        text_fit(ren_, x + 34, y + 10, f.ok ? tr(f.name) : f.file, info_w, kPaper, 1.46f);
-        text_fit(ren_, x + 34, y + 34, f.file, info_w, kSoftText);
+        // Disabled champions have no roster index yet. Resolve their art by name.
+        const SDL_FRect thumb{x + 12, y + 10, 62, 62};
+        fill_rect(ren_, thumb.x, thumb.y, thumb.w, thumb.h, chrome::ink);
+        auto* icon = f.ok ? res_.texture("champions/" + Resources::slug(f.name) + "/base/icon.png") : nullptr;
+        if (icon) SDL_RenderTexture(ren_, icon, nullptr, &thumb);
+        else chrome::diamond(ren_, x + 43, y + 41, 12, accent);
+        rect(ren_, thumb.x, thumb.y, thumb.w, thumb.h, accent);
+        text_fit(ren_, x + 88, y + 9, f.ok ? tr(f.name) : f.file, info_w, kPaper, 1.46f);
+        text_fit(ren_, x + 88, y + 32, f.file, info_w, kSoftText);
         const auto details = !f.ok ? tr(f.error) : valid ? status : tr(f.refused);
-        text_fit(ren_, x + 34, y + 53, details, info_w, accent, 1.16f);
+        text_fit(ren_, x + 88, y + 50, details, info_w, accent, 1.16f);
         if (f.local_only)
-            text_fit(ren_, x + 34, y + 70, tr("Local practice only"), info_w, kSoftText);
+            text_fit(ren_, x + 88, y + 66, tr("Local practice only"), info_w, kSoftText);
 
         const float button_y = y + (narrow ? 88 : 25);
         const float actions_w = narrow ? row_w - 28 : 416;
@@ -478,6 +550,8 @@ void App::custom_champions() {
             chosen = f.file;
         }
     });
+    res_.load_async(false);
+    res_.load_budget(-1);
     if (custom_scan_.empty()) text_fit(ren_, x, list_y + 14, tr("Create your first champion with Champion maker."), width, kPaper, 1.38f);
     if (!can_change) text_fit(ren_, x, H - 90, tr("Leave the lobby or stop the running server to change your roster."), width, chrome::vermilion);
     else if (!status_.empty()) {

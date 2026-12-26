@@ -19,13 +19,13 @@ namespace em {
 using namespace gfx;
 
 // [U-100] practice against bots on a server of my own (watch: only the bots play) ([U-771] the phone's home screen too)
-void App::start_practice(bool watch, bool tutorial, std::string_view preset) {
+void App::start_practice(bool watch, bool tutorial, std::string_view preset, int map) {
     net::ServerConfig c;
     c.version = set_.version; // [U-95]
     c.port = std::uint16_t(7790 + std::random_device{}() % 200);
     c.practice = true;
     c.ruleset = std::uint8_t(set_.ruleset);                  // [U-416] Options → Game
-    c.map = std::clamp(set_.map, 0, int(maps().size()) - 1); // [U-420]
+    c.map = std::clamp(map >= 0 ? map : set_.map, 0, int(maps().size()) - 1); // [U-420]
     if (const int index = mode_preset_index(preset); !preset.empty() && index > 0) {
         c.preset = std::uint8_t(index);
         c.map = map_index(mode_presets()[std::size_t(index)].map);
@@ -69,6 +69,7 @@ enum class Choice {
     Items,
     Setups,
     Custom,
+    OwnMaps,
     Help,
     Champion,
     Map,
@@ -90,6 +91,7 @@ constexpr Entry collection[] = {{Choice::Heroes, "Champions"},
                                 {Choice::Items, "Items and builds"},
                                 {Choice::Setups, "Loadouts"},
                                 {Choice::Custom, "Own champions"},
+                                {Choice::OwnMaps, "Own maps"},
                                 {Choice::Help, "Game rules"}};
 constexpr Entry create[] = {{Choice::Champion, "Champion maker"},
                             {Choice::Map, "Map maker"},
@@ -196,6 +198,7 @@ void glyph(SDL_Renderer *r, Choice key, float x, float y, float side, Rgba c) {
         edge(7, 4, 12, 21);
         edge(17, 4, 12, 21);
         break;
+    case Choice::OwnMaps:
     case Choice::Map:
         edge(2, 6, 9, 3);
         edge(9, 3, 15, 6);
@@ -406,6 +409,10 @@ void App::menu() {
             break;
         case Choice::Custom:
             go(Screen::CustomChampions);
+            break;
+        case Choice::OwnMaps:
+            status_.clear();
+            go(Screen::CustomMaps);
             break;
         case Choice::Help:
             interactions_scroll_ = 0;

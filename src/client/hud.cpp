@@ -12,6 +12,7 @@
 #include "client/item_browser.hpp"
 #include "client/locale.hpp"
 #include "client/modifiers.hpp"
+#include "client/presentation.hpp"
 #include "client/skill_text.hpp"
 #include "game/match/pipeline.hpp"  // [U-698] hud.stats
 #include "game/match/dota_rules.hpp"
@@ -1654,8 +1655,10 @@ void GameView::draw_special_icons(const RosterEntry& e, float x, float y, float 
     }
 }
 
-float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally) {
+float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally, bool embedded) {
     const Loadout& lo = e.loadout;
+    const float scale = embedded ? std::clamp(w / 365.f, 1.f, 1.45f) : 1.f;
+    const float line_h = embedded ? std::ceil(17 * scale) : 13.f;
     const KeystoneDef* ks = lo.keystone >= 0 ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     // the text first (the height comes from it), then the card
     std::vector<std::pair<std::string, Rgba>> L;
@@ -1698,19 +1701,21 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         std::vector<std::pair<std::string, Rgba>> wrapped;
         for (const auto& [l, c] : L) {
             bool first = true;
-            for (const std::string& part : wrap_lines(l, w - 16)) wrapped.push_back({first ? part : "  " + part, c}), first = false;
+            const float available = embedded ? (w - 36) / (scale * 1.05f) : w - 16;
+            for (const std::string& part : wrap_lines(l, available)) wrapped.push_back({first ? part : "  " + part, c}), first = false;
             if (first) wrapped.push_back({l, c});
         }
         L = std::move(wrapped);
     }
-    const float pic = compact ? 20.f : 26.f, head = compact ? 0.f : 26.f, skills = compact ? 0.f : 34.f;
+    const float pic = compact ? 20.f : 26.f, head = compact || embedded ? 0.f : 26.f, skills = compact || embedded ? 0.f : 34.f;
     const int per_row = std::max(1, int((w - 12) / (pic + 4)));
     const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
-    const float h = 8 + head + skills + 18 + rows + float(L.size()) * 13 + 6;
-    fill_rect(r_, x, y, w, h, {10, 10, 18, 238});
-    rect(r_, x, y, w, h, ally ? Rgba{80, 150, 255} : Rgba{230, 80, 70});
+    const float keystone_h = embedded ? line_h + 8 : 18.f;
+    const float h = 8 + head + skills + keystone_h + rows + float(L.size()) * line_h + 6;
+    fill_rect(r_, x, y, w, h, embedded ? chrome::indigo : Rgba{10, 10, 18, 238});
+    if (!embedded) rect(r_, x, y, w, h, ally ? Rgba{80, 150, 255} : Rgba{230, 80, 70});
     float ly = y + 6;
-    if (!compact) {
+    if (!compact && !embedded) {
         draw_icon(e.champ, x + 6, ly, 22, false);
         text(r_, x + 34, ly + 7, fit_text(std::format("{} - {}", e.name, tr(champions()[std::size_t(std::max<int>(0, e.champ))].name)), w - 40), {255, 230, 150});
         ly += head;
@@ -1722,8 +1727,9 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
         fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
     }
-    text(r_, kx + 22, ly + 4, fit_text(ks ? tr(ks->name) : tr("no keystone"), w - 36), ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160});
-    ly += 18;
+    text(r_, kx + 22, ly + (embedded ? 0 : 4), fit_text(ks ? tr(ks->name) : tr("no keystone"), w - 36, scale),
+         ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160}, scale);
+    ly += keystone_h;
     for (std::size_t i = 0; i < pics.size(); ++i) {
         const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);
         if (!tag_picture(r_, pics[i].first, px, py, pic)) fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});
@@ -1735,8 +1741,8 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     }
     ly += rows;
     for (const auto& [l, c] : L) {
-        text(r_, x + 8, ly, fit_text(l, w - 14), c);
-        ly += 13;
+        text(r_, x + 8, ly, fit_text(l, w - 14, scale), c, scale);
+        ly += line_h;
     }
     return h;
 }

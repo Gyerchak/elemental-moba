@@ -291,6 +291,7 @@ void App::screen_tour() {
                 back_ = Screen::Menu, go(Screen::Setups), setup_tab_ = t, setup_selected_ = 0;
             }});
         steps.push_back({"own_champions", [this] { back_ = Screen::Menu, go(Screen::CustomChampions); }});
+        steps.push_back({"own_maps", [this] { back_ = Screen::Menu, go(Screen::CustomMaps); }});
         steps.push_back({"items", [this] { back_ = Screen::Menu, go(Screen::Items); }});
     }
     if (!prefix || --wait > 0) return;
@@ -311,6 +312,7 @@ void App::screen_tour() {
 
 void App::go(Screen s) {
     const auto previous = screen_;
+    if (s == Screen::Loading) loading_player_ = 0, loading_part_ = -1, loading_scroll_ = 0;
     // [U-787] Hosting and replay lists borrow back_. Restore the parent
     // when returning from either, including Direct connect on phone home.
     if (s == Screen::Multiplayer) back_ = Screen::Menu;
@@ -319,6 +321,10 @@ void App::go(Screen s) {
         back_ = server_edit_origin_;
     }
     if (s == Screen::CustomChampions) custom_scan_t_ = -10;
+    if (s == Screen::CustomMaps && !server_ && (net_.state == NetClient::State::Idle || net_.state == NetClient::State::Disconnected)) {
+        load_custom_maps();
+        custom_maps_scroll_ = 0;
+    }
     reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
     if (s != Screen::ChampSelect) pending_practice_name_.clear();
@@ -738,7 +744,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::CustomMaps || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             SDL_FlushRenderer(ren_);  // [U-769] (without it the picture was one line only, as EM_PICK_SHOT's)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
@@ -818,7 +824,10 @@ void App::run_maker() {
     tool::ToolExit ex;
     switch (which) {
         case 1: ex = makers::champion_embedded(win_, ren_); break;
-        case 2: ex = makers::map_embedded(win_, ren_); break;
+        case 2:
+            ex = makers::map_embedded(win_, ren_, edit_map_);
+            edit_map_.clear();
+            break;
         case 3: ex = makers::item_embedded(win_, ren_); break;
         case 5: ex = makers::unit_embedded(win_, ren_); break;
         default: ex = makers::loadout_embedded(win_, ren_); break;
@@ -1009,6 +1018,7 @@ void App::frame(double now_s) {
         case Screen::Setups: setups_screen(); break;
         case Screen::ChampionInfo: champion_info(); break;
         case Screen::CustomChampions: custom_champions(); break;
+        case Screen::CustomMaps: custom_maps(); break;
         case Screen::Interactions: interactions(); break;
         case Screen::Replays: replays_screen(); break;
         case Screen::ServerReplays: server_replays(); break;  // [U-771]
@@ -1051,6 +1061,7 @@ void App::back_key(bool typing) {
     else if (screen_ == Screen::Menu && choosing_version_) choosing_version_ = false;
     else if (screen_ == Screen::Menu && !version_offer_.empty()) version_offer_.clear();
     else if (screen_ == Screen::Menu) home_group_ = 0;
+    else if (screen_ == Screen::Loading) loading_player_ = 0;
     else if (ingame_menu_) ingame_menu_ = false;  // back into the match
     else if (screen_ == Screen::PostGame) {
         if (history_view_) close_history_details();

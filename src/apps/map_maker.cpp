@@ -2856,10 +2856,10 @@ int map_main(int argc, char** argv) {
 }
 
 // [U-529] inside the window of the game
-tool::ToolExit map_embedded(SDL_Window* win, SDL_Renderer* ren) {
+tool::ToolExit map_embedded(SDL_Window* win, SDL_Renderer* ren, const std::string& open) {
     auto maker = std::make_unique<MapMaker>();
     maker->win.attach(win, ren);
-    if (!maker->init("")) return {};
+    if (!maker->init(open)) return {};
     maker->run();
     return maker->win.exit;
 }

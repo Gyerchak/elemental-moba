@@ -63,11 +63,10 @@ namespace {
 void add_wrapped(std::vector<std::string>& L, const std::string& s, float wrap) {
     for (const std::string& l : wrap_lines(s, wrap)) L.push_back(l);
 }
-std::vector<std::string> special_tip(const SkillDef& d, std::string_view key, std::string_view what, float wrap) {
-    std::vector<std::string> L{std::format("{}  [{}]  ·  {}", tr(d.name), key, what)};
-    add_wrapped(L, tr(d.desc), wrap);
-    for (const std::string& s : skill_lines(d)) add_wrapped(L, s, wrap);
-    return L;
+std::vector<std::string> special_tip(const SkillDef& d, std::string_view key) {
+    auto lines = skill_lines(d);  // the name, kind, description and numerical effects
+    if (!lines.empty()) lines.front() = std::format("[{}]  {}", key, lines.front());
+    return lines;
 }
 std::vector<std::string> keystone_tip(const KeystoneDef& k, float wrap) {
     std::vector<std::string> L{std::format("{}  ·  {}", tr(k.name), tr("keystone"))};
@@ -115,79 +114,144 @@ std::string mm_ss(double s) {
     return std::format("{}:{:02}", t / 60, t % 60);
 }
 
-// [U-199][U-721] One player's card: the splash art (skin from the network if allowed, else my pack, else a placeholder) as big as the
-// card, brighter as it loads; over its lower part, on a see-through band (the face stays free): the aspects, the loadout's parts as
-// icons, the champion, the player and the loading progress. Every size comes from the card's size alone (no jitter [U-668]).
-void App::loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv) {
-    const Loadout& lo = e.loadout;
+// [U-786] The footer has its own rectangle. Even a wide skin or a temporary
+// portrait from the network is fitted entirely inside the remaining space.
+namespace {
+constexpr float kSplashAspect = 640.f / 935.f;
+bool valid_loading_entry(const RosterEntry& e) {
+    return e.champ >= 0 && std::size_t(e.champ) < champions().size();
+}
+}
+
+void App::loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool interactive) {
+    const auto [x, y, w, h] = card;
+    if (w < 2 || h < 2) return;
+    const bool me = e.id == net_.my_unit;
+    const bool valid = valid_loading_entry(e);
+    const bool pointed = interactive && valid && hover(ui_, x, y, w, h);
     const int pct = std::clamp(int(net_.load.of(e.id)), 0, 100);
-    const float ts = std::clamp(w / 205.f, .84f, 1.5f), lh = 16 * ts, bar = std::max(3.f, std::round(h * 0.018f));
-    const float wrap = std::min(420.f, hv.screen_w - 24) / hv.scale;  // (the tooltip's lines at its own scale)
-    SDL_Texture* splash = nullptr;
-    // [fin-ui][U-98] the same rules as the model in the match (groups, per champion, per server)
-    // A disconnected pack may leave a seat before its portrait is available.
-    if (e.champ < 0 || std::size_t(e.champ) >= champions().size()) {
-        chrome::sheet(ren_, x, y, w, h, chrome::indigo, view_->team_colour(e.team));
-        text_fit(ren_, x + 8, y + h / 2 - 8, e.name, w - 16, ivory);
-        return;
-    }
-    const std::string_view cname = champions()[std::size_t(e.champ)].name;
-    const std::string& mine = set_.prefs(cname).skin;
-    const int policy = e.id == net_.my_unit ? 2 : set_.skin_policy(e.team == net_.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, e.name, cname);
-    if (auto it = net_.skins.find(e.id); policy == 1 && it != net_.skins.end()) splash = res_.texture_from_bmp(e.id, it->second);  // [U-200]
-    if (!splash) splash = res_.champion_splash(e.champ, policy == 2 ? mine : "");
-    fill_rect(ren_, x, y, w, h, surface);
-    if (splash) {  // the card covered, cut at the sides / the bottom (the face is at the top)
+    const Rgba tone = view_->team_colour(e.team);
+    const float top = y + h - footer, art_h = std::max(1.f, h - footer - 2);
+    fill_rect(ren_, x, y, w, h, chrome::ink);
+    std::string name = e.name;
+    if (valid) {
+        const auto cname = champions()[std::size_t(e.champ)].name;
+        name = tr(cname);
+        const auto& mine = set_.prefs(cname).skin;
+        const int policy = me ? 2 : set_.skin_policy(e.team == net_.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, e.name, cname);
+        SDL_Texture* art = nullptr;
+        if (auto it = net_.skins.find(e.id); policy == 1 && it != net_.skins.end()) art = res_.texture_from_bmp(e.id, it->second);
+        if (!art) art = res_.champion_splash(e.champ, policy == 2 ? mine : "");
         float tw = 0, th = 0;
-        SDL_GetTextureSize(splash, &tw, &th);
-        const float sc = std::max(w / tw, h / th);
-        const SDL_FRect src{(tw - w / sc) / 2, 0, w / sc, h / sc}, dst{x, y, w, h};
-        const std::uint8_t v = std::uint8_t(150 + 105 * pct / 100);
-        SDL_SetTextureColorMod(splash, v, v, v);
-        SDL_RenderTexture(ren_, splash, &src, &dst);
-        SDL_SetTextureColorMod(splash, 255, 255, 255);
-    } else {
-        view_->draw_icon(e.champ, x + w / 2 - w * 0.3f, y + h * 0.15f, w * 0.6f, false);
+        if (art && SDL_GetTextureSize(art, &tw, &th) && tw > 0 && th > 0) {
+            const float scale = std::min((w - 2) / tw, art_h / th);
+            const SDL_FRect dst{x + (w - tw * scale) / 2, y + 1 + (art_h - th * scale) / 2, tw * scale, th * scale};
+            SDL_RenderTexture(ren_, art, nullptr, &dst);
+        } else {
+            const float d = std::floor(std::min(w, art_h) * .68f);
+            view_->draw_icon(e.champ, x + (w-d)/2, y + (art_h-d)/2, d, false);
+        }
     }
-    // [U-776] Many teams on a short screen can leave less room than the two rows of icons need.
-    // Keep the splash and the ready state visible, with the full loadout on hover.
-    if (w < 109 || h < 148) {
-        const float base = y+h-34;
-        fill_rect(ren_, x, base, w, 34, ink);
-        text_fit(ren_, x+4, base+3, tr(cname), w-8, ivory, .94f);
-        const auto state = std::format("{}%", pct);
-        const float sw = text_w(state, .85f);
-        text_fit(ren_, x+4, base+17, player_label(e.name), std::max(0.f, w-sw-12), muted, .85f);
-        text(ren_, x+w-sw-4, base+17, state, pct == 100 ? mint : amber, .85f);
-        fill_rect(ren_, x, y+h-3, w*float(pct)/100, 3, mint);
-        rect(ren_, x, y, w, h, e.id == net_.my_unit ? amber : view_->team_colour(e.team));
-        if (hover(ui_, x, y, w, h)) hv.whole = &e, hv.at = {x, y, w, h};
+
+    const float pad = std::clamp(w * .05f, 4.f, 14.f);
+    const float text_scale = std::clamp(footer / 46, .78f, 1.36f);
+    const auto state = pct == 100 && w >= 114 ? tr("Ready") : std::format("{}%", pct);
+    const float sw = std::min(text_w(state, text_scale), w - 2 * pad);
+    fill_rect(ren_, x + 1, top, w - 2, footer - 1, pointed ? chrome::raised : me ? chrome::indigo : chrome::ink);
+    fill_rect(ren_, x + 1, top - 1, w - 2, 1, mixc(tone, amber, 42));
+    if (w > 24) {
+        const float title_h = std::min(footer * .42f, w * .16f);
+        if (w >= 130) display_text(ren_, x + pad, top + footer * .08f, name, w - pad * 2, me ? amber : ivory, title_h);
+        else text_fit(ren_, x + pad, top + 3, name, w - pad * 2, me ? amber : ivory, text_scale);
+        const float ly = top + footer * .54f;
+        const float player_w = w - 2 * pad - sw - 5;
+        if (player_w > 15) text_fit(ren_, x + pad, ly, player_label(e.name), player_w, me ? amber : muted, text_scale);
+        text_fit(ren_, x + w - sw - pad, ly, state, sw + 1, pct == 100 ? mint : amber, text_scale);
+    }
+    const float bar = std::clamp(std::floor(footer / 15), 2.f, 4.f);
+    fill_rect(ren_, x + 1, y + h - bar - 1, w - 2, bar, edge);
+    fill_rect(ren_, x + 1, y + h - bar - 1, std::round((w - 2) * pct / 100.f), bar, pct == 100 ? tone : amber);
+    rect(ren_, x, y, w, h, pointed ? ivory : me ? amber : mixc(tone, edge, 120));
+    if (me || pointed) {
+        for (const float px : {x, x + w}) {
+            const float dx = px == x ? 1.f : -1.f;
+            const auto trim = pointed ? ivory : amber;
+            line(ren_, px, y - 2, px + dx * 14, y - 2, trim);
+            line(ren_, px + dx, y - 2, px + dx, y + 11, trim);
+        }
+    }
+    if (interactive && valid) ui_.targets.push_back(card);
+    if (pointed && ui_.clicked) {
+        ui_.clicked = false;
+        loading_player_ = e.id;
+        loading_part_ = -1;
+        loading_scroll_ = 0;
+    }
+}
+
+void App::loading_details(const RosterEntry& e, SDL_FRect area) {
+    const auto [ax, ay, aw, ah] = area;
+    const auto& cd = champions()[std::size_t(e.champ)];
+    const Loadout& lo = e.loadout;
+    const float pad = std::clamp(ah * .03f, 7.f, 20.f);
+    const float footer = std::clamp(ah * .105f, 34.f, 62.f);
+    const float pic_w = std::min(std::max(0.f, (ah - footer - 2 * pad) * kSplashAspect), aw * .44f);
+    const float pic_h = pic_w / kSplashAspect + footer;
+    const float w = std::min(560.f, aw - pic_w - 3 * pad);
+    const float left = std::floor(ax + (aw - w - pic_w - pad) / 2), x = left + pic_w + pad;
+    const float y = ay + pad, bottom = ay + ah - pad;
+    fill_rect(ren_, 0, ay, ax * 2 + aw, ah, with_alpha(chrome::ink, 239));
+    const auto frame = SDL_FRect{left, ay + (ah - pic_h)/2, pic_w, pic_h};
+    loading_card(e, frame, footer, false);
+    const bool close = button(ren_, ui_, x + w - 85, y, 85, 30, tr("Close"));
+    if (close || ui_.rclicked || (ui_.clicked && !hover(ui_, x - 3, ay, w + 6, ah))) {
+        loading_player_ = 0;
+        ui_.clicked = ui_.rclicked = false;
         return;
     }
-    // ---- the see-through band: its height is fixed by the card's size
-    const float chip = lh + 4;
-    float big = 0;  // [U-721] a big card (few players) also shows what the loadout gives in total, a line or two
-    std::vector<std::string> gives;
-    if (h >= 420) {
-        std::string all;
-        for (const std::string& g : loadout_stat_lines(lo)) all += (all.empty() ? "" : "  ") + g;
-        if (!all.empty()) gives = wrap_lines(all, (w - 16) * 0.9f / ts);  // (wrapped at scale 1, drawn at ts: a bigger font is a little wider)
-        if (gives.size() > 2) gives.resize(2), gives[1] += " …";
-        for (std::string& g : gives) g = fit_text(g, w - 16, ts);
-        big = float(gives.size()) * lh;
+    display_text(ren_, x, y + 2, std::format("{}  ·  {}", tr(role_name(cd.role)), tr(element_name(cd.element))), w - 96, ivory, 24);
+    float ly = y + 40;
+    const float ts = std::clamp(w / 385, .85f, 1.22f);
+    const float chip = std::round(22 * ts);
+    const float wrap = (w - 38) / (ts * 1.05f);
+    std::vector<std::string> tip;
+    int index = 0;
+    const auto part = [&](SDL_FRect zone, std::vector<std::string> lines) {
+        ui_.targets.push_back(zone);
+        const bool over = hover(ui_, zone.x, zone.y, zone.w, zone.h);
+        if (over && ui_.clicked) {
+            loading_part_ = loading_part_ == index ? -1 : index;
+            loading_scroll_ = 0;
+            ui_.clicked = false;
+        }
+        if (loading_part_ == index || (loading_part_ < 0 && over)) {
+            rect(ren_, zone.x - 1, zone.y - 1, zone.w + 2, zone.h + 2, amber);
+            tip = std::move(lines);
+        }
+        ++index;
+    };
+    // Let players inspect the kit even if they started with an empty loadout.
+    const float art = std::clamp(std::floor((w - 40) / 6), 12.f, 48.f);
+    const SkillDef* kit[] = {&cd.p, nullptr, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y};
+    int column = 0;
+    for (int slot = 0; slot < int(std::size(kit)); ++slot) {
+        if (!kit[slot]) continue;  // the selected Q is with G and H below
+        const auto* d = aspect_skill(e.champ, slot, lo.aspects);
+        if (!d) d = kit[slot];
+        if (d->name.empty()) continue;
+        const std::string key(1, "PQWERTY"[slot]);
+        const SDL_FRect zone{x + column++ * (art + 7) + 2, ly, art, art};
+        fill_rect(ren_, zone.x, zone.y, art, art, chrome::raised);
+        if (auto* tex = res_.skill_icon(d->name)) SDL_RenderTexture(ren_, tex, nullptr, &zone);
+        else chrome::diamond(ren_, zone.x + art / 2, ly + art / 2, art / 4, hex(element_colour(cd.element)));
+        fill_rect(ren_, zone.x, ly, 14, 15, chrome::ink);
+        text(ren_, zone.x + 3, ly, key, amber);
+        part(zone, special_tip(*d, key));
     }
-    const float band = 6 + big + chip + 4 + float(icon_rows) * (icon + 4) + 2 + 2 * lh + 4 + bar;
-    const float by = y + h - band;
-    const float fade = std::clamp(h*.10f, 10.f, 54.f);
-    for (int i = 0; i < 12; ++i)
-        fill_rect(ren_, x, by-fade+float(i)*fade/12, w, fade/12+.5f, {9, 18, 30, std::uint8_t(10+i*12)});
-    fill_rect(ren_, x, by, w, band, with_alpha(chrome::ink, 231));
-    float ly = by + 6;
-    if (!gives.empty()) {
-        for (const std::string& g : gives) text(ren_, x + 8, ly, g, {170, 230, 170}, ts), ly += lh;
-    }
+    if (column) ly += art + 11;
+    text(ren_, x + 2, ly, tr("Loadout"), amber, ts);
+    ly += 18 * ts;
     // ---- the aspects: two chips, the key they change and the name (hover: the whole text and the changed numbers)
-    const ChampionDef& cd = champions()[std::size_t(e.champ)];
     {
         const float cw2 = (w - 12) / 2;
         int k = 0;
@@ -202,16 +266,14 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
             fill_rect(ren_, cx + 1, ly + 1, chip - 2, chip - 2, a.ultimate ? Rgba{104, 62, 47} : Rgba{29, 72, 76});
             text(ren_, cx + (chip - text_w(key, ts)) / 2, ly+(chip-10*ts)/2, key, amber, ts);
             text_fit(ren_, cx+chip+3, ly+(chip-10*ts)/2, tr(a.name), cw2-chip-6, ivory, ts);
-            if (hover(ui_, cx, ly, cw2, chip)) hv.tip = aspect_tip_lines(cd, i, wrap), hv.at = {cx, ly, cw2, chip};
+            part({cx, ly, cw2, chip}, aspect_tip_lines(cd, i, wrap));
         }
-        if (k == 0) chrome::rule(ren_, x + 8, ly + chip / 2, w - 16);
+        if (k) ly += chip + 8;
     }
-    ly += chip + 4;
     // ---- the parts as icons: Q, the two specials (G / H), the keystone, the tree, the shards, an old rune page and masteries, my build
     float ix = x + 6;
-    const auto part = [&](float px, std::vector<std::string> tip) {
-        if (hover(ui_, px, ly, icon, icon)) hv.tip = std::move(tip), hv.at = {px, ly, icon, icon};
-    };
+    const float icon = std::clamp(std::floor((w - 56.f) / 11), 12.f, 38.f);
+    const auto icon_tip = [&](float px, std::vector<std::string> lines) { part({px, ly, icon, icon}, std::move(lines)); };
     {
         view_->draw_special_icons(e, ix, ly, icon);
         const SkillDef* list[] = {e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr,
@@ -219,17 +281,17 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
                                   e.g >= 0 && e.g < int(specials().size()) ? &specials()[std::size_t(e.g)] : nullptr};
         static constexpr const char* kKey[] = {"Q", "G", "H"};
         for (int i = 0; i < 3; ++i)
-            if (list[i]) part(ix + float(i) * (icon + 6), special_tip(*list[i], kKey[i], i == 0 ? tr("the Q option") : tr("special spell"), wrap));
+            if (list[i]) icon_tip(ix + float(i) * (icon + 6), special_tip(*list[i], kKey[i]));
         ix += 3 * (icon + 6) + 2;
-        if (icon_rows > 1) ix = x + 6, ly += icon + 4;  // (a small card: the rest on a second row)
+        if (w < 188) ix = x + 6, ly += icon + 4;  // (a small card: the rest on a second row)
     }
-    const auto pic = [&](const std::string& tag, std::vector<std::string> tip) {
+    const auto pic = [&](const std::string& tag, std::vector<std::string> details) {
         fill_rect(ren_, ix - 1, ly - 1, icon + 2, icon + 2, {10, 10, 16, 230});
         if (!tag_picture(ren_, tag, ix, ly, icon)) {
             fill_rect(ren_, ix, ly, icon, icon, chrome::raised);
             chrome::diamond(ren_, ix + icon / 2, ly + icon / 2, icon * .22f, amber);
         }
-        part(ix, std::move(tip));
+        icon_tip(ix, std::move(details));
         ix += icon + 3;
     };
     if (lo.keystone >= 0) {
@@ -258,41 +320,45 @@ void App::loading_card(const RosterEntry& e, float x, float y, float w, float h,
     }
     if (e.id == net_.my_unit && view_->match_setup_champ == e.champ && !view_->match_setup.build.empty()) {  // my build (only mine is known here)
         const std::vector<BuildStep>& b = view_->match_setup.build;
-        std::vector<std::string> tip{std::format("{}  ({})", tr("My build"), view_->match_setup.auto_buy ? tr("auto-buy ON") : tr("auto-buy OFF"))};
+        std::vector<std::string> details{std::format("{}  ({})", tr("My build"), view_->match_setup.auto_buy ? tr("auto-buy ON") : tr("auto-buy OFF"))};
         for (std::size_t i = 0; i < b.size(); ++i)
-            if (b[i].item >= 0 && std::size_t(b[i].item) < kItems.size()) tip.push_back(std::format("{}. {}", i + 1, tr(kItems[std::size_t(b[i].item)].name)));
+            if (b[i].item >= 0 && std::size_t(b[i].item) < kItems.size()) details.push_back(std::format("{}. {}", i + 1, tr(kItems[std::size_t(b[i].item)].name)));
         if (b[0].item >= 0 && std::size_t(b[0].item) < kItems.size()) {
             const ItemDef& first = kItems[std::size_t(b[0].item)];
-            for (const std::string& l : item_lines(first)) add_wrapped(tip, l, wrap);
+            for (const std::string& l : item_lines(first)) add_wrapped(details, l, wrap);
             fill_rect(ren_, ix - 1, ly - 1, icon + 2, icon + 2, {10, 10, 16, 230});
             if (SDL_Texture* t = res_.item_icon(first.name)) {
                 const SDL_FRect d{ix, ly, icon, icon};
                 SDL_RenderTexture(ren_, t, nullptr, &d);
             }
-            part(ix, std::move(tip));
+            icon_tip(ix, std::move(details));
             ix += icon + 3;
         }
     }
-    ly += icon + 6;
-    // ---- the champion, the player with the progress, the bar
-    const bool me = e.id == net_.my_unit;
-    text_fit(ren_, x + 8, ly, tr(cname), w - 16, me ? amber : ivory, ts * 1.22f);
-    ly += lh;
-    const std::string state = pct >= 100 ? tr("Ready") : std::format("{}%", pct);
-    const float sw = text_w(state, ts);
-    text(ren_, x + w - 8 - sw, ly, state, pct >= 100 ? mint : ivory, ts);
-    text_fit(ren_, x + 8, ly, player_label(e.name), w - 24 - sw, me ? amber : muted, ts);
-    if (hover(ui_, x, ly - lh, w, 2 * lh)) hv.whole = &e, hv.at = {x, y, w, h};  // the names: the whole loadout card
-    const float bb = y + h - bar;
-    fill_rect(ren_, x, bb, w, bar, chrome::indigo);
-    fill_rect(ren_, x, bb, w * float(pct) / 100.f, bar, pct >= 100 ? mint : amber);
-    rect(ren_, x, y, w, h, me ? amber : edge);
-    fill_rect(ren_, x + 1, y + 1, w - 2, 3, view_->team_colour(e.team));
-    if (me) {
-        rect(ren_, x + 2, y + 2, w - 4, h - 4, with_alpha(amber, 190));
-        chrome::diamond(ren_, x + w / 2, y + 4, 8, ink);
-        chrome::diamond(ren_, x + w / 2, y + 4, 5, amber);
+    ly += icon + 10;
+    const float avail = std::max(1.f, bottom - ly);
+    const SDL_Rect clip{int(x), int(ly), int(w), int(avail)};
+    SDL_SetRenderClipRect(ren_, &clip);
+    loading_scroll_ = std::max(0.f, loading_scroll_ - ui_.wheel * 36);
+    float content = 0;
+    if (tip.empty()) {
+        content = view_->draw_loadout_card(e, x, ly - loading_scroll_, w - 6, false, e.team == net_.my_team, true);
+    } else {
+        const auto offset = loading_part_ < 0 ? 0.f : loading_scroll_;
+        fill_rect(ren_, x, ly, w - 6, avail, chrome::indigo);
+        content = 10;
+        for (std::size_t i = 0; i < tip.size(); ++i)
+            for (const auto& row : wrap_lines(tip[i], wrap)) {
+                text(ren_, x + 10, ly + content - offset, row, i == 0 ? amber : ivory, ts);
+                content += std::ceil(17 * ts);
+            }
+        content += 10;
+        if (ui_.clicked && hover(ui_, x, ly, w, avail)) loading_part_ = -1, loading_scroll_ = 0, ui_.clicked = false;
     }
+    const float limit = std::max(0.f, content - avail);
+    loading_scroll_ = std::min(loading_scroll_, limit);
+    chrome::scroll_mark(ren_, x + w - 4, ly, avail, loading_scroll_, limit);
+    SDL_SetRenderClipRect(ren_, nullptr);
 }
 
 // [U-721] The one loading screen: it stays while the match loads behind it (GameView::preload: the models, the map, the sounds), at
@@ -361,52 +427,42 @@ void App::loading(double now_s) {
         res_.load_async(false), res_.load_budget(-1);
         return;
     }
-    // ---- the cards as big as the screen allows: every way of putting the teams in rows is tried, the biggest card wins
-    // the splash arts' shape (640 × 935), a little wider for the loadout; where the width is left over, up to kWide (the picture's
-    // bottom is cut, never the face)
-    constexpr float kAspect = 0.70f, kWide = 0.85f;
-    const float gap = std::clamp(W * .009f, 5.f, 16.f), team_gap = gap * 3, row_gap = std::clamp(H * .022f, 8.f, 26.f);
-    const float ax = margin, ay = top + gap, aw = W - 2 * margin, ah = H - top - help_h - gap * 2;
-    const float caption = H >= 590 && teams.size() <= 4 ? 25.f : 0.f;
+    // [U-786] Compare full portraits, excluding the label and progress strip.
+    // On wide screens a short team can share a row with its opponent.
+    const float gap = std::clamp(std::round(W * .009f), 5.f, 16.f), team_gap = gap * 3;
+    const float row_gap = std::clamp(std::round(H * .017f), 6.f, 22.f);
+    const float ax = margin, ay = top + gap, aw = W - 2*margin, ah = H - top - help_h - 2*gap;
     const int nt = int(teams.size());
-    int best_per = nt;
-    float ch = 0, cw_max = 0, best_score = 0;
-    for (int per = 1; per <= nt; ++per) {  // teams per row
+    const float caption = H >= 480 && nt <= 4 ? std::clamp(std::round(H * .028f), 19.f, 30.f) : 0;
+    int best_per = 1;
+    float cw = 0, footer = 0, best_score = 0;
+    for (int per = 1; per <= nt; ++per) {
         const int rows = (nt + per - 1) / per;
-        float h_card = (ah - float(rows - 1) * row_gap) / float(rows) - caption, w_card = aw;
+        const float h_card = (ah - (rows - 1) * row_gap) / rows - caption;
+        if (h_card < 50) continue;
+        const float label = std::min(h_card * .36f, std::clamp(std::round(H * .057f), 34.f, 64.f));
+        float w_card = (h_card - label) * kSplashAspect;
         for (int r = 0; r < rows; ++r) {
-            int cards = 0, in_row = 0;
-            for (int t = r * per; t < std::min(nt, (r + 1) * per); ++t) cards += int(teams[std::size_t(t)].size()), ++in_row;
-            if (cards > 0) w_card = std::min(w_card, (aw - float(cards - in_row) * gap - float(in_row - 1) * team_gap) / float(cards));
+            int cards = 0, groups = 0;
+            for (int t = r * per; t < std::min(nt, (r + 1) * per); ++t) {
+                cards += int(teams[std::size_t(t)].size());
+                ++groups;
+            }
+            w_card = std::min(w_card, (aw - (cards - groups) * gap - (groups - 1) * team_gap) / cards);
         }
-        h_card = std::min(h_card, w_card / kAspect);
-        // (nearly the same size: the teams in rows of their own win, mine at the bottom)
-        if (const float score = h_card * (1 + 0.1f * float(rows - 1)); score > best_score) best_score = score, ch = h_card, cw_max = w_card, best_per = per;
+        // Keep separate team rows when the difference in portrait area is small.
+        const float score = w_card * (1 + .045f * (rows - 1));
+        if (score > best_score) best_score = score, cw = std::floor(w_card), footer = label, best_per = per;
     }
-    const float cw = std::floor(std::min(ch * kWide, cw_max));
-    ch = std::floor(ch);
-    // the icon size: one for every card (the most icons any card has must fit)
-    int most = 6;  // (3 specials + 3 others: the same size whatever the loadouts)
-    for (const auto& list : teams)
-        for (const RosterEntry* e : list) {
-            const Loadout& lo = e->loadout;
-            const bool classic = std::ranges::any_of(lo.classic, [](const auto& sec) { return std::ranges::any_of(sec, [](std::uint8_t n) { return n > 0; }); }) ||
-                                 std::ranges::any_of(lo.quints, [](std::int8_t q) { return q >= 0; });
-            most = std::max(most, 3 + (lo.keystone >= 0) + (lo.tree >= 0) + int(std::ranges::count_if(lo.runes, [](std::int8_t r) { return r >= 0; })) + classic +
-                                      (mastery_points(lo) > 0) + (e->id == net_.my_unit));
-        }
-    // (the row: 3 specials 6 px apart, 2 px, the rest 3 px apart, inside the card's 6 px edges; too small for 12 px icons: two rows,
-    // the specials on the first)
-    float icon = std::floor(std::min(34.f, (cw - 12 - 2 - 18 - 3 * float(most - 3)) / float(most)));
-    int icon_rows = 1;
-    if (icon < 12) icon = std::floor(std::clamp(std::min((cw - 12 - 18) / 3, (cw - 12 + 3) / float(most - 3) - 3), 8.f, 34.f)), icon_rows = 2;
-    icon = std::min(icon, std::max(8.f, std::floor(ch*.23f/float(icon_rows))));
+    const float ch = std::floor(cw / kSplashAspect) + footer;
     const int rows = (nt + best_per - 1) / best_per;
     const float total_h = float(rows) * (ch + caption) + float(rows - 1) * row_gap;
-    LoadHover hv;
-    hv.screen_w = W, hv.scale = ui_s;
-    const bool all = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::Score)]];  // [U-586] everyone's loadout while held
-    for (int r = 0; r < rows; ++r) {
+    const bool all = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::Score)]];
+    const auto picked = net_.roster.find(loading_player_);
+    if (picked == net_.roster.end() || !valid_loading_entry(picked->second)) loading_player_ = 0;
+    const bool focus = loading_player_ && !all;
+    if (focus) loading_details(picked->second, {ax, ay, aw, ah});
+    for (int r = 0; !focus && r < rows; ++r) {
         float row_w = 0;
         int in_row = 0;
         for (int t = r * best_per; t < std::min(nt, (r + 1) * best_per); ++t)
@@ -431,8 +487,8 @@ void App::loading(double now_s) {
                 }
             }
             for (const RosterEntry* e : teams[std::size_t(t)]) {
-                loading_card(*e, x, y, cw, ch, icon, icon_rows, hv);
-                if (all) {
+                loading_card(*e, {std::round(x), std::round(y), cw, ch}, footer, !all && !loading_player_);
+                if (all && valid_loading_entry(*e)) {
                     const SDL_Rect bounds{int(x), int(y), int(cw), int(ch)};
                     SDL_SetRenderClipRect(ren_, &bounds);
                     view_->draw_loadout_card(*e, x+4, y+4, cw-8, true, e->team == net_.my_team);
@@ -443,32 +499,12 @@ void App::loading(double now_s) {
         }
     }
     res_.load_async(false), res_.load_budget(-1);
-    const std::string help = trf("Hover for details    ·    Hold {} for loadouts",
-                                 SDL_GetScancodeName(set_.keys[std::size_t(Action::Score)]));
+    const std::string help = focus ? tr("Select an icon to inspect it. Select the portrait to return.")
+                                   : trf("Select a portrait for details    ·    Hold {} for loadouts",
+                                         SDL_GetScancodeName(set_.keys[std::size_t(Action::Score)]));
     const std::string help_fit = fit_text(help, W - 24, ui_s);
     fill_rect(ren_, 0, H - help_h, W, help_h, with_alpha(ink, 215));
     text(ren_, W / 2 - text_w(help_fit, ui_s) / 2, H - help_h + 7, help_fit, ivory, ui_s);
-    // ---- what the mouse is on, last (on top), beside the thing it belongs to and inside the screen
-    if (!all && hv.whole && hv.tip.empty()) {
-        const float lw = std::min(320.f, W - 8), lx = hv.at.x + hv.at.w + 8 + lw <= W ? hv.at.x + hv.at.w + 8 : std::max(4.f, hv.at.x - lw - 8);
-        view_->draw_loadout_card(*hv.whole, lx, std::clamp(hv.at.y, 4.f, std::max(4.f, H - 420)), lw, false, hv.whole->team == net_.my_team);
-    }
-    if (!hv.tip.empty()) {
-        const float lh = 16 * ui_s;
-        float tw = 0;
-        for (const std::string& l : hv.tip) tw = std::max(tw, text_w(l, ui_s));
-        tw = std::min(tw + 16, W - 8);
-        const std::size_t fit_n = std::size_t(std::max(1.f, (H - 18) / lh));
-        if (hv.tip.size() > fit_n) hv.tip.resize(fit_n), hv.tip.back() = "…";
-        const float th = float(hv.tip.size()) * lh + 10;
-        float tx = hv.at.x + hv.at.w + 6;
-        if (tx + tw > W - 4) tx = hv.at.x - tw - 6;
-        tx = std::clamp(tx, 4.f, std::max(4.f, W - tw - 4));
-        const float ty = std::clamp(hv.at.y, 4.f, std::max(4.f, H - th - 4));
-        chrome::sheet(ren_, tx, ty, tw, th, ink);
-        for (std::size_t i = 0; i < hv.tip.size(); ++i)
-            text(ren_, tx + 8, ty + 6 + float(i) * lh, fit_text(hv.tip[i], tw - 12, ui_s), i == 0 ? Rgba{255, 220, 140} : Rgba{225, 225, 235}, ui_s);
-    }
     // (a test: EM_LOADING_SHOT=<file.bmp> a picture of this screen EM_LOADING_SHOT_AT s after it came (default 3); EM_LOADING_SHOT_QUIT=1: then quit)
     if (const char* shot = SDL_getenv("EM_LOADING_SHOT"); shot && !load_shot_done_ &&
         now_s - loading_since_ >= (SDL_getenv("EM_LOADING_SHOT_AT") ? std::atof(SDL_getenv("EM_LOADING_SHOT_AT")) : 3.0))

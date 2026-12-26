@@ -62,7 +62,7 @@ private:
     enum class Screen {
         Menu, Options, Multiplayer, ServerEdit, HostMatch, HostServer, ServerRunning,
         ChampSelect, Loading, Game, PostGame,
-        Items, Setups, ChampionInfo, CustomChampions, Interactions, Replays,
+        Items, Setups, ChampionInfo, CustomChampions, CustomMaps, Interactions, Replays,
         ServerReplays,  // [U-771]
     };
     // ---- app.cpp
@@ -103,7 +103,7 @@ private:
     std::vector<std::pair<std::string, std::string>> home_versions_;
     bool choosing_version_ = false;
 
-    void start_practice(bool watch, bool tutorial = false, std::string_view preset = {});
+    void start_practice(bool watch, bool tutorial = false, std::string_view preset = {}, int map = -1);
     void tutorial_lobby(float w, float h);  // [U-753]
     int lesson_page_ = -1, lesson_first_ = 0;
     // ---- [U-771] screens/phone.cpp: the phone layout (Settings::phone_layout) — home, the saved servers, direct connect / add / edit
@@ -204,14 +204,12 @@ private:
     void draw_chat_box(float x, float y, float w, float h, net::Chat channel);
     // ---- screens/postgame.cpp
     void loading(double now_s);
-    // [U-721] what the mouse is on, on the loading screen: a part's lines (beside `at`), or a player's name (their whole loadout card)
-    struct LoadHover {
-        std::vector<std::string> tip;
-        SDL_FRect at{};
-        const RosterEntry* whole = nullptr;
-        float screen_w = 0, scale = 1;  // the screen's width, the tooltip text's scale
-    };
-    void loading_card(const RosterEntry& e, float x, float y, float w, float h, float icon, int icon_rows, LoadHover& hv);  // one player's card
+    // [U-786] A selected portrait is local to this loading screen. Resolve its id anew each frame.
+    std::uint32_t loading_player_ = 0;
+    float loading_scroll_ = 0;
+    int loading_part_ = -1;
+    void loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool interactive);
+    void loading_details(const RosterEntry& e, SDL_FRect area);
     void postgame();
     void post_graphs(float x, float y, float w, float h);  // [U-371] [U-755] screens/postgame_graphs.cpp: the picker, the chart or bars, the legend
     // ---- screens/collection.cpp
@@ -224,6 +222,9 @@ private:
     bool build_adding_ = false;
     void champion_info();
     void custom_champions();
+    void custom_maps();
+    std::string edit_map_;
+    float custom_maps_scroll_ = 0;
     void interactions();  // [U-397]
     int queue_map_ = 0, queue_rules_ = 0;  // [U-423] my queue choice
     bool features_open_ = false;           // [U-478] the lobby's feature list is shown
