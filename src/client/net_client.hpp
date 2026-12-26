@@ -64,6 +64,7 @@ struct RosterEntry {
     PickId q = 0, f = -1, g = -1;  // [leftovers] was int8
     std::string name;
     Loadout loadout{};  // [U-586] (a server without it: nothing picked)
+    bool reportable = false;
 };
 
 struct LocalWave {
@@ -149,6 +150,11 @@ public:
 
     // match
     std::uint32_t my_unit = 0;
+    std::uint32_t player_unit = 0; // persistent seat, independent of focused unit
+    std::unordered_map<std::uint32_t, std::uint32_t> controllers;
+    std::vector<std::uint32_t> selection;
+    void select_units(const std::vector<std::uint32_t>& ids);
+    void select_all_units();
     std::uint8_t my_team = 0;
     std::int64_t start_ms = 0;
     std::unordered_map<std::uint32_t, RosterEntry> roster;
@@ -269,6 +275,11 @@ public:
         [[nodiscard]] int of(std::uint32_t unit) const { const auto it = pct.find(unit); return it == pct.end() ? 100 : it->second; }
     } load;
     void send_load_hold(bool hold);
+    net::NetBallot ballot{};
+    std::string proposer;
+    void vote(bool yes);
+    std::string review_match;
+    void report(std::uint32_t id, std::string_view description = {});
     void send_load(int pct);  // how much of the match I have loaded (100 = ready)
     // [U-722] the pause as the server tells me (net::NetPause), who paused, my clock when it came
     net::NetPause pause{};

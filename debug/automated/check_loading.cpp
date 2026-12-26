@@ -7,6 +7,10 @@
 #include <enet/enet.h>
 #include <algorithm>
 #include <chrono>
+#include <ctime>
+#include <format>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -45,6 +49,34 @@ void serve(std::uint16_t port, const std::string& test) {
     cfg.practice = test == "practice";
     cfg.load_min_s = cfg.practice ? 2 : 0;
     cfg.load_max_s = test == "deadline" || test == "late" ? 3 : 12;
+    check(cfg.load_pause_mode == 0 && cfg.pause_mode == 1 && cfg.surrender_pct == 100 && cfg.surrender_enemy_yes == 1,
+          "independent vote defaults");
+    if (test == "votes") cfg.load_pause_mode = 3;
+    check(!cfg.moderation, "moderation default");
+    if (test == "votes") {
+        cfg.moderation = cfg.record_replays = true;
+        cfg.replay_max_count = cfg.replay_max_hours = 1;
+        check(net::save_server_cfg(cfg, "en"), "save server options");
+        cfg.moderation = false;
+        cfg.replay_max_count = cfg.replay_max_hours = cfg.load_pause_mode = 0;
+        check(net::load_server_cfg(cfg) && cfg.moderation && cfg.replay_max_count == 1 && cfg.replay_max_hours == 1 &&
+              cfg.load_pause_mode == 3, "moderation, retention and vote settings persisted");
+        cfg.host_secret = 8000;
+        cfg.loopback_only = true;
+    }
+    if (test == "control") cfg.ruleset = std::uint8_t(RuleSet::DotaLike);
+    if (test == "archive") {
+        cfg.replay_file = "archived.emr";
+        cfg.load_min_s = 0;
+    }
+    if (test == "ban") {
+        cfg.moderation = true;
+        const auto directory = std::filesystem::path("server_data/moderation") / std::to_string(port);
+        std::filesystem::create_directories(directory);
+        const std::string input = std::format("moderation/{}/{}", port, 8001);
+        const auto digest = net::sha256({reinterpret_cast<const std::uint8_t*>(input.data()), input.size()});
+        std::ofstream(directory / "bans.tsv") << net::to_hex(std::span(digest).first(16)) << '\t' << std::time(nullptr) + 3600 << "\tFixture ban\n";
+    }
     if (test == "disabled") {
         cfg.load_pauses = false;
         check(net::save_server_cfg(cfg, "en"), "write server.cfg");
@@ -52,7 +84,7 @@ void serve(std::uint16_t port, const std::string& test) {
         check(net::load_server_cfg(cfg) && !cfg.load_pauses && cfg.pauses, "server.cfg pause switches");
     }
     if (test == "deadline") cfg.pauses = false;
-    const auto files = fixture();
+    const auto files = test == "archive" ? decltype(fixture()){} : fixture();
     auto server = std::make_unique<net::Server>(cfg);
     std::string why;
     if (!server->start(&why, files)) throw std::runtime_error(why);
@@ -83,19 +115,39 @@ void exercise(std::uint16_t port, const std::string& test) {
         throw std::runtime_error(reason);
     };
     auto join = [&](NetClient& c, int i, bool reconnect = false) {
-        c.spectator = i == 2;
+        c.spectator = i == 2 && test != "votes" && test != "control";
         check(c.connect("127.0.0.1", port, "Player" + std::to_string(i), 8000 + i, current_version()), "connect");
         if (test == "practice") c.local_roster_prefix = fixture();
         if (reconnect) return;
         wait([&] { return c.state == State::Lobby && !c.lobby.empty(); }, "join");
         if (c.spectator) return;
-        c.send_pick(i, i, 0, -1, -1, true, {});
+        c.send_pick(i % 2, i, 0, -1, -1, true, {});
         wait([&] {
             return std::ranges::any_of(c.lobby, [&](const auto& s) { return s.id == c.my_id && s.champ == i && s.ready; });
         }, "pick");
     };
+    if (test == "archive") {
+        host->spectator = true;
+        check(host->connect("127.0.0.1", port, "Viewer", 8000, current_version()), "connect to replay");
+        wait([&] { return host->load.got; }, "archived match started");
+        check(host->roster.size() >= 3, "archived champions");
+        host->send_load(100);
+        wait([&] { return host->winner >= 0; }, "replay retained surrender");
+        check(host->winner == int(Team::EarthNation), "archived winner");
+        return;
+    }
     join(*host, 0);
-    if (test == "release") {
+    if (test == "ban") {
+        NetClient refused;
+        check(refused.connect("127.0.0.1", port, "Renamed", 8001, current_version()), "connect banned");
+        wait([&] {
+            refused.poll(std::chrono::duration<double>(Clock::now() - start).count());
+            return refused.state == State::Rejected;
+        }, "ban was not enforced");
+        check(refused.reject_reason.contains("Fixture ban") && refused.reject_reason.contains("min left"), "ban reason and expiry");
+        return;
+    }
+    if (test == "release" || test == "votes" || test == "control") {
         guest = std::make_unique<NetClient>();
         join(*guest, 1);
         watcher = std::make_unique<NetClient>();
@@ -109,7 +161,24 @@ void exercise(std::uint16_t port, const std::string& test) {
     const auto me = host->my_unit;
     host->send_load_hold(true);
     host->send_load(test == "late" ? 99 : 100);
-    if (guest) {
+    if (test == "control") {
+        guest->send_load(100);
+        watcher->send_load(100);
+        host->send_load_hold(false);
+    } else if (test == "votes") {
+        using enum net::Proposal;
+        check(host->roster.at(guest->my_unit).reportable && !host->review_match.empty(), "moderation advertised");
+        wait([&] { return guest->ballot.type == Load && watcher->ballot.type == Load; }, "loading ballot");
+        check(guest->ballot.yes == 1 && guest->ballot.needed == 3 && load.holders.empty(), "all player threshold");
+        guest->vote(true);
+        guest->vote(true);
+        wait([&] { return watcher->ballot.yes == 2; }, "duplicate vote");
+        watcher->vote(true);
+        wait([&] { return load.holders.contains(me); }, "approved loading hold");
+        guest->send_load(100);
+        watcher->send_load(100);
+        host->send_load_hold(false);
+    } else if (guest) {
         check(!watcher->load.can_hold && guest->load.can_hold, "eligibility");
         watcher->send_load_hold(true);
         guest->send_load_hold(true);
@@ -155,6 +224,55 @@ void exercise(std::uint16_t port, const std::string& test) {
         return;
     }
     check(load.phase == Phase::Started && load.since_s >= load.min_s, "match start");
+    if (test == "control") {
+        wait([&] { return host->controllers.contains(me); }, "control flag");
+        const auto ally = watcher->my_unit;
+        check(!host->controllers.contains(ally), "connected ally is private");
+        watcher.reset();
+        wait([&] { return host->controllers.contains(ally); }, "claim disconnected ally");
+        check(!guest->controllers.contains(ally), "enemy cannot claim");
+        host->select_units({ally, me});
+        wait([&] { return host->my_unit == ally && host->selection.size() == 2; }, "group and focus");
+        host->send_cmd({.kind = CmdKind::Move, .x = 8000, .y = 8000});
+        watcher = std::make_unique<NetClient>();
+        join(*watcher, 2, true);
+        wait([&] { return watcher->load.got && !host->controllers.contains(ally) && host->my_unit == me; }, "owner returns");
+        watcher->send_load(100);
+        return;
+    }
+    if (test == "votes") {
+        using enum net::Proposal;
+        host->send_chat(net::Chat::All, "/pause");
+        host->send_chat(net::Chat::Team, "before the incident");
+        host->report(guest->my_unit);
+        watcher->report(guest->my_unit);
+        guest->report(watcher->my_unit);
+        wait([&] { return watcher->ballot.type == Pause; }, "team pause");
+        check(guest->ballot.type == None && watcher->ballot.needed == 2 && watcher->ballot.total == 2, "team electorate");
+        guest->send_chat(net::Chat::All, "/yes");
+        watcher->vote(false);
+        wait([&] { return watcher->ballot.type == None; }, "rejected vote");
+        check(host->pause.phase == net::PausePhase::Running, "enemy approved our pause");
+        host->send_chat(net::Chat::All, "/pause");
+        wait([&] { return watcher->ballot.type == Pause; }, "pause retry");
+        watcher->vote(true);
+        wait([&] { return host->pause.phase == net::PausePhase::Pausing; }, "approved team pause");
+        check(host->pause.team_left_ms == 600000, "vote cost match time");
+        host->send_chat(net::Chat::All, "/unpause");
+        host->send_chat(net::Chat::All, "/ff");
+        wait([&] { return watcher->ballot.type == Surrender; }, "team offer");
+        check(watcher->ballot.needed == 2 && guest->ballot.type == None, "unanimous threshold");
+        watcher->vote(true);
+        wait([&] { return guest->ballot.type == Accept; }, "opponent response");
+        check(guest->ballot.yes == 0 && guest->ballot.needed == 1 && host->winner < 0, "fresh acceptance ballot");
+        guest->vote(true);
+        wait([&] { return host->winner >= 0; }, "surrender end of match");
+        check(host->winner == guest->my_team, "surrender winner");
+        host->report(guest->my_unit, "Postgame detail\ncontinued");
+        wait([&] {
+            return std::ranges::count_if(host->chat, [](const auto& entry) { return entry.text == "Report saved for server review."; }) >= 2;
+        }, "private report receipt");
+    }
     if (test == "release" || test == "disabled") {
         host->send_load_hold(true);
         host->send_chat(net::Chat::All, "/pause");
@@ -165,7 +283,7 @@ void exercise(std::uint16_t port, const std::string& test) {
 }  // namespace
 
 int main(int argc, char** argv) try {
-    check(argc == 4, "check_loading server|client PORT release|deadline|late|disabled|practice");
+    check(argc == 4, "check_loading server|client PORT SCENARIO");
     const int port = std::stoi(argv[2]);
     check(port > 0 && port < 65536 && SDL_Init(0) && enet_initialize() == 0, "port or init");
     if (std::string_view(argv[1]) == "server") serve(std::uint16_t(port), argv[3]);

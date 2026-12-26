@@ -33,8 +33,10 @@ void App::start_practice(bool watch, bool tutorial, std::string_view preset, int
             status_ = tr("This map is unavailable.");
             return;
         }
-        c.ruleset = 1;
-        c.game_loadout = "3v3: two lanes";
+        if (preset.starts_with("hollow_altars")) {
+            c.ruleset = 1;
+            c.game_loadout = preset == "hollow_altars" ? "3v3: two lanes" : std::string(mode_presets()[std::size_t(index)].name);
+        } else c.game_loadout = mode_presets()[std::size_t(index)].name;
     }
     if (tutorial) {                                          // [U-753] the default rules, independent of the last practice
         c.map = kTutorialMap;

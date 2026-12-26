@@ -334,10 +334,11 @@ void World::mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from) {
     if (!dst.alive) return;
     for (std::size_t i = 0; i < ground_marks.size(); ++i) {
         const GroundMark g = ground_marks[i];
-        if (g.on != dst.id || !g.def) continue;
+        if (g.on != dst.id || !g.def || g.until_ms <= now_ms) continue;
         Unit* o = find(g.owner);
         const std::uint8_t trig = g.def->mark_trigger ? g.def->mark_trigger : 4 | 8;
-        if (!o || !o->alive || !(trig & trigger_bit(*src, *o, is_auto)) || side_of(dst, *src) != g.side) continue;
+        if (!o || !o->alive || (g.def->kind == SkillKind::Passive && o->st.has(StatusKind::Break)) ||
+            !(trig & trigger_bit(*src, *o, is_auto)) || side_of(dst, *src) != g.side) continue;
         ground_marks.erase(ground_marks.begin() + std::ptrdiff_t(i));
         pay_mark(*o, dst, *g.def);
         return;  // (one side mark a hit)
@@ -374,6 +375,7 @@ void World::put_side_marks(const Unit& owner, const Unit& o, const SkillDef& d) 
 }
 
 bool World::vital_near(Unit& u, const SkillDef& p) {
+    if (!allows(Mech::Marks)) return false;
     const Unit* best = nullptr;
     std::int64_t bd = std::int64_t(kSideReach) * kSideReach;
     for (const Unit& o : units)

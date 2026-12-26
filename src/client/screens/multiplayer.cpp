@@ -456,6 +456,13 @@ void App::host(bool dedicated) {
         set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), set_.save();
     y += 36;
     if (loading_limits(x, y, width)) set_.save();
+    if (slider(ren_, ui_, 9133, x, y, width, set_.replay_max_count, 0, 500, tr("Replay limit (0 unlimited)"), 0, 1000000)) set_.save();
+    y += 30;
+    if (slider(ren_, ui_, 9134, x, y, width, set_.replay_max_hours, 0, 720, tr("Replay lifetime in hours (0 unlimited)"), 0, 876000)) set_.save();
+    y += 30;
+    const bool moderated = set_.host_moderation;
+    toggle(tr("Reports, match chat log and manual bans"), set_.host_moderation);
+    if (moderated != set_.host_moderation) set_.save();
     const bool could_pause = set_.load_pauses;
     toggle(tr("Allow players to pause the start"), set_.load_pauses);
     if (could_pause != set_.load_pauses) set_.save();

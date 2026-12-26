@@ -7,6 +7,8 @@
 #include "game/mobs/monsters.hpp"  // [U-750] kMonsters (big monsters)
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
+#include "game/versions.hpp"
+#include "game/match/map_file.hpp"
 #include "game/match/maps.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
@@ -64,6 +66,15 @@ void Server::start_match() {
     world_ = std::make_unique<World>(mc);
     replay_ = {};  // [X-19]
     replay_.config = mc;
+    if (cfg_.record_replays) {
+        replay_.numbers = version_snapshot();
+        if (!is_builtin_map_id(cur_map().id)) replay_.map = doc_to_blob(doc_of(cur_map()));
+        replay_.rules = cfg_.rules;
+        replay_.parts = cfg_.parts;
+        track_ = {};
+        track_last_.clear();
+        track_at_ = 0;
+    }
     replay_saved_ = false;
     match_stem_.clear();  // [U-587]
     world_->profile = true;  // [U-469] the watchdog below names the slow part
@@ -227,6 +238,8 @@ void Server::start_match() {
 
 // [U-721] the world waits on the loading screen until every player has loaded; [U-722] no pause from the last match
 void Server::begin_loading() {
+    ballot_ = {};
+    begin_review();
     loading_ = true, load_dirty_ = false, load_from_ms_ = wall_ms(), hold_snap_ms_ = 0;
     const auto env_ms = [](const char* name, int fallback) {
         if (const char* raw = SDL_getenv(name)) {  // test runs may use fractions of a second
@@ -255,6 +268,7 @@ void Server::step_loading() {
     }
     // [U-788] Only voluntary breaks expire. A missing player still disbands the match.
     if (late.empty() && since >= load_min_ms_ && (!held_start || since >= load_max_ms_)) {
+        close_vote();
         for (Player& p : players_) p.load_hold = false;
         loading_ = false;
         send_load_state(LoadPhase::Started);
@@ -321,7 +335,9 @@ void Server::send_match_start(Player& p) {
         w.put(u->f_pick);
         w.put(u->g_pick);
         w.str(u->name);
+        w.put<std::uint8_t>(participants_.contains(u->id));
     }
+    w.str(participants_.empty() ? std::string_view{} : std::string_view(match_stem_));
     for (const Unit* u : champs) w.put(u->loadout);  // [U-586] everyone's loadout, in the same order (at the end: older clients stop before it)
     send(p.peer, w, true);
     send_all_cells(p);
@@ -404,7 +420,12 @@ NetFx net_fx(const World& W, const Effect& e) {
 
 void Server::send_snapshot(Player& p) {
     const World& W = *world_;
+    update_control(p);
     const Unit* me = W.find(p.unit);
+    if (!p.selection.empty() && p.selection.front() != p.unit && control_source(p, p.selection.front())) {
+        const auto* active = W.find(p.selection.front());
+        if (active && active->champ >= 0) me = active;
+    }
     static const Unit kNobody = [] {  // [X-20] a spectator: nobody's numbers, the chosen team's vision
         Unit u;
         u.champ = 0;
@@ -676,9 +697,16 @@ void Server::send_snapshot(Player& p) {
         std::vector<NetCloud> cs;
         for (std::size_t i = 0; i < std::min<std::size_t>(W.clouds.size(), 400); ++i)
             cs.push_back(NetCloud{W.clouds[i].x, W.clouds[i].y, std::int16_t(W.clouds[i].radius), std::uint8_t(W.clouds[i].kind), 0});
-        for (const GroundMark& g : W.ground_marks)
-            if (((g.seen >> team_slot(team)) & 1) && cs.size() < 500)
-                cs.push_back(NetCloud{g.x, g.y, std::int16_t(g.radius), std::uint8_t(CloudKind::Marked), std::uint8_t(g.sub)});
+        for (const GroundMark& g : W.ground_marks) {
+            if (!((g.seen >> team_slot(team)) & 1) || cs.size() >= 500) continue;
+            // A moving weak point must never track a hidden champion through fog.
+            if (g.on) {
+                const auto* target = W.find(g.on);
+                if (!target || !W.visible_to(team, *target)) continue;
+            }
+            const auto style = std::uint8_t(std::uint8_t(g.sub) | (g.on ? 0x80 : 0));
+            cs.push_back(NetCloud{g.x, g.y, std::int16_t(g.radius), std::uint8_t(CloudKind::Marked), style});
+        }
         sp[2].put<std::uint16_t>(std::uint16_t(cs.size()));  // [U-748] part 2
         for (const NetCloud& c : cs) sp[2].put(c);
     }
@@ -1335,6 +1363,10 @@ void Server::send_own_emotes(const Player* only) {
 
 // ---------------------------------------------------------------- end of the match [U-179]
 void Server::finish_match() {
+    if (over_ms_ < 0 && !replaying_) {
+        last_match_ms_ = world_->now_ms;
+        replay_note(4, 0, {}, std::uint64_t(world_->winner));
+    }
     save_replay();  // [X-19]
     if (over_ms_ < 0) {
         over_ms_ = world_->now_ms;
@@ -1443,7 +1475,7 @@ namespace {
 constexpr std::int64_t kPauseCountdownMs = 3'000, kUnpauseWaitMs = 5'000, kUnpauseWaitDcMs = 30'000, kPauseLockMs = 180'000;
 }  // namespace
 
-void Server::pause_command(Player& p, bool want) {
+void Server::pause_command(Player& p, bool want, bool approved) {
     const Unit* me = world_->find(p.unit);
     const auto tell = [&](const std::string& s) { send_chat(Chat::System, "server", s, nullptr, &p); };
     if (!me || p.spectator || replaying_) return tell("only the players can pause");
@@ -1460,6 +1492,7 @@ void Server::pause_command(Player& p, bool want) {
             if (world_->now_ms < p.pause_again_ms) return tell(std::format("you can pause again in {} s", (p.pause_again_ms - world_->now_ms + 999) / 1000));
             if (cfg_.pause_team_s > 0 && pause_.used_ms[team_slot(me->team)] >= std::int64_t(cfg_.pause_team_s) * 1000) return tell("your team has no pause time left");
         }
+        if (!approved && cfg_.pause_mode != 0) return start_vote(p, Proposal::Pause, cfg_.pause_mode);
         p.pause_again_ms = world_->now_ms + std::int64_t(cfg_.pause_cooldown_s) * 1000;
         pause_.by = int(&p - players_.data()), pause_.team = me->team;
         for (Player& o : players_) o.unpause_vote = false;

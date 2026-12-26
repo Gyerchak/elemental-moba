@@ -1087,18 +1087,14 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const float hs = compact ? 1.f : 1.12f, hw = text_w(hp_t, hs);
         fill_rect(r_, bx+(bw-hw)/2-5, hpy, hw+10, hph, {8, 41, 36, 124});
         text(r_, bx+(bw-hw)/2, hpy + (hph-10*hs)/2, hp_t, {255, 255, 255}, hs);
-        fill_rect(r_, bx - 1, rsy, bw + 2, rsh, {0, 0, 0, 230});
-        if (me.res_max > 0) {
+        if (me.res_max > 0 && cd.resource != ResourceKind::None) {
+            fill_rect(r_, bx - 1, rsy, bw + 2, rsh, {0, 0, 0, 230});
             const Rgba rc = resource_colour(std::uint8_t(cd.resource), SDL_GetTicks());  // [U-268] calm flame / chaotic rage
             fill_rect(r_, bx, rsy + 1, bw * std::clamp(float(me.res) / float(me.res_max), 0.f, 1.f), rsh - 2, rc);
             const std::string rt = std::format("{} / {}{}", me.res / 100, me.res_max / 100,
                                                unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? tr("  comet: unlimited") : "");
             const auto shown = fit_text(rt, bw-8);
             text(r_, bx + (bw-text_w(shown))/2, rsy + (rsh-10)/2, shown, hudIvory);
-        } else {
-            const std::string rt = cd.element == Element::Earth && !compact ? tr("no resource: slow casts, long cooldowns") : tr("no resource");
-            const auto shown = fit_text(rt, bw-8);
-            text(r_, bx + (bw-text_w(shown))/2, rsy + (rsh-10)/2, shown, hudMuted);
         }
     }
     // above the skills: cast / channel bar (small) and buffs [U-167][U-169]

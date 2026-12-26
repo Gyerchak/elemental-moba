@@ -7,11 +7,11 @@
 
 namespace em {
 
-void World::setup_match() {
+void World::setup_match(bool legacy_epics) {
     const bool rules = mode_on(MB::Match);  // [U-691] [sec-modes] a mode without buildings / jungle (Dominion, Arena)
     if (!rules || mode_rules()[MK::Structures]) spawn_structures();
     smite_structures_made();  // [U-690] (sec-smite) phoenixes shoot, the titan
-    if (!rules || mode_rules()[MK::Jungle]) spawn_jungle();
+    if (!rules || mode_rules()[MK::Jungle]) spawn_jungle(legacy_epics);
 }
 
 // [U-742] the time to the next wave: the spawns part's by the match time (spawns.wave_every_s; from spawns.wave2_s / wave3_s their own),

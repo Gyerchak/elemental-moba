@@ -194,7 +194,7 @@ std::string_view look_alike(std::string_view id) {
         {"storm_drake", "companion_dragon"}, {"mire_drake", "companion_dragon"}, {"elder_sun_dragon", "sun_dragons"}, {"great_gloom", "face_stealer"},
         {"gloom_grub", "cursed_spirit"}, {"shade_mite", "dark_spirit"}, {"spirit_herald", "knowledge_seeker"}, {"spirit_charger", "knowledge_seeker"},
         {"hungering_spirit", "swamp_monster"}, {"ravaging_spirit", "swamp_monster"}, {"thorned_spirit", "swamp_monster"}, {"river_crab", "platypus_bear"},
-        {"web_mother", "dark_spirit"},
+        {"web_mother", "dark_spirit"}, {"korg", "dark_spirit"},
         {"dune_scorpion", "sand_scorpion"},
         // Dota-like (the Face Stealer stays out of a match with the Colossus: jungle.cpp)
         {"ancient_colossus", "face_stealer"}, {"spirit_idol", "great_spirit_core"}, {"eye_of_wan_shi_tong", "knowledge_seeker"},
@@ -1741,7 +1741,8 @@ void GameView::effects3d(NetClient& net, double now_s) {
     if (set_.dev_mode) return;  // [U-685] no marked ground, wall dust, storms or comet in the developer view
     if (dir_.clouds)
         for (const net::NetCloud& c : net.cur.clouds)  // [U-603] marked ground
-            if (c.kind == std::uint8_t(CloudKind::Marked)) fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad, int(SubElement::Physical))));
+            if (c.kind == std::uint8_t(CloudKind::Marked))
+                fx.marked(float(c.x), float(c.y), float(c.radius), SubElement(std::min<int>(c.pad & 0x7f, int(SubElement::Physical))), (c.pad & 0x80) != 0);
     if (SDL_getenv("EM_FX_SHOWCASE"))  // (the showcase: marked ground of four elements below the sheet)
         for (int a = 0; a < 4; ++a)
             fx.marked(view_.cx + (float(a) - 1.5f) * 320, view_.cy - 500, 110, a == 0 ? SubElement::Earth : a == 1 ? SubElement::Water : a == 2 ? SubElement::Fire : SubElement::Air);

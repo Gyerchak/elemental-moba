@@ -43,6 +43,7 @@ struct AppOptions {
     std::string replay;               // [X-19] --replay <file>: play it
     bool spectate = false;            // [X-20] --spectate: the --join only watches
     std::string practice_name;  // [U-779] --practice-champion <name>
+    std::string practice_preset;  // [U-791] optional mode for a local practice shortcut
     std::string practice_map;         // [U-518] --practice-map <id>: straight into practice on this map
     std::string practice_file;        // [U-510] --practice-with <file.champ>: straight into practice with this own champion
     int shots = 1;             // [U-446] autotest: this many screenshots, one per frame
@@ -207,6 +208,7 @@ private:
     void loading(double now_s);
     // [U-786] A selected portrait is local to this loading screen. Resolve its id anew each frame.
     std::uint32_t loading_player_ = 0;
+    float loading_aspect_ = 640.f / 935.f;
     float loading_scroll_ = 0;
     int loading_part_ = -1;
     void loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool interactive);
@@ -313,6 +315,8 @@ private:
     bool graph_teams_ = false;  // [U-585] the graphs: one line per team (sums) instead of one per player
     int post_view_ = 0;         // [U-587] 0 statistics, 1 the damage record (also Alt held), 2 loadouts and the keystones' effects
     std::string post_chat_;
+    std::uint32_t report_target_ = 0;
+    std::string report_text_;
     Screen server_edit_origin_ = Screen::Multiplayer;
     int edit_index_ = -1, selected_server_ = -1;
     std::vector<std::future<ServerInfo>> pings_;

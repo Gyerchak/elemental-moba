@@ -641,6 +641,7 @@ enum class Mech : std::uint8_t {
     FountainGuardian, LolFountain, DotaFountain, SmiteFountain,
     // [U-764] League section: League's rules for damage modifiers (mechanics/lol.cpp lol_damage_dealt / lol_post_block)
     LolDamageModifiers,
+    UnitControl,
     Count
 };
 struct MechInfo {
@@ -743,6 +744,7 @@ inline constexpr MechInfo kMechs[] = {
     {"dota_fountain", "Dota-like fountain: its attack and its aura", kSecDota},
     {"smite_fountain", "Smite-like fountain: it hurts enemies and heals allies", kSecSmite},
     {"lol_damage_modifiers", "League rules for damage modifiers: damage dealt % adds up on the raw damage, a flat block takes at most 20 % of a hit", kSecLeague},  // [U-764]
+    {"unit_control", "Control summons, doubles and disconnected allies", kSecDota},
 };
 static_assert(std::size(kMechs) == std::size_t(Mech::Count));
 static_assert(int(Mech::Spellbook) - int(Mech::ModeEconomy) + 1 == int(MB::Count));  // [sec-modes] one Mech per block, in MB order

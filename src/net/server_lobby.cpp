@@ -94,6 +94,7 @@ void Server::receive(int pid, Reader& r) {
         }
         case Msg::Ban: on_ban(p, r); break;
         case Msg::Chat: on_chat(p, r); break;
+        case Msg::Report: on_report(p, r); break;
         case Msg::Friend: on_friend(p, r); break;  // [U-182]
         case Msg::SkinUpload: on_skin(p, r); break;
         case Msg::EmoteUpload: on_emote(p, r); break;  // [U-414]
@@ -239,7 +240,15 @@ void Server::receive(int pid, Reader& r) {
         case Msg::LoadHold: {  // [U-788] absolute, idempotent request for this connection only
             const auto hold = r.get<std::uint8_t>();
             if (r.bad() || hold > 1 || !loading_ || !cfg_.load_pauses || replaying_ || !must_load(p)) break;
+            if (hold && !p.load_hold && cfg_.load_pause_mode) return start_vote(p, Proposal::Load, cfg_.load_pause_mode);
+            if (!hold && ballot_.type == Proposal::Load && ballot_.proposer == p.unit) close_vote();
             if (p.load_hold != bool(hold)) p.load_hold = bool(hold), load_dirty_ = true;
+            break;
+        }
+        case Msg::Vote: {
+            const auto serial = r.get<std::uint32_t>();
+            const auto yes = r.get<std::uint8_t>();
+            if (!r.bad() && yes <= 1 && serial == ballot_serial_) cast_vote(p, yes != 0);
             break;
         }
         case Msg::LoadProgress: {  // [U-721]
@@ -255,6 +264,7 @@ void Server::receive(int pid, Reader& r) {
             }
             break;
         }
+        case Msg::Control: on_selection(p, r); break;
         case Msg::Command: {
             if (!world_ || !p.unit || held()) break;  // ([U-721][U-722] loading / paused: no orders)
             Cmd c = r.get<Cmd>();
@@ -264,8 +274,7 @@ void Server::receive(int pid, Reader& r) {
             if (c.kind == CmdKind::Cast && p.peer) c.lag_ms = std::uint8_t(std::min<std::uint32_t>(p.peer->roundTripTime / 2, 100));
             if (!cfg_.practice && !cfg_.practice_tools && (c.kind == CmdKind::CheatGold || c.kind == CmdKind::CheatLevel || c.kind == CmdKind::CheatNoCooldowns || c.kind == CmdKind::PracticeSize))
                 break;  // [X-24]
-            replay_note(0, p.unit, c);  // [X-19]
-            world_->command(p.unit, c);
+            issue_order(p, c);
             break;
         }
         case Msg::Spectate: {  // [X-20]
@@ -436,6 +445,9 @@ void Server::join(int pid, Hello h) {
     Player& p = players_[std::size_t(pid)];
     const std::string& name = h.name;
     const std::uint64_t secret = h.secret;
+    if (cfg_.moderation && !replaying_) {
+        if (const auto why = banned(secret); !why.empty()) return reject(p, why);
+    }
     const bool watching = h.watching;
     auto welcome = [&](Player& to, int id) {
         Writer w;
@@ -774,8 +786,13 @@ void Server::on_chat(Player& p, Reader& r) {
         std::string cmd = text.substr(1, text.find(' ') == std::string::npos ? std::string::npos : text.find(' ') - 1);
         for (char& c : cmd) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (cmd == "pause" || cmd == "pauza") return pause_command(p, true);
+        if (cmd == "yes" || cmd == "tak") return cast_vote(p, true);
+        if (cmd == "no" || cmd == "nie") return cast_vote(p, false);
+        if (cmd == "ff" || cmd == "surrender") return start_vote(p, Proposal::Surrender);
         if (cmd == "unpause" || cmd == "resume" || cmd == "wznow" || cmd == "wznów") return pause_command(p, false);
     }
+    if (world_ && cfg_.moderation && !replaying_ && (ch == Chat::Team || ch == Chat::All))
+        audit(ch == Chat::Team ? "team" : "all", {player_key(p.secret), p.slot.name}, text);
     switch (ch) {
         case Chat::Team: send_chat(ch, p.slot.name, text, &p, nullptr); break;
         case Chat::Whisper: {  // friends chat: to one player by name, echo to me

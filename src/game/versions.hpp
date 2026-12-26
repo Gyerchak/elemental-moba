@@ -59,6 +59,8 @@ struct ItemKey;  // [U-718] game/item_keys.hpp
 [[nodiscard]] std::vector<std::string> list_versions();  // official first, then versions/<name>/ folders
 // Switch the game's numbers to this version. Returns "" when fine, else why it failed (the official numbers stay).
 std::string apply_version(const std::string& name, int* changes = nullptr);
+// The data actually parsed, including sorted patches and pack overrides, frozen at match start.
+[[nodiscard]] const std::string& version_snapshot();
 // [U-698] the map / mode preset / lobby systems changed (maps.cpp, modes.cpp, game_rules.cpp): the patches whose case holds now
 void version_context_changed();
 // [U-769] a champion joined the roster (a pack's, an own one: after the version was read): the version's and the holding patches'

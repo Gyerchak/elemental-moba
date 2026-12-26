@@ -108,6 +108,21 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.hp = m.stats.health.total();
         m.sight = 800, m.bounty = 0;
         m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
+        if (d.clone && allows(Mech::UnitControl) && u.kind == UnitKind::Champion) {
+            // A double is still a summon for rewards, stats and expiry. Its casts own
+            // their cooldown and resource state. Never copy a summon-producing spell.
+            m.stats.resource = u.stats.resource;
+            m.stats.elemental_power = u.stats.elemental_power;
+            m.stats.ability_power = u.stats.ability_power;
+            m.res = u.res, m.res_max = u.res_max, m.water = u.water, m.water_max = u.water_max;
+            m.q_pick = u.q_pick, m.f_pick = u.f_pick, m.g_pick = u.g_pick;
+            for (std::size_t sl = 0; sl < m.skill.size(); ++sl) {
+                const auto* skill = u.skill[sl];
+                if (!skill || skill == &d || skill->summon || skill->clone || skill->kind == SkillKind::Passive) continue;
+                m.skill[sl] = skill;
+                m.ab[sl].rank = u.ab[sl].rank;
+            }
+        }
         if (d.summon_ai <= 1 && d.summon_reach > 150) m.attack_range = d.summon_reach, m.stats.range = Range::Ranged;  // a shooter ([avl-b3] a follower too)
         if (d.summon_ai == 2 && d.trap_arm_ms > 0) m.arm_until = now_ms + d.trap_arm_ms;     // [sec-vision] seen while it arms
         else if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
@@ -141,6 +156,7 @@ void World::step_summon(Unit& s) {
         return;
     }
     if (s.ward || s.spirit_body) return void(s.order = {});  // [U-614] a ward only stands and sees ([avl-b2] E1 a left body only sits)
+    if (s.controlled_until > now_ms && s.mobile_summon()) return;
     if (s.summon_def && s.summon_def->summon_ai) return step_summon_ai(s, *m, *s.summon_def);  // [fin-kits]
     constexpr std::int64_t kLeash = 900;
     if (now_ms >= s.next_scan_ms) {

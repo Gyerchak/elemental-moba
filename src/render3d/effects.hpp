@@ -195,7 +195,7 @@ public:
     void set_units(std::span<const FxUnit> units);
     // one effect the server sent, as the Options want it ([U-538] the size of its look already applied to radius / width / length)
     void add(const net::NetFx& f, const FxView& v, const FxOwn& own = {}, const net::NetFxPoly* poly = nullptr);
-    void marked(float x, float z, float r, SubElement sub);     // [U-603] marked ground
+    void marked(float x, float z, float r, SubElement sub, bool weak_point = false);
     void storm(float x, float z, float r);                       // [U-562] a stormy place: a dark shadow and slanting rain
     void hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed);  // [U-633] a unit is hit (its middle, its size)
     // [U-684] an autoattack lands: the impact of its look (AutoLook), and for a melee one the swing's arc over the target (dir: from the

@@ -114,7 +114,7 @@ void World::unit_cast_skills(Unit& u) {
 }
 
 // [U-82][U-147] Jungle: passive spirits / animals, aggressive camps [X-97], the Face Stealer [X-55].
-void World::spawn_jungle() {
+void World::spawn_jungle(bool legacy_epics) {
     smite_spawn_jungle();  // [U-690] (sec-smite) the Smite section's jungle, pots, sites, teleporters (smite_objectives.cpp) …
     const bool own = !smite_jungle();  // … which replaces the map's own camps, buff camps and epic monsters
     for (int side = 0; side < 2 && own; ++side) {
@@ -148,8 +148,13 @@ void World::spawn_jungle() {
     // ([U-690] (sec-smite) not where the Smite jungle replaces it; [U-695] the map's aegis boss not where the Ancient Colossus has its pits:
     // the Dota-like section's Roshan takes its place)
     const bool colossus = allows(Mech::RoshanPits) && !cur_map().dota.roshan_pits.empty();
-    for (const EpicSpot& e : own ? cur_map().epics : std::vector<EpicSpot>{})
-        if (const int mi = monster_index(e.monster); !obj_takes(e.cell) && !(colossus && mi >= 0 && kMonsters[std::size_t(mi)].aegis)) spawn_unit(make_monster(e.monster, cell_mid(e.cell.first), cell_mid(e.cell.second)));
+    if (own) for (const EpicSpot& e : cur_map().epics) {
+        const bool main = !legacy_epics && cfg.ruleset == 0 && cfg.preset == 0 && cur_map().id == "elemental_world" && e.monster == "Face Stealer";
+        const std::string_view name = main ? std::string_view("Korg") : std::string_view(e.monster);
+        const int mi = monster_index(name);
+        if (!obj_takes(e.cell) && !(colossus && mi >= 0 && kMonsters[std::size_t(mi)].aegis))
+            spawn_unit(make_monster(name, cell_mid(e.cell.first), cell_mid(e.cell.second)));
+    }
     for (const MonsterSpot& s : cur_map().spots) {  // [U-518] an own map's monsters
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
         if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
@@ -187,13 +192,17 @@ void World::step_monster(Unit& u) {
     unit_cast_skills(u);  // [U-546]
     if (smite_step_monster(u)) return;  // [U-690] (sec-smite) a Smite monster's own rules (true: it stands still: the totem, the effigy)
     // [X-97] aggressive monsters pick the closest non-neutral unit near their camp
-    if (u.aggressive && !u.aggro && now_ms >= u.next_scan_ms && !neutral_asleep(u)) {  // ([sec-dota] [U-693] asleep at night: 7.07 … 7.19)
+    const bool hunt = u.mob == monster_index("Korg");
+    if (u.aggressive && (hunt || !u.aggro) && now_ms >= u.next_scan_ms && !neutral_asleep(u)) {
         u.next_scan_ms = now_ms + 250;
-        std::int64_t bd = std::int64_t(rules::kAggressiveSightRange) * rules::kAggressiveSightRange;
+        const std::int64_t reach = hunt ? u.sight : rules::kAggressiveSightRange;
+        const std::int64_t home = hunt ? kMonsters[std::size_t(u.mob)].patience : 650;
+        std::int64_t bd = reach * reach;
         for (const Unit& o : units)
             if (o.alive && o.team != Team::Neutral && targetable(o) && !o.is_structure() && o.kind != UnitKind::Inhibitor &&
+                (!hunt || (o.kind == UnitKind::Champion && !o.master)) &&
                 dist2(o.ux(), o.uy(), u.ux(), u.uy()) < bd &&
-                dist2(o.ux(), o.uy(), u.home_x / kSub, u.home_y / kSub) < 650LL * 650) {
+                dist2(o.ux(), o.uy(), u.home_x / kSub, u.home_y / kSub) < home * home) {
                 bd = dist2(o.ux(), o.uy(), u.ux(), u.uy());
                 u.aggro = o.id;
             }

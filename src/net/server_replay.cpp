@@ -1,6 +1,5 @@
-// [X-19][X-20] Replays and watching. A replay is small: the match settings, who played what, the random seed and every command
-// with its tick. The world is deterministic, so playing it back means running the match again; a checksum every 10 s tells when
-// that stopped being true (another build or other own champions). replays/<date>_<map>.emr; the same build plays them.
+// [X-19][X-20] Playback uses the match seed and recorded commands. Every ten seconds a simulation checksum detects drift.
+// Protocol 46 also keeps setup data and a portable observation track at the end of each recording.
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -11,10 +10,13 @@
 #include <ctime>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <fstream>
 #include <iterator>
 
 #include "game/match/maps.hpp"
+#include "game/match/map_file.hpp"
+#include "game/versions.hpp"
 #include "net/server.hpp"
 
 namespace em::net {
@@ -48,7 +50,7 @@ const std::string& Server::match_stem() {
 #endif
         char stamp[32] = {};
         std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
-        match_stem_ = std::format("{}_{}", stamp, cur_map().id);
+        match_stem_ = std::format("{}_{}_{}", stamp, cur_map().id, replay_.config.seed);
     }
     return match_stem_;
 }
@@ -66,6 +68,49 @@ void Server::replay_note_champion(const ReplayChampion& c) { replay_.champions.p
 void Server::replay_note(std::uint8_t type, std::uint32_t unit, const Cmd& c, std::uint64_t value) {
     if (replaying_ || !world_) return;
     replay_.events.push_back({world_->tick, type, unit, c, value});
+}
+
+// A portable, append-only observation stream alongside deterministic playback.
+// The footer is readable without knowing any network packet or simulation structure.
+void Server::capture_replay() {
+    const auto& w = *world_;
+    if (track_.buf.empty()) {
+        track_.put<std::uint32_t>(0x31525445); // ETR1
+        track_.str(cfg_.version);
+        track_.str(cur_map().name);
+        track_.put<std::uint32_t>(kGridSize * kCellUnits);
+        for (int y = 0; y < 128; ++y) for (int x = 0; x < 128; ++x) {
+            const auto c = w.grid.at(x * kGridSize / 128, y * kGridSize / 128);
+            track_.put<std::uint8_t>(c.wall() != Wall::None ? 0 : c.surface() == Surface::StoneRoad ? 2 : c.bush() == Bush::Alive ? 3 : 1);
+        }
+    }
+    track_.var(std::uint32_t(w.now_ms));
+    for (auto it = track_last_.begin(); it != track_last_.end();) {
+        const auto* u = w.find(it->first);
+        if (u && u->alive) { ++it; continue; }
+        track_.var(it->first);
+        track_.put<std::uint8_t>(0);
+        it = track_last_.erase(it);
+    }
+    for (const Unit& u : w.units) {
+        if (!u.alive || !u.id) continue;
+        const std::array<int, 3> state{u.ux(), u.uy(), std::clamp(int(100LL * u.hp / std::max(1, u.stats.health.total())), 0, 100)};
+        auto [it, fresh] = track_last_.try_emplace(u.id, state);
+        if (!fresh && it->second == state) continue;
+        it->second = state;
+        track_.var(u.id);
+        track_.put<std::uint8_t>(fresh ? 2 : 1);
+        if (fresh) {
+            track_.put<std::uint8_t>(std::uint8_t(u.kind));
+            track_.put<std::uint8_t>(std::uint8_t(u.team));
+            track_.str(u.kind == UnitKind::Champion ? std::format("{} · {}", u.name, champion_name(u.champ)) : u.name);
+        }
+        track_.put<std::uint16_t>(std::uint16_t(std::clamp(state[0], 0, 65535)));
+        track_.put<std::uint16_t>(std::uint16_t(std::clamp(state[1], 0, 65535)));
+        track_.put<std::uint8_t>(std::uint8_t(state[2]));
+    }
+    track_.var(0);
+    track_at_ = w.now_ms + 250;
 }
 
 void Server::save_replay() {
@@ -94,10 +139,55 @@ void Server::save_replay() {
     for (const ReplayChampion& c : replay_.champions) w.str(champion_name(c.champ));
     w.put<std::uint32_t>(kBotLevelsMagic);  // [U-752] each champion's bot level (after the names: an older build stops before)
     for (const ReplayChampion& c : replay_.champions) w.put(c.level);
+    w.put<std::uint32_t>(0x31565245);  // ERV1: read the balance data from memory, never install a replay's files
+    w.long_str(replay_.numbers);
+    w.long_str(replay_.map);
+    w.long_str(replay_.rules);
+    w.long_str(replay_.parts);
+    w.put<std::uint16_t>(std::uint16_t(custom_files_.size()));
+    for (const auto& [name, text] : custom_files_) w.str(name), w.long_str(text);
+    if (world_) capture_replay();
+    w.bytes(track_.buf);
+    w.put<std::uint32_t>(std::uint32_t(track_.buf.size()));
+    w.put<std::uint32_t>(0x31464d45); // EMF1
+    track_ = {};
+    track_last_.clear();
     std::error_code ec;
     std::filesystem::create_directories("replays", ec);
     std::ofstream out(std::filesystem::path("replays") / (match_stem() + ".emr"), std::ios::binary);
     out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
+    out.close();
+    if (out && !cfg_.practice) {
+        std::ofstream(std::filesystem::path("replays") / (match_stem() + ".owner")) << cfg_.port;
+        prune_replays();
+    }
+}
+
+// Only this server's completed recordings. Human downloads, legacy files and other ports are untouched.
+void Server::prune_replays() {
+    namespace fs = std::filesystem;
+    next_prune_ = wall_ms() + 60'000;
+    if (cfg_.practice || replaying_ || (cfg_.replay_max_count <= 0 && cfg_.replay_max_hours <= 0)) return;
+    std::vector<std::pair<fs::file_time_type, fs::path>> files;
+    std::error_code ec;
+    for (fs::directory_iterator it("replays", ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        if (path.extension() != ".emr" || !it->is_regular_file(ec) || it->is_symlink(ec)) continue;
+        auto owner = path;
+        owner.replace_extension(".owner");
+        int port = -1;
+        if (!(std::ifstream(owner) >> port) || port != cfg_.port) continue;
+        const auto time = it->last_write_time(ec);
+        if (!ec) files.emplace_back(time, path);
+    }
+    std::ranges::sort(files, std::greater{});
+    const auto now = fs::file_time_type::clock::now();
+    for (std::size_t n = 0; n < files.size(); ++n) {
+        auto& [time, path] = files[n];
+        const bool too_old = cfg_.replay_max_hours > 0 && std::chrono::duration_cast<std::chrono::hours>(now - time).count() >= cfg_.replay_max_hours;
+        if (!too_old && (cfg_.replay_max_count <= 0 || n < std::size_t(cfg_.replay_max_count))) continue;
+        if (fs::remove(path, ec)) fs::remove(path.replace_extension(".owner"), ec);
+    }
 }
 
 // [U-587] the match history record next to the replay: where and how it was played, who played what with which loadout, the final
@@ -178,7 +268,7 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if ((proto != kProtocol && proto != 44 && proto != 43 && proto != 42 && proto != 41 && proto != 40 && proto != 39 && proto != 38 && proto != 37) || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if (proto < 37 || proto > kProtocol || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
@@ -258,6 +348,24 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
             if (c.level >= BotLevel::Count) return fail("the replay file is damaged");
         }
     }
+    if (proto >= 46 && !summary_only) {
+        if (r.get<std::uint32_t>() != 0x31565245) return fail("missing replay data");
+        out.archived = true;
+        out.numbers = r.long_str();
+        out.map = r.long_str();
+        out.rules = r.long_str();
+        out.parts = r.long_str();
+        const auto n = r.get<std::uint16_t>();
+        if (!n || n > kMaxChampions) return fail("invalid replay roster");
+        for (int i = 0; i < n; ++i) {
+            auto file = r.str(), text = r.long_str();
+            if (r.bad() || text.empty() || text.size() > 64000) return fail("damaged replay roster");
+            out.roster.emplace_back(std::move(file), std::move(text));
+        }
+        if (r.get<std::uint32_t>() != 0x31525445 || data.size() < 8) return fail("missing replay track");
+        Reader footer(data.last(8));
+        if (footer.get<std::uint32_t>() > data.size() - 8 || footer.get<std::uint32_t>() != 0x31464d45) return fail("incomplete replay track");
+    }
     // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
     bool sane = out.config.tick_hz >= 16 && out.config.tick_hz <= 256 && out.config.ruleset < std::uint8_t(RuleSet::Count) &&
@@ -273,13 +381,33 @@ bool Server::load_replay(std::string* error) {
     std::uint16_t proto = 0;
     std::string version, map_id;
     if (!read_replay({data.data(), data.size()}, replay_, proto, version, map_id, error)) return false;
-    if (version != cfg_.version) cfg_.version = version;
+    if (replay_.archived) {
+        cfg_.version = kOfficialVersion;  // the snapshot includes all version and pack lines
+        cfg_.rules = replay_.rules;
+        cfg_.parts = replay_.parts;
+        if (!replay_.map.empty()) set_custom_maps({replay_.map});
+    } else {
+        if (version == "." || version == ".." || version.find_first_of("/\\:") != std::string::npos) {
+            if (error) *error = "invalid replay version";
+            return false;
+        }
+        cfg_.version = version;
+    }
     const int mi = map_index(map_id);
     if (mi < 0) {
         if (error) *error = "this replay's map is not here";
         return false;
     }
     replay_.config.map = std::uint8_t(mi);
+    // Welcome and Lobby run on the same rules registry as a local replay server.
+    // Advertising the defaults here resets the replay's mode just before its first tick.
+    cfg_.mode = replay_.config.mode;
+    cfg_.ruleset = replay_.config.ruleset;
+    cfg_.preset = replay_.config.preset;
+    cfg_.blocks = replay_.config.blocks;
+    cfg_.features = replay_.config.features;
+    cfg_.start_ms = replay_.config.start_ms;
+    cfg_.first_wave_ms = replay_.config.first_wave_ms;
     cfg_.tick_hz = replay_.config.tick_hz;  // (played at the rate it was recorded at: another server rate ran it faster / slower)
     cfg_.map = mi;
     replaying_ = true;
@@ -410,7 +538,7 @@ void Server::on_replay_get(Player& p, Reader& r) {
 
 void Server::start_replay_match() {
     set_map(cfg_.map);
-    world_ = std::make_unique<World>(replay_.config);
+    world_ = std::make_unique<World>(replay_.config, !replay_.archived);
     for (ReplayChampion& c : replay_.champions) {
         c.champ = champion_by_name(c.champion);  // [U-769] (by name: this roster may number them otherwise)
         if (c.champ < 0 || c.team >= world_->modes.teams) {
@@ -439,6 +567,13 @@ void Server::replay_step() {
         const ReplayEvent& e = replay_.events[replay_next_++];
         switch (e.type) {
             case 0: world_->command(e.unit, e.cmd); break;
+            case 5:
+                if (auto* u = world_->find(e.unit)) u->controlled_until = world_->now_ms + 15'000;
+                break;
+            case 4:
+                world_->winner = Team(std::uint8_t(e.value));
+                world_->over = true;
+                break;
             case 1:
             case 2:
                 if (Unit* u = world_->find(e.unit)) u->bot = e.type == 1;

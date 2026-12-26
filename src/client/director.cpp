@@ -151,6 +151,25 @@ void GameView::watch_follow_next() {
     dir_.follow = it == ids.end() ? 0 : *it;
 }
 
+// Read the operator's copy only. Reports are never broadcast in match downloads.
+void GameView::read_report_markers(const std::string& replay) {
+    report_markers.clear();
+    report_index = 0;
+    fs::path file(replay);
+    std::uint16_t port = 0;
+    if (!(std::ifstream(file.replace_extension(".owner")) >> port)) return;
+    std::ifstream in(file.parent_path().parent_path() / "server_data/moderation" / std::to_string(port) / (file.stem().string() + ".tsv"));
+    for (std::string line; report_markers.size() < 4096 && std::getline(in, line);) {
+        std::istringstream row(line);
+        std::string field[8];
+        for (auto& f : field) std::getline(row, f, '\t');
+        if (field[2] != "REPORT" && field[2] != "DESCRIPTION") continue;
+        std::int64_t ms = 0;
+        if (!(std::istringstream(field[1]) >> ms) || ms < 0 || ms > replay_total_ms + 1000) continue;
+        report_markers.emplace_back(double(ms), field[4] + " → " + field[6] + "  " + field[7]);
+    }
+}
+
 void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
     Director& d = dir_;
     if (!d.open || d.rec) return;
@@ -277,9 +296,27 @@ void GameView::draw_director(NetClient& net, std::int64_t now_ms, Ui& ui) {
         fill_rect(r_, x, y + 8, w, 6, {70, 70, 90, 255});
         fill_rect(r_, x, y + 8, w * float(double(now_ms) / total), 6, {255, 190, 90, 255});
         for (const auto& k : d.keys) fill_rect(r_, x + w * float(k.t / total) - 1, y + 2, 3, 18, {255, 240, 170, 255});
+        for (std::size_t i = 0; i < report_markers.size(); ++i) {
+            const float px0 = x + w * float(std::min(1.0, report_markers[i].first / total));
+            fill_rect(r_, px0 - 2, y, 4, 21, {255, 97, 90, 255});
+            if (ui.clicked && hover(ui, px0 - 5, y, 10, 22)) {
+                report_index = i;
+                d.target_ms = std::max(0., report_markers[i].first - 5000.);
+                ui.clicked = false;
+            }
+        }
         if (ui.clicked && hover(ui, x, y, w, 22)) d.target_ms = total * double(std::clamp((ui.mx - x) / w, 0.f, 1.f)), ui.clicked = false;
         y += 30;
         const int jumps[] = {-60, -10, 10, 60};
+        if (!report_markers.empty()) {
+            const auto& [ms, report] = report_markers[report_index];
+            const auto title = trf("Report {} / {}", report_index + 1, report_markers.size());
+            if (button(r_, ui, x, y, w - 76, 26, fit_text(title + " · " + mmss(ms) + "  " + report, w - 90)))
+                d.target_ms = std::max(0., ms - 5000.);
+            if (button(r_, ui, x + w - 72, y, 72, 26, tr("Next")))
+                report_index = (report_index + 1) % report_markers.size();
+            y += 30;
+        }
         const float jw = w / 4;
         for (int i = 0; i < 4; ++i)
             if (button(r_, ui, x + jw * float(i), y, jw - 3, 26, std::format("{:+} s", jumps[i]))) d.target_ms = std::max(0.0, double(now_ms) + jumps[i] * 1000.0);

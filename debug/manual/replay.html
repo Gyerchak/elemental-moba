@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Match review · Elemental MOBA</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1260px;background:#0c141d;color:#eef6f1;font:15px/1.5 system-ui}h1{font-size:26px;margin:0}header,.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}
+p{margin:6px 0;color:#a6bbc9}label,button,select{background:#1b3242;border:1px solid #416070;border-radius:6px;padding:.5rem .85rem;color:inherit;cursor:pointer;font:inherit}button:hover,label:hover{border-color:#f8cf85}button:disabled{opacity:.5;cursor:default}
+main{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(270px,1fr);gap:20px}
+canvas{display:block;width:100%;border-radius:8px;background:#12212d;margin:0 0 12px}aside{background:#142432;border-radius:8px;padding:14px;min-width:0}strong{font-size:17px}
+input[type=range]{accent-color:#edc27a;width:100%;margin:0;cursor:pointer}#ticks{height:12px;position:relative;margin:0 7px}b{background:#ff7166;position:absolute;width:3px;height:12px}#events{overflow:auto;max-height:min(65vh,680px)}#events button{display:block;text-align:left;width:100%;overflow-wrap:anywhere;border:0;border-bottom:1px solid #334956;background:transparent;font-size:14px;padding:.7rem 0}#events button:hover{background:#213746}#events .report{color:#ffd19d}#clock{font-variant-numeric:tabular-nums}#notice{color:#f7d99a}#matches{margin:12px 0;padding:8px;width:100%;background:#10202b;border:1px solid #416070;color:#fff}
+@media(max-width:780px){main{grid-template-columns:1fr}body{padding:10px}}
+</style>
+<header><div><h1>Match review</h1><p id="notice">Open a recording from protocol 46 or later. Files stay on this device.</p></div>
+<div class="bar"><label>Open .emr<input type="file" id="replay" accept=".emr" hidden></label><label>Match log<input type="file" id="log" accept=".tsv" hidden></label></div></header>
+<main><section><canvas id="map" width="1000" height="1000"></canvas>
+<div id="ticks"></div><input id="seek" type="range" min="0" max="1" value="0" aria-label="Match position"><div class="bar">
+<button id="play" disabled>Play</button><button id="back">−5 s</button><button id="forward">+5 s</button>
+<select aria-label="Playback speed" id="rate"><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select>
+<span id="clock">00:00</span></div>
+<p>Recorded positions and health at four samples per second. White circles show objectives. Click a log entry to start five seconds before it.</p></section>
+<aside><strong id="summary">Match log</strong><input id="matches" aria-label="Filter reports and chat" type="search" placeholder="Filter by player, ID or message">
+<div id="events">Server operators can open the matching TSV from server_data/moderation. The replay itself contains no reports or chat.</div></aside></main>
+<script>
+'use strict'
+const get=id=>document.getElementById(id)
+const canvas=get('map'),ctx=canvas.getContext('2d'),terrain=document.createElement('canvas')
+terrain.width=terrain.height=128
+const seek=get('seek'),play=get('play'),notice=get('notice'),decoder=new TextDecoder()
+let game=null,active=false,last=0,frame=0,units=new Map(),history=[],stem='',logStem=''
+function unpack(buffer) {
+ const data=new DataView(buffer),end=data.byteLength-8
+ if(end<8||data.getUint32(end+4,true)!==0x31464d45) throw Error('This file has no portable track. Use the original build for legacy recordings.')
+ let p=end-data.getUint32(end,true)
+ const u8=()=>data.getUint8(p++),u16=()=>{p+=2;return data.getUint16(p-2,true)},u32=()=>{p+=4;return data.getUint32(p-4,true)}
+ const str=()=>{const n=u16();p+=n;return decoder.decode(new Uint8Array(buffer,p-n,n))}
+ function num(){let n=0;for(let i=0;i<5;i++){const b=u8();n+=(b&127)*2**(7*i);if(b<128)return n}throw Error('Malformed field')}
+ if(p<0||u32()!==0x31525445)throw Error('Unknown track format')
+ const version=str(),name=str(),size=u32(),cells=new Uint8Array(buffer,p,128*128)
+ p+=cells.length
+ const frames=[]
+ while(p<end){
+  const ms=num(),offset=p
+  if(ms<(frames.at(-1)?.ms||0))throw Error('Invalid timeline')
+  consume()
+  frames.push({ms,offset})
+  if(frames.length>400000)throw Error('Timeline too long')
+ }
+ function consume(map){
+  for(let id;(id=num());){
+   const op=u8()
+   if(!op){map?.delete(id);continue}
+   if(op>2)throw Error('Unknown operation')
+   let entry=op===2?{kind:u8(),team:u8(),name:str()}:map?.get(id)
+   const x=u16(),y=u16(),hp=u8()
+   if(map&&entry)map.set(id,Object.assign(entry,{x,y,hp}))
+  }
+ }
+ if(!frames.length||p!==end||!size)throw Error('Incomplete recording')
+ return {name,version,size,frames,cells,duration:frames.at(-1).ms,update(i,map){p=frames[i].offset;consume(map)}}
+}
+const time=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(t=>String(t).padStart(2,'0')).join(':')
+function draw(){
+ if(!game)return
+ const ms=Number(seek.value)
+ if(frame&&game.frames[frame-1].ms>ms){frame=0;units.clear()}
+ while(frame<game.frames.length&&game.frames[frame].ms<=ms)game.update(frame++,units)
+ ctx.imageSmoothingEnabled=false;ctx.drawImage(terrain,0,0,1000,1000)
+ const scale=1000/game.size
+ for(const u of [...units.values()].sort((a,b)=>b.kind-a.kind)){
+  const x=u.x*scale,y=u.y*scale,r=[9,2,5,7,11,3,10][u.kind]||3
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=['#5ed2ee','#fa8667','#bca992','#c893f5','#69de94'][u.team]||'#eacd67';ctx.fill()
+  if(u.kind===0||u.kind===6||u.kind===4){
+   ctx.strokeStyle='#fcf5e5';ctx.lineWidth=2;ctx.stroke()
+   ctx.font='bold 14px system-ui';ctx.textAlign=x>840?'right':x<170?'left':'center';ctx.lineWidth=4;ctx.strokeStyle='#101b23';ctx.strokeText(u.name,x,y-19);ctx.fillStyle='#fff';ctx.fillText(u.name,x,y-19)
+   ctx.fillStyle='#09101a';ctx.fillRect(x-18,y+12,36,5);ctx.fillStyle='#8fe4ab';ctx.fillRect(x-18,y+12,36*u.hp/100,5)
+  }
+ }
+ get('clock').textContent=time(ms)+' / '+time(game.duration)
+}
+function position(ms){seek.value=ms;draw()}
+function tick(now){
+ if(!active)return
+ position(+seek.value+Math.min(250,now-last)*Number(get('rate').value));last=now
+ if(+seek.value>=game.duration){pause();return}
+ requestAnimationFrame(tick)
+}
+function pause(){active=false;play.textContent='Play'}
+play.onclick=()=>{if(active)return pause();if(+seek.value>=game.duration)position(0);active=true;play.textContent='Pause';last=performance.now();requestAnimationFrame(tick)}
+seek.oninput=draw;get('back').onclick=()=>position(+seek.value-5000);get('forward').onclick=()=>position(+seek.value+5000)
+function display(){
+ if(!logStem)return
+ const out=get('events'),ticks=get('ticks')
+ out.replaceChildren();ticks.replaceChildren()
+ if(stem&&stem!==logStem){out.textContent='Log and recording names differ. Select the matching match log.';return}
+ let count=0
+ for(const row of history){
+  if(!row.join(' ').toLowerCase().includes(get('matches').value.toLowerCase()))continue
+  const [stamp,ms,kind,id,name,to,target,text]=row,flag=kind==='REPORT'||kind==='DESCRIPTION'
+  if(flag&&game){const b=document.createElement('b');b.style.left=Math.min(100,100*ms/Math.max(1,game.duration))+'%';ticks.append(b)}
+  count+=flag?1:0
+  const button=document.createElement('button');button.className=flag?'report':''
+  button.textContent=time(ms)+' · '+kind+' · '+name+(to?' → '+target:'')+' '+text
+  button.title=new Date(Number(stamp)).toUTCString()+' · '+id+(to?' → '+to:'')
+  button.onclick=()=>{pause();position(Math.max(0,ms-5000))};out.append(button)
+ }
+ get('summary').textContent='Match log · '+count+' reports and notes'
+}
+get('matches').oninput=display
+get('log').onchange=async e=>{const f=e.target.files[0];if(!f)return;logStem=f.name.slice(0,-4);history=(await f.text()).split(/\r?\n/).map(x=>x.split('\t')).filter(r=>r.length===8&&Number.isFinite(+r[1]));display()}
+get('replay').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ pause();play.disabled=true;game=null;frame=0;units.clear()
+ try{
+  game=unpack(await f.arrayBuffer());stem=f.name.slice(0,-4)
+  const t=terrain.getContext('2d')
+  game.cells.forEach((v,i)=>{t.fillStyle=['#101e2b','#223947','#455968','#27534f'][v]||'#15232d';t.fillRect(i%128,Math.floor(i/128),1,1)})
+  notice.textContent=game.name+' · '+game.version+' · '+game.frames.length+' recorded frames'
+  seek.max=game.duration;position(game.frames[0].ms);play.disabled=false;display()
+ }catch(err){notice.textContent=err.message}
+}
+</script>
+</html>

@@ -20,6 +20,7 @@
 #include "game/match/maps.hpp"
 #include "game/match/pipeline.hpp"  // [U-712] set_server_rules
 #include "game/champions/custom.hpp"
+#include "game/match/map_file.hpp"
 #include "game/packs.hpp"  // [U-719] EM_PACKS
 #include "game/loadout/aspects.hpp"  // [final-sim] bot_loadout
 #include <map>
@@ -29,6 +30,7 @@
 
 int main(int argc, char** argv) {
     using namespace em;
+    if (std::getenv("EM_CUSTOM_MAPS")) load_custom_maps();
     const int minutes = argc > 1 ? std::atoi(argv[1]) : 60;
     MatchConfig cfg;
     cfg.seed = argc > 2 ? std::uint32_t(std::atoi(argv[2])) : 1;

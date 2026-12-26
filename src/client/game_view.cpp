@@ -1,5 +1,6 @@
 // In-match view. See game_view.hpp.
 #include "client/player_label.hpp"
+#include "client/votes.hpp"
 #include "client/game_view.hpp"
 #include "client/fog_filter.hpp"
 #include "game/match/maps.hpp"
@@ -144,6 +145,7 @@ void GameView::reset() {
     cam_started_ = false;
     auto_sent_ = false;
     selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;  // [U-586]
+    selecting_units_ = false, groups_ = {};
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
@@ -739,6 +741,21 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
             return;
         }
         // [U-246] Ctrl+1…6 = emotes (laugh, taunt, dance, joke, wave, cheer)
+        if (!net.controllers.empty() && !show_shop_) {
+            if (sc == SDL_SCANCODE_F1 && !ctrl && !shift && !alt) return net.select_units({net.player_unit});
+            if (sc == SDL_SCANCODE_F2 && !ctrl && !shift && !alt) return net.select_all_units();
+            if (sc == SDL_SCANCODE_TAB && shift && net.selection.size() > 1) {
+                auto group = net.selection;
+                std::rotate(group.begin(), group.begin() + 1, group.end());
+                return net.select_units(group);
+            }
+            if (sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_6 && (ctrl || alt)) {
+                auto& group = groups_[std::size_t(sc - SDL_SCANCODE_1)];
+                if (ctrl) group = net.selection;
+                else if (!group.empty()) net.select_units(group);
+                return;
+            }
+        }
         if (ctrl && sc >= SDL_SCANCODE_1 && sc <= SDL_SCANCODE_6) {
             net.send_cmd({.kind = CmdKind::Emote, .slot = std::uint8_t(sc - SDL_SCANCODE_1)});
             return;
@@ -1508,6 +1525,42 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     cam3d_was_ = cam3d_.on;
     // mouse orders (after the HUD had its chance to eat the click)
     if (mouse_on_hud_) ui.clicked = ui.rclicked = false;
+    if (!net.controllers.empty() && !cam_captured_ && !show_shop_ && !scan_arm_ && pending_ < 0 && !attack_move_) {
+        if (ui.clicked && ui.down && !mouse_on_hud_) {
+            selecting_units_ = true;
+            box_x_ = ui.mx, box_y_ = ui.my;
+            ui.clicked = false;
+        }
+        if (selecting_units_) {
+            const float bx = std::min(box_x_, ui.mx), by = std::min(box_y_, ui.my);
+            const float bw = std::abs(ui.mx - box_x_), bh = std::abs(ui.my - box_y_);
+            const bool drag = bw > 6 || bh > 6;
+            if (drag) {
+                fill_rect(r_, bx, by, bw, bh, {68, 208, 168, 32});
+                rect(r_, bx, by, bw, bh, {110, 231, 184});
+            }
+            if (!ui.down) {
+                selecting_units_ = false;
+                if (!drag) ui.clicked = !mouse_on_hud_;
+                else {
+                    std::vector<std::uint32_t> ids;
+                    if (SDL_GetModState() & SDL_KMOD_SHIFT) ids = net.selection;
+                    for (const auto& du : draw_) {
+                        if (!net.controllers.contains(du.u.id)) continue;
+                        const auto pt = world_pt(du.x, du.y, 0);
+                        if (pt.ok && pt.x >= bx && pt.x <= bx+bw && pt.y >= by && pt.y <= by+bh) ids.push_back(du.u.id);
+                    }
+                    if (!ids.empty()) net.select_units(ids);
+                    ui.clicked = false;
+                }
+            }
+        }
+        for (const auto& du : draw_) {
+            if (std::ranges::find(net.selection, du.u.id) == net.selection.end()) continue;
+            const auto pt = world_pt(du.x, du.y, 0);
+            if (pt.ok) rect(r_, pt.x - 12, pt.y + 2, 24, 4, du.u.id == net.selection.front() ? Rgba{255, 207, 100} : Rgba{100, 233, 190});
+        }
+    } else selecting_units_ = false;
     const float wx = view_.wx(ui.mx), wy = view_.wy(ui.my);
     if (both_down_) {  // [U-164]
         both_down_ = false;
@@ -1533,6 +1586,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         } else if (!attack_move_) {  // [U-161] left click = select → info panel
             const DrawUnit* t = unit_at(wx, wy, false);
             selected_ = t ? t->u.id : 0;
+            if (net.controllers.contains(selected_)) {
+                auto ids = (SDL_GetModState() & SDL_KMOD_SHIFT) ? net.selection : std::vector<std::uint32_t>{};
+                if (!std::erase(ids, selected_)) ids.push_back(selected_);
+                net.select_units(ids);
+            }
         } else if (const DrawUnit* own = attack_move_ && allows(Mech::Denies) ? unit_at(wx, wy, false) : nullptr;
                    own && own->u.team == net.my_team && own->u.id != net.my_unit && own->u.kind != std::uint8_t(UnitKind::Champion)) {
             net.send_cmd({.kind = CmdKind::Attack, .target = own->u.id});  // [U-657] A + click on an own unit: attack it (a deny, Dota-like)
@@ -2224,8 +2282,22 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         show_recap_ = false;
     }
     draw_mode_hud(net, ui);  // [U-695]
+    if (!show_shop_ && !show_score_ && net.controllers.size() > 1 && !net.selection.empty()) {
+        const auto id = net.selection.front();
+        const auto it = net.roster.find(net.controllers.contains(id) ? net.controllers.at(id) : net.player_unit);
+        const auto who = it == net.roster.end() ? std::string{} : it->second.name;
+        const float width = std::min(W * .52f, 450.f), left = (W - width) / 2;
+        const float y = H - std::min(212.f, H * .34f);
+        fill_rect(r_, left, y, width, 29, {12, 24, 36, 228});
+        if (button(r_, ui, left+3, y+2, 60, 25, "F1", id == net.player_unit)) net.select_units({net.player_unit});
+        if (button(r_, ui, left+66, y+2, 60, 25, "F2", net.selection.size() == net.controllers.size())) net.select_all_units();
+        text_fit(r_, left+135, y+9, std::format("{}  ·  {} / {}   Shift+Tab", who, net.selection.size(), net.controllers.size()), width - 140, {239, 218, 164});
+        if (hover(ui, left, y, width, 29)) mouse_on_hud_ = true;
+    }
     draw_announcements(net, now_s);  // [U-263]
     draw_pause(net, now_s);          // [U-722]
+    if (net.winner < 0 && vote_panel(r_, ui, net, (W - std::min(W - 12, 340.f)) / 2, net.paused() ? 147.f : 76.f, std::min(W - 12, 340.f)))
+        mouse_on_hud_ = true;
     if (net.winner >= 0) {
         const bool won = net.winner == net.my_team || net.spectator;  // ([U-584] watching: the winner's picture, no "defeat")
         const float width = std::min({W-44, (H-44)*16.f/9.f, 1060.f});
@@ -2407,7 +2479,13 @@ void GameView::draw_scoreboard(NetClient& net, Ui& ui) {
             const float portrait = step-4;
             if (r->second.champ >= 0 && std::size_t(r->second.champ) < champions().size())
                 draw_icon(r->second.champ, sx+9, ry+2, portrait, !s.alive);
-            cell(0, cy, player_label(r->second.name), mine ? mint : ivory, portrait+10);
+            const bool report = s.id != net.player_unit && !net.spectator && r->second.reportable;
+            if (report && button(r_, ui, sx + portrait + 11, ry + 2, 23, portrait, "!")) net.report(s.id);
+            if (report && hover(ui, sx + portrait + 11, ry + 2, 23, portrait)) {
+                mouse_on_hud_ = true;
+                text_fit(r_, sx + 8, std::max(0.f, sy - 15.f), tr("Quick report · saves this moment"), sw - 16, gold_text);
+            }
+            cell(0, cy, player_label(r->second.name), mine ? mint : ivory, portrait + (report ? 38 : 10));
             cell(1, cy, std::to_string(s.level), muted);
             cell(2, cy, std::format("{} / {} / {}", s.kills, s.deaths, s.assists), ivory);
             cell(3, cy, std::to_string(s.cs), ivory);

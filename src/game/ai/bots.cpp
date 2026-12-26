@@ -351,6 +351,7 @@ void World::bot_level_up(Unit& u) {
 }
 
 void World::step_bot(Unit& u) {
+    if (u.controlled_until > now_ms) return;
     if (now_ms < u.botm.next_think_ms) return;
     // [U-752] how well it plays: its level's numbers (one table, bot_level.hpp)
     const BotLevelDef& lv = bot_level(u.botm.level);

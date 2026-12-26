@@ -302,7 +302,7 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // borrows one)
                                                "Fang", "Light Spirit", "Darkened Spirit",
                                                // [avl-b5] [U-719] E6 (96, 97): June's shirshu Nyla, Huan's monument (models shirshu, metal_monument)
-                                               "Shirshu", "Metal Monument", "Standard Bearer"};  // [U-692] 98
+                                               "Shirshu", "Metal Monument", "Standard Bearer", "Korg"};
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -601,6 +601,11 @@ struct Unit {
     std::uint32_t master = 0;        // a summon or clone of this unit (SkillDef summon) …
     std::int64_t expire_ms = 0;      // … it vanishes then
     bool clone = false;              // … a copy of its master (enemies see a champion)
+    std::int64_t controlled_until = 0; // temporarily suspend AI on an explicitly commanded unit
+    [[nodiscard]] bool mobile_summon() const {
+        return master && kind == UnitKind::Minion && summon_def && !ward && !still && !spirit_body &&
+               !summon_def->trap_hits && summon_def->summon_ai <= 1;
+    }
     std::int64_t phase_until = 0;    // walks through terrain until then (SkillDef phase_ms) …
     std::uint8_t phase_layers = 0;   // … these collision layers
     std::uint32_t carried_by = 0;    // carried along by this unit (SkillDef carry_ms) …
@@ -1292,7 +1297,7 @@ void prepare_match_grid(Grid& g);
 
 class World {
 public:
-    explicit World(MatchConfig cfg = {});
+    explicit World(MatchConfig cfg = {}, bool legacy_epics = false);
 
     // Setup
     std::uint32_t add_champion(Team team, int champ, int q_pick, int f_pick, int g_pick, bool bot, int player,
@@ -2128,9 +2133,9 @@ public:
     std::vector<std::pair<int, int>> earth_events;  // [U-142] where earth was bent this tick (cells)
     std::vector<Team> earth_event_team;
     // sim_match.cpp
-    void setup_match();
+    void setup_match(bool legacy_epics);
     void spawn_structures();  // mobs/structures.cpp
-    void spawn_jungle();      // mobs/jungle.cpp
+    void spawn_jungle(bool legacy_epics);      // mobs/jungle.cpp
     void step_match();
     void spawn_wave();
     void step_minion(Unit& u);

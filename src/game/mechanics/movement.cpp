@@ -721,7 +721,7 @@ void World::step_units() {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
             continue;
         }
-        if (u.kind != UnitKind::Champion) {
+        if (u.kind != UnitKind::Champion && !(u.controlled_until > now_ms && u.mobile_summon())) {
             if (u.order.kind == OrderKind::Attack) update_attack(u);
             continue;
         }
@@ -734,7 +734,7 @@ void World::step_units() {
         switch (u.order.kind) {
             case OrderKind::Move:
                 follow_path(u);
-                if (champions()[std::size_t(u.champ)].autos.move_while_attacking) attack_on_the_move(u);  // [U-217]
+                if (u.champ >= 0 && champions()[std::size_t(u.champ)].autos.move_while_attacking) attack_on_the_move(u);
                 break;
             case OrderKind::UseItem:  // [U-654] an item active aimed out of its range: used once there
                 if (reached(item_range(u, u.order.slot))) {

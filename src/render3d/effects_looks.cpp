@@ -1346,7 +1346,21 @@ void Effects::twist(const net::NetFx& f) {
 }
 
 // ---------------------------------------------------------------- the rest of what effects drew in 2D
-void Effects::marked(float x, float z, float r, SubElement sub) {
+void Effects::marked(float x, float z, float r, SubElement sub, bool weak_point) {
+    if (weak_point) {
+        auto d = fx_disc_decal(x, z, r * 1.08f);
+        d.look = FxDecalLook::Plain;
+        d.fill = fx_hex(0x291734, 190);
+        d.edge = fx_hex(0xffdf8b, 255);
+        d.edge_px = 2.5f;
+        decal(d);
+        auto core = fx_disc_decal(x, z, r * .53f);
+        core.fill = fx_hex(sub == SubElement::BlueFire ? 0x65dfff : 0xff9556, 248);
+        core.edge = fx_hex(0xfff7dc, 255);
+        core.edge_px = 1.5f;
+        decal(core);
+        return;
+    }
     const FxColor c = fx_hex(element_colour(base_element(sub)));
     FxDecal d = fx_disc_decal(x, z, r);
     d.look = FxDecalLook::Marked, d.fill = fx_fade(c, 30.f / 255.f), d.edge = fx_fade(c, 110.f / 255.f), d.edge_px = 1.5f, d.seed = float(int(x * 13 + z * 7) % 997);

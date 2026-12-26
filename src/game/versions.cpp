@@ -36,6 +36,7 @@ namespace fs = std::filesystem;
 
 namespace {
 std::string g_current = kOfficialVersion;
+std::string g_parsed_lines;
 std::vector<std::string> g_mods;  // [U-478]
 std::string g_linked_pack;
 
@@ -833,6 +834,7 @@ std::vector<std::string> list_words(std::string_view v) {
 }
 }  // namespace
 
+const std::string& version_snapshot() { return g_parsed_lines; }
 std::string apply_version(const std::string& name, int* changes) {
     std::scoped_lock lock(g_apply_mu);  // [U-698]
     restore_official_numbers();
@@ -846,6 +848,7 @@ std::string apply_version(const std::string& name, int* changes) {
     set_version_epic({});                   // [U-689] [sec-epic]
     set_version_patches({});                // [U-698]
     if (changes) *changes = 0;
+    g_parsed_lines.clear();
     if (name == kOfficialVersion && g_pack_data.empty()) return {};
     std::ifstream in(fs::path("versions") / name / "version.txt");
     if (!in && name != kOfficialVersion) return std::format("versions/{}/version.txt not found", name);
@@ -860,6 +863,7 @@ std::string apply_version(const std::string& name, int* changes) {
     std::vector<Patch> patches;                                // [U-698] the version's patches
     // [U-698] one file's lines: the version itself (version.txt, until its first "[patch <name>]") or one patch (a block / a patches/*.txt)
     auto read_lines = [&](std::istream& file, const std::string& where, Patch* patch) {
+        g_parsed_lines += patch ? "[patch " + patch->name + "]\n" : "[version]\n";
         int line_no = 0;
         for (std::string line; std::getline(file, line) && error.empty();) {
             ++line_no;
@@ -867,6 +871,7 @@ std::string apply_version(const std::string& name, int* changes) {
             line = trim(line);
             if (line.empty()) continue;
             const std::string at = std::format("{}line {}", where, line_no);
+            g_parsed_lines += line + "\n";
             if (line == "[version]") {  // [U-698] back to the version's own lines (pack data: one file after another)
                 patch = nullptr;
                 continue;

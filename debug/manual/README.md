@@ -60,3 +60,7 @@ cmake --build build --target map_preview sky_timeline dump_content em_view3d -j4
 ```
 
 The preview shows the terrain generator. **Collection → Own maps → Edit** shows the installed, editable terrain. The sky tool lists time, light and elemental modifiers. The viewer can check model files and animation data or render an isolated scene. See the [3D viewer guide](../../docs/en/creators/extra-tools.md#5-em_view3d--3d-viewer-and-checker) and [renderer notes](../../docs/RENDER3D.md) for additional modes.
+
+## Match review
+
+Open [replay.html](replay.html) locally to review the portable track of a new recording. Add the operator's matching TSV to search chat and jump to reports. The viewer makes no network requests. Use [moderation.py](moderation.py) for the corresponding command-line inspection and manual bans. The [operator guide](../../docs/match-controls.md) explains the server switches, retention and privacy.

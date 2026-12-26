@@ -131,7 +131,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     cnonce_ = random16(), account_key_got.clear(), account_name.clear();  // [U-103]
     friends_online.clear(), friend_requests.clear(), friend_events.clear();  // [U-182] (another server)
     dev_share = false, dev = {};  // [U-735] (the new server says its own)
-    last_hit_ok = false;          // [U-765]
+    last_hit_ok = false, review_match.clear();
     rtt_ = 0, own_rtt_ = -1, ping_sent_s_ = 0;  // [U-748] (measured again on this server)
     thread_ =std::jthread([this](std::stop_token st) { net_loop(st); });
     return true;
@@ -264,6 +264,26 @@ void NetClient::send_start() {
     w.put(Msg::StartMatch);
     send_raw(w, true);
 }
+void NetClient::select_all_units() {
+    std::vector<std::uint32_t> list{player_unit};
+    for (const auto& pair : controllers) if (pair.first != player_unit) list.push_back(pair.first);
+    std::sort(list.begin() + 1, list.end());
+    select_units(list);
+}
+void NetClient::select_units(const std::vector<std::uint32_t>& ids) {
+    std::vector<std::uint32_t> list;
+    for (auto id : ids) {
+        if (controllers.contains(id) && std::ranges::find(list, id) == list.end()) list.push_back(id);
+        if (list.size() == 32) break;
+    }
+    if (list.empty() && player_unit) list.push_back(player_unit);
+    if (list.empty()) return;
+    Writer w;
+    w.put(Msg::Control);
+    w.put<std::uint8_t>(std::uint8_t(list.size()));
+    for (auto id : list) w.put(id);
+    send_raw(w, true);
+}
 void NetClient::send_cmd(const Cmd& c) {
     Writer w;
     w.put(Msg::Command);
@@ -366,6 +386,22 @@ void NetClient::send_accept(bool yes) {  // [U-623]
     Writer w;
     w.put(Msg::AcceptMatch);
     w.put(std::uint8_t(yes));
+    send_raw(w, true);
+}
+void NetClient::report(std::uint32_t id, std::string_view description) {
+    if (review_match.empty() || !roster.contains(id) || !roster.at(id).reportable || id == player_unit || spectator) return;
+    Writer w;
+    w.put(Msg::Report);
+    w.str(review_match);
+    w.put(id);
+    w.str(description.substr(0, 400));
+    send_raw(w, true);
+}
+void NetClient::vote(bool yes) {
+    Writer w;
+    w.put(Msg::Vote);
+    w.put(ballot.serial);
+    w.put<std::uint8_t>(yes);
     send_raw(w, true);
 }
 void NetClient::send_load_hold(bool hold) {
@@ -621,7 +657,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             break;
         }
         case Msg::MatchStart: {
-            my_unit = r.get<std::uint32_t>();
+            player_unit = my_unit = r.get<std::uint32_t>();
+            controllers.clear(), selection.clear();
             my_team = r.get<std::uint8_t>();
             tick_hz = r.get<std::uint32_t>();
             start_ms = r.get<std::int64_t>();
@@ -648,10 +685,12 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 if (e.f < -1 || e.f >= int(specials().size())) e.f = -1;
                 if (e.g < -1 || e.g >= int(specials().size())) e.g = -1;
                 e.name = r.str();
+                e.reportable = r.get<std::uint8_t>() != 0;
                 order.push_back(e.id);
                 roster[e.id] = std::move(e);
             }
-            for (const std::uint32_t id : order) {  // [U-586] everyone's loadout after the list (an older server sends none)
+            review_match = r.str();
+            for (const std::uint32_t id : order) {
                 const Loadout lo = r.get<Loadout>();
                 if (r.bad()) break;
                 roster[id].loadout = validated(lo);
@@ -664,7 +703,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             winner = -1;
             final_stats.clear();
             back_in_lobby = false;
-            load = {}, pause = {}, pause_by.clear();  // [U-721][U-722] (the server tells them next)
+            load = {}, pause = {}, pause_by.clear(), ballot = {}, proposer.clear();
             state = State::Match;
             break;
         }
@@ -685,6 +724,37 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             l.got = true, l.at = now_s;
             load = std::move(l);
             if (load.phase == LoadPhase::Disbanded) state = State::Lobby, winner = -1;  // (the app goes back to champion select)
+            break;
+        }
+        case Msg::Control: {
+            std::unordered_map<std::uint32_t, std::uint32_t> available;
+            const auto count = r.get<std::uint8_t>();
+            for (int i = 0; i < count && !r.bad(); ++i) {
+                const auto id = r.get<std::uint32_t>(), source = r.get<std::uint32_t>();
+                if (roster.contains(source)) available[id] = source;
+            }
+            std::vector<std::uint32_t> group;
+            const auto n = r.get<std::uint8_t>();
+            for (int i = 0; i < n && !r.bad(); ++i) group.push_back(r.get<std::uint32_t>());
+            const auto focus = r.get<std::uint32_t>();
+            if (r.bad() || !available.contains(focus) || !available.contains(player_unit) || n > 32 || !n) break;
+            for (const auto& [id, source] : controllers) if (source != id) roster.erase(id);
+            controllers = std::move(available);
+            selection = std::move(group);
+            if (const auto source = controllers.at(focus); source != focus && roster.contains(source)) {
+                auto clone = roster.at(source);
+                clone.id = focus;
+                clone.reportable = false;
+                roster[focus] = std::move(clone);
+            }
+            my_unit = focus;
+            break;
+        }
+        case Msg::Ballot: {
+            const auto v = r.get<NetBallot>();
+            auto who = r.str();
+            if (!r.bad() && v.type <= Proposal::Accept && state == State::Match)
+                ballot = v, proposer = std::move(who);
             break;
         }
         case Msg::PauseState: {  // [U-722]

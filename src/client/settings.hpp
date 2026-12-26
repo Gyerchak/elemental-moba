@@ -196,6 +196,10 @@ struct Settings {
     bool attack_timer_bar = true;
     bool last_hit_marker = false;
     bool load_pauses = true;
+    int load_pause_mode = 0, pause_mode = 1;
+    int surrender_pct = 100, surrender_enemy_yes = 1;
+    bool host_moderation = false;
+    int replay_max_count = 0, replay_max_hours = 0;
     int load_max_s = net::kLoadMaxS;
     int load_min_s = net::kLoadMinS;  // [U-786] when starting a local server
     int bot_level = int(kDefaultBotLevel);  // [U-752] the level the lobby's "All bots" set last (practice games start with it)

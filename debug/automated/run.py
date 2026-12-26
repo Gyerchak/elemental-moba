@@ -15,7 +15,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-QUICK = ("check_runtime", "check_bot_decisions", "check_hollow", "check_audio",
+QUICK = ("check_runtime", "check_bot_decisions", "check_combat", "check_hollow", "check_audio",
          "check_custom_champions", "check_trios", "check_pacing")
 DEEP = ("check_loading", "determinism") + (("fuzz_templates",) if os.name == "posix" else ())
 WRAPPED = ("check_trios", "check_loading")
@@ -25,7 +25,7 @@ HASH_INTERVAL = 256
 def profile(name, cwd):
     # Only the public fixtures each test needs. Never copy a player directory.
     packs = cwd / "resourcepacks"
-    if name in ("check_bot_decisions", "check_hollow", "determinism", "fuzz_templates"):
+    if name in ("check_bot_decisions", "check_combat", "check_hollow", "determinism", "fuzz_templates"):
         folder = "resourcepacks/avatar_legends"
         manifest = json.loads((ROOT / folder / "manifest.json").read_text(encoding="utf-8"))
         try:

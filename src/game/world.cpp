@@ -28,7 +28,7 @@
 namespace em {
 
 
-World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), set_mode_preset(c.preset, c.blocks), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
+World::World(MatchConfig c, bool legacy_epics) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.ruleset), set_mode_preset(c.preset, c.blocks), map_grid(cur_map()))), rng(c.seed ? c.seed : 1) {  // [U-420] the chosen map
     elev_ = cur_elevation();  // [U-696]
     prepare_match_grid(grid);
     sky = map_sky(cfg.start_ms);
@@ -37,7 +37,7 @@ World::World(MatchConfig c) : cfg(c), grid((set_map(c.map), set_match_ruleset(c.
         next_wave_ms = cfg.first_wave_ms != MatchConfig{}.first_wave_ms ? std::min(cfg.first_wave_ms, first) : first;  // test / server one wins)
     modes.teams = mode_team_count();          // [U-695] the teams of this match …
     vision.resize(std::size_t(modes.teams));  // … each with its own sight
-    setup_match();
+    setup_match(legacy_epics);
     make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
     step_vision();  // [final-sim] the structures' rays are kept from here (their first build in a tick made the match's first ticks 15-18 ms)
@@ -1124,7 +1124,13 @@ void World::command(std::uint32_t id, const Cmd& c) {
     Unit* up = find(id);
     if (!up) return;
     Unit& u = *up;
-    if (u.kind != UnitKind::Champion) return;
+    if (u.kind != UnitKind::Champion) {
+        if (!u.alive || !u.mobile_summon() || !allows(Mech::UnitControl)) return;
+        const bool orders = c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackMove || c.kind == CmdKind::Stop;
+        const bool spells = c.kind == CmdKind::Cast || c.kind == CmdKind::CancelCast || c.kind == CmdKind::DrawPoint || c.kind == CmdKind::Steer;
+        if (!orders && !(u.clone && u.champ >= 0 && spells)) return;
+        u.controlled_until = u.expire_ms;
+    }
     // [U-695] guarded at its respawn (dota_economy.cpp): an order that acts ends the guard
     if (u.respawn_guard && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::Buy && c.kind != CmdKind::Sell &&
         c.kind != CmdKind::BuyParts && c.kind != CmdKind::UndoShop && c.kind != CmdKind::SetAutoAttack && c.kind != CmdKind::SetCompanion)  // ([U-745] shopping)

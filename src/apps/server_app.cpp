@@ -1,3 +1,4 @@
+#include "client/votes.hpp"
 // [U-511] em_server: only the server, without the game and without joining as a player.
 //   em_server                 a small window with every server setting (they are kept in server.cfg)
 //   em_server --nogui         no window at all, for a machine without a screen; uses server.cfg, these options override it:
@@ -288,7 +289,15 @@ void draw_panel(tool::Window& win, Panel& p) {
     toggle(tr("Last-hit marker: players may see which minion their next autoattack kills"), p.cfg.last_hit_marker);  // [U-765]
     toggle(tr("People may join to watch"), p.cfg.allow_spectators);
     toggle(tr("Allow players to pause the start"), p.cfg.load_pauses);
+    toggle(tr("Allow match pauses"), p.cfg.pauses);
+    toggle(tr("Allow surrender"), p.cfg.surrender);
+    vote_options(r, ui, x, y, 580, p.cfg.load_pause_mode, p.cfg.pause_mode, p.cfg.surrender_pct, p.cfg.surrender_enemy_yes);
     toggle(tr("Save a replay of every match (replays folder)"), p.cfg.record_replays);
+    toggle(tr("Reports, match chat log and manual bans"), p.cfg.moderation);
+    slider(r, ui, 9123, x, y, 580, p.cfg.replay_max_count, 0, 500, tr("Replay limit (0 unlimited)"), 0, 1000000);
+    y += 30;
+    slider(r, ui, 9124, x, y, 580, p.cfg.replay_max_hours, 0, 720, tr("Replay lifetime in hours (0 unlimited)"), 0, 876000);
+    y += 30;
     toggle(tr("Anyone may list the stored matches and download one to watch (also phones)"), p.cfg.share_replays);  // [U-771]
     text(r, x, y + 6, tr("Allowed systems:"), {200, 200, 210});
     {

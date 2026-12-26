@@ -147,6 +147,15 @@ bool App::start_server(net::ServerConfig cfg, std::string* err) {
     }
     if (cfg.practice) cfg.bot_level = BotLevel(std::clamp(set_.bot_level, 0, int(BotLevel::Count) - 1));  // [U-752] the bots' level chosen last
     cfg.load_pauses = set_.load_pauses;
+    cfg.load_pause_mode = set_.load_pause_mode;
+    cfg.pause_mode = set_.pause_mode;
+    cfg.surrender_pct = set_.surrender_pct;
+    cfg.surrender_enemy_yes = set_.surrender_enemy_yes;
+    if (!cfg.practice && cfg.replay_file.empty()) {
+        cfg.moderation = set_.host_moderation;
+        cfg.replay_max_count = set_.replay_max_count;
+        cfg.replay_max_hours = set_.replay_max_hours;
+    }
     cfg.load_max_s = set_.load_max_s;
     cfg.load_min_s = set_.load_min_s;  // [U-786] practice, hosting and local replays share this server path
     server_ = std::make_unique<net::Server>(cfg);
@@ -165,7 +174,14 @@ void App::stop_server() {
         server_thread_.request_stop();
         server_thread_.join();
     }
+    const bool archive = server_ && server_->archived_match();
     server_.reset();
+    if (archive) {
+        set_pack_data({});
+        load_custom_maps();
+        (void)apply_version(set_.version);
+        load_custom_champions(set_.custom_champions);
+    }
     if (lesson_page_ >= 0) {  // [U-753] restore the normal map after the local world stops
         lesson_page_ = -1;
         set_map(set_.map);
@@ -186,12 +202,12 @@ void App::connect_local(std::uint16_t port) {
     if (view_ && !replay_starting_) view_->replay_total_ms = 0;  // (a live match: no replay time line)
     replay_starting_ = watch_next_ = false;
     set_.connected_to.clear();
-    net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.skins_wanted());
+    net_.connect("127.0.0.1", port, set_.name, secret_, server_ && server_->archived_match() ? current_version() : set_.version, set_.skins_wanted());
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
     new_lobby();
     if (server_ && server_->uses_local_roster()) {
-        net_.local_roster_prefix = loaded_champion_files();
+        net_.local_roster_prefix = server_->archived_match() ? server_->archived_roster() : loaded_champion_files();
         // [U-782] Wait for the player's lobby slot before actually sending
         // the pick. The first server update can clear a preview-only index.
         if (const int pc = practice_champ(); pc >= 0 && !net_.spectator)
@@ -219,7 +235,10 @@ void App::start_replay(const std::string& file) {
     }
     net_.spectator = true;
     replay_starting_ = true;
-    if (view_) view_->replay_total_ms = server_->replay_total_ms();  // [U-549]
+    if (view_) {
+        view_->replay_total_ms = server_->replay_total_ms();
+        view_->read_report_markers(file);
+    }
     connect_local(c.port);
 }
 
@@ -379,7 +398,10 @@ int App::run() {
         watch_next_ = opt_.spectate;  // [U-584] --spectate: only watch the bots
         connect_local(c.port);
     }
-    if ((!opt_.practice_file.empty() || !opt_.practice_map.empty() || !opt_.practice_name.empty()) && opt_.autotest_s == 0 && opt_.replay.empty()) {  // [U-510][U-518] straight into practice
+    if (!opt_.practice_preset.empty() && opt_.autotest_s == 0 && opt_.replay.empty()) {
+        if (mode_preset_index(opt_.practice_preset) <= 0) return SDL_Log("Unknown practice preset"), 1;
+        start_practice(false, false, opt_.practice_preset);
+    } else if ((!opt_.practice_file.empty() || !opt_.practice_map.empty() || !opt_.practice_name.empty()) && opt_.autotest_s == 0 && opt_.replay.empty()) {  // [U-510][U-518] straight into practice
         net::ServerConfig c;
         c.version = set_.version;
         c.port = std::uint16_t(7790 + std::random_device{}() % 200);

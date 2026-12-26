@@ -300,8 +300,10 @@ void World::step_ground_marks() {
         if (!g.on) return false;
         const Unit* o = find(g.on);
         if (!o || !o->alive) return true;
+        const Unit* owner = find(g.owner);
+        if (!owner || !owner->alive) return true;
         static constexpr int kSide[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
-        const std::int32_t reach = body_reach(*o->body, size_pct(*o)) + g.radius / 2;
+        const std::int32_t reach = body_reach(*o->body, size_pct(*o)) + g.radius;
         g.x = o->ux() + kSide[g.side & 3][0] * reach, g.y = o->uy() + kSide[g.side & 3][1] * reach;
         return false;
     });

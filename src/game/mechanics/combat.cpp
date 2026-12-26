@@ -831,7 +831,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     } else if (p->proc != trigger) {
         return;
     }
-    if (trigger == 4 && u.hp * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
+    if (trigger == 4 && std::int64_t(u.hp) * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
     if (trigger == 3 && p->mark_sides && !vital_near(u, *p)) return void(u.proc_ready_ms = now_ms + 500);  // [fin-kits] a side mark: needs an enemy near
     u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
     std::int64_t dealt = 0;

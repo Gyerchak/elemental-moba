@@ -372,6 +372,11 @@ inline constexpr std::array kMonsters = {
                .move_speed = 22'000, .attack_speed = 45, .attack_range = 140, .model_size = 6'000, .sight = 800, .gold = 100, .xp = 200, .patience = 800,
                .give_up_ms = 3'000, .reset_heal_pct = 8, .respawn_ms = 240'000, .hp_growth_pct = 0, .attack_growth_pct = 0, .gold_growth = 0,
                .xp_growth = 0, .role = smite::Role::Juggernaut, .hp_per_min = 20'000, .attack_per_min = 300},
+    // Keep existing monster IDs stable for maps, mods and old recordings.
+    MonsterDef{.name = "Korg", .boss = true, .aggressive = true, .spirit = true, .hp = 600'000, .attack = 12'000,
+               .defence = 6'000, .elemental_defence = 6'000, .move_speed = 32'000, .attack_speed = 60, .attack_range = 190,
+               .model_size = 6'000, .sight = 950, .gold = 300, .xp = 600, .patience = 1'400, .give_up_ms = 3'000, .reset_heal_pct = 8,
+               .respawn_ms = 300'000, .team_reward = TeamReward::DragonGold, .team_value = 150, .aegis = true, .size = MonsterSize::Epic},
 };
 
 [[nodiscard]] constexpr int monster_index(std::string_view name) {

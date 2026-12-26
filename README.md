@@ -4,6 +4,8 @@ Elemental MOBA is a free team arena game about elemental bending. Water puts out
 
 [Install](#install) · [First match](#first-match) · [Controls](docs/playing.md) · [Create a map](docs/creator-workflow.md) · [Build from source](#build-from-source)
 
+[Pausing, surrender, group orders and server review](docs/match-controls.md) · [Debugging tools](debug/README.md)
+
 ![Elemental MOBA main menu artwork](resourcepacks/default/screens/menu.png)
 
 ## First match

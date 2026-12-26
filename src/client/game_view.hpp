@@ -62,6 +62,9 @@ public:
     SoundKeys& voice_keys() { return voice_keys_; }  // [U-705]
     bool replay_restart = false;          // [U-549] a replay goes backwards: it starts again and runs to the moment
     std::int64_t replay_total_ms = 0;
+    void read_report_markers(const std::string& replay);
+    std::vector<std::pair<double, std::string>> report_markers;
+    std::size_t report_index = 0;
     bool leave = false;
     bool wants_menu = false;  // Esc pressed: the app opens the in-game menu [U-207]
     bool menu_open = false;   // [U-771] the in-game menu is open (the app says so each frame): the sticks do nothing in the match
@@ -275,6 +278,9 @@ private:
     bool cam_started_ = false;
     int notice_seen_ = 0;
     std::uint32_t selected_ = 0;   // left-clicked unit → info panel [U-161]
+    bool selecting_units_ = false;
+    float box_x_ = 0, box_y_ = 0;
+    std::array<std::vector<std::uint32_t>, 6> groups_{};
     net::NetUnit selected_last_{};  // [U-586] the selected champion as last seen: its panel stays out of sight, until another click
     std::uint32_t loadout_shown_ = 0;  // [U-586] whose loadout is open at the side (stays until clicked off)
     void draw_loadout_side(NetClient& net, gfx::Ui& ui);

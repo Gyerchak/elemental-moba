@@ -277,7 +277,7 @@ bool Server::start(std::string* error, ChampionFiles enabled) {
         return false;
     }
     set_server_rules(cfg_.rules);
-    if (!replaying_ && hollow_trios(cfg_.preset)) {  // [U-784] a dedicated lobby may start directly in this preset
+    if (replaying_ || hollow_trios(cfg_.preset)) {
         set_map(cfg_.map);
         set_match_ruleset(cfg_.ruleset);
         set_mode_preset(cfg_.preset, cfg_.blocks);
@@ -286,8 +286,20 @@ bool Server::start(std::string* error, ChampionFiles enabled) {
     // [U-768] no packs set (server.cfg, practice, hosting): the packs with "lobby = on"; "none" = no packs
     if (cfg_.packs.empty()) cfg_.packs = default_lobby_packs();
     else if (cfg_.packs == "none") cfg_.packs.clear();
-    set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));  // [U-698] the lobby's packs' data
-    if (cfg_.allow_custom_champions) load_custom_champions(enabled);  // [U-277]
+    if (archived_match()) {
+        cfg_.packs.clear();
+        set_pack_data(replay_.numbers);
+        if (!pack_data_error().empty()) {
+            if (error) *error = pack_data_error();
+            return false;
+        }
+        custom_files_ = std::move(replay_.roster);
+        own_files_ = custom_files_.size();
+        reset_custom_champions();
+    } else {
+        set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));
+        if (cfg_.allow_custom_champions) load_custom_champions(enabled);
+    }
     pack_champions(true);  // [U-719] (the lobby's packs at the start)
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
     if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
@@ -409,6 +421,8 @@ void Server::run(std::stop_token stop) {
             }
         }
         if (!world_) lobby_timer();  // [U-276]
+        if (!replaying_ && (cfg_.replay_max_count > 0 || cfg_.replay_max_hours > 0) && wall_ms() >= next_prune_) prune_replays();
+        if (world_ && ballot_.type != Proposal::None) step_vote();
         if (world_ && loading_) step_loading();  // [U-721]
         if (world_ && pause_.phase != PausePhase::Running) step_pause();  // [U-722]
         check_logins();                                         // [U-103]
@@ -449,7 +463,8 @@ void Server::run(std::stop_token stop) {
             } else if (world_->tick % (std::uint64_t(cfg_.tick_hz) * 10) == 0) {
                 replay_note(3, 0, {}, world_checksum());
             }
-            world_->step();
+            if (!world_->over) world_->step();
+            if (!replaying_ && cfg_.record_replays && world_->now_ms >= track_at_ && !replay_saved_) capture_replay();
             if (const char* e = SDL_getenv("EM_MATCH_END_S"); e && !world_->over && world_->now_ms >= std::atoll(e) * 1000)  // (a test: the match
                 world_->over = true, world_->winner = Team(world_->tick % 2);                                                   //  ends now)
             if (const auto took = clock::now() - s0; took > std::chrono::milliseconds(50)) {  // [U-469] watchdog → logs/slow_ticks.txt

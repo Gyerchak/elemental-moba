@@ -455,3 +455,10 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Server-authoritative loading breaks with independent player state, deadline, reconnect and spectator handling. Protocol 45. Keep the in-game pause budget separate.
 - [x] Publish [manual, automated and AI-assisted debugging tools](debug/README.md), isolated desktop profiles, offline frame reports, a serial test runner and structured local model review.
 - [x] Pace to the active display or manual limit, discard missed deadlines, reuse visibility calculations for unchanged structures and recheck the result against full ray casting.
+
+## 26 December 2026 · Match controls and review [U-791–798]
+
+- Practice accepts `--practice-preset ID`. Pack authors can set the width-to-height ratio of loading cards in `screens/loading_aspect.txt`. A separate local profile uses these hooks.
+- Korg guards the main epic camp in base mode. Older replay formats keep the previous encounter. Directional marks are easier to see, respect fog and clear on expiry. An empty resource bar no longer draws.
+- The [match controls guide](docs/match-controls.md) covers separate pause ballots, surrender, group orders, private review and retention. Protocol 46 carries the new actions. Newly recorded matches keep version data and a portable observation track.
+- `debug/automated/check_combat.cpp` exercises the objective, directional passive and double. `check_loading.py` drives local clients through the votes, moderation, retention, playback and ownership changes.

@@ -1,3 +1,4 @@
+#include "client/votes.hpp"
 // [U-99][U-163][U-165][U-201][U-207][U-208][U-239] Options — also live inside a match (Esc menu).
 #include <format>
 
@@ -17,6 +18,10 @@ void reset_options_page(Settings& s, int page) {
             s.load_min_s = d.load_min_s;
             s.load_max_s = d.load_max_s;
             s.load_pauses = d.load_pauses;
+            s.load_pause_mode = d.load_pause_mode;
+            s.pause_mode = d.pause_mode;
+            s.surrender_pct = d.surrender_pct;
+            s.surrender_enemy_yes = d.surrender_enemy_yes;
             s.hit_stop = d.hit_stop; s.hit_stop_ms = d.hit_stop_ms; s.hit_flash = d.hit_flash; s.hit_flash_pct = d.hit_flash_pct; s.hit_flash_ms = d.hit_flash_ms;
             s.hit_sound = d.hit_sound; s.hit_sound_vol = d.hit_sound_vol; s.hit_lean = d.hit_lean; s.hit_lean_deg = d.hit_lean_deg; s.hit_lean_ms = d.hit_lean_ms;
             s.attack_move_cursor = d.attack_move_cursor; s.system_cursor = d.system_cursor; s.auto_attack = d.auto_attack; s.auto_level = d.auto_level; s.both_buttons_center = d.both_buttons_center; s.champs_only_toggle = d.champs_only_toggle; s.pick_by_picture = d.pick_by_picture; s.companion = d.companion; s.force_own_skins = d.force_own_skins; s.map_side = d.map_side; s.minimap = d.minimap; s.predict_move = d.predict_move; s.ruleset = d.ruleset; s.server_skins_only = d.server_skins_only; s.show_chat = d.show_chat; s.chat_system = d.chat_system; s.show_names = d.show_names; s.show_other_emotes = d.show_other_emotes; s.show_other_skins = d.show_other_skins; s.skin_see_groups = d.skin_see_groups; s.skin_force_groups = d.skin_force_groups; s.show_rewards = d.show_rewards; s.voice_on = d.voice_on; break;
@@ -43,6 +48,7 @@ bool App::loading_limits(float x, float& y, float width) {
         changed = true;
     }
     y += 30;
+    changed |= vote_options(ren_, ui_, x, y, width, set_.load_pause_mode, set_.pause_mode, set_.surrender_pct, set_.surrender_enemy_yes);
     return changed;
 }
 

@@ -1093,3 +1093,14 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-788] Players can delay the start on the loading screen. Enable this by default and let the host disable it or change the maximum loading time. Keep the original deadline and the entire in-game pause allowance.
 - [U-789] Make the project's debugging tools reusable under `debug/manual`, `debug/automated` and `debug/ai`. Keep conventional automation independent of AI. Include deeper repeatable checks.
 - [U-790] Stabilize the default frame rate and offer a switch in Options.
+
+## Match controls and server review
+
+- [U-791] Let local packs open a 3v3 preset directly. Use the supplied roster, map and media in the private profile, converting formats where necessary.
+- [U-792] On Elemental World in base mode, make Korg the main neutral objective. This evil spirit attacks the closest champion on sight.
+- [U-793] Check directional passives including Perfection, and hide empty resource bars and filler text.
+- [U-794] Configure loading and match pause decisions independently. Default to an individual hold during loading and an in-game team vote.
+- [U-795] Let teams surrender by vote. Default to full team approval and acceptance by at least one opponent.
+- [U-796] Put multi-unit selection, direct orders, independent doubles and control of disconnected allies in the Dota section.
+- [U-797] Offer optional reports, review logs, replay markers and fully manual bans with visible reasons and durations. Default to off.
+- [U-798] Configure replay count and retention time by server. Carry the original match version forward for playback.

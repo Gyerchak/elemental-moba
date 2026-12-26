@@ -292,6 +292,13 @@ bool Settings::load(const std::string& path) {
         else if (k == "load_min_s") load_min_s = net::loading_seconds(v, net::kLoadMinS);
         else if (k == "load_max_s") load_max_s = std::max(1, net::loading_seconds(v, net::kLoadMaxS));
         else if (k == "load_pauses") load_pauses = b;
+        else if (k == "load_pause_mode") load_pause_mode = std::clamp(to_int(v, 0), 0, 3);
+        else if (k == "pause_mode") pause_mode = std::clamp(to_int(v, 1), 0, 3);
+        else if (k == "surrender_pct") surrender_pct = std::clamp(to_int(v, 100), 1, 100);
+        else if (k == "surrender_enemy_yes") surrender_enemy_yes = std::clamp(to_int(v, 1), 0, 32);
+        else if (k == "host_moderation") host_moderation = b;
+        else if (k == "replay_max_count") replay_max_count = std::clamp(to_int(v, 0), 0, 1000000);
+        else if (k == "replay_max_hours") replay_max_hours = std::clamp(to_int(v, 0), 0, 876000);
         else if (k == "bot_level") bot_level = std::clamp(to_int(v, int(kDefaultBotLevel)), 0, int(BotLevel::Count) - 1);  // [U-752]
         else if (k == "hit_stop") hit_stop = b;
         else if (k == "hit_stop_ms") hit_stop_ms = std::clamp(to_int(v, 60), 10, 300);
@@ -596,6 +603,10 @@ void Settings::save(const std::string& path) const {
         << "\nhit_stop=" << hit_stop << "\nhit_stop_ms=" << hit_stop_ms << "\nhit_flash=" << hit_flash << "\nhit_flash_pct=" << hit_flash_pct << "\nhit_flash_ms=" << hit_flash_ms
         << "\nhit_sound=" << hit_sound << "\nhit_sound_vol=" << hit_sound_vol << "\nhit_lean=" << hit_lean << "\nhit_lean_deg=" << hit_lean_deg << "\nhit_lean_ms=" << hit_lean_ms << '\n';
     out << "load_pauses=" << load_pauses << '\n';
+    out << "load_pause_mode=" << load_pause_mode << '\n' << "pause_mode=" << pause_mode << '\n';
+    out << "surrender_pct=" << surrender_pct << '\n' << "surrender_enemy_yes=" << surrender_enemy_yes << '\n';
+    out << "host_moderation=" << host_moderation << '\n';
+    out << "replay_max_count=" << replay_max_count << '\n' << "replay_max_hours=" << replay_max_hours << '\n';
     out << "load_max_s=" << load_max_s << '\n';
     out << "load_min_s=" << load_min_s << '\n';
     out << "bot_level=" << bot_level << '\n';  // [U-752]

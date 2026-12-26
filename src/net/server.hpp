@@ -46,6 +46,8 @@ struct ServerConfig {
     std::string public_ip;                // [U-537] the address others use from outside (only shown and copied: it belongs to the router)
     bool allow_spectators = true;         // [X-20] players may join to watch
     bool record_replays = true;           // [X-19] replays/<date>_<map>.emr (small: commands only)
+    bool moderation = false;
+    int replay_max_count = 0, replay_max_hours = 0;
     // [U-771] any client may list this server's stored matches and download one to watch (Multiplayer → Server replays, the phone);
     // a match whose files are bigger than share_replays_kb is listed but not sent
     bool share_replays = true;
@@ -105,6 +107,9 @@ struct ServerConfig {
     // [U-722] the pause, Dota-like (/pause, /unpause in the chat): every player once per pause_cooldown_s of match time, a team's
     // pauses at most pause_team_s in all (0 = no limit); practice: no limits, no countdowns
     bool pauses = true;
+    int load_pause_mode = 0, pause_mode = 1; // 0 individual, 1 team majority, 2 majority of all, 3 everyone
+    bool surrender = true;
+    int surrender_pct = 100, surrender_enemy_yes = 1, vote_seconds = 25;
     int pause_cooldown_s = 300, pause_team_s = 600;
     bool chat_system = true;  // [U-737] the server's own chat view (em_server, the console) shows the system messages (the game client: hidden by default)
     // [U-735] sharing development data (off by default): players send their makers' files to the collection (server_data/shared_dev/)
@@ -148,6 +153,8 @@ public:
     }
     void run(std::stop_token stop);            // blocking loop
     [[nodiscard]] std::uint16_t port() const { return cfg_.port; }
+    [[nodiscard]] bool archived_match() const { return replaying_ && replay_.archived; }
+    [[nodiscard]] const auto& archived_roster() const { return custom_files_; }
     [[nodiscard]] std::int64_t replay_total_ms() const { return replay_total_ms_; }  // [U-549]
 
     // status for the host / dedicated-server screen
@@ -226,6 +233,9 @@ private:
         std::uint8_t rerolls = 0;          // [U-690] (sec-smite) random champions (rule random_god): rerolls used this champion select
         std::uint8_t load_pct = 0;         // [U-721] how much of the match its client has loaded (100 = ready to play)
         bool load_hold = false;           // [U-788] independent of asset progress and in-game pauses
+        std::vector<std::uint32_t> selection;
+        std::map<std::uint32_t, std::uint32_t> controllers;
+        std::int64_t control_sent = -1;
         bool load_back = false;            // [U-721] came back into a running match: its bot plays on until it has loaded
         std::int64_t pause_again_ms = 0;   // [U-722] the match time from which it may pause again
         std::int64_t replays_asked_ms = -10'000;  // [U-771] its last ReplayList / ReplayGet (one a second)
@@ -241,6 +251,7 @@ private:
             acked = 0, sent = {};
             waves_sent_ms = hits_sent_ms = rewards_sent_ms = mixes_sent_ms = fail_sent_ms = -1;
             load_hold = false;
+            selection.clear(), controllers.clear(), control_sent = -1;
             load_pct = 0;  // [U-721] (a new connection loads the match again)
         }
     };
@@ -262,6 +273,9 @@ private:
         std::uint32_t rng = 1;
         std::vector<ReplayChampion> champions;
         std::vector<ReplayEvent> events;
+        bool archived = false;
+        std::string numbers, map, rules, parts;
+        std::vector<std::pair<std::string,std::string>> roster;
     } replay_;
     bool replaying_ = false, replay_saved_ = false, replay_off_ = false;
     std::size_t replay_next_ = 0;
@@ -271,6 +285,26 @@ private:
     void replay_note_champion(const ReplayChampion& c);
     void replay_note(std::uint8_t type, std::uint32_t unit, const Cmd& c = {}, std::uint64_t value = 0);
     void save_replay();
+    void capture_replay();
+    // Independent position/health track. Its wire schema never contains C++ object layouts.
+    Writer track_;
+    std::int64_t track_at_ = 0;
+    std::map<std::uint32_t, std::array<int, 3>> track_last_;
+    void prune_replays();
+    std::int64_t next_prune_ = 0;
+    struct Participant { std::string id, name; int reports = 0; };
+    std::map<std::uint32_t, Participant> participants_;
+    std::int64_t last_match_ms_ = 0;
+    std::filesystem::path review_dir() const;
+    std::string player_key(std::uint64_t secret) const;
+    std::string banned(std::uint64_t secret) const;
+    bool audit(std::string_view kind, const Participant& by, std::string_view text, std::uint32_t target = 0);
+    void begin_review();
+    void on_report(Player& p, Reader& r);
+    std::uint32_t control_source(const Player& p, std::uint32_t id) const;
+    void update_control(Player& p, bool force = false);
+    void on_selection(Player& p, Reader& r);
+    void issue_order(Player& p, const Cmd& cmd);
     std::string match_stem_;                 // [U-587] <date>_<map> of this match: its replay (.emr) and its history record (.emh)
     [[nodiscard]] const std::string& match_stem();
     void save_history(const std::vector<FinalRow>& rows);
@@ -395,7 +429,21 @@ private:
         std::array<std::int64_t, kMaxTeams> used_ms{};  // pause time used per team (team_slot), this match
     } pause_;
     [[nodiscard]] bool held() const { return loading_ || pause_.phase == PausePhase::Paused || pause_.phase == PausePhase::Resuming; }
-    void pause_command(Player& p, bool pause);
+    struct Ballot {
+        Proposal type = Proposal::None;
+        std::uint32_t proposer = 0;
+        Team team = Team::Neutral;
+        std::int64_t deadline = 0, sent = 0;
+        std::map<std::uint32_t, int> votes;  // keyed by the authoritative unit, never the connection slot
+        int needed = 0;
+        std::string name;
+    } ballot_;
+    std::uint32_t ballot_serial_ = 0;
+    void start_vote(Player& p, Proposal type, int mode = 1);
+    void cast_vote(Player& p, bool yes);
+    void step_vote(bool force = false);
+    void close_vote();
+    void pause_command(Player& p, bool pause, bool approved = false);
     [[nodiscard]] std::int64_t unpause_wait_ms(const Player& p) const;  // until its /unpause alone counts (0 = now)
     void resume(std::string_view why);
     void step_pause();

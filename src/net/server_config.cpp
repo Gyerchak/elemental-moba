@@ -55,11 +55,20 @@ void each_field(ServerConfig& c, F&& f) {
     f("allow_own_emotes", c.allow_own_emotes);
     f("allow_spectators", c.allow_spectators);
     f("record_replays", c.record_replays);
+    f("moderation", c.moderation);
+    f("replay_max_count", c.replay_max_count);
+    f("replay_max_hours", c.replay_max_hours);
     f("share_replays", c.share_replays);  // [U-771] the stored matches may be listed and downloaded by any client
     f("share_replays_kb", c.share_replays_kb);
     f("load_min_s", c.load_min_s);  // [U-721]
     f("load_max_s", c.load_max_s);
     f("load_pauses", c.load_pauses);
+    f("load_pause_mode", c.load_pause_mode);
+    f("pause_mode", c.pause_mode);
+    f("surrender", c.surrender);
+    f("surrender_pct", c.surrender_pct);
+    f("surrender_enemy_yes", c.surrender_enemy_yes);
+    f("vote_seconds", c.vote_seconds);
     f("pauses", c.pauses);  // [U-722]
     f("pause_cooldown_s", c.pause_cooldown_s);
     f("pause_team_s", c.pause_team_s);
@@ -105,6 +114,11 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
     }
     c.load_max_s = std::max(1, c.load_max_s);
     c.load_min_s = std::min(c.load_min_s, c.load_max_s);
+    c.load_pause_mode = std::clamp(c.load_pause_mode, 0, 3);
+    c.pause_mode = std::clamp(c.pause_mode, 0, 3);
+    c.surrender_pct = std::clamp(c.surrender_pct, 1, 100);
+    c.surrender_enemy_yes = std::clamp(c.surrender_enemy_yes, 0, 32);
+    c.vote_seconds = std::clamp(c.vote_seconds, 5, 120);
     c.port = std::uint16_t(std::clamp<int>(c.port, 1, 65'535));
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);

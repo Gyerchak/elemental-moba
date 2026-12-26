@@ -21,7 +21,7 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 45;  // [U-788] LoadHold, LoadState with holds and a full-range clock
+inline constexpr std::uint16_t kProtocol = 46;  // match votes, moderation, controlled units
 //inline constexpr std::uint16_t kProtocol = 44;  // [U-752] BotLevels, per-seat levels in Lobby and EBL1 in replays
 //inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
 //inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
@@ -139,11 +139,22 @@ enum class Msg : std::uint8_t {
     // them), u8 level. The levels go out at the end of Msg::Lobby: u8 teams, then each team: u8 seats + one BotLevel per seat
     BotLevels,
     LoadHold,      // [U-788] client → server: u8 set (1) or release (0) my hold on match start
+    Ballot,        // server → voters: NetBallot, requester name
+    Vote,          // voter → server: u32 ballot serial, u8 yes
+    Report,        // reporter → server: u32 player unit, optional description
+    Control,       // controller → server: selected units and focus
 };
 inline constexpr int kMaxBotSeats = 16;  // [U-752] bots' level seats kept per team
 // [U-769][U-771] Replays before 42 lack the champion names needed after the roster changed.
 // 43 only adds replay browsing messages. Keep the player and Watch button in sync.
-[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto == 42 || proto == 43 || proto == 44 || proto == kProtocol; }
+[[nodiscard]] constexpr bool replay_protocol_supported(std::uint16_t proto) { return proto >= 42 && proto <= kProtocol; }
+
+enum class Proposal : std::uint8_t { None, Load, Pause, Surrender, Accept };
+struct NetBallot {
+    std::uint32_t serial = 0;
+    Proposal type = Proposal::None;
+    std::uint8_t yes = 0, needed = 0, total = 0, choice = 0, left_s = 0, no = 0, reserved = 0;
+};
 
 // [U-771] the answer to ReplayList / ReplayGet
 enum class ReplayShare : std::uint8_t { Ok, Off, WrongPassword, Missing, TooOften };
@@ -472,7 +483,7 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      "Mist Gate", "Training Dummy", "Escort Boat",
                                      "Fountain Spirit",  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
                                      "Fang", "Light Spirit", "Darkened Spirit",  // [avl-b3] [U-719] E6 summon looks 19 … 21 (World kMobNameList)
-                                     "Shirshu", "Metal Monument", "Standard Bearer"};  // [avl-b5] [U-719] E6 June's shirshu, Huan's monument
+                                     "Shirshu", "Metal Monument", "Standard Bearer", "Korg"};
 
 struct NetFx {
     std::uint32_t id, seed;

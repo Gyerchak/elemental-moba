@@ -4,10 +4,12 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <fstream>
 #include <map>
 
 #include "client/player_label.hpp"
 #include "client/presentation.hpp"
+#include "client/votes.hpp"
 #include "game/match/maps.hpp"
 #include "client/app.hpp"
 #include "client/item_browser.hpp"  // [U-721] (item_lines)
@@ -117,7 +119,6 @@ std::string mm_ss(double s) {
 // [U-786] The footer has its own rectangle. Even a wide skin or a temporary
 // portrait from the network is fitted entirely inside the remaining space.
 namespace {
-constexpr float kSplashAspect = 640.f / 935.f;
 bool valid_loading_entry(const RosterEntry& e) {
     return e.champ >= 0 && std::size_t(e.champ) < champions().size();
 }
@@ -196,8 +197,8 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
     const Loadout& lo = e.loadout;
     const float pad = std::clamp(ah * .03f, 7.f, 20.f);
     const float footer = std::clamp(ah * .105f, 34.f, 62.f);
-    const float pic_w = std::min(std::max(0.f, (ah - footer - 2 * pad) * kSplashAspect), aw * .44f);
-    const float pic_h = pic_w / kSplashAspect + footer;
+    const float pic_w = std::min(std::max(0.f, (ah - footer - 2 * pad) * loading_aspect_), aw * .48f);
+    const float pic_h = pic_w / loading_aspect_ + footer;
     const float w = std::min(560.f, aw - pic_w - 3 * pad);
     const float left = std::floor(ax + (aw - w - pic_w - pad) / 2), x = left + pic_w + pad;
     const float y = ay + pad, bottom = ay + ah - pad;
@@ -365,6 +366,14 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
 // [U-721] The one loading screen: it stays while the match loads behind it (GameView::preload: the models, the map, the sounds), at
 // least load_min_s and until every player has loaded (each card shows its progress); a player not loaded by load_max_s disbands the game
 void App::loading(double now_s) {
+    // Choose portrait or landscape framing once so cards stay put during loading.
+    if (load_sent_pct_ < 0) {
+        loading_aspect_ = 640.f / 935.f;
+        if (const auto file = res_.file("screens/loading_aspect.txt"); !file.empty()) {
+            float ratio = 0;
+            if (std::ifstream(file) >> ratio && ratio >= .45f && ratio <= 2.4f) loading_aspect_ = ratio;
+        }
+    }
     // (not in the frame the match came in: that one read the map already; the renderer and the ground start in the next one)
     const float prog = now_s > loading_since_ ? view_->preload(net_, now_s) : 0.f;
     int pct = view_->preloaded() ? 100 : std::min(99, int(prog * 100));
@@ -418,7 +427,11 @@ void App::loading(double now_s) {
     // Keep the action and the absolute timeout visible even when inspecting a portrait.
     fill_rect(ren_, 0, 0, W, top, ink);
     float right = W - margin;
-    if (net_.load.can_hold) {
+    if (net_.ballot.type == net::Proposal::Load) {
+        const float width = std::min(W - margin * 2 - 95, 360.f);
+        vote_panel(ren_, ui_, net_, right - width, 0, width);
+        right -= width + 10;
+    } else if (net_.load.can_hold) {
         const float bw = std::clamp(W * .21f, 148.f, 230.f);
         if (button(ren_, ui_, right - bw, 3, bw, top - 8, mine ? tr("Ready again") : tr("Pause start"), mine))
             net_.send_load_hold(!mine);
@@ -457,7 +470,7 @@ void App::loading(double now_s) {
         const float h_card = (ah - (rows - 1) * row_gap) / rows - caption;
         if (h_card < 50) continue;
         const float label = std::min(h_card * .36f, std::clamp(std::round(H * .057f), 34.f, 64.f));
-        float w_card = (h_card - label) * kSplashAspect;
+        float w_card = (h_card - label) * loading_aspect_;
         for (int r = 0; r < rows; ++r) {
             int cards = 0, groups = 0;
             for (int t = r * per; t < std::min(nt, (r + 1) * per); ++t) {
@@ -470,7 +483,7 @@ void App::loading(double now_s) {
         const float score = w_card * (1 + .045f * (rows - 1));
         if (score > best_score) best_score = score, cw = std::floor(w_card), footer = label, best_per = per;
     }
-    const float ch = std::floor(cw / kSplashAspect) + footer;
+    const float ch = std::floor(cw / loading_aspect_) + footer;
     const int rows = (nt + best_per - 1) / best_per;
     const float total_h = float(rows) * (ch + caption) + float(rows - 1) * row_gap;
     const bool all = SDL_GetKeyboardState(nullptr)[set_.keys[std::size_t(Action::Score)]];
@@ -674,7 +687,13 @@ void App::postgame() {
             const float cy = y+line_h/2;
             if (r.champ >= 0 && std::size_t(r.champ) < champions().size())
                 view_->draw_icon(r.champ, x+9, y+(row_h-portrait)/2, portrait, false);
-            label(x+portrait+13, cy, player_w-portrait-17, player_label(who), mine ? mint : ivory, false);
+            const bool review = r.unit != net_.player_unit && !net_.spectator && e != net_.roster.end() && e->second.reportable && !net_.review_match.empty();
+            const float report_w = review ? 27.f : 0.f;
+            if (review && button(ren_, ui_, x+player_w-report_w, y+2, 24, row_h-4, "!", report_target_ == r.unit)) {
+                report_target_ = report_target_ == r.unit ? 0 : r.unit;
+                report_text_.clear();
+            }
+            label(x+portrait+13, cy, player_w-portrait-17-report_w, player_label(who), mine ? mint : ivory, false);
             if (hot && ui_.mx < x+player_w) hover_text = who;
             const KeystoneDef* k = r.keystone >= 0 && std::size_t(r.keystone) < keystones().size() ? &keystones()[std::size_t(r.keystone)] : nullptr;
             if (loadouts) {
@@ -722,8 +741,18 @@ void App::postgame() {
     const float leave_w = std::min(180.f, width*.18f), continue_w = std::min(320.f, width*.36f);
     const float leave_x = W-x-leave_w, continue_x = leave_x-continue_w-10, chat_w = continue_x-x-24;
     const float button_h = small ? 36.f : 44.f, button_y = H-(bottom+button_h)/2;
-    // ---- the chat stays open after the match
-    {
+    if (report_target_ && !net_.review_match.empty() && net_.roster.contains(report_target_)) {
+        const auto who = trf("Report {}", net_.roster.at(report_target_).name);
+        text_fit(ren_, x, H - bottom + 7, who, chat_w, amber);
+        const float gap = std::min(chat_w * .3f, 85.f);
+        const float fy = H - bottom + (small ? 35.f : 50.f);
+        const bool submit = text_field(ren_, ui_, 9214, x, fy, chat_w - gap - 5, report_text_, tr("Description"));
+        if (button(ren_, ui_, x + chat_w - gap, fy, gap, 25, tr("Send")) || submit) {
+            net_.report(report_target_, report_text_);
+            report_target_ = 0;
+            report_text_.clear();
+        }
+    } else {
         std::size_t shown = 0;
         for (auto it = net_.chat.rbegin(); it != net_.chat.rend() && shown < (small ? 1u : 2u); ++it, ++shown)
             text(ren_, x, H - bottom + (small ? 8 : 24) - float(shown)*16, fit_text(it->channel == net::Chat::System ? tr_server(it->text) : it->text, chat_w), muted);  // ([U-182])
@@ -736,6 +765,8 @@ void App::postgame() {
     const bool auto_on = opt_.autotest_s > 0 && lobby_ready && SDL_getenv("EM_AUTO_CONTINUE");  // (a test: the next match on the same server)
     if (auto_on) autotest_picked_ = autotest_started_ = false;
     if (button(ren_, ui_, continue_x, button_y, continue_w, button_h, lobby_ready ? tr("Continue") : tr("Continue (waiting for the lobby…)"), lobby_ready, lobby_ready) || auto_on) {
+        report_target_ = 0;
+        report_text_.clear();
         page = 0;
         net_.state = NetClient::State::Lobby;
         net_.winner = -1;

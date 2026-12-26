@@ -23,7 +23,8 @@ The default run checks runtime caches, bot decisions, Hollow Altars, audio mixin
 
 | Name | What to inspect |
 | --- | --- |
-| `check_loading` | Loopback client and server fixture for delayed loading. |
+| `check_combat` | Main objective, directional passive, summon orders and double cooldowns. |
+| `check_loading` | Local clients exercising loading deadlines, voting, unit control, moderation, retention and playback. |
 | `determinism` | Two fresh one-minute `sim_run` processes using the same seed. Each must produce 30 ordered state hashes, one every 256 ticks at 128 Hz. The first differing tick fails the check. CPU time and wall time remain in the logs and are excluded from comparison. |
 | `fuzz_templates` (Unix) | Five consecutive seeds cover all five rule modes. Each match runs twice inside a worker, with the fuzzer's own state and gameplay checks. The watchdog uses POSIX process APIs. |
 
@@ -52,3 +53,5 @@ python3 debug/automated/check_loading.py build/check_loading
 ```
 
 The last command replays one Unix fuzz case for one minute with seed 42 and mode 2. See [bot checks](../../docs/bot-checks.md) for controlled match comparisons. The skill audit and coverage scripts report leads for manual review. The previous Python paths under `tools/` forward to the corresponding scripts here.
+
+`check_combat` exercises the main objective, directional passives and an independently controlled double. The `check_loading` suite also checks voting, report isolation, manual ban rejection, replay startup without the original roster, and control transfer across a disconnect.
