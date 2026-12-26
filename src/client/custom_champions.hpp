@@ -42,6 +42,7 @@ struct CustomChampionFile {
     std::string file;   // file name
     std::string name;   // champion name (when ok)
     bool ok = false;
+    bool local_only = false;
     std::string error;  // why it is ignored
     std::string refused;  // [roster16] valid and enabled, but the roster refused it at the last load: why (the name is taken, the roster is full …)
 };

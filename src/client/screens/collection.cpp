@@ -428,41 +428,104 @@ void App::custom_champions() {
     gfx::screen_size(ren_, &w, &h);
     const float H = float(h);
     const float width = std::min(float(w) - 48, 1160.f), x = (w - width) / 2;
-    display_text(ren_, x, 20, tr("Own champions"), width - 260, kPaper, 31);
-    if (button(ren_, ui_, x + width - 230, 18, 230, 38, tr("Champion maker"), true)) open_maker_ = 1;
-    text_fit(ren_, x, 67, tr("Select champions to include in practice. Invalid files stay out of the roster."), width, kSoftText, 1.17f);
-    chrome::rule(ren_, x, 101, width);
+    const bool narrow = width < 670;
+    const float intro_y = narrow ? 116 : 67, list_y = intro_y + 51;
+    display_text(ren_, x, 20, tr("Own champions"), narrow ? width : width - 260, kPaper, 31);
+    if (button(ren_, ui_, narrow ? x : x + width - 230, narrow ? 65 : 18, std::min(width, 230.f), 38, tr("Champion maker"), true))
+        open_maker_ = 1;
+    text_fit(ren_, x, intro_y, tr("Select champions to include in practice. Invalid files stay out of the roster."), width, kSoftText, 1.17f);
+    chrome::rule(ren_, x, list_y - 17, width);
+
     static float scroll = 0;
-    // [U-353] the files are read once a second (not every frame); a change applies AT ONCE (no restart)
     if (now_s_ - custom_scan_t_ > 1.0) custom_scan_ = scan_custom_champions(), custom_scan_t_ = now_s_;
-    // never while a server of this game runs (it shares the roster) or while I am connected to one (champion numbers)
-    // locked only while I am really IN a server's lobby / match (after leaving or being refused it is free again) [U-425]
+    // A server or a pending connection can still be using the shared roster.
     const bool can_change = !server_ && net_.state != NetClient::State::Lobby && net_.state != NetClient::State::Match &&
                             net_.state != NetClient::State::Connecting;
-    const float file_w = std::min(width * .32f, 340.f);
-    list_rows(ren_, ui_, x, 118, width, H - 214, 74, int(custom_scan_.size()), scroll, [&](int i, float y) {
+    enum class Action { Enable, Disable, Test };
+    Action action = Action::Enable;
+    std::string chosen;
+    const float row_h = narrow ? 134 : 91;
+    const float row_w = width - 10;
+    const float info_w = narrow ? row_w - 48 : row_w - 480;
+    list_rows(ren_, ui_, x, list_y, width, H - list_y - 110, row_h, int(custom_scan_.size()), scroll, [&](int i, float y) {
         const auto& f = custom_scan_[std::size_t(i)];
         const bool on = std::ranges::contains(set_.custom_champions, f.file);
         const bool valid = f.ok && (!on || f.refused.empty());
         const auto status = valid ? (on ? tr("Enabled") : tr("Disabled")) : tr("Unavailable");
         const auto accent = !valid ? chrome::vermilion : on ? chrome::jade : chrome::soft;
-        fill_rect(ren_, x, y, width - 10, 66, on ? chrome::selected : chrome::panel);
-        chrome::diamond(ren_, x + 18, y + 33, 5, accent);
-        text_fit(ren_, x + 34, y + 12, f.ok ? tr(f.name) : f.file, file_w - 48, kPaper, 1.46f);
-        text_fit(ren_, x + 34, y + 40, f.file, file_w - 48, kSoftText);
-        const auto note = !f.ok ? f.error : valid ? status : trf("{} — not in the roster: {}", f.name, f.refused);
-        text_fit(ren_, x + file_w, y + 27, note, width - file_w - 210, accent, 1.16f);
-        if (button(ren_, ui_, x + width - 184, y + 16, 158, 34, on ? tr("Disable") : tr("Enable"), on, (f.ok || on) && can_change)) {
-            if (on) std::erase(set_.custom_champions, f.file);
-            else set_.custom_champions.push_back(f.file);
-            set_.save();
-            reset_custom_champions();
-            load_custom_champions(set_.custom_champions);
+        fill_rect(ren_, x, y, row_w, row_h - 8, on ? chrome::selected : chrome::panel);
+        chrome::diamond(ren_, x + 18, y + 22, 5, accent);
+        text_fit(ren_, x + 34, y + 10, f.ok ? tr(f.name) : f.file, info_w, kPaper, 1.46f);
+        text_fit(ren_, x + 34, y + 34, f.file, info_w, kSoftText);
+        const auto details = !f.ok ? tr(f.error) : valid ? status : tr(f.refused);
+        text_fit(ren_, x + 34, y + 53, details, info_w, accent, 1.16f);
+        if (f.local_only)
+            text_fit(ren_, x + 34, y + 70, tr("Local practice only"), info_w, kSoftText);
+
+        const float button_y = y + (narrow ? 88 : 25);
+        const float actions_w = narrow ? row_w - 28 : 416;
+        const float test_w = actions_w * .68f, toggle_w = actions_w - test_w - 8;
+        const float actions_x = x + row_w - actions_w - 14;
+        const auto toggle = fit_text(on ? tr("Disable") : tr("Enable"), toggle_w - 12);
+        const auto test = fit_text(on ? tr("Test in practice") : tr("Enable and test"), test_w - 12);
+        if (button(ren_, ui_, actions_x, button_y, toggle_w, 34, toggle, on, (f.ok || on) && can_change)) {
+            action = on ? Action::Disable : Action::Enable;
+            chosen = f.file;
+        }
+        if (button(ren_, ui_, actions_x + toggle_w + 8, button_y, test_w, 34, test, false, f.ok && can_change)) {
+            action = Action::Test;
+            chosen = f.file;
         }
     });
-    if (custom_scan_.empty()) text_fit(ren_, x, 132, tr("Create your first champion with Champion maker."), width, kPaper, 1.38f);
+    if (custom_scan_.empty()) text_fit(ren_, x, list_y + 14, tr("Create your first champion with Champion maker."), width, kPaper, 1.38f);
     if (!can_change) text_fit(ren_, x, H - 90, tr("Leave the lobby or stop the running server to change your roster."), width, chrome::vermilion);
-    if (button(ren_, ui_, x, H - 52, 200, 36, tr("Back"))) go(Screen::Menu);
+    else if (!status_.empty()) {
+        const auto lines = wrap_lines(status_, width);
+        for (std::size_t i = 0; i < std::min<std::size_t>(2, lines.size()); ++i)
+            text_fit(ren_, x, H - 94 + 18 * float(i), lines[i], width, chrome::vermilion);
+    }
+    if (button(ren_, ui_, x, H - 52, std::min(width, 200.f), 36, tr("Back"))) {
+        status_.clear();
+        go(Screen::Menu);
+        return;
+    }
+    if (chosen.empty()) return;
+
+    auto enabled = set_.custom_champions;
+    if (action == Action::Disable) std::erase(enabled, chosen);
+    else if (!std::ranges::contains(enabled, chosen)) enabled.push_back(chosen);
+
+    reset_custom_champions();
+    load_custom_champions(enabled);
+    custom_scan_ = scan_custom_champions();
+    custom_scan_t_ = now_s_;
+    if (action != Action::Disable) {
+        const auto file = std::ranges::find(custom_scan_, chosen, &CustomChampionFile::file);
+        const bool loaded = file != custom_scan_.end() && file->ok && file->refused.empty() &&
+                            std::ranges::find(champions(), file->name, &ChampionDef::name) != champions().end();
+        if (!loaded) {
+            const auto reason = file == custom_scan_.end() ? tr("Champion file is missing.")
+                              : !file->ok ? tr(file->error)
+                              : !file->refused.empty() ? tr(file->refused)
+                              : tr("The champion did not join the roster.");
+            status_ = trf("Could not load {}: {}", chosen, reason);
+            if (enabled != set_.custom_champions) {
+                reset_custom_champions();
+                load_custom_champions(set_.custom_champions);
+                custom_scan_ = scan_custom_champions();
+            }
+            return;
+        }
+    }
+    if (enabled != set_.custom_champions) {
+        set_.custom_champions = std::move(enabled);
+        set_.save();
+    }
+    status_.clear();
+    if (action == Action::Test) {
+        practice_with_ = chosen;
+        start_practice(false);
+    }
 }
 
 }  // namespace em
