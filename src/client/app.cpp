@@ -145,6 +145,7 @@ bool App::start_server(net::ServerConfig cfg, std::string* err) {
         return false;
     }
     if (cfg.practice) cfg.bot_level = BotLevel(std::clamp(set_.bot_level, 0, int(BotLevel::Count) - 1));  // [U-752] the bots' level chosen last
+    cfg.load_min_s = set_.load_min_s;  // [U-786] practice, hosting and local replays share this server path
     server_ = std::make_unique<net::Server>(cfg);
     if (!server_->start(err, loaded_champion_files())) {
         practice_with_.clear();

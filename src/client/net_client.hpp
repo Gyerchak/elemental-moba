@@ -19,6 +19,7 @@
 #include "net/accounts.hpp"
 #include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
+#include "net/loading.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -259,7 +260,7 @@ public:
         net::LoadPhase phase = net::LoadPhase::Loading;
         bool got = false;           // a LoadState came in this match
         double since_s = 0, at = 0;  // seconds of loading when it came; my clock then
-        int min_s = 6, max_s = 180;
+        int min_s = net::kLoadMinS, max_s = net::kLoadMaxS;
         std::unordered_map<std::uint32_t, std::uint8_t> pct;
         std::vector<std::string> late;
         [[nodiscard]] int of(std::uint32_t unit) const { const auto it = pct.find(unit); return it == pct.end() ? 100 : it->second; }

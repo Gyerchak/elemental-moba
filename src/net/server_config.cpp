@@ -96,10 +96,14 @@ bool load_server_cfg(ServerConfig& c, std::string* language, const std::string& 
             if (language) *language = v;
             continue;
         }
-        each_field(c, [&](const char* key, auto& field) {
+        if (k == "load_min_s") c.load_min_s = loading_seconds(v, c.load_min_s);
+        else if (k == "load_max_s") c.load_max_s = loading_seconds(v, c.load_max_s);
+        else each_field(c, [&](const char* key, auto& field) {
             if (k == key) read_into(field, v);
         });
     }
+    c.load_max_s = std::max(1, c.load_max_s);
+    c.load_min_s = std::min(c.load_min_s, c.load_max_s);
     c.port = std::uint16_t(std::clamp<int>(c.port, 1, 65'535));
     c.tick_hz = std::clamp<std::uint32_t>(c.tick_hz, 16, 256);
     c.snap_div = std::clamp(c.snap_div, 1, 16);

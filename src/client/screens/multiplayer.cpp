@@ -455,6 +455,8 @@ void App::host(bool dedicated) {
     if (button(ren_, ui_, x, y, width, 28, std::format("{}: {}", tr("Systems"), tr(kRuleSetNames[std::clamp(set_.ruleset, 0, int(RuleSet::Count) - 1)])), false))
         set_.ruleset = (set_.ruleset + 1) % int(RuleSet::Count), set_.save();
     y += 36;
+    if (slider(ren_, ui_, 9108, x, y, width, set_.load_min_s, 0, net::kLoadMaxS, tr("Minimum loading time (s)"))) set_.save();
+    y += 36;
     toggle(tr("Players' own emotes are passed on (separate from skins)"), own_emotes_);  // [U-414]
     toggle(tr("Shared development data: players send their makers' files here and download them (lobby only)"), dev_share_);  // [U-735]
     toggle(tr("Last-hit marker: players may see which minion their next autoattack kills"), last_hit_);  // [U-765]

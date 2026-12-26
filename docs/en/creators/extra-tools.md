@@ -56,9 +56,11 @@ The `--nogui` options (they override `server.cfg`): `--port N`, `--bind IP`, `--
 | *Game* | game version, map, mode, systems, soft level cap after 30, training rules (codes, bots fill the teams), training tools for every player |
 | *Match features (off by default)* | buyback, courier, neutral items, scepter, talents, invisibility, glyph [B: Dota 2] |
 | *Players* | ban phase, voice (team radio / nearby / one shared channel), MMR + LP ranking [B: LoL], skill-based matchmaking, queue, accepting a found match (as in League) [B: LoL], end of selection after a time, duplicate nicknames, unique nicknames with registration and login, forcing the server's textures, **sending custom champions**, passing on custom emotes, spectators, saving replays, allowed systems |
-| *Numbers* | tick (Hz), snapshot every N ticks, first wave (s), selection time (s, 0 = off), number of players in the queue, sky start (min), acceptance time (s) |
+| *Numbers* | tick (Hz), snapshot every N ticks, first wave (s), selection time (s, 0 = off), number of players in the queue, sky start (min), acceptance time (s), minimum loading time and loading timeout (s) |
 
 Important: *"Settings count from the next start. They are kept in server.cfg"* — settings take effect from the next start.
+
+For a new local server, choose **Options → Game → New practice and hosted games → Minimum loading time (s)** or use the slider on the hosting screen. Both save the same preference in `settings.cfg` (0–180 seconds). It also applies to tutorials and local replays. When joining another server, everyone follows that server’s timer.
 
 ### 1.3 The `server.cfg` file — the most important keys
 
@@ -77,6 +79,8 @@ Format: one line `key=value`; no line = the default value. The file lies in the 
 | `ruleset` | `0` | systems: 0 all, 1 LoL-like only, 2 Dota only, 3 Smite |
 | `tick_hz` / `snap_div` | `128` / `2` | the simulation tick and a snapshot every N ticks |
 | `first_wave_ms` | `65000` | the first minion wave (ms) |
+| `load_min_s` | `10` | Minimum seconds on the loading screen, capped at `load_max_s`. Zero removes the delay. The server still waits for every player to be ready. |
+| `load_max_s` | `180` | Timeout in seconds (1–65,535). If a player is still loading, everyone returns to the lobby. |
 | `pick_seconds` | `0` | champion selection time (0 = the host starts by themselves) |
 | `ranked` / `matchmaking` | `1` / `1` | MMR + LP ranking / team balancing |
 | `queue_mode` / `queue_min` | `0` / `2` | the queue and the number of players to start |
