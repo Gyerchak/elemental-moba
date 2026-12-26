@@ -13,7 +13,7 @@ ExclusiveArch: x86_64
 AutoReqProv: no
 Requires: glibc >= 2.39
 Requires: libstdc++, libgcc, coreutils, diffutils, /bin/sh
-Requires: vulkan-loader, libX11, libxkbcommon, wayland-libs, liburing
+Requires: vulkan-loader, libX11, libxkbcommon, libwayland-client, liburing
 
 %description
 Includes the desktop client, dedicated server and content creation tools.
