@@ -5,8 +5,12 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <string_view>
 
+#include "game/match/map_file.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/pipeline.hpp"
 #include "game/packs.hpp"
@@ -15,6 +19,36 @@
 using namespace em;
 
 namespace {
+// [U-785] Use the shipped document for the gameplay checks below. Exercise
+// maker edits and the server's map transfer in memory, leaving local files alone.
+void check_custom_hollow() {
+    constexpr int slot = 5;
+    constexpr auto id = "crescent_hollow";
+    assert(map_index(id) == slot && !is_builtin_map_id(id));
+    const auto count = maps().size();
+    const auto original = doc_of(map_at(slot));
+    std::ifstream file("custom_maps/crescent_hollow.emap", std::ios::binary);
+    assert(file);
+    const std::string blob(std::istreambuf_iterator<char>{file}, {});
+    set_custom_maps({blob});
+    assert(map_at(slot).cells && !map_at(slot).make && map_at(slot).pack == "map_crescent_hollow");
+    auto edit = doc_of(map_at(slot));
+    assert(edit.cells == original.cells && edit.lanes == original.lanes);
+    assert(edit.spots.size() == 6 && edit.camps == original.camps && edit.exact_terrain == original.exact_terrain);
+    edit.name = "Edited Hollow";
+    edit.cells.front() ^= 1u;
+    const auto changed = doc_to_blob(edit);
+    set_custom_maps({changed});
+    assert(custom_map_blobs().size() == 1 && custom_map_blobs().front() == changed);
+    assert(map_index(id) == slot && maps().size() == count && map_at(slot).name == edit.name);
+    assert(map_grid(map_at(slot)).at(0, 0).raw() == edit.cells.front());
+    set_custom_maps({});
+    assert(map_index(id) == slot && map_at(slot).make && !map_at(slot).cells);
+    load_custom_maps();
+    assert(map_index(id) == slot && map_index("foggy_swamp") == 1);
+    assert(map_at(slot).cells && *map_at(slot).cells == original.cells);
+}
+
 MatchConfig config(std::string_view map, std::string_view preset, bool league) {
     assert(map_index(map) >= 0);
     assert(preset.empty() || mode_preset_index(preset) > 0);
@@ -200,6 +234,7 @@ void check_hollow() {
 }  // namespace
 
 int main() {
+    check_custom_hollow();
     const auto packs = split_pack_list(default_lobby_packs());
     set_pack_data(pack_data_text(packs));
     int refused = 0;
