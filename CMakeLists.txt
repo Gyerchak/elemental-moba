@@ -58,9 +58,10 @@ file(GLOB_RECURSE EM_CLIENT_SRC CONFIGURE_DEPENDS src/client/*.cpp)
 list(FILTER EM_CLIENT_SRC EXCLUDE REGEX "net_client\\.cpp$")
 # [U-510][U-511] what the game, the champion maker and the server app share
 set(EM_UI_SRC src/client/draw.cpp src/client/locale.cpp src/client/tool_shell.cpp src/client/resources.cpp
-    src/client/audio.cpp src/client/settings.cpp src/client/custom_champions.cpp)
-list(FILTER EM_CLIENT_SRC EXCLUDE REGEX "/(draw|locale|tool_shell|resources|audio|settings|custom_champions)\\.cpp$")
+    src/client/audio.cpp src/client/vorbis.cpp src/client/settings.cpp src/client/custom_champions.cpp)
+list(FILTER EM_CLIENT_SRC EXCLUDE REGEX "/(draw|locale|tool_shell|resources|audio|vorbis|settings|custom_champions)\\.cpp$")
 add_library(em_ui STATIC ${EM_UI_SRC})
+target_include_directories(em_ui SYSTEM PRIVATE third_party/stb)
 target_link_libraries(em_ui PUBLIC em_game PkgConfig::SDL3 PkgConfig::SDL3TTF)
 if(NOT EM_PHONE)
   add_executable(check_bot_decisions EXCLUDE_FROM_ALL tools/check_bot_decisions.cpp)

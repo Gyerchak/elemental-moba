@@ -4,14 +4,14 @@
 //
 //   resourcepacks/<pack>/pack.txt                         [U-698] name, description, kind, author, … (resourcepacks/README.txt)
 //   resourcepacks/<pack>/champions/<id>/base/             icon.bmp  splash.bmp   (no skin)
-//   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav ([U-667] its 3D model: models3d/<id>__<skin>.glb)
+//   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav or *.ogg ([U-667] its 3D model: models3d/<id>__<skin>.glb)
 //   resourcepacks/<pack>/textures/                        ground / trees / bushes / walls (*.png or *.bmp)
 //   resourcepacks/<pack>/icons/skills/<slug>.png          skill icons   (slug: "Fire Lord's Mantle" → fire_lords_mantle)
 //   resourcepacks/<pack>/icons/items/<slug>.png           item icons
 //   resourcepacks/<pack>/screens/<name>.png               menu / loading / victory / defeat pictures
 //   resourcepacks/<pack>/models3d/<id>.glb                [U-667] the 3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
-//   resourcepacks/<pack>/sounds/                          effects + interface sounds (*.wav)
-//   resourcepacks/<pack>/music/                           menu.wav  match.wav  victory.wav  defeat.wav
+//   resourcepacks/<pack>/sounds/                          effects + interface sounds (*.wav or Vorbis *.ogg)
+//   resourcepacks/<pack>/music/                           menu, match, victory, defeat (*.wav or Vorbis *.ogg)
 //
 // <id> = champion name in lower case with '_' for spaces (e.g. "toph_beifong").
 // [U-698] manifest.json (tools/pack_index.py): files are found through it; numbered variants <file>_01, <file>_02 … are used in the order
@@ -63,8 +63,8 @@ public:
     SDL_Texture* texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes);  // network skins
     const Sound* sound_from_wav(std::uint32_t key, const std::vector<std::uint8_t>& bytes);     // [U-414] network emotes
     [[nodiscard]] std::vector<std::uint8_t> skin_upload(int champ, const std::string& skin) const;  // [U-200]
-    const Sound* sound(const std::string& name);  // "sounds/<name>.wav"
-    const Sound* music(const std::string& name);  // "music/<name>.wav"
+    const Sound* sound(const std::string& name);  // sounds/<name> (WAV first within each pack)
+    const Sound* music(const std::string& name);  // music/<name>
     // [U-721] a match's sounds read behind the loading screen: preload_sounds lists every sound of the packs and the match music
     // (champions' own folders only of `champions`: their ids), preload_sounds_step reads them for about `ms` milliseconds; both
     // return how many are still to read
@@ -85,6 +85,8 @@ private:
     [[nodiscard]] const std::string& find(const std::string& relative) const;  // pack first, then default
     [[nodiscard]] const std::string& find_image(std::string_view relative) const;  // .png or .bmp
     SDL_Texture* load_texture(const std::string& path);
+    const Sound* pack_sound(const std::string& stem);
+    static std::unique_ptr<Sound> load_vorbis(const std::string& path);
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
@@ -116,7 +118,8 @@ private:
     std::map<std::string, std::future<SDL_Surface*>> decoding_;     // [U-721] (by path)
     std::map<std::string, SDL_Texture*> textures_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;
-    std::vector<std::string> to_preload_;  // [U-721] (relative paths)
+    mutable std::unordered_map<std::string, const Sound*> resolved_sounds_;  // [U-784] stems for the current search order
+    std::vector<std::string> to_preload_;  // [U-721] relative stems
 };
 
 }  // namespace em
