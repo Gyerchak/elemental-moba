@@ -1478,7 +1478,7 @@ public:
     // [final-net2] the step's test hooks that already ran in THIS match (bit 1 EM_KILL_TURRET, 2 the EM_TEST_CUES totem, 4 EM_BURN_TREES):
     // they were function statics, shared by every match in one process (a server's next match, a hosted practice): only the first got them
     std::uint8_t test_hooks_done = 0;
-    // [U-287] profiler (tools/sim_run --profile; the server logs slow ticks): ms per part of the last step
+    // [U-287] profiler (build/sim_run --profile; the server logs slow ticks): ms per part of the last step
     // ([final-sim] "units" was everything from the units' step to the minions' spacing: split into units / sections / spacing)
     static constexpr int kProfParts = 13;
     static constexpr const char* kProfNames[kProfParts] = {"match", "bots", "collision", "units", "effects", "terrain",

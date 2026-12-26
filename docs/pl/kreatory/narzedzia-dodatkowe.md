@@ -400,7 +400,7 @@ zamierzony, a nie błędem budowania.
 | `tools/build_shaders.py` | shadery GLSL → SPIR-V → nagłówki C++ |
 | `tools/pack_index.py` | indeks paczki (`manifest.json`), `--readme`, `--check`, `--sources` |
 | `tools/lang_fill.py` / `tools/lang_proof.py` | szkice brakujących polskich linii / korekta `lang/pl.txt` lokalnym modelem językowym (Ollama) |
-| `tools/skill_audit.py` | szuka umiejętności, których liczby przeczą opisowi |
+| `debug/automated/skill_audit.py` | szuka umiejętności, których liczby przeczą opisowi |
 | `tools/make_icons.py` | ikony instalatorów |
 | `tools/make_bundle.sh` | folder instalacyjny / pendrive z bieżącej wersji |
 | `tools/items/dota_items.py` | generuje przedmioty w stylu Dota 2 jako własne przedmioty gry |

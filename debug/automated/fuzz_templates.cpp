@@ -2,6 +2,7 @@
 // every rule set (0 … 3) and "everything allowed" (4). Each match runs in a child process (a crash, a sanitizer stop or a
 // hang is caught and the seed printed). Checks: slow ticks, positions, HP, gold, stuck states, endless effects, cooldowns.
 // Usage: fuzz_templates [matches] [minutes] [first seed] [mode 0..4, -1 = all]   (replay one: fuzz_templates 1 3 <seed> <mode>)
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -329,6 +330,10 @@ int main(int argc, char** argv) {
         const int md = mode >= 0 ? mode : int(seed % 5);
         std::fflush(stdout);
         const pid_t pid = fork();
+        if (pid < 0) {
+            std::perror("fork");
+            return 1;
+        }
         if (pid == 0) {
             int r = run_match(seed, minutes, md);
             if (std::getenv("EM_FUZZ_TWICE")) {  // determinism: the same seed again in the same process
@@ -346,7 +351,11 @@ int main(int argc, char** argv) {
             std::exit(r);  // (exit, not _exit: a profiling build writes its data at exit)
         }
         int status = 0;
-        waitpid(pid, &status, 0);
+        while (waitpid(pid, &status, 0) < 0) {
+            if (errno == EINTR) continue;
+            std::perror("waitpid");
+            return 1;
+        }
         if (WIFSIGNALED(status)) std::println("  FAIL crash: seed {} mode {} died by signal {} ({})", seed, md, WTERMSIG(status), strsignal(WTERMSIG(status)));
         else if (WEXITSTATUS(status) > 1) std::println("  FAIL exit {}: seed {} mode {} (sanitizer / hang)", WEXITSTATUS(status), seed, md);
         bad += status != 0;

@@ -398,7 +398,7 @@ intentional, not a build error.
 | `tools/build_shaders.py` | GLSL shaders → SPIR-V → C++ headers |
 | `tools/pack_index.py` | the pack index (`manifest.json`), `--readme`, `--check`, `--sources` |
 | `tools/lang_fill.py` / `tools/lang_proof.py` | drafts of missing Polish lines / proofreading `lang/pl.txt` with a local language model (Ollama) |
-| `tools/skill_audit.py` | looks for abilities whose numbers contradict the description |
+| `debug/automated/skill_audit.py` | looks for abilities whose numbers contradict the description |
 | `tools/make_icons.py` | installer icons |
 | `tools/make_bundle.sh` | an installation folder / USB stick from the current version |
 | `tools/items/dota_items.py` | generates Dota 2-style items as the game's own items |

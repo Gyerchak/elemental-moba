@@ -66,7 +66,7 @@ From the project directory with a configured desktop build, run
 cmake --build build --target check_hollow check_audio check_trios -j4
 ./build/check_hollow
 ./build/check_audio
-python3 tools/check_trios.py build/check_trios
+python3 debug/automated/check_trios.py build/check_trios
 ```
 
 The network check uses two temporary profiles and a loopback server. It first fills a larger lobby to exercise
