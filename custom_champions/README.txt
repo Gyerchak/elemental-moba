@@ -1,7 +1,10 @@
 Own champions: put .champ files here (one champion per file). How to write one: docs/champion-file.md.
 The champion maker saves into custom_makers/champions/. The game reads both folders.
+The twelve included champions are optional in practice. See docs/own-champions.md for their roles and skills.
+Leave the lobby or stop the running server before changing your selection.
 Open Collection -> Own champions. Choose Enable and test, or Test in practice if already enabled.
-Enable keeps a champion in your practice roster and makes shareable files available when you host.
+Enable adds a champion to practice and Host a match. Disable removes it from your selection.
+Host a server and the standalone server read all eligible public files when own champions are allowed.
 
 For private practice, put the filename (including .champ) on a line in dev_share_private.txt
 in the game folder. Private champions are also available when watching their replays on this PC.
