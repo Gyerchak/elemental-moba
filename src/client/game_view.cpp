@@ -280,8 +280,14 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
         const int m = sky.moon_light_pct;                                  // 0 new … 100 full
         return {std::uint8_t(4 + m / 4), std::uint8_t(8 + m / 4), std::uint8_t(30 + m / 5), a};  // whiter with the moon
     };
-    light_.clear();
-    for (const auto& l : net.cur.lights) light_.add(LightSource{l.x, l.y, l.radius, l.strength}, net.grid);
+    // [U-790] The local light layer only depends on the grid and the sources.
+    if (force || net.grid_dirty || !std::ranges::equal(fog_lights_, net.cur.lights, [](const auto& a, const auto& b) {
+            return a.x == b.x && a.y == b.y && a.radius == b.radius && a.strength == b.strength;
+        })) {
+        light_.clear();
+        fog_lights_ = net.cur.lights;
+        for (const auto& l : fog_lights_) light_.add(LightSource{l.x, l.y, l.radius, l.strength}, net.grid);
+    }
     std::vector<Viewer> vs;
     const MapRules rules = cur_rules();  // [U-578]
     for (const auto& u : net.cur.units)
@@ -303,13 +309,12 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
     std::vector<Cloud> cl;
     for (const auto& c : net.cur.clouds) cl.push_back({c.x, c.y, c.radius, 0, CloudKind(c.kind)});
     cloud_mask(cl, cloud_cells_);
-    vis_.set_elevation(rules.elevation.system);                   // [U-696] the map's elevation system (as the server's)
-    vis_.compute(net.grid, vs, light_, ambient, &cloud_cells_);  // [U-241] clouds block like walls
+    const auto& visibility = vis_.compute(net.grid, vs, light_, ambient, cloud_cells_, rules.elevation.system, force || net.grid_dirty);
     // terrain: what I see now, what I saw before elsewhere [X-92]
     bool changed = force || net.grid_dirty;
     const auto full_light = comet ? pack({90, 10, 0, 40}) : 0u;
     const auto moonlight = pack(night_tint(std::uint8_t((100 - ambient) * 135 / 100)));
-    paint_fog(fog_px_, vis_.raw(), pack({8, 10, 22, 165}), [&](int x, int y) {
+    paint_fog(fog_px_, visibility, pack({8, 10, 22, 165}), [&](int x, int y) {
         if (net.seen.at(x, y) != net.grid.at(x, y)) {
             net.seen.at(x, y) = net.grid.at(x, y);
             changed = true;
@@ -342,14 +347,13 @@ void GameView::rebuild_textures(NetClient& net, std::int64_t now_ms, bool force)
     if (set_.smooth_fog && !set_.dev_mode) smooth_fog_alpha(fog_px_);
     // [U-290] the fog shown now becomes the start of the fade; the new one is its end (mixed per frame in draw_world)
     const bool first = fog_from_px_.size() != fog_px_.size();
-    if (first) fog_from_px_ = fog_px_;
-    else fog_from_px_.swap(fog_shown_px_);
-    fog_shown_px_ = fog_from_px_;
+    if (first) fog_shown_px_ = fog_from_px_ = fog_px_;
     // [U-592] what will fade: the differing pixels and their rectangle (the first time: the whole picture, once)
     fog_changed_.clear();
     int x0 = first ? 0 : kGridSize, y0 = first ? 0 : kGridSize, x1 = first ? kGridSize - 1 : -1, y1 = x1;
     for (std::uint32_t i = 0; i < std::uint32_t(fog_px_.size()); ++i)
-        if (fog_from_px_[i] != fog_px_[i]) {
+        if (fog_shown_px_[i] != fog_px_[i]) {
+            fog_from_px_[i] = fog_shown_px_[i];  // only the changing pixels need a fade origin
             fog_changed_.push_back(i);
             const int x = int(i % kGridSize), y = int(i / kGridSize);
             x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
