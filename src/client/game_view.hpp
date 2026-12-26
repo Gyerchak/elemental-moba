@@ -27,7 +27,7 @@
 #include "client/resources.hpp"
 #include "client/settings.hpp"
 #include "core/world_clock.hpp"
-#include "game/mechanics/vision.hpp"
+#include "client/fog_vision.hpp"
 #include "map/places.hpp"
 #include "render3d/renderer.hpp"
 
@@ -266,7 +266,8 @@ private:
     int replay_before_pause_ = 100;                   // [X-19]
     std::vector<std::uint32_t> map_raw_;  // the cell each minimap pixel was painted from
     void paint_cell(int x, int y, Cell c);
-    VisionMap vis_;
+    FogVision vis_;
+    std::vector<net::NetLight> fog_lights_;
     LightMap light_;
     double last_fog_ = -1;
     gfx::View view_;

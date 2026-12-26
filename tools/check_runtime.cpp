@@ -1,6 +1,7 @@
 // [U-778] Headless cache regressions. Run in a separate process, no player files.
 #include "core/items.hpp"
 #include "client/fog_filter.hpp"
+#include "client/fog_vision.hpp"
 #include <random>
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
@@ -49,6 +50,49 @@ void fog() {
         require(actual == expected, "Fog blur or edge mismatch");
     }
     std::puts("Six visibility densities, with and without smoothing, matched pixel for pixel");
+}
+
+void structure_vision() {
+    Grid grid;
+    LightMap light;
+    VisionMap direct;
+    FogVision cached;
+    std::vector<std::uint8_t> clouds(kGridSize * kGridSize);
+    std::vector<Viewer> viewers{{3200, 3200, 1700}, {0, 0, 1700}, {16370, 16370, 1700},
+                                {.x = 8000, .y = 8200, .sight = 1200, .fov_cos = kEyeFovCos, .near = kBodySense}};
+    for (auto e : {ElevSystem::Elemental, ElevSystem::Dota, ElevSystem::League, ElevSystem::Smite}) {
+        direct.set_elevation(e);
+        const auto check = [&](int ambient, bool dirty = false) {
+            direct.compute(grid, viewers, light, ambient, &clouds);
+            require(cached.compute(grid, viewers, light, ambient, clouds, e, dirty) == direct.raw(), "Cached structure sight mismatch");
+        };
+        check(100);
+        check(5);
+        light.add({3500, 3200, 500, 100}, grid);
+        check(5);
+        clouds[100 * kGridSize + 101] = 1;
+        check(95);
+        clouds[100 * kGridSize + 101] = 0;
+        check(100);
+        grid.at(102, 100).set_wall(Wall::Stone);
+        grid.at(101, 100).set_elevation(2);
+        grid.at(99, 99).set_vision_fog(SenseBlock::Brush);
+        check(100, true);
+        viewers[0].sight = 1300;
+        check(89);
+        viewers[0].x += 7;
+        check(100);
+        viewers[0].sight = 1700;
+        check(100);
+        light.clear();
+        grid.at(102, 100) = grid.at(101, 100) = grid.at(99, 99) = Cell{};
+        check(100, true);
+    }
+    viewers.resize(36, Viewer{1000, 1000, 64});
+    viewers[1].sight = 2200;
+    direct.compute(grid, viewers, light, 65, &clouds);
+    require(cached.compute(grid, viewers, light, 65, clouds, ElevSystem::Smite, false) == direct.raw(), "Structure fallback mismatch");
+    std::puts("Structure vision matched direct rays across light, terrain, cloud and viewer changes");
 }
 
 void terrain() {
@@ -204,6 +248,7 @@ void catalogue() {
 int main() {
     try {
         fog();
+        structure_vision();
         terrain();
         map_copies();
         mode_overrides();
