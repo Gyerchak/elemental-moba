@@ -121,6 +121,7 @@ bool by_pattern(std::string_view line, std::span<const std::string_view> pattern
 // [U-508] the server sends match events as finished English text with names inside. The longest patterns come first.
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
+        "{} took a Wisp Bloom", "{} took a Life Bloom",
         "{} opens a spirit gate", "{} killed the courier of {}",
         "{} opens a chakra: {}", "{} quenches {} enemy skills", "{} quenches {} enemy skill",
         // [cmp-lol] [U-689] the epic objectives' feed lines with names / numbers inside ("{} calls the Spirit Charger" before "{} calls the {}")

@@ -188,7 +188,8 @@ private:
     void draw_pause(const NetClient& net, double now_s);  // [U-722] the pause banner
     void draw_death_recap(NetClient& net, double now_s);
     void test_recap(NetClient& net);  // [U-626] EM_DEATH_RECAP: hits from the first enemy champion (to look at the window)
-    void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const;
+    void announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice,
+                       bool play_cue = false) const;
     [[nodiscard]] std::string unit_label(NetClient& net, std::uint32_t id) const;
     // [U-655] mine = one of my own hits (the skill is mine; src is the unit I hit)
     [[nodiscard]] std::string recap_source(NetClient& net, const net::NetRecapHit& h, bool mine = false) const;
@@ -681,6 +682,7 @@ private:
     void draw_smite_hud(NetClient& net);                            // tickets, capture points, moon shards, the moon phase, the era
     void draw_mode_hud(NetClient& net, gfx::Ui& ui);                   // [U-695] the League mode blocks: scores, bouts, omens, points, my offer (modes_view.cpp)
     [[nodiscard]] float altar_feed_bottom(const NetClient& net) const;
+    [[nodiscard]] static bool twin_altar_ribbon(const NetClient& net);
     [[nodiscard]] SDL_FRect altar_ribbon_bounds(const NetClient& net) const;
     void draw_altar_ribbon(const NetClient& net, const gfx::Ui& ui, const SDL_FRect& bounds);
     double smite_next_s_ = 0;                                       // the next held autoattack then

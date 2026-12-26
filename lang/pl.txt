@@ -13031,6 +13031,14 @@ The 2015 rules. One altar grants extra gold on kills. Hold both for bonus damage
 This map is unavailable.=Ta mapa jest niedostępna.
 West altar=Ołtarz zachodni
 East altar=Ołtarz wschodni
+WEST ALTAR TAKEN=ZDOBYTO ZACHODNI OŁTARZ
+EAST ALTAR TAKEN=ZDOBYTO WSCHODNI OŁTARZ
+The Fire Nation took Spirit Altar=Naród Ognia zdobył ołtarz
+The Earth Nation took Spirit Altar=Królestwo Ziemi zdobyło ołtarz
+The Fire Nation won the Crest of Wrath: their minions grow stronger=Naród Ognia zdobył Herb Gniewu. Jego stwory są silniejsze.
+The Earth Nation won the Crest of Wrath: their minions grow stronger=Królestwo Ziemi zdobyło Herb Gniewu. Jego stwory są silniejsze.
+{} took a Wisp Bloom={} zbiera Kwiat Ogników
+{} took a Life Bloom={} zbiera Kwiat Życia
 Sealed {}=Zapieczętowany {}
 Unlocks in {}=Otwarcie za {}
 {} claim {}%={} przejmuje {}%

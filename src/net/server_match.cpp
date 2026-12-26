@@ -1037,7 +1037,7 @@ void Server::send_snapshot(Player& p) {
             m.position = me->position, m.trial_done = me->trial_done, m.treats = me->treats, m.stored = me->stored, m.smite_stage = me->smite_stage;
             m.pet = me->pet, m.riches = me->riches, m.role_slot = W.lol_role_slot_takes(*me, ItemDef{}) || W.lol_role_slot_takes(*me, ItemDef{.group = ItemGroup::Special});
             m.trial = me->trial;
-            m.trial_need = me->position < 5 ? lol::kTrials[me->position].need : 0;
+            m.trial_need = me->position < 5 && W.trials_on() ? lol::kTrials[me->position].need : 0;
             m.quest_gold = me->trials_gold, m.quest_need = 0;
             for (const std::int16_t it : me->items)
                 if (it >= 0 && kItems[std::size_t(it)].riches) m.quest_need = kItems[std::size_t(it)].quest_gold;

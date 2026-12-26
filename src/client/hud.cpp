@@ -1441,7 +1441,9 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
     const float right_end = set_.minimap ? mini.y-10 : view_.sh-158;
     const bool small = view_.sh < 480;
     const float step = small ? 28.f : 54.f;
-    const float right_start = std::max(76.f, altar_feed_bottom(net) + 4);
+    // At 960×540 the portraits sit beside the minimap and reach into the
+    // translated capture banner, which occupies y=120..180.
+    const float right_start = !small && twin_altar_ribbon(net) ? 186.f : 76.f;
     const bool beside = set_.minimap && !small && right_end < right_start + float(n_right) * step;
     const float right_top = small || beside ? right_start : std::clamp(right_end - float(n_right) * step, right_start, 180.f);
     const float right_edge = beside ? mini.x-5 : W-2;

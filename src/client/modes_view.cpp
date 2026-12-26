@@ -17,14 +17,14 @@ namespace em {
 
 using namespace gfx;
 
-namespace {
-std::string team_label(int t) { return t == 0 ? tr("Fire") : t == 1 ? tr("Earth") : trf("Team {}", t + 1); }
-bool twin_altar_ribbon(const NetClient& net) {
+bool GameView::twin_altar_ribbon(const NetClient& net) {
     const auto presets = mode_presets();
     if (!net.cur.has_mode || net.cur.mode.teams != 2 || net.cur.points.size() != 2 || net.preset >= presets.size()) return false;
     const std::string_view id = presets[net.preset].id;
     return id == "hollow_altars" || id == "hollow_altars_classic" || id == "hollow_altars_2015" || id == "twin_altars" || id == "old_altars";
 }
+namespace {
+std::string team_label(int t) { return t == 0 ? tr("Fire") : t == 1 ? tr("Earth") : trf("Team {}", t + 1); }
 std::string objective_time(int seconds) { return std::format("{}:{:02}", seconds / 60, seconds % 60); }
 constexpr const char* kOmens[] = {"", "Closing Flame", "Hill of Spirits", "Escort the Boat", "Training Dummy"};
 const SkillDef* ultimate_of(const ChampionDef& c) {  // (as the Avatar Scroll's offers: lol_arena.cpp)

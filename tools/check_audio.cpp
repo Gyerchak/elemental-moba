@@ -1,6 +1,7 @@
 // [U-777] Exercise the real mixer on SDL's silent backend. Optional stereo
 // preview on stdout as f32le at 44100 Hz. Diagnostics always go to stderr.
 #include "client/audio.hpp"
+#include "game/match/maps.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -31,6 +32,22 @@ struct AudioCheck {
         auto *air = load("ambience/highland");
         auto *birds = load("ambience/leaves");
         auto *night = load("ambience/dusk");
+        // [U-784] Reuse the same Resources across maps so a cached default WAV cannot hide a local Ogg.
+        res.init(nullptr, "");
+        set_map(map_index("crescent_hollow"));
+        const auto check_bed = [&](const char* name, const Sound* base, int tenths) {
+            const auto* bed = load(name);
+            require(bed != base && bed->channels == 2 && bed->frames() == tenths * 4410, name);
+        };
+        check_bed("ambience/leaves", birds, 184);
+        check_bed("ambience/stream", river, 173);
+        check_bed("ambience/highland", air, 207);
+        check_bed("ambience/dusk", night, 223);
+        const auto* west = load("world/altar_west");
+        const auto* east = load("world/altar_east");
+        require(west->channels == 2 && east->channels == 2 && west->samples != east->samples, "Indistinguishable altar locks");
+        set_map(map_index("elemental_world"));
+        require(load("ambience/stream") == river, "Hollow ambience escaped to the next map");
         auto *word = load("en/announce/welcome");
         auto *alert = load("ping_1");
         auto *tap = load("ui/click");

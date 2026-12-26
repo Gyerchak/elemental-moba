@@ -1916,7 +1916,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     float fy = 72;
     for (auto itf = net.feed.rbegin(); itf != net.feed.rend() && fy < feed_end; ++itf, fy += 17) {
         const std::string& ftext = tr_feed(itf->text);
-        const bool beside_ribbon = altar_ribbon.w > 0 && fy - 3 < altar_ribbon.y + altar_ribbon.h;
+        const bool beside_ribbon = altar_ribbon.w > 0 && (fy - 3 < altar_ribbon.y + altar_ribbon.h || now_s - announce_t_ <= 2.6);
         const float feed_w = beside_ribbon ? W - altar_ribbon.x - altar_ribbon.w - 24 : W - 56;
         const auto line = fit_text(ftext, std::min(feed_w, 505.f));
         const float tw = text_w(line);
@@ -1960,18 +1960,21 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         if (me.water_max > 0) extra += std::format("{} {}/{}", tr("water"), me.water / 100, me.water_max / 100);
         if (me.position < 5) {  // [sec-roles] [U-687] League: my position and its trial, the jungle's offerings, the support quest
             const int p = me.position;
-            extra += tr(lol::kPositionNames[p]) + ": ";
-            if (p == int(lol::Position::Jungle)) {
+            if (!extra.empty()) extra += "   ";
+            extra += tr(lol::kPositionNames[p]);
+            if (p == int(lol::Position::Jungle) && me.pet) {
+                extra += " · ";
                 extra += me.smite_stage >= 2 && me.pet > 0 && me.pet < 4 ? tr(lol::kPetBuffNames[me.pet]) : std::format("{} {}/35", tr("offerings"), int(me.treats));
                 if (me.stored) extra += std::format(" (+{})", int(me.stored));
                 if (me.pet == 3 && me.smite_stage >= 2) extra += std::format(" {} {}", tr("embers"), me.embers);
-            } else if (p == int(lol::Position::Support)) {
+            } else if (p == int(lol::Position::Support) && (me.quest_need || me.trial_done)) {
+                extra += " · ";
                 extra += me.trial_done ? tr("quest done") : std::format("{} {}/{}", tr("quest gold"), me.quest_gold, me.quest_need);
                 extra += std::format(" · {} {}/3", tr("Shared Bounty"), int(me.riches));
-            } else {
+            } else if (me.trial_need > 0) {
+                extra += " · ";
                 extra += me.trial_done ? tr(lol::kTrials[p].name) + " — " + tr("done") : std::format("{} {}/{}", tr(lol::kTrials[p].name), me.trial / 100, me.trial_need / 100);
             }
-            extra += "   ";
         }
         if (!extra.empty()) text(r_, W - text_w(extra) - 12, H - 200 - 150 - 24, extra, {170, 220, 255});
     }

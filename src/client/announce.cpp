@@ -59,7 +59,8 @@ std::string GameView::unit_label(NetClient& net, std::uint32_t id) const {
     return id ? tr("unknown") : tr("nobody");
 }
 
-void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice) const {
+void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::string& title, std::string& line, std::string& voice,
+                             bool play_cue) const {
     AnnounceKind k = AnnounceKind(std::min<int>(a.kind, int(AnnounceKind::Count) - 1));
     const bool ours = a.team == net.my_team;
     title = tr(kAnn[int(k)].title);
@@ -81,6 +82,19 @@ void GameView::announce_text(NetClient& net, const net::NetAnnounce& a, std::str
             break;
         case AnnounceKind::TurretDestroyed:
         case AnnounceKind::InhibitorDestroyed:
+            // The point's network ID survives fog and a change of spectator camera.
+            // Only play the cue for a live banner, never while redrawing event history.
+            if (twin_altar_ribbon(net)) {
+                const auto& points = net.cur.points;
+                if (a.a == points[0].unit || a.a == points[1].unit) {
+                    const bool west = (a.a == points[0].unit) == (points[0].x < points[1].x);
+                    title = tr(west ? "WEST ALTAR TAKEN" : "EAST ALTAR TAKEN");
+                    line = team_display_name(a.team);
+                    voice.clear();
+                    if (play_cue) audio_.play(res_.sound(west ? "world/altar_west" : "world/altar_east"), SoundCat::Effects);
+                    return;
+                }
+            }
             // [tune-3v3] a capture point taken (the mode block announces it as a turret: "TURRET DESTROYED" stood over an altar): its own
             // words, and no turret voice
             for (const DrawUnit& d : draw_)
@@ -195,7 +209,7 @@ void GameView::draw_announcements(NetClient& net, double now_s) {
         const auto& la = net.announces[announce_next_++];
         if (now_s - la.born < 8) {
             std::string title, line, voice;
-            announce_text(net, la.a, title, line, voice);
+            announce_text(net, la.a, title, line, voice, true);
             banner_title_ = title;
             banner_line_ = line;
             banner_ours_ = la.a.team == net.my_team;
@@ -206,12 +220,18 @@ void GameView::draw_announcements(NetClient& net, double now_s) {
     auto banner = [&](const std::string& title, const std::string& line, Rgba col, double age) {
         if (age > 2.6) return;
         const std::uint8_t al = std::uint8_t(std::clamp(255.0 * std::min(1.0, (2.6 - age) * 3), 0.0, 255.0));
-        const float tw = std::max(text_w(title, 2.5f), text_w(line, 1.5f)) + 40;
+        // The space between the roster and event feed is narrower in the two-altar modes.
+        const auto ribbon = altar_ribbon_bounds(net);
+        const float room = ribbon.w > 0 ? ribbon.w - 36.f : W - 40.f;
+        float heading = 2.5f;
+        while (heading > 1.15f && text_w(title, heading) > room) heading = std::max(1.15f, heading - .1f);
+        const std::string top = fit_text(title, room, heading), sub = fit_text(line, room, 1.5f);
+        const float tw = std::max(text_w(top, heading), text_w(sub, 1.5f)) + 36;
         const float y = 120;
         fill_rect(r_, (W - tw) / 2, y, tw, 60, {0, 0, 0, std::uint8_t(al * 3 / 4)});
         rect(r_, (W - tw) / 2, y, tw, 60, with_alpha(col, al));
-        text(r_, (W - text_w(title, 2.5f)) / 2, y + 10, title, with_alpha(col, al), 2.5f);
-        text(r_, (W - text_w(line, 1.5f)) / 2, y + 40, line, {235, 235, 235, al}, 1.5f);
+        text(r_, (W - text_w(top, heading)) / 2, y + 10, top, with_alpha(col, al), heading);
+        text(r_, (W - text_w(sub, 1.5f)) / 2, y + 40, sub, {235, 235, 235, al}, 1.5f);
     };
     banner(banner_title_, banner_line_, banner_ours_ ? Rgba{120, 190, 255} : Rgba{255, 110, 100}, now_s - announce_t_);
     // sky banners sit lower so both can show
