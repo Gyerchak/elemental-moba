@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "client/anim.hpp"
+#include "net/dev_private.hpp"
 #include "client/audio.hpp"
 #include "client/custom_champions.hpp"
 #include "client/locale.hpp"
@@ -1053,6 +1054,7 @@ private:
     void find_field();
     std::string file_;      // the file it came from ("" = new)
     bool dirty_ = false;
+    bool private_source_ = false;
     // ---- view
     int tab_ = 0, page_ = 0;
     int auto_mode_ = 1;  // [U-614] which autoattack mode the Autoattack section edits (1 … 4)
@@ -1141,7 +1143,7 @@ private:
     [[nodiscard]] std::string unique_name(const std::string& wanted) const;
     void save_as_new(const std::string& name);
     void overwrite();
-    bool save();
+    bool save(bool keep_private = false);
     bool saving_ = false;
     std::string save_name_;
     int overwrite_armed_ = 0;
@@ -1215,6 +1217,7 @@ void Maker::set_champ(const std::string& k, const std::string& v) {
 
 void Maker::new_champion() {
     d_ = {};
+    private_source_ = false;
     file_.clear();
     undo_.clear(), redo_.clear();
     gallery_ = true, scroll_ = gallery_scroll_ = 0;
@@ -1232,6 +1235,9 @@ void Maker::new_champion() {
 // [U-519][U-769] a champion of the game (a pack's, an own one): a new own champion that starts from it, under a name of its own
 void Maker::start_from(const std::string& name) {
     d_ = {};
+    private_source_ = false;
+    for (const auto& source : scan_custom_champions())
+        if (source.ok && source.name == name && source.local_only) private_source_ = true;
     d_.base = name;
     d_.name = unique_name(name);
     file_.clear();
@@ -1270,7 +1276,7 @@ void Maker::save_as_new(const std::string& name) {
     d_.name = unique_name(name.empty() ? d_.name : name);
     file_.clear();
     reparse();
-    if (!save()) {
+    if (!save(private_source_ || (!old_file.empty() && net::dev_is_private(old_file)))) {
         d_ = previous;
         file_ = old_file;
         reparse();
@@ -1287,6 +1293,7 @@ void Maker::open_file(const std::string& file) {
     if (!in || text.empty()) { status_ = trf("Could not read {}", file); return; }
     original_text_ = text;
     d_ = draft_from_text(text);
+    private_source_ = net::dev_is_private(fs::path(file).filename().string());
     // An imported path may be the source of a pack. Only the user's own
     // champion folders are overwrite targets. Imported drafts use Save as new.
     file_ = file.find_first_of("/\\") == std::string::npos ? file : std::string{};
@@ -1553,7 +1560,7 @@ std::string publish_models(const ModelEdit& model, const fs::path& folder, const
     return {};
 }
 
-bool Maker::save() {
+bool Maker::save(bool keep_private) {
     if (!error_.empty()) {
         status_ = tr("fix the problem first: it would not load in the game");
         return false;
@@ -1571,6 +1578,12 @@ bool Maker::save() {
         }
     } else if (!at.empty() || std::ranges::any_of(champions(), [&](const ChampionDef& c) { return d_.name == c.name; })) {
         status_ = tr("Choose a different name.");
+        return false;
+    }
+    // Test in practice also saves a copy of an edited draft. Reserve its
+    // private name before the new file can be picked up by a shared server.
+    if (keep_private && !net::dev_keep_private(file)) {
+        status_ = trf("could not write {}", "dev_share_private.txt");
         return false;
     }
     std::error_code ec;
@@ -1632,6 +1645,7 @@ bool Maker::save() {
         return false;
     }
     file_ = file;
+    private_source_ = net::dev_is_private(file);
     original_text_ = text;
     d_ = std::move(output);
     cur_ = verified;

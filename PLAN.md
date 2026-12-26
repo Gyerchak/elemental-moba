@@ -424,3 +424,9 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - [x] Reuse the GLB and champion file layout. Build a fitted body from aligned views or transfer a rig to an artist's static mesh. Preview and save a verified pair. Keep the relief option available.
 - [x] Adapt the supplied Ozai views into the selectable Court Robes outfit with the same 23 animation clips. Document the optional local sculpting workflow in the [model workshop](docs/model-workshop.md).
 - [x] Check 398 GLBs in the three shipped model folders. Correct excessive stretching on 50 meshes while retaining all 1,070 clips in those files. Check the most affected poses in the game viewer. Small lining and ankle intersections remain possible during deep bends.
+
+## 26 December 2026 · Own champions [U-782]
+
+- [x] Start a practice pick directly from Collection → Own champions. The maker and the collection use the same confirmed lobby selection. A refused file reports the problem instead of picking another champion with the same name.
+- [x] Keep private definitions and their test copies on the local machine. Use the same enabled files for practice and local replay playback. Shared hosts take the enabled, shareable files in roster order. Dedicated servers retain their allow switch.
+- [x] Check practice, changing packs, hosts, guests, private files and duplicate names with `check_custom_champions` and a new test directory. Inspect both menu languages and play a match from each champion folder.

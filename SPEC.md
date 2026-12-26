@@ -1069,3 +1069,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 
 - [U-780] Improve the supplied Ozai model, review every other model and improve the process for making 3D characters and their graphics. Prioritize visible geometry, clothing, faces and materials. Retain the existing skills and animations under U-774.
 - [U-781] Revise the modeling and graphics workflow as far as needed. Retain the current file layout where it can serve the new workflow and existing packs.
+
+## 26 December 2026 · Own champions
+
+- [U-782] Restore playable own champions, including the existing private example from U-757. Keep the registration and selection rules from U-210 and the privacy rules from U-735.

@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "core/grid.hpp"
@@ -210,6 +211,8 @@ public:
     DeathRecapView recap;                    // [U-262] the last death
     bool reload_own_champions = false;      // [U-415] set on disconnect after a server sent its own champions
     int custom_from_server = -1;
+    // [U-782] The embedded practice host keeps this prefix out of ENet and the server cache.
+    std::vector<std::pair<std::string, std::string>> local_roster_prefix;
     bool maps_from_server = false;  // [U-518]
     std::uint8_t ruleset = 0;               // [U-416] the server's rule set (RuleSet)
     std::string_view map;                   // [U-420] the server's map id

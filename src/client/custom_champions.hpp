@@ -34,6 +34,7 @@
 //
 // With ANY problem (unknown key, unknown skill, bad number, duplicate name, invalid kit) the file is ignored.
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace em {
@@ -51,5 +52,7 @@ struct CustomChampionFile {
 // Registers the enabled, valid files into the roster, then ([U-769] no champion is built in) the champions of the packs a new lobby
 // starts with (default_lobby_packs). Call once before any match. Returns how many joined.
 int load_custom_champions(const std::vector<std::string>& enabled_files);
+// Only successfully registered files, in champion ID order, before pack entries.
+[[nodiscard]] const std::vector<std::pair<std::string, std::string>>& loaded_champion_files();
 
 }  // namespace em

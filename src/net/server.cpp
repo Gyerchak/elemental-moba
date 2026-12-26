@@ -43,46 +43,51 @@ Server::~Server() {
     if (host_) enet_host_destroy(host_);
 }
 
-// [U-277] every valid custom_champions/*.champ. A champion already in the roster (the host loaded it) keeps its
-// place; the others are registered now (dedicated server). The list follows the roster order.
-void Server::load_custom_champions() {
+// [U-277][U-782] A host supplies the exact files the offline loader accepted.
+// Matching a second directory scan by champion name could promote a disabled
+// duplicate, or even a disabled replacement for a pack champion.
+void Server::load_custom_champions(ChampionFiles enabled) {
+    custom_files_.clear();
+    refused_.clear();
+    if (cfg_.host_secret != 0) {
+        for (const auto& entry : enabled) {
+            if (!uses_local_roster()) {
+                if (dev_is_private(entry.first)) continue;
+                if (entry.second.size() > 64'000) {
+                    refused_.push_back(champion_refused(entry.first, "the file is too big (max 64 000 bytes)"));
+                    continue;
+                }
+            }
+            custom_files_.push_back(entry);
+        }
+        own_files_ = custom_files_.size();
+        own_refused_ = refused_.size();
+        return;
+    }
+
+    // A dedicated server reads both folders, ignoring the client's choices.
     namespace fs = std::filesystem;
     std::vector<std::pair<std::string, std::string>> files;
     std::error_code ec;
     for (const std::string_view dir : kChampionDirs)  // [U-734] and custom_makers/champions/ (a name in both: the first folder's)
         for (const auto& e : fs::directory_iterator(dir, ec)) {
-            if (e.path().extension() != ".champ" || std::ranges::any_of(files, [&](const auto& f) { return f.first == e.path().filename().string(); })) continue;
+            if (e.path().extension() != ".champ" || !e.is_regular_file(ec) ||
+                std::ranges::any_of(files, [&](const auto& f) { return f.first == e.path().filename().string(); })) continue;
             if (dev_is_private(e.path().filename().string())) continue;  // [U-735] a private file (dev_share_private.txt) never leaves this PC
             std::ifstream in(e.path(), std::ios::binary);
             // ([U-734] with the saved skills it names written out: the players get the whole champion)
             files.push_back({e.path().filename().string(), expand_saved_skills(std::string((std::istreambuf_iterator<char>(in)), {}))});
         }
     std::ranges::sort(files);
-    refused_.clear();  // [roster16] (a dedicated server's own files: a hosting client shows its own in its list)
-    std::erase_if(files, [&](const auto& f) {  // [U-383][U-425] the .champ limit (sent whole)
-        if (f.second.size() <= 64'000) return false;
-        if (cfg_.host_secret == 0) refused_.push_back(champion_refused(f.first, "the file is too big (max 64 000 bytes)"));
-        return true;
-    });
-    auto name_of = [](const std::string& text) {
+    load_custom_maps();
+    reset_custom_champions();
+    for (auto& [file, text] : files) {
         ChampionDef d;
-        return parse_champion_text(text, d).empty() ? std::string(d.name) : std::string();
-    };
-    if (cfg_.host_secret == 0) load_custom_maps();  // [U-518] a dedicated server's own maps (a hosting client has loaded them)
-    if (cfg_.host_secret == 0)  // dedicated server: every valid file. Hosted / practice: only what the host enabled.
-        for (auto& [file, text] : files) {
-            ChampionDef d;
-            if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
-            else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
-        }
+        auto why = text.size() > 64'000 ? std::string("the file is too big (max 64 000 bytes)") : parse_champion_text(text, d);
+        if (why.empty() && register_champion(d, &why) >= 0) custom_files_.emplace_back(std::move(file), std::move(text));
+        else refused_.push_back(champion_refused(file, why));
+    }
     own_refused_ = refused_.size();
-    custom_files_.clear();
-    for (int c = 0; c < int(champions().size()); ++c)
-        for (auto& [file, text] : files)
-            if (champions()[std::size_t(c)].name == name_of(text)) {
-                custom_files_.push_back({file, text});
-                break;
-            }
     own_files_ = custom_files_.size();  // [U-719]
 }
 
@@ -115,15 +120,29 @@ void Server::pack_champions(bool register_now) {
         custom_files_.push_back({std::move(file), std::move(text)});
     }
     if (!register_now) return;
-    bool same = champions().size() == names.size();  // ([U-769] every champion is in the list)
+    // A shared host can be switching from a private override to a pack's
+    // definition with the same name. Rebuild before accepting other players.
+    bool same = uses_local_roster() && champions().size() == names.size();
     for (std::size_t i = 0; same && i < names.size(); ++i) same = champions()[i].name == names[i];
     if (same) return;
     reset_custom_champions();
-    for (const auto& [file, text] : custom_files_) {
+    // A public lobby can omit a private base that was present offline.
+    // Keep only successfully registered definitions, in their actual ID order.
+    std::size_t next = 0, accepted_own = 0;
+    for (std::size_t i = 0; i < custom_files_.size(); ++i) {
+        const auto& [file, text] = custom_files_[i];
         ChampionDef d;
-        if (std::string why = parse_champion_text(text, d); !why.empty()) refused_.push_back(champion_refused(file, why));  // [roster16]
-        else if (register_champion(d, &why) < 0) refused_.push_back(champion_refused(std::format("{} ({})", d.name, file), why));
+        auto why = parse_champion_text(text, d);
+        if (!why.empty() || register_champion(d, &why) < 0) {
+            refused_.push_back(champion_refused(file, why));
+            continue;
+        }
+        if (i < own_files_) ++accepted_own;
+        if (next != i) custom_files_[next] = std::move(custom_files_[i]);
+        ++next;
     }
+    custom_files_.resize(next);
+    own_files_ = accepted_own;
 }
 
 std::int64_t Server::wall_ms() {
@@ -193,8 +212,12 @@ void Server::send_custom_champions(Player& p) {
     // the same cap as the roster (kMaxChampions in total) → server and clients number the champions the same way ([roster16] was 127;
     // the count is a u16 now: more than 255 files fit)
     const std::size_t cap = kMaxChampions;
-    w.put<std::uint16_t>(std::uint16_t(std::min(custom_files_.size(), cap)));
-    for (std::size_t i = 0; i < custom_files_.size() && i < cap; ++i) {
+    // Local practice and replays already have the own files in memory. Only the pack
+    // suffix goes through ENet, including after a lobby pack change.
+    const auto count = std::min(custom_files_.size(), cap);
+    const std::size_t first = uses_local_roster() ? std::min(own_files_, count) : 0;
+    w.put<std::uint16_t>(std::uint16_t(count - first));
+    for (std::size_t i = first; i < count; ++i) {
         w.str(custom_files_[i].first);
         w.long_str(custom_files_[i].second);  // [U-425] (was cut at 4 000 bytes → bigger files were dropped)
     }
@@ -241,7 +264,7 @@ void Server::voice_positions() {
     }
 }
 
-bool Server::start(std::string* error) {
+bool Server::start(std::string* error, ChampionFiles enabled) {
     if (!cfg_.replay_file.empty() && !load_replay(error)) return false;  // [X-19]
     if (cfg_.version != current_version()) {  // [U-95] own game version (the hosting client has usually applied it already)
         if (const std::string e = apply_version(cfg_.version); !e.empty()) {
@@ -259,14 +282,19 @@ bool Server::start(std::string* error) {
     if (cfg_.packs.empty()) cfg_.packs = default_lobby_packs();
     else if (cfg_.packs == "none") cfg_.packs.clear();
     set_pack_data(pack_data_text(split_pack_list(cfg_.packs)));  // [U-698] the lobby's packs' data
-    if (cfg_.allow_custom_champions) load_custom_champions();  // [U-277]
+    if (cfg_.allow_custom_champions) load_custom_champions(enabled);  // [U-277]
     pack_champions(true);  // [U-719] (the lobby's packs at the start)
     if (cfg_.ranked && !cfg_.practice) ratings_.load(std::format("server_data/ratings_{}.txt", cfg_.port));  // [U-276]
     if (cfg_.registration && !cfg_.practice) accounts_.load(std::format("server_data/accounts_{}.txt", cfg_.port));  // [U-103]
     if (cfg_.dev_share) dev_.open("server_data/shared_dev");  // [U-735]
     ENetAddress addr{};
-    addr.host = cfg_.loopback_only ? ENET_HOST_ANY : ENET_HOST_ANY;
-    if (cfg_.loopback_only) enet_address_set_host(&addr, "127.0.0.1");
+    addr.host = ENET_HOST_ANY;
+    if (cfg_.loopback_only) {
+        if (enet_address_set_host_ip(&addr, "127.0.0.1") != 0) {
+            if (error) *error = "cannot bind the loopback address";
+            return false;
+        }
+    }
     else if (!cfg_.bind_ip.empty() && enet_address_set_host(&addr, cfg_.bind_ip.c_str()) != 0) {  // [U-537]
         if (error) *error = std::format("{}: unknown address", cfg_.bind_ip);
         return false;

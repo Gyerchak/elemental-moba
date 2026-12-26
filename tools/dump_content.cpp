@@ -313,14 +313,15 @@ int main(int argc, char** argv) {
         std::println("{} champions with aspects, {} aspects, {} pairs that exclude each other, {} on ultimates; {} problems", champs, total, exclusive, ults, bad);
         return bad ? 1 : 0;
     }
-    // [roster16] --check-roster [pack, pack]: the roster as a server builds it — every own champion file
-    // (custom_champions/*.champ, by name), then the champions the packs carry; prints every file that does not join (why) and the counts
+    // Both local folders in filename order, followed by the lobby packs.
     if (argc > 1 && std::string_view(argv[1]) == "--check-roster") {
         std::vector<std::filesystem::path> own;
         std::error_code ec;
-        for (const auto& e : std::filesystem::directory_iterator("custom_champions", ec))
-            if (e.path().extension() == ".champ") own.push_back(e.path());
-        std::ranges::sort(own);
+        for (const auto folder : kChampionDirs)
+            for (const auto& e : std::filesystem::directory_iterator(folder, ec))
+                if (e.path().extension() == ".champ" && e.is_regular_file(ec) &&
+                    std::ranges::none_of(own, [&](const auto& p) { return p.filename() == e.path().filename(); })) own.push_back(e.path());
+        std::ranges::sort(own, {}, &std::filesystem::path::filename);
         int joined[2] = {}, refused = 0;
         const auto add = [&](const std::string& file, const std::string& text, int part) {
             ChampionDef d;

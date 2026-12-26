@@ -16,8 +16,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game/world.hpp"
@@ -134,7 +136,14 @@ public:
     Server(const Server&) = delete;
     Server& operator=(const Server&) = delete;
 
-    bool start(std::string* error = nullptr);  // binds the port
+    using ChampionFiles = std::span<const std::pair<std::string, std::string>>;
+    bool start(std::string* error = nullptr, ChampionFiles enabled = {});  // binds the port
+    // [U-782] Practice and replay viewers in this process share the offline
+    // roster. A dedicated server can also have practice enabled.
+    [[nodiscard]] bool uses_local_roster() const {
+        return cfg_.loopback_only && cfg_.host_secret != 0 && cfg_.allow_custom_champions &&
+               (cfg_.practice || !cfg_.replay_file.empty());
+    }
     void run(std::stop_token stop);            // blocking loop
     [[nodiscard]] std::uint16_t port() const { return cfg_.port; }
     [[nodiscard]] std::int64_t replay_total_ms() const { return replay_total_ms_; }  // [U-549]
@@ -279,7 +288,7 @@ private:
     void on_replay_get(Player& p, Reader& r);
     void start_replay_match();
     void replay_step();
-    void load_custom_champions();
+    void load_custom_champions(ChampionFiles enabled);
     void pack_champions(bool register_now);  // [U-719]
     void lobby_pack_champions();             // [U-719] (server_lobby.cpp)
     void send_custom_champions(Player& p);

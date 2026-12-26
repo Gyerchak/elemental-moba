@@ -251,7 +251,7 @@ SkillDef* skill_line_of(const std::string& k, ChampionDef& out) {
 
 // Parses one file into `out`; returns "" when everything is fine, else the reason.
 // [U-680] [fin-aspects] patch: only lines ON `out` as it is (no base, no name): an aspect's skill lines (apply_skill_lines)
-std::string parse_text(const std::string& text, ChampionDef& out, bool patch = false) {
+std::string parse_text(const std::string& text, ChampionDef& out, bool patch = false, std::span<const ChampionDef> earlier = {}) {
     if (text.size() > 64'000) return "the file is too big (max 64 000 bytes)";
     std::istringstream in(text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text);  // a UTF-8 BOM from an editor
     std::string line, name = patch ? std::string(out.name) : std::string();
@@ -291,15 +291,22 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         const bool first = !std::exchange(started, true);
         if (k == "base") {
             if (!first) return std::format("line {}: 'base = …' must come first", n);
-            const auto it = std::ranges::find_if(champions(), [&](const ChampionDef& c) { return c.name == v; });
+            // Validate a server's files as a batch before changing the local roster.
+            const auto received = std::ranges::find(earlier, v, &ChampionDef::name);
+            const auto available = champions();
+            const auto existing = std::ranges::find(available, v, &ChampionDef::name);
+            const ChampionDef* base = received != earlier.end() ? &*received : existing != available.end() ? &*existing : nullptr;
             // [U-769] not in the roster (yet): a champion of the packs a new lobby starts with, from its file (own files are read
             // before the packs' champions join; no champion is built in)
             std::optional<ChampionDef> from_pack;
-            if (it == champions().end()) from_pack = pack_base_champion(v);
-            if (it == champions().end() && !from_pack) return std::format("line {}: unknown base champion '{}'", n, v);
-            out = from_pack ? *from_pack : *it;
+            if (!base) {
+                from_pack = pack_base_champion(v);
+                if (!from_pack) return std::format("line {}: unknown base champion '{}'", n, v);
+                base = &*from_pack;
+            }
+            out = *base;
             out.unique_group = 0, out.avatar = false, out.dark = false;  // an own champion is never "the same one" as its base
-            out.based_on = from_pack ? from_pack->name : it->name;  // [U-707] ([U-769] its name is kept: g_strings)
+            out.based_on = base->name;  // [U-707] ([U-769] its name is kept: g_strings)
         } else if (k == "name") {
             name = v;
         } else if (k == "replaces") {  // [U-519] an older key: [U-769] no champion is built in, there is nothing to replace
@@ -1583,7 +1590,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
 }
 }  // namespace
 
-std::string parse_champion_text(const std::string& text, ChampionDef& out) { return parse_text(expand_saved_skills(text), out); }  // ([U-734])
+std::string parse_champion_text(const std::string& text, ChampionDef& out, std::span<const ChampionDef> earlier) {
+    return parse_text(expand_saved_skills(text), out, false, earlier);
+}
 std::string apply_skill_lines(const std::string& lines, ChampionDef& c) { return parse_text(lines, c, true); }  // [U-680] [fin-aspects]
 
 // ---------------------------------------------------------------- [U-734] own champion files in two folders; saved skills

@@ -139,10 +139,17 @@ void App::apply_window() {
 
 bool App::start_server(net::ServerConfig cfg, std::string* err) {
     stop_server();
+    if (cfg.practice && !practice_with_.empty() && practice_champ() < 0) {
+        if (err) *err = trf("Could not load {}: {}", practice_with_, tr("The champion did not join the roster."));
+        practice_with_.clear();
+        return false;
+    }
     if (cfg.practice) cfg.bot_level = BotLevel(std::clamp(set_.bot_level, 0, int(BotLevel::Count) - 1));  // [U-752] the bots' level chosen last
     server_ = std::make_unique<net::Server>(cfg);
-    if (!server_->start(err)) {
+    if (!server_->start(err, loaded_champion_files())) {
+        practice_with_.clear();
         server_.reset();
+        net_.reload_own_champions = true;
         return false;
     }
     server_thread_ = std::jthread([s = server_.get()](std::stop_token st) { s->run(st); });
@@ -164,10 +171,9 @@ void App::stop_server() {
 // [U-707] the champion of the maker's test file (−1: none, or it did not load)
 int App::practice_champ() const {
     if (practice_with_.empty()) return -1;
-    for (const CustomChampionFile& f : scan_custom_champions())
-        if (f.file == practice_with_ && f.ok)
-            for (std::size_t i = 0; i < champions().size(); ++i)
-                if (champions()[i].name == f.name) return int(i);
+    const auto& own = loaded_champion_files();
+    for (std::size_t i = 0; i < own.size() && i < champions().size(); ++i)
+        if (own[i].first == practice_with_) return int(i);
     return -1;
 }
 
@@ -179,8 +185,15 @@ void App::connect_local(std::uint16_t port) {
     net_.connect("127.0.0.1", port, set_.name, secret_, set_.version, set_.skins_wanted());
     ready_ = false;
     pick_champ_ = opt_.autotest_s ? opt_.champ : -1;
-    if (const int pc = practice_champ(); pc >= 0) pick_champ_ = pc;  // [U-707] the made champion, ready to test (it had to be found in the list)
     new_lobby();
+    if (server_ && server_->uses_local_roster()) {
+        net_.local_roster_prefix = loaded_champion_files();
+        // [U-782] Wait for the player's lobby slot before actually sending
+        // the pick. The first server update can clear a preview-only index.
+        if (const int pc = practice_champ(); pc >= 0 && !net_.spectator)
+            pending_practice_name_ = champions()[std::size_t(pc)].name;
+    }
+    practice_with_.clear();
     go(Screen::ChampSelect);
 }
 
@@ -192,6 +205,7 @@ void App::start_replay(const std::string& file) {
     c.port = std::uint16_t(7790 + std::random_device{}() % 200);
     c.loopback_only = true;
     c.replay_file = file;
+    c.host_secret = secret_;  // [U-782] reuse enabled private champions when replaying a local match
     c.ranked = false;
     c.record_replays = false;
     std::string err;
@@ -296,6 +310,7 @@ void App::screen_tour() {
 
 void App::go(Screen s) {
     const auto previous = screen_;
+    if (s == Screen::CustomChampions) custom_scan_t_ = -10;
     reset_all_armed_ = 0;
     if (s == Screen::Menu) menu_version_.clear(), choosing_version_ = false;  // [U-744] refresh after switching or editing a version
     if (s != Screen::ChampSelect) pending_practice_name_.clear();
@@ -361,7 +376,7 @@ int App::run() {
         if (start_server(c, &err)) connect_local(c.port);
         else status_ = err;
     }
-    if (server_ && !net_.spectator && opt_.replay.empty()) pending_practice_name_ = opt_.practice_name;
+    if (server_ && !net_.spectator && opt_.replay.empty() && !opt_.practice_name.empty()) pending_practice_name_ = opt_.practice_name;
     if (const char* m = SDL_getenv("EM_OPEN_MAKER")) open_maker_ = std::atoi(m);  // (to check a maker inside the window without a person; with EM_TOOL_SHOT)
     FrameProfile frame_profile;
     bool menu_was = false, focus_lost = false;
@@ -705,7 +720,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             SDL_FlushRenderer(ren_);  // [U-769] (without it the picture was one line only, as EM_PICK_SHOT's)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {

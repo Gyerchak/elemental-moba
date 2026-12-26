@@ -54,6 +54,7 @@ shadows = 72
 3. Check **Q options**. Shared options must pass the same element, targeting and scaling rules used in champion select. The editor flags incompatible entries and filters replacements. A private Q still belongs to its own champion.
 4. Use **Fit model**, rotate the model and cycle through the lighting presets. In a skill view, click to aim and inspect the hitbox over its lifetime. A projection or wall path can change during a real match.
 5. Use Ctrl+Z and Ctrl+Y to revise the draft. A slider drag counts as one change. **Save as new** keeps the original file. **Overwrite** checks whether the existing champion file changed on disk. A test of an unsaved draft creates a copy.
+6. Use **Test in practice** to load the character directly. For a saved file, open **Collection → Own champions** and select **Enable and test**. The lobby waits for your slot and selects the character for you. Press **Start** to play. Private copies stay on this computer.
 
 See the [champion format](champion-file.md), [skill definitions](../src/game/skills/README.md) and [hitbox review tool](../tools/hitbox_atlas/README.md).
 

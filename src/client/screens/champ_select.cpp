@@ -267,7 +267,8 @@ void App::champ_select() {
     if (!pending_practice_name_.empty() && net_.state == NetClient::State::Lobby &&
         std::ranges::any_of(net_.lobby, [&](const auto& seat) { return seat.id == net_.my_id; })) {
         const auto wanted = fold(pending_practice_name_);
-        const auto it = std::ranges::find_if(roster, [&](const ChampionDef& c) { return fold(c.name) == wanted; });
+        auto it = std::ranges::find(roster, pending_practice_name_, &ChampionDef::name);
+        if (it == roster.end()) it = std::ranges::find_if(roster, [&](const ChampionDef& c) { return fold(c.name) == wanted; });
         lobby_tab_auto_ = false;
         lobby_tab_ = 0;
         if (it != roster.end() && champion_available(int(it - roster.begin())) && !banning &&
@@ -1061,8 +1062,7 @@ void App::champ_select() {
         if (!autotest_picked_) {
             // ([U-707] --practice-with: that champion; [U-769] --champ i counts in the roster as it is now: none with an empty roster)
             if (!named_pick) {
-                const int own = practice_champ();
-                pick_champ_ = own >= 0 ? own : roster.empty() ? -1 : std::abs(opt_.champ % int(roster.size()));
+                pick_champ_ = roster.empty() ? -1 : std::abs(opt_.champ % int(roster.size()));
                 pick_team_ = std::abs(opt_.champ % 2);
                 apply_champion_defaults(pick_champ_);
             }

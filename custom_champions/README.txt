@@ -1,6 +1,12 @@
 Own champions: put .champ files here (one champion per file). How to write one: docs/champion-file.md.
-The champion maker saves into custom_makers/champions/ (the game reads both folders). Switch them on in
-Menu -> Own champions.
+The champion maker saves into custom_makers/champions/. The game reads both folders.
+Open Collection -> Own champions. Choose Enable and test, or Test in practice if already enabled.
+Enable keeps a champion in your practice roster and makes shareable files available when you host.
+
+For private practice, put the filename (including .champ) on a line in dev_share_private.txt
+in the game folder. Private champions are also available when watching their replays on this PC.
+The game excludes private files from shared lobbies, dedicated servers and developer sync.
+When joining another server, choose from that server's roster.
 
 custom_champions/_server/ holds the copies of the champions a server sent while you were on it. The game does not
 read that folder (they play only while you are on that server).

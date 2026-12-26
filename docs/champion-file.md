@@ -1,7 +1,11 @@
 # Own champions — the `.champ` file
 
 A champion is **only values**. Every mechanic lives in the engine (the unified LoL + Dota + own rules).
-Put the file in `custom_champions/<name>.champ`. Check it without starting the game:
+Put the file in `custom_champions/<name>.champ` or `custom_makers/champions/<name>.champ` in the active game folder. Open **Collection → Own champions** and use **Enable and test**. For an enabled file, use **Test in practice**. Both actions open champion select with your character picked. Choose **Start** to play. For a terminal launch, run `./build/elemental_moba --practice-with my_hero.champ` with the filename alone.
+
+To keep a champion on this PC, list its filename in `dev_share_private.txt`, one filename per line. **Local practice only** marks these files. Private champions work in practice and local replay playback. The host of a shared match supplies the enabled, shareable champions. A dedicated server loads shareable files from both folders if `allow_custom_champions` is enabled. Joining someone else's lobby uses their roster.
+
+Check a file without starting the game:
 
     ./build/dump_content --check-champ custom_champions/<name>.champ
 

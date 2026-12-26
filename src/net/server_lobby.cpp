@@ -313,6 +313,7 @@ void Server::on_hello(int pid, Reader& r) {
     h.account = AccountMode(std::min<int>(r.get<std::uint8_t>(), int(AccountMode::Register)));  // [U-103]
     h.cnonce = r.get<Bytes16>();
     if (proto != kProtocol) return reject(p, "protocol mismatch — update the game");  // (older clients know this text; a newer one tells who is older)
+    if (uses_local_roster() && h.secret != cfg_.host_secret) return reject(p, "local practice is for the host only");
     if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && h.secret == cfg_.host_secret)) return reject(p, "wrong password");  // [U-374]
     // [U-95] the client falls back to the server's version itself; we only refuse unknown ones
     (void)version;

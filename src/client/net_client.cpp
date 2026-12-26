@@ -138,6 +138,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
 }
 
 void NetClient::disconnect() {
+    local_roster_prefix.clear();
     // [U-698] the server's rules leave with it (its packs' data stay until the next lobby says otherwise: taking them away here would
     // build the tables again while a practice server's world may still run)
     if (!lobby_rules.empty()) lobby_rules.clear(), set_server_rules({});
@@ -966,7 +967,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
         }
         case Msg::CustomChampions: {  // [U-277] take the server's own champions (save the files, same order)
             const int n = r.get<std::uint16_t>();  // ([roster16] was u8)
-            std::vector<std::pair<std::string, std::string>> files;
+            auto files = local_roster_prefix;
             for (int i = 0; i < n && !r.bad(); ++i) {
                 std::string f = r.str(), text = r.long_str();  // [U-425]
                 std::erase_if(f, [](char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'); });
@@ -980,7 +981,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             std::string no_base;  // [U-769] a file built on a champion I do not have (an older server: its built-in champions are gone here)
             for (auto& [f, text] : files) {
                 ChampionDef d;
-                if (std::string why = parse_champion_text(text, d); why.empty()) defs.push_back(d), def_files.push_back(f);
+                if (std::string why = parse_champion_text(text, d, defs); why.empty()) defs.push_back(d), def_files.push_back(f);
                 else if (why.contains("unknown base champion")) no_base = f + ": " + why;
                 else refused(champion_refused(f, why));
             }
@@ -993,7 +994,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                 state = State::Rejected;
                 return;
             }
-            bool same = champions().size() == defs.size();  // ([U-769] every champion comes in the list)
+            bool same = is_host && champions().size() == defs.size();
             for (std::size_t i = 0; same && i < defs.size(); ++i) same = champions()[i].name == defs[i].name;
             if (same) {  // already the same list (e.g. I am the host)
                 custom_from_server = int(defs.size());  // [U-719] (a pack's champions the host's server registered leave with the server)
@@ -1001,8 +1002,11 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             }
             std::error_code ec;
             // the server's files go into their own folder: they never overwrite my own champions (same file name) [U-415]
-            std::filesystem::create_directories("custom_champions/_server", ec);
-            for (auto& [f, text] : files) std::ofstream(std::filesystem::path("custom_champions/_server") / f, std::ios::binary) << text;
+            if (!is_host) {
+                std::filesystem::create_directories("custom_champions/_server", ec);
+                for (std::size_t i = local_roster_prefix.size(); i < files.size(); ++i)
+                    std::ofstream(std::filesystem::path("custom_champions/_server") / files[i].first, std::ios::binary) << files[i].second;
+            }
             reset_custom_champions();
             for (std::size_t i = 0; i < defs.size(); ++i)
                 if (std::string why; register_champion(defs[i], &why) < 0) refused(champion_refused(std::format("{} ({})", defs[i].name, def_files[i]), why));  // [roster16]

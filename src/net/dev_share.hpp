@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "net/dev_private.hpp"
 
 namespace em::net {
 
@@ -74,8 +75,6 @@ private:
 };
 
 // ---- the player's side (paths relative to the game folder)
-// dev_share_private.txt (the game folder; one file name per line, # = a comment): my files that are never sent, moved or replaced
-[[nodiscard]] bool dev_is_private(std::string_view name);
 [[nodiscard]] std::vector<DevFile> dev_own_files();  // every own file of the known kinds (a name in two folders: the first folder's), not the private ones
 [[nodiscard]] std::filesystem::path dev_new_path(DevKind k, std::string_view name);  // where a file that came goes (the kind's first folder)
 [[nodiscard]] std::filesystem::path dev_backup_dir();  // sync_backup/<date>_<time> (made when the first file goes in)

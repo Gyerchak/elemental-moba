@@ -113,22 +113,6 @@ std::optional<std::string> DevCollection::read(DevKind k, std::string_view name)
 }
 
 // ---------------------------------------------------------------- the player's side
-bool dev_is_private(std::string_view name) {
-    const auto text = read_file("dev_share_private.txt");
-    if (!text) return false;
-    std::size_t at = 0;
-    while (at < text->size()) {
-        std::size_t end = text->find('\n', at);
-        if (end == std::string::npos) end = text->size();
-        std::string_view line(text->data() + at, end - at);
-        at = end + 1;
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
-        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
-        if (!line.empty() && line.front() != '#' && line == name) return true;
-    }
-    return false;
-}
-
 std::vector<DevFile> dev_own_files() {
     std::vector<DevFile> out;
     std::error_code ec;

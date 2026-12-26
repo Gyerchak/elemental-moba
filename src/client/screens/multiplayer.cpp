@@ -577,6 +577,7 @@ void App::server_running() {
     }
     if (button(ren_, ui_, x + 22, y + 215, width - 44, 44, tr("Stop server"))) {
         stop_server();
+        net_.reload_own_champions = true;  // the dedicated roster excludes private files
         go(Screen::Menu);
     }
 }
