@@ -435,3 +435,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 
 - [x] Package Windows, macOS, Android, iOS and Linux from the same tagged revision. Include native Arch, DEB and RPM packages, portable Linux files, a Docker/Podman image, install helpers and checksums.
 - [x] Gate publication on the complete asset set, mobile checks, Linux package manager installs and isolated server startup. Document [installation](docs/install.md) and render commands in the release notes.
+
+## 26 December 2026 · Hollow Altars [U-784]
+
+- [x] Add a direct practice entry, list both eras together, enforce three seats per team on the server and keep the six-player event separate.
+- [x] Apply classic setup and spell restrictions during selection and play. Preserve the starting Lamp and show active role objectives only.
+- [x] Show both captures and the boss clock, announce the winning side and correct the Crest, Swamp boss and AI vision rules.
+- [x] Supply original terrain, four ambient loops and two directional effects. Support local Vorbis, ordered variants, numbered JSON data and full game loadouts in manifests.
+- [x] Check [the mode](docs/hollow-altars.md) in both languages, full bot matches, headless rules, the mixer and a real loopback lobby. Make the final interaction rules reachable on short screens.

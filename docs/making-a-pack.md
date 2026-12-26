@@ -16,6 +16,11 @@ The game looks for every file in this order and takes the first it finds:
 
 Anything a pack does not have comes from the next one. Nothing has to be complete.
 
+Local sound effects and music can use WAV or Ogg Vorbis. For each requested variant the game checks packs in the
+order above and tries WAV first within a pack. A higher-priority Ogg therefore overrides a lower-priority WAV.
+Use mono or stereo Vorbis. Network emotes still use WAV. For working examples, see the four stereo loops in
+[`map_crescent_hollow`](../resourcepacks/map_crescent_hollow/sounds/ambience).
+
 ## 2. What goes where
 
 The same paths as `resourcepacks/default/` (every pack has a `README.txt` listing them; `tools/pack_index.py <pack> --readme`
@@ -88,6 +93,10 @@ variant.grass = 02, 01, base
 
 ## 5. Data in a pack
 
+Numbered rule files such as `data/rules_01.json` and `data/rules_02.json` both load. Number suffixes select
+alternatives only for media. A JSON variant list such as `"variant.models3d/altar": [2, "01", "base"]`
+tries `altar_02.glb`, then `altar_01.glb`, then `altar.glb`. Use a string to keep a three-digit suffix like `"003"`.
+
 `data/*.txt` holds any lines of a `version.txt` (rules, allow lists, item numbers, units, mode numbers such as the altars'
 `capture.*` or a boss's `boss.*`, the objectives' `epic.*`, variants, game keys, `[patch …]` blocks). `data/*.json` holds the same:
 
@@ -109,9 +118,15 @@ the version's. A line the game refuses drops all of the packs' data, and the lob
 
 ## 6. A pack's own game loadout
 
-Each `loadout = …` line of `pack.txt` (copied into the manifest) adds an entry to the lobby's **Game loadout** tab, right after
-Elemental-Moba and the 3v3 preset. Its fields: name | version | map | packs | mode | systems | features | description (an empty
-`packs` = this pack).
+Each `loadout = …` line in `pack.txt` adds a preset after **Elemental-Moba** and the two **3v3** entries.
+The indexer copies all nine fields to the manifest. The last two are optional. An empty packs field selects this pack.
+
+```text
+loadout = name | version | map | packs | mode | systems | features | description | parts
+loadout = Moon watch | official-0.1 | crescent_hollow | | hollow_altars | 1 | 0 | Evening games | turret league_s9
+```
+
+See [game setup](game-setup.md) for the part overrides and [Hollow Altars](hollow-altars.md) for the mode IDs.
 
 ## 6b. Champions a pack carries [U-719]
 

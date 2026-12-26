@@ -14,10 +14,13 @@ Elemental MOBA is a free team arena game about elemental bending. Water puts out
 
 For a full game, open **Play → Practice**, choose a preset under **Game loadout**, then switch to **Champions**. Choose your champion and start the match. Bots fill the empty seats. You can set each bot’s difficulty in the lobby.
 
+For a shorter match, choose **Play → 3v3 · Hollow Altars**. Pick a champion and two spells, then start. [The Crescent Hollow guide](docs/hollow-altars.md) explains the two eras, the altar race and the Web Mother.
+
 | Preset | What to expect |
 | --- | --- |
 | Elemental-Moba | 5v5 on Elemental World. Take the middle bridge or cross the ice on the outer lanes. |
-| 3v3: two lanes | Capture Spirit Altars and contest the Web Mother in Crescent Hollow. |
+| 3v3: two lanes | Hold one altar for speed and both to heal on unit kills. |
+| 3v3: early altars | Earn gold on unit kills with one altar and bonus damage with both. |
 | Frostbridge Brawl | 5v5 with random champions on one lane. No recall. Shop while dead. |
 | Spirit Crossing | Hold more seals than the other team to drain its Nation Flame. |
 | Ember Pit | Four teams of two fight in rounds inside a closing ring of fire. |

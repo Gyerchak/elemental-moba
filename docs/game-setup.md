@@ -186,8 +186,9 @@ game_loadout = My swamp | patch-test | foggy_swamp | autumn_realm | twin_altars 
 ```
 
 Version, map and mode may list several ids with `/`: the first that exists is used. An empty map takes the mode's map.
-The built-in ones, in this order: **Elemental-Moba**, **3v3: two lanes** (the 3v3 two-lane preset), **League-like**,
-**Dota-like**, **Smite-like**, then every mode preset; then the player's own (saved / deleted in the tab).
+The list starts with **Elemental-Moba**, **3v3: two lanes** and **3v3: early altars**. Entries from installed packs follow,
+then **League-like**, **Dota-like**, **Smite-like**, the remaining modes and the player's saved presets.
+**Play → 3v3 · Hollow Altars** opens champion selection directly. Use **Game loadout** to [switch altar rules](hollow-altars.md).
 
 ## Checking it
 
