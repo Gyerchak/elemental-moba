@@ -69,6 +69,7 @@ Unit& World::spawn_unit(Unit u) {
     if (u.kind != UnitKind::Champion) apply_unit_tweak(u);  // [U-546]
     apply_hitbox_system(u);                                 // [U-712]
     u.id = next_id++;
+    if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && mode_on(MB::Match) && mode_rules()[MK::CampRadius]) join_camp(u);
     index[u.id] = units.size();
     units.push_back(std::move(u));
     return units.back();
@@ -260,12 +261,12 @@ static Shape rect_shape(std::int32_t x, std::int32_t y, Dir dir, std::int32_t ha
 
 Shape fx_shape(FxKind kind, std::int32_t ux, std::int32_t uy, std::int32_t radius, std::int32_t width,
                std::int32_t length, Dir dir, Flow flow, std::uint32_t seed, std::uint32_t t, std::uint8_t geo, std::int32_t inner) {
-    if (geo_is_poly(Geo(geo))) {  // [U-510] the rough size of a polygon (other skills meeting it, vision); hits use fx_poly
+    if (Geo(geo) >= Geo::Square) {  // [U-510] the rough size of a polygon (other skills meeting it, vision); hits use fx_poly
         if (Geo(geo) == Geo::Triangle && kind == FxKind::Cone) return fluid_cone(ux, uy, dir, length, width, Flow::Plain, 0, 0);
         return fluid_blob(ux, uy, std::max(8, radius), Flow::Plain, seed, 0);
     }
     switch (Geo(geo)) {  // [U-462] a chosen shape rule first
-        case Geo::Circle: return fluid_blob(ux, uy, radius, flow, seed, t);
+        case Geo::Circle: return fluid_blob(ux, uy, radius, Flow::Plain, seed, t);
         case Geo::Ring: return ring_shape(ux, uy, radius, inner);
         case Geo::Line: return fluid_line(ux, uy, dir, std::max(1, length), std::max(8, width), flow, seed, t);
         case Geo::Rect: return rect_shape(ux, uy, dir, radius, width > 0 ? width : radius, flow, seed, t);
@@ -324,8 +325,8 @@ FxScript World::script_of(const Effect& e) const {
     return s;
 }
 
-void World::cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const {
-    if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) stage_sized(d, *st, r.range, r.width, r.radius);  // (keeps the scaling of items / sky)
+void World::cast_sized(const Unit& u, const SkillDef& d, std::size_t stage, ResolvedAbility& r) const {
+    if (const SkillDef::CastStage* st = cast_stage_of(d, stage)) stage_sized(d, *st, r.range, r.width, r.radius);
     if (u.boost_size) r.range = r.range * (100 + u.boost_size) / 100, r.width = r.width * (100 + u.boost_size) / 100, r.radius = r.radius * (100 + u.boost_size) / 100;
     if (d.charge_up_ms > 0 && u.charge_from_ms > 0) r.range = r.range * (100'000 + (d.charge_range_pct - 100) * charged(u, d)) / 100'000;  // [U-614]
 }
@@ -342,7 +343,7 @@ bool from_caster(FxKind kind, Geo geo) {
     return geo == Geo::Line || geo == Geo::Cone || geo == Geo::Arc || ((geo == Geo::Auto || geo == Geo::Triangle) && kind == FxKind::Cone);
 }
 Poly fx_poly(FxKind kind, std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir, Geo geo,
-             const std::int8_t* pts, int npts) {
+             const std::int8_t* pts, int npts, std::int32_t inner) {
     Poly p;
     const std::int32_t r = std::max(4, radius);
     auto at = [&](std::int64_t fwd, std::int64_t side) { p.add(x + rot_x(dir, std::int32_t(fwd), std::int32_t(side)), y + rot_y(dir, std::int32_t(fwd), std::int32_t(side))); };
@@ -353,6 +354,30 @@ Poly fx_poly(FxKind kind, std::int32_t x, std::int32_t y, std::int32_t radius, s
         }
     };
     switch (geo) {
+        case Geo::Line:
+        case Geo::Rect: {
+            const bool line = geo == Geo::Line;
+            const int start = line ? 0 : -r, stop = line ? std::max(1, length) : r;
+            const int half = std::max(8, !line && width <= 0 ? r : width) / 2;
+            at(start, -half), at(stop, -half), at(stop, half), at(start, half);
+            break;
+        }
+        case Geo::Cone:
+        case Geo::Arc: {
+            // A rounded fan with the selected reach at its tip and full width at the shoulders.
+            // Trace the inner edge in reverse so even a narrow crescent is a single polygon.
+            const std::int64_t reach = std::max(8, length), half = std::max(8, width) / 2;
+            const std::int64_t bend = std::min(reach / 2, half * half / (2 * reach));
+            const int hole = geo == Geo::Arc ? std::clamp(inner, 0, int(reach) - 1) : 0;
+            auto edge = [&](int i, std::int64_t size) {
+                at((reach - bend * i * i / 25) * size / reach, half * i * size / (5 * reach));
+            };
+            for (int i = -5; i <= 5; ++i) edge(i, reach);
+            if (hole) {
+                for (int i = 5; i >= -5; --i) edge(i, hole);
+            } else at(0, 0);
+            break;
+        }
         case Geo::Square: at(r, -r), at(r, r), at(-r, r), at(-r, -r); break;
         case Geo::Diamond: around(4, r, 0); break;
         case Geo::Hexagon: around(6, r, 0); break;
@@ -591,6 +616,17 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         d->cost == data::kQOptions[std::size_t(u.q_pick)].def.cost)
         res.cost = 0;
     mode_ability(u, *d, res);  // [U-691] [sec-modes] the mode aura's costs and cooldowns, the Ice Seeker's numbers
+    if (const int era = u.duelist_era()) {
+        if (era < 813 && s == Slot::W) res.cooldown_ms = 500, res.cast_time_ms = 0, res.cost = 0;
+        if (era == 705 && s == Slot::Q && rank <= 5) {
+            constexpr int delta[] = {0, -2, -4, 4, 2};
+            res.damage += delta[rank - 1];
+        }
+        if (era >= 813 && s == Slot::Q && rank > 1) {
+            const int per_rank = era == 813 ? 400 : era < 1317 ? 500 : 750;
+            res.damage += std::int64_t(u.stats.attack.total()) * per_rank * (rank - 1) / 1'000'000;
+        }
+    }
     return res;
 }
 
@@ -711,6 +747,10 @@ bool World::in_base(const Unit& u) const {
 
 std::int32_t World::attack_period_ms(const Unit& u) const {
     std::int64_t bonus = u.stats.attack_speed.bonus;
+    // Keep repeating fractions such as 5/6 and 25/12 attacks/s exact. as100 is the rounded display value.
+    if (u.kind == UnitKind::Turret && mode_on(MB::Match))
+        if (const int ms = mode_rules().at(ML::TurretPeriodMs, u.tier, 0))
+            return std::int32_t(std::clamp<std::int64_t>(ms * 10'000 / std::max<std::int64_t>(1, 10'000 + bonus), 200, 5'000));
     if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None)
         bonus += u.stats.elemental_haste * kEAutoHastePct / 100;  // [U-55]
     const std::int64_t per_s100 = std::max<std::int64_t>(20, u.as100 * (10'000 + bonus) / 10'000);
@@ -1021,8 +1061,11 @@ void World::recompute_stats(Unit& u) {
         u.attack_range = 630 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // ([U-766] ranged + 50 %: was 420)
     }
     u.as100 = b.as;  // [U-698]
+    if (u.duelist_era()) duel_stats(u, s);
     u.stats = s;
     u.res_max = d.res_max;
+    if (const int era = u.duelist_era(); era && era < 705)
+        u.res_max = ((era == 308 ? 75 : 105) + 45 * (std::clamp<int>(u.level, 1, 18) - 1)) * 100;
     u.res_regen = d.res_regen;
     if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana (dota.int_mana: 11 before 7.07) and +0.05 mana regen per point
         u.res_max += s.intelligence * dota_rule(RuleKey::DotaIntMana) + s.mana;  // ([U-656] + max mana from items)
@@ -1117,6 +1160,14 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     for (const Slot s : {Slot::F, Slot::G})
         if (u.skill[std::size_t(s)] && u.skill[std::size_t(s)]->summoner == std::uint8_t(Summoner::Smite)) lol_smite_charges(u, s);
     if (positions_on()) lol_set_position(u, std::uint8_t(lol::kFillOrder[std::size_t(n) % std::size(lol::kFillOrder)]));
+    // Structures spawn before the roster. Count real opponents here, excluding summons and respawns.
+    if (team != Team::Neutral && mode_on(MB::Match) && !mode_rules().list(ML::TurretHpPerEnemy).empty())
+        for (Unit& tower : units)
+            if (tower.kind == UnitKind::Turret && tower.team != team && tower.team != Team::Neutral && tower.alive) {
+                const int gain = mode_rules().at(ML::TurretHpPerEnemy, tower.tier, 0) * 100;
+                tower.stats.health.base += gain;
+                tower.hp += gain;
+            }
     return spawn_unit(std::move(u)).id;
 }
 

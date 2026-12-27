@@ -30,7 +30,8 @@ vec3 fx_world_at(FxFrame f, vec2 frag, float z) {
 // soft particles: fades out where the effect meets what the opaque pass drew (range in units; 0 = a hard edge)
 float fx_soft(FxFrame f, sampler2D depth, vec4 frag, float range) {
     if (range <= 0.0 || f.up.w < 0.5) return 1.0;
-    float scene = fx_dist(f, texelFetch(depth, ivec2(frag.xy), 0).r);
+    // The sign marks figures for ground decals. Particles use the distance.
+    float scene = fx_dist(f, abs(texelFetch(depth, ivec2(frag.xy), 0).r));
     return clamp((scene - fx_dist(f, frag.z)) / range, 0.0, 1.0);
 }
 // the fog of war / night over an effect's place: alpha-blended effects take it whole, glowing (additive) ones only partly

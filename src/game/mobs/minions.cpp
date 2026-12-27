@@ -108,6 +108,8 @@ bool World::siege_wave(int n) const {
 rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) const {
     using P = rules::MinionPriority;
     const std::int64_t help_ms = rule_value(RuleKey::MinionHelpMs) / 100, help_r = rule_value(RuleKey::MinionHelpRange) / 100;  // [U-742]
+    const bool focus = enemy.kind == UnitKind::Champion && mode_on(MB::Match) && mode_rules()[MK::MinionFocus];
+    if (focus && me.aggro == enemy.id && me.aggro_until > now_ms) return P::ChampionHittingAllyChampion;
     if (enemy.is_structure() || enemy.kind == UnitKind::Inhibitor) {
         // a turret that is hitting one of my allied minions near me
         if (enemy.kind == UnitKind::Turret && now_ms - enemy.last_victim_ms < help_ms)
@@ -119,6 +121,7 @@ rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) 
     if (now_ms - enemy.last_victim_ms < help_ms)
         if (const Unit* v = find(enemy.last_victim); v && v->alive && v->team == me.team && dist2(v->ux(), v->uy(), me.ux(), me.uy()) < help_r * help_r) {
             const bool victim_champ = v->kind == UnitKind::Champion;
+            if (focus && victim_champ) return P::ClosestChampion;  // only direct attacks raise a call, never incidental area damage
             if (enemy.kind == UnitKind::Champion) return victim_champ ? P::ChampionHittingAllyChampion : P::ChampionHittingAllyMinion;
             if (enemy.kind == UnitKind::Minion) return victim_champ ? P::MinionHittingAllyChampion : P::MinionHittingAllyMinion;
         }
@@ -148,6 +151,22 @@ void World::step_minion(Unit& u) {
     const auto& R = rules::kMinion;
     const auto& lane = lane_path(u.lane);
     const bool fire = u.team == Team::FireNation;
+    if (u.aggro && mode_on(MB::Match) && mode_rules()[MK::MinionFocus]) {
+        const Unit* attacker = find(u.aggro);
+        const std::int64_t r = rule_value(RuleKey::MinionHelpRange) / 100;
+        if (now_ms < u.aggro_until && attacker && attacker->team != u.team && targetable(*attacker) &&
+            dist2(u.ux(), u.uy(), attacker->ux(), attacker->uy()) < r * r && visible_to(u.team, *attacker)) {
+            if (u.order.kind != OrderKind::Attack || u.order.target != attacker->id) {
+                u.path.clear();
+                u.order = {OrderKind::Attack, attacker->id};
+            }
+            update_attack(u);
+            return;
+        }
+        u.aggro = 0;
+        u.order = {};
+        u.next_scan_ms = now_ms;
+    }
 
     // 1. choose a target 4× per second; switch only for a strictly more important one [U-194]
     if (now_ms >= u.next_scan_ms) {

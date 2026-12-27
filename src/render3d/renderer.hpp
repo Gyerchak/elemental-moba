@@ -87,6 +87,8 @@ public:
     [[nodiscard]] int samples() const { return samples_; }
     int load_model(const std::string& path);  // the model's id, read now (the tools; -1 = it could not be read; SDL_GetError says why)
     int add_model(std::unique_ptr<ModelData> d);  // [U-667] a model made in memory (the game's placeholders); its id, -1 = empty
+    void update_cliff(int chunk, const Grid& g);
+    void draw_cliff(int chunk);
     // [U-669] a model read on a worker thread (the .glb and its pictures decoded there; pictures bigger than max_tex px scaled down to it,
     // 0 = as they are) and made on the GPU in small slices by pump(): its id at once; model(id) is nullptr until it is ready (and stays so
     // when the file cannot be read)
@@ -211,6 +213,7 @@ private:
     bool fx_ok_ = false;
     int w_ = 0, h_ = 0, samples_ = 1, target_samples_ = 0;
     std::vector<GpuModel> models_;
+    std::array<int, kChunks * kChunks> cliff_handles_{};  // 0 or model ID + 1
     Terrain terrain_;
     std::vector<TerrainVertex> chunk_vertices_;
     std::vector<std::uint32_t> light_px_;

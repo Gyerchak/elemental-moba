@@ -11,6 +11,7 @@
 #include "client/presentation.hpp"
 #include "client/votes.hpp"
 #include "game/match/maps.hpp"
+#include "game/own_games.hpp"
 #include "client/app.hpp"
 #include "client/item_browser.hpp"  // [U-721] (item_lines)
 #include "client/locale.hpp"
@@ -396,6 +397,13 @@ void App::loading(double now_s) {
         SDL_RenderTexture(ren_, bg, nullptr, &d);
         SDL_SetTextureColorMod(bg, 255, 255, 255);
     }
+    const auto& game = games::active();
+    const bool grove = game.enabled() && game.game.editions && cur_map().id == game.version.map;
+    if (grove) {
+        fill_rect(ren_, 0, 0, W, H, {10, 8, 24, 135});
+        soft_disc(ren_, W * .5f, H * .23f, W * .43f, H * .26f, {118, 49, 126, 111});
+        soft_disc(ren_, W * .5f, H * .78f, W * .43f, H * .26f, {44, 92, 145, 123});
+    }
     // ---- the teams, a row each: the others on top, mine at the bottom (where my base is on the map)
     std::map<int, std::vector<const RosterEntry*>> by_team;
     for (const auto& [id, e] : net_.roster) by_team[e.team].push_back(&e);
@@ -446,7 +454,7 @@ void App::loading(double now_s) {
     text(ren_, right - clock_w, top * .68f - 4 * ui_s, limit, muted, ui_s);
     const float room = right - clock_w - margin - 12;
     const float title_h = std::min(28.f, top * .37f);
-    display_text(ren_, margin, top * .08f, tr(cur_map().name), room, ivory, title_h);
+    display_text(ren_, margin, top * .08f, grove ? game.version.name : tr(cur_map().name), room, ivory, title_h);
     text_fit(ren_, margin, top * .68f - 4 * ui_s, status, room, paused || n_wait ? amber : mint, ui_s);
     const float progress = W * std::clamp(float(pct) / 100, 0.f, 1.f);
     fill_rect(ren_, 0, top - 3, W, 3, edge);
@@ -465,7 +473,7 @@ void App::loading(double now_s) {
     const float caption = H >= 480 && nt <= 4 ? std::clamp(std::round(H * .028f), 19.f, 30.f) : 0;
     int best_per = 1;
     float cw = 0, footer = 0, best_score = 0;
-    for (int per = 1; per <= nt; ++per) {
+    for (int per = 1; per <= (grove && nt == 2 && H >= 420 ? 1 : nt); ++per) {
         const int rows = (nt + per - 1) / per;
         const float h_card = (ah - (rows - 1) * row_gap) / rows - caption;
         if (h_card < 50) continue;
@@ -504,7 +512,7 @@ void App::loading(double now_s) {
                 const auto& group = teams[std::size_t(t)];
                 const float team_w = float(group.size()) * (cw + gap) - gap;
                 const int team = group.front()->team;
-                const auto tone = mixc(view_->team_colour(team), ivory, 46);
+                const auto tone = grove ? (team == net_.my_team ? Rgba{120, 209, 250} : Rgba{231, 153, 244}) : mixc(view_->team_colour(team), ivory, 46);
                 const auto name = team_display_name(team);
                 const float name_w = std::min(team_w - 16, text_w(name, 1.22f) + 20);
                 const float tx = x + (team_w - name_w) / 2;
@@ -517,6 +525,11 @@ void App::loading(double now_s) {
             }
             for (const RosterEntry* e : teams[std::size_t(t)]) {
                 loading_card(*e, {std::round(x), std::round(y), cw, ch}, footer, !all && !loading_player_);
+                if (grove && !all && !loading_player_) {
+                    const Rgba tone = e->team == net_.my_team ? Rgba{120, 209, 250} : Rgba{231, 153, 244};
+                    rect(ren_, x, y, cw, ch, with_alpha(tone, 155));
+                    chrome::diamond(ren_, x + cw / 2, y + 1, 4.f, tone);
+                }
                 if (all && valid_loading_entry(*e)) {
                     const SDL_Rect bounds{int(x), int(y), int(cw), int(ch)};
                     SDL_SetRenderClipRect(ren_, &bounds);

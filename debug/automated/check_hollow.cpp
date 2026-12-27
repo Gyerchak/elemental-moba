@@ -100,8 +100,13 @@ void check_preset(std::string_view id, bool early, bool old_spells) {
     }
 
     const auto& m = mode_rules();
+    assert(m[MK::CampRadius] == 320 && m[MK::CampRespawnMs] == 75'000 && m[MK::MinionFocus]);
     assert(m[MK::StartGold] == 850 && m[MK::StartLevel] == 1);
     assert(m[MK::CapMs] == 9'000 && m[MK::CapSealMs] == 90'000);
+    assert(m[MK::CapDamageInterrupt] && m[MK::CapInterruptMs] == 2'000 && m[MK::CapNoStealth]);
+    assert(m[MK::CapFixedRevert] && m[MK::CapRevertMs] == m[MK::CapMs]);
+    assert(m[MK::CapBuffStats] == early);
+    assert(world.mode_unit_gold(20) == (early ? 20 : 23) && !world.mode_unit_gold(0));
     assert(m[MK::CapBuffStyle] == (early ? 2 : 1));
     if (early) assert(m[MK::CapBuffGold] == 3 && m[MK::CapBuffDamagePct] == 10);
     else assert(m[MK::CapBuffSpeedPct] == 10 && m[MK::CapBuffHealPct] == 1);
@@ -109,7 +114,7 @@ void check_preset(std::string_view id, bool early, bool old_spells) {
     for (const auto& obj : world.modes.objs) {
         if (obj.kind == ModeObjKind::Altar) {
             ++altars;
-            assert(obj.sealed_until == 150'000);
+            assert(obj.sealed_until == (early ? 180'000 : 150'000));
         }
         if (obj.kind == ModeObjKind::Wisp) {
             ++wisps;
@@ -125,6 +130,132 @@ void check_preset(std::string_view id, bool early, bool old_spells) {
     ItemDef ward{};
     ward.ward = true;
     assert(!mode_item_allowed(ward));
+}
+
+void check_individual_focus() {
+    World world(config("crescent_hollow", "six_winds_hollow", true));
+    assert(!mode_rules()[MK::MinionFocus] && !mode_rules()[MK::CampRadius] && !mode_rules()[MK::CampRespawnMs]);
+    assert(world.camp_groups.empty());
+    const auto first = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "First");
+    const auto second = world.add_champion(Team::EarthNation, 1, 0, -1, -1, false, 1, "Second");
+    world.now_ms = 65'000;
+    world.step_match();
+    Unit& m = *boss(world, "Wandering Spirit");
+    for (auto id : {first, second}) {
+        world.deal_damage(world.find(id), m, 10, SubElement::Physical, true, true);
+        assert(m.aggro == id);
+    }
+}
+
+void check_camps() {
+    World world(config("crescent_hollow", "hollow_altars", true));
+    const auto first = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "First");
+    const auto second = world.add_champion(Team::EarthNation, 1, 0, -1, -1, false, 1, "Second");
+    world.now_ms = 65'000;
+    world.step_match();
+    const auto& groups = world.camp_groups;
+    assert(std::ranges::count_if(groups, [](const auto& g) { return g.members.size() == 3; }) == 6);
+    const auto ids = std::ranges::find_if(groups, [](const auto& g) { return g.members.size() == 3; })->members;
+    Unit& a = *world.find(first);
+    Unit& b = *world.find(second);
+    Unit& center = *world.find(ids[0]);
+    a.y = b.y = center.home_y;
+    a.x = center.home_x + 250 * kSub;
+    b.x = center.home_x + 120 * kSub;
+    const auto hit = [&](Unit& player, int i) {
+        world.deal_damage(&player, *world.find(ids[std::size_t(i)]), 10, SubElement::Physical, true, true);
+    };
+    const auto focus = [&](auto target) {
+        for (const auto& u : world.units)
+            if (u.kind == UnitKind::Monster) assert(u.aggro == (u.camp_group == center.camp_group ? target : 0));
+    };
+    hit(a, 2);
+    focus(first);
+    hit(b, 0);
+    hit(b, 1);
+    focus(first);
+    for (auto id : ids) {
+        Unit& m = *world.find(id);
+        world.step_monster(m);
+        assert(m.order.kind == OrderKind::Attack && m.order.target == first);
+    }
+    a.untargetable_until = world.now_ms + 1'000;
+    world.step_monster(center);
+    focus(second);
+    b.x = center.home_x + 1'200 * kSub;
+    world.step_monster(center);
+    focus(second);
+    world.now_ms += 2'501;
+    center.x = center.home_x + 300 * kSub;
+    const auto hp = center.hp;
+    world.step_monster(center);
+    focus(0u);
+    assert(center.returning_home && center.hp > hp);
+    hit(a, 1);
+    focus(0u);
+    for (auto id : ids) {
+        Unit& m = *world.find(id);
+        m.x = m.home_x;
+        m.y = m.home_y;
+        world.step_monster(m);
+        assert(!m.returning_home);
+    }
+    hit(a, 0);
+    focus(first);
+    for (auto id : ids) {
+        world.now_ms += 1'000;
+        world.on_kill(&a, *world.find(id));
+        if (id != ids.back()) assert(!world.find(id)->respawn_ms);
+    }
+    for (auto id : ids) assert(world.find(id)->respawn_ms == world.now_ms + 75'000);
+    world.now_ms += 74'999;
+    world.step_match();
+    for (auto id : ids) assert(!world.find(id)->alive);
+    ++world.now_ms;
+    world.step_match();
+    for (auto id : ids) assert(world.find(id)->alive && !world.find(id)->aggro);
+}
+
+void check_minion_focus() {
+    World world(config("crescent_hollow", "hollow_altars_2015", true));
+    const auto home = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "Ally");
+    const auto first = world.add_champion(Team::EarthNation, 1, 0, -1, -1, false, 1, "First");
+    const auto second = world.add_champion(Team::EarthNation, 0, 0, -1, -1, false, 2, "Second");
+    world.now_ms = 70'000;
+    world.spawn_wave();
+    auto lane = [&](Team team) -> Unit& {
+        return *std::ranges::find_if(world.units, [&](const Unit& u) { return u.team == team && u.kind == UnitKind::Minion && !u.still; });
+    };
+    Unit& guard = lane(Team::FireNation);
+    Unit& rival = lane(Team::EarthNation);
+    Unit& ally = *world.find(home);
+    Unit& a = *world.find(first);
+    Unit& b = *world.find(second);
+    guard.x = ally.x;
+    guard.y = rival.y = a.y = b.y = ally.y;
+    rival.x = a.x = b.x = ally.x + 100 * kSub;
+    world.step_vision();
+    assert(world.visible_to(guard.team, a) && world.visible_to(guard.team, b));
+    world.deal_damage(&a, ally, 10, SubElement::Physical, true, false);
+    world.step_minion(guard);
+    assert(!guard.aggro && guard.order.target == rival.id);
+    world.deal_damage(&a, ally, 10, SubElement::Physical, true, true);
+    world.deal_damage(&b, ally, 10, SubElement::Physical, true, true);
+    world.step_minion(guard);
+    assert(guard.aggro == first && guard.order.target == first);
+    world.now_ms = guard.aggro_until;
+    world.step_minion(guard);
+    assert(!guard.aggro && guard.order.target == rival.id);
+    SkillDef spell;
+    spell.targeted = true;
+    b.skill[1] = &spell;
+    world.dmg_tag_ = {DmgFrom::Skill, 1};
+    world.deal_damage(&b, ally, 10, SubElement::Physical, true, false);
+    world.step_minion(guard);
+    assert(guard.order.target == second);
+    b.vanish_until = world.now_ms + 1'000;
+    world.step_minion(guard);
+    assert(!guard.aggro && guard.order.target == rival.id);
 }
 
 void check_capture() {
@@ -175,6 +306,125 @@ void check_capture() {
     ++world.now_ms;
     world.step_capture();
     assert(altar->progress == initial && altar->toward == foe.team);
+    const auto seal = altar->sealed_until;
+    foe.x += 1'000 * kSub;
+    ally.x = altar->x * kSub;
+    world.step_capture();
+    assert(!altar->progress && altar->sealed_until == seal && ally.gold == 930);
+    foe.x = ally.x;
+    world.step_capture();
+    assert(!altar->progress);  // the existing owner contests from the first tick
+    ally.x += 1'000 * kSub;
+    foe.st.add(StatusKind::Invisible, world.now_ms + 1'000, 0, foe.id);
+    world.step_vision();
+    assert(world.visible_to(ally.team, foe));
+    world.step_capture();
+    assert(!altar->progress);
+    foe.st.remove(StatusKind::Invisible);
+    for (std::uint32_t i = 0; i <= 9 * world.cfg.tick_hz; ++i) world.step_capture();
+    assert(world.find(altar->unit)->team == foe.team && foe.gold == 930 && ally.gold == 930);
+}
+
+void check_capture_interruptions() {
+    ModeRules custom, restored;
+    assert(!custom[MK::CapDamageInterrupt] && !custom[MK::CapNoStealth] && !custom[MK::CapFixedRevert]);
+    assert(set_mode_rule(custom, "capture.damage_interrupt", "1") && set_mode_rule(custom, "capture.interrupt_ms", "750"));
+    assert(set_mode_rule(custom, "capture.vision_radius", "640") && set_mode_rule(custom, "capture.true_sight", "150"));
+    for (const auto& [key, value] : mode_rule_lines(custom)) assert(set_mode_rule(restored, key, value));
+    assert(custom == restored && restored[MK::CapInterruptMs] == 750 && restored[MK::CapVisionRadius] == 640);
+
+    World world(config("crescent_hollow", "hollow_altars", true));
+    const auto home = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "Home");
+    const auto help = world.add_champion(Team::FireNation, 1, 0, -1, -1, false, 1, "Help");
+    const auto away = world.add_champion(Team::EarthNation, 0, 0, -1, -1, false, 2, "Away");
+    world.mode_setup();
+    const auto altar = std::ranges::find(world.modes.objs, ModeObjKind::Altar, &ModeObj::kind);
+    assert(altar != world.modes.objs.end() && !world.find(altar->unit)->sight);
+    Unit& a = *world.find(home);
+    Unit& b = *world.find(help);
+    Unit& enemy = *world.find(away);
+    world.now_ms = altar->sealed_until;
+    auto place = [&](Unit& u, bool inside) {
+        u.x = (altar->x + (inside ? 0 : 800)) * kSub;
+        u.y = altar->y * kSub;
+    };
+    auto step = [&] {
+        const auto before = altar->progress;
+        world.step_capture();
+        return altar->progress - before;
+    };
+    place(a, false);
+    place(b, false);
+    place(enemy, false);
+    world.mode_damage_dealt(&enemy, a, 100);
+    assert(!a.cap_block_until);
+    place(a, true);
+    a.channel_end_ms = world.now_ms + 5'000;
+    const auto solo = step();
+    assert(solo > 0);
+    a.channel_end_ms = 0;
+    place(b, true);
+    const auto pair = step();
+    assert(pair > solo);
+    world.deal_damage(&enemy, a, 10, SubElement::Physical, true, true);
+    assert(a.cap_block_until == world.now_ms + 2'000 && !b.cap_block_until);
+    assert(step() == solo);
+    place(b, false);
+    world.now_ms += 1'999;
+    assert(step() == -solo);
+    ++world.now_ms;
+    assert(step() == solo);
+    place(a, false);
+    assert(step() == -solo);
+    while (altar->progress) assert(step() < 0);
+    place(enemy, true);
+    assert(step() == solo && step() == solo);
+    place(a, true);
+    place(b, true);
+    assert(step() == 0);  // two against one still pauses
+    place(enemy, false);
+    assert(step() == -solo && step() == -solo && !altar->progress);
+    assert(step() == pair && altar->toward == a.team);
+}
+
+void check_capture_buffs(bool classic) {
+    World world(config("crescent_hollow", classic ? "hollow_altars_2015" : "hollow_altars", true));
+    const auto hero = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "Hero");
+    const auto other = world.add_champion(Team::FireNation, 1, 0, -1, -1, false, 1, "Other");
+    world.mode_setup();
+    Unit& ally = *world.find(hero);
+    Unit& remote = *world.find(other);
+    const auto original = remote.gold;
+    int held = 0;
+    for (const ModeObj& obj : world.modes.objs) {
+        if (obj.kind != ModeObjKind::Altar) continue;
+        ++held;
+        ally.x = obj.x * kSub;
+        ally.y = obj.y * kSub;
+        world.now_ms = obj.sealed_until;
+        for (std::uint32_t i = 0; i <= 9 * world.cfg.tick_hz; ++i) world.step_capture();
+        assert(world.find(obj.unit)->team == ally.team && remote.gold == original + 80 * held);
+        Stats stats{};
+        StatPcts pcts{};
+        world.mode_stats(remote, stats, pcts);
+        assert(pcts[std::size_t(StatKey::MoveSpeed)] == (classic ? 0 : 1'000));
+        for (auto k : {StatKey::Attack, StatKey::ElementalPower})
+            assert(pcts[std::size_t(k)] == (classic && held == 2 ? 1'000 : 0));
+        Unit dead;
+        dead.team = Team::EarthNation;
+        dead.kind = UnitKind::Minion;
+        assert(world.mode_damage(&remote, dead, 100) == 100);
+        const auto gold = ally.gold;
+        const auto hp = ally.hp = ally.stats.health.total() / 2;
+        world.mode_on_kill(&ally, dead, ally.team);
+        assert(ally.gold == gold + (classic ? 3 : 0));
+        assert(ally.hp == hp + (!classic && held == 2 ? ally.stats.health.total() / 100 : 0));
+        dead.kind = UnitKind::Turret;
+        const auto after = ally.hp;
+        world.mode_on_kill(&ally, dead, ally.team);
+        assert(ally.hp == after && ally.gold == gold + (classic ? 3 : 0));
+    }
+    assert(held == 2);
 }
 
 void check_hollow() {
@@ -249,7 +499,13 @@ int main() {
     check_swamp("");
     check_swamp("twin_altars");
     check_swamp("old_altars");
+    check_individual_focus();
+    check_camps();
+    check_minion_focus();
     check_capture();
+    check_capture_interruptions();
+    check_capture_buffs(false);
+    check_capture_buffs(true);
     check_hollow();
     std::puts("PASS Hollow Altars loadouts, summoners, shop, objectives and Swamp variants");
 }

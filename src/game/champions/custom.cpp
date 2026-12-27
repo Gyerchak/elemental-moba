@@ -669,8 +669,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 if (at == std::string_view::npos) return std::format("line {}: {} = one of P Q W E R T Y F G", n, k);
                 pt.part_key = std::uint8_t(at + 1);
             } else if (f == "from") {
-                if (v != "caster" && v != "aim") return std::format("line {}: {} = caster / aim", n, k);
-                pt.part_from = v == "aim" ? 1 : 0;
+                if (v != "caster" && v != "aim" && v != "volley") return std::format("line {}: {} = caster / aim / volley", n, k);
+                pt.part_from = v == "volley" ? 2 : v == "aim" ? 1 : 0;
             } else if (!number(x, 1)) {
                 return std::format("line {}: '{}' is not a valid number", n, v);
             } else {
@@ -1342,9 +1342,18 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "sweet_heat") ok = num(sk.sweet_heat, 0, 9);
             else if (f == "lock_ms") ok = num(sk.lock_ms, 0, 60'000);    // [U-347]
             else if (f == "lock_slots") ok = num(sk.lock_slots, 0, 511);
-            else if (f == "cd_reset_if") ok = num(sk.cd_reset_if, 0, 6);        // [U-621]
+            else if (f == "cd_reset_if") ok = num(sk.cd_reset_if, 0, kCdResetOnCast);        // [U-621]
             else if (f == "cd_reset_pct") ok = num(sk.cd_reset_pct, 0, 100);
             else if (f == "cd_reset_ms") ok = num(sk.cd_reset_ms, 0, 600'000);
+            else if (f == "cd_reset_floor_ms") ok = num(sk.cd_reset_floor_ms, 0, 600'000);
+            else if (f == "duelist_era") {
+                ok = num(sk.duelist_era, 0, 2601);
+                switch (sk.duelist_era) {
+                    case 0: case 308: case 511: case 705: case 812: case 813: case 903:
+                    case 909: case 914: case 1102: case 1317: case 1412: case 2601: break;
+                    default: ok = false;
+                }
+            }
             else if (f == "cd_reset_slots") ok = num(sk.cd_reset_slots, 0, 511);
             else if (f == "cd_reset_window_ms") ok = num(sk.cd_reset_window_ms, 0, 60'000);
             else if (f == "cd_reset_mark") {  // [U-602] older key: with cd_reset_if = 5, the row {status <it> : cd_reset}
@@ -1371,7 +1380,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             else if (f == "cost_first") ok = num(sk.cost_first, 0, 1);  // [U-746]
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, 10);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash; [avl-b6] 10: momentum)
+            else if (f == "proc") ok = num(sk.proc, 0, kProcOnCast);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash; [avl-b6] 10: momentum)
             else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]
             else if (f == "on_attack_pct") ok = num(sk.on_attack_pct, 0, 100);
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
@@ -1426,6 +1435,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "unlock_level") ok = num(sk.unlock_level, 0, 255);
             else if (f == "rank_step") ok = num(sk.rank_step, 0, 255);
             else if (f == "rank_cap") ok = num(sk.rank_cap, 0, 255);
+            else if (f == "rank_limit") ok = num(sk.rank_limit, 0, 255);
             // [avl-b2] [U-719] Avatar Legends: E1 spirit projection, E2 bending loss, E3 puppets, E7 giant forms (legends.cpp)
             else if (f == "project_ms") ok = num(sk.project_ms, 0, 30'000);
             else if (f == "project_sight") ok = num(sk.project_sight, 0, 9'000);
@@ -1471,6 +1481,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (what == "unlock_level") sk.unlock_level = std::uint8_t(std::clamp(x, 0, 255));
             else if (what == "rank_step") sk.rank_step = std::uint8_t(std::clamp(x, 0, 255));
             else if (what == "rank_cap") sk.rank_cap = std::uint8_t(std::clamp(x, 0, 255));
+            else if (what == "rank_limit") sk.rank_limit = std::uint8_t(std::clamp(x, 0, 255));
             else return std::format("line {}: unknown key '{}'", n, k);
         } else if (k == "p" || k == "w" || k == "e" || k == "r" || k == "t" || k == "y" || k == "q" || k == "f" || k == "g") {
             const SkillDef* s = find_skill(v);
@@ -1535,6 +1546,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         SkillDef& pt = out.parts[i];
         if (pt.kind == SkillKind::None) continue;
         if (pt.part_key == 0) return std::format("part{}: write the key whose cast sets it off (part{}.key = W)", i + 1, i + 1);
+        if (pt.part_from == 2 && ((pt.kind != SkillKind::Bolt && pt.kind != SkillKind::Wave) || pt.tick_ms <= 0))
+            return std::format("part{}: a volley needs a Bolt or Wave and a positive tick_ms", i + 1);
         if (const SkillDef* same = find_skill(pt.name); pt.name.empty() || same) pt.name = keep(std::format("{} part {}", name, i + 1));
         if (pt.cd_reset_if == 5) pt.cd_reset_if = 0;  // (now a row)
     }

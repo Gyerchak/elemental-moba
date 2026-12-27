@@ -99,8 +99,8 @@ void GameView::draw_altar_ribbon(const NetClient& net, const Ui& ui, const SDL_F
     const float crest_w = crest.empty() ? 0.f : std::min(text_w(crest, 0.86f) + 10, w * 0.39f);
     fill_rect(r_, x + 1, y + 31, w - 2, 1, edge);
     std::string bonus;
-    if (rules[MK::CapBuffStyle] == 1) bonus = trf("1 altar +{}% move speed · 2 heal {}% max HP on kill", rules[MK::CapBuffSpeedPct], rules[MK::CapBuffHealPct]);
-    if (rules[MK::CapBuffStyle] == 2) bonus = trf("1 altar +{} gold on kill · 2 give +{}% damage", rules[MK::CapBuffGold], rules[MK::CapBuffDamagePct]);
+    if (rules[MK::CapBuffStyle] == 1) bonus = trf("1 altar +{}% speed · 2 heal {}% HP per minion or monster", rules[MK::CapBuffSpeedPct], rules[MK::CapBuffHealPct]);
+    if (rules[MK::CapBuffStyle] == 2) bonus = trf(rules[MK::CapBuffStats] ? "1 altar +{} gold on kill · 2 give +{}% attack and power" : "1 altar +{} gold on kill · 2 give +{}% damage", rules[MK::CapBuffGold], rules[MK::CapBuffDamagePct]);
     text_fit(r_, x + 6, y + 34, bonus, w - crest_w - 12, muted, 0.9f);
     if (!crest.empty()) text_fit(r_, x + w - crest_w, y + 34, crest, crest_w - 5, mint, 0.86f);
 }

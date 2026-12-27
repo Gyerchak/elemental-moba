@@ -55,6 +55,7 @@ w.cd_ms = 10000
 w.cost = 25
 w.desc = Bash with the bronze mirror-shield: the enemies in front of you are stunned for 1 s.
 e = @cone                    # brighter when the sun is high
+e.geo = Triangle
 e.name = Sun Glare
 e.sub = Fire
 e.dmg = 50

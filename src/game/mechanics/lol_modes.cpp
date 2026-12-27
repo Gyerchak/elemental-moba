@@ -355,7 +355,12 @@ std::int32_t World::mode_bounty(std::int32_t gold) const {
     if (m[MK::KillBounty] > 0) gold += m[MK::KillBounty] - rules::kBaseBounty;
     return std::max(0, gold * m[MK::KillGoldPct] / 100);
 }
-std::int32_t World::mode_unit_gold(std::int32_t gold) const { return mode_on(MB::Economy) ? gold * mode_rules()[MK::MinionGoldPct] / 100 : gold; }
+std::int32_t World::mode_unit_gold(std::int32_t gold) const {
+    if (!mode_on(MB::Economy) || gold <= 0) return gold;
+    const ModeRules& m = mode_rules();
+    const auto base = std::int64_t(gold) + m[MK::MinionGoldFlat];
+    return std::int32_t(std::clamp<std::int64_t>(base * m[MK::MinionGoldPct] / 100, 0, 2'000'000'000));
+}
 
 std::int64_t World::mode_respawn_ms(const Unit& dead, std::int64_t normal) const {
     const ModeRules& m = mode_rules();
@@ -386,6 +391,8 @@ void World::step_capture() {
     const ModeRules& m = mode_rules();
     const std::int64_t r = m[MK::CapRadius], r2 = r * r;
     const std::int32_t hz = std::int32_t(cfg.tick_hz);
+    const auto decay = m[MK::CapRevertMs] > 0
+        ? std::int32_t(std::int64_t(kCapFull) * 1'000 / (std::int64_t(hz) * m[MK::CapRevertMs])) : 0;
     bool changed = false;
     for (ModeObj& o : modes.objs) {
         if (o.kind != ModeObjKind::Point && o.kind != ModeObjKind::Altar) continue;
@@ -394,6 +401,7 @@ void World::step_capture() {
         const Team owner = p->team;
         // who captures: champions in the circle (style 1: standing still, the channel unbroken), minions that help
         int n[kMaxTeams] = {};
+        bool interrupted[kMaxTeams] = {};
         for (Unit& u : units) {
             if (!u.alive || u.team == Team::Neutral || u.still || d2(u, o.x, o.y) > r2) {
                 if (u.cap_point == o.unit && u.kind == UnitKind::Champion) u.cap_point = 0;
@@ -406,8 +414,14 @@ void World::step_capture() {
                 continue;
             }
             if (!champ_alive(u)) continue;
-            if (now_ms < o.sealed_until || (owner == u.team && o.progress == 0)) {
+            // A defender standing in the circle contests even the first tick of an enemy capture.
+            if (now_ms < o.sealed_until || (m[MK::CapStyle] == 1 && owner == u.team && o.progress == 0) ||
+                (m[MK::CapNoStealth] && (u.vanish_until > now_ms || stealthed(u)))) {
                 if (u.cap_point == o.unit) u.cap_point = 0;
+                continue;
+            }
+            if (!m[MK::CapStyle] && m[MK::CapDamageInterrupt] && u.cap_block_until > now_ms) {
+                interrupted[ti] = true;  // still contests, but cannot contribute capture speed
                 continue;
             }
             if (m[MK::CapStyle] == 1) {  // a channel: moving, casting, attacking or being hit breaks it (then a short wait)
@@ -425,16 +439,15 @@ void World::step_capture() {
         }
         int who = -1, teams_in = 0;
         for (int t = 0; t < modes.teams; ++t)
-            if (n[t] > 0) ++teams_in, who = t;
-        if (teams_in == 1 && now_ms >= o.sealed_until) {
+            if (n[t] > 0 || interrupted[t]) ++teams_in, who = t;
+        if (teams_in == 1 && n[who] > 0 && now_ms >= o.sealed_until) {
             const Team T = team_of_index(who);
-            const std::int64_t spd = m.at(ML::CapSpeed, n[who], 100);
+            const std::int64_t spd = std::clamp(m.at(ML::CapSpeed, n[who], 100), 0, 10'000);
             const std::int32_t add = std::int32_t(std::int64_t(kCapFull) * spd * 1'000 / (100LL * hz * std::max(1, m[MK::CapMs])));
-            if (T == owner) {
-                o.progress = std::max(0, o.progress - add);  // repaired
-            } else if (o.progress > 0 && o.toward != T) {
-                o.progress = std::max(0, o.progress - add);  // the other team's progress goes first
-                if (o.progress == 0) o.toward = T;
+            if (T == owner || (o.progress > 0 && o.toward != T)) {
+                const auto undo = m[MK::CapFixedRevert] && decay ? decay : add;
+                o.progress = std::max(0, o.progress - undo);
+                if (!o.progress) o.toward = Team::Neutral;
             } else {
                 o.toward = T;
                 o.progress += add;
@@ -443,17 +456,18 @@ void World::step_capture() {
                     const bool neutralise = owner != Team::Neutral && m[MK::CapTwoStep];
                     const std::string what = o.name.empty() ? std::string(p->name) : o.name;
                     if (neutralise) {
-                        p->team = Team::Neutral, p->sight = 0;
+                        p->team = Team::Neutral, p->sight = 0, p->stats.true_sight = 0;
                         add_feed(std::format("{} neutralised {}", T == Team::FireNation ? "The Fire Nation" : T == Team::EarthNation ? "The Earth Nation" : "A team", what));
                     } else {
                         p->team = T;
-                        p->sight = m[MK::CapVision] ? 1'000 : 0;
+                        p->sight = m[MK::CapVision] ? m[MK::CapVisionRadius] : 0;
+                        p->stats.true_sight = std::min(p->sight, m[MK::CapTrueSight]);
                         add_feed(std::format("{} took {}", T == Team::FireNation ? "The Fire Nation" : T == Team::EarthNation ? "The Earth Nation" : "A team", what));
                         announce(AnnounceKind::TurretDestroyed, p->id, 0, T);
                         o.sealed_until = m[MK::CapSealMs] > 0 ? now_ms + m[MK::CapSealMs] : 0;
                         o.next_wave_ms = now_ms + m[MK::CapMinionMs];
                         for (Unit& c : units)
-                            if (c.kind == UnitKind::Champion && c.team == T) {
+                            if (c.kind == UnitKind::Champion && !c.clone && !c.master && c.team == T) {
                                 earn_gold(c, m[MK::CapRewardGold]);
                                 if (m[MK::CapRewardGold] > 0) rewards.push_back({c.id, p->ux(), p->uy(), m[MK::CapRewardGold], 0, now_ms});
                             }
@@ -462,8 +476,9 @@ void World::step_capture() {
                     changed = true;
                 }
             }
-        } else if (teams_in == 0 && o.progress > 0 && m[MK::CapRevertMs] > 0) {  // nobody there: the half-done capture fades
-            o.progress = std::max(0, o.progress - std::int32_t(std::int64_t(kCapFull) * 1'000 / (std::int64_t(hz) * m[MK::CapRevertMs])));
+        } else if (teams_in <= 1 && o.progress > 0 && decay) {  // empty, or every participant interrupted
+            o.progress = std::max(0, o.progress - decay);
+            if (!o.progress) o.toward = Team::Neutral;
         }
         p->res = o.progress / 100;
         p->level = std::uint16_t(team_index(o.toward) + 1);  // (who the progress belongs to: the snapshot's level field)
@@ -729,6 +744,10 @@ void World::mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
     if (mode_on(MB::Waves) && !u.bot && team_index(u.team) != m[MK::WaveTeam]) add_stat(s, StatKey::Haste, m[MK::DoomHaste] * 100);
     if (mode_on(MB::Capture) && m[MK::CapBuffStyle] == 1 && points_held(*this, u.team) >= 1)  // [S-TT-1] 5.11: one altar = speed
         pcts[std::size_t(StatKey::MoveSpeed)] += m[MK::CapBuffSpeedPct] * 100;
+    if (mode_on(MB::Capture) && m[MK::CapBuffStyle] == 2 && m[MK::CapBuffStats] && points_held(*this, u.team) >= 2) {
+        pcts[std::size_t(StatKey::Attack)] += m[MK::CapBuffDamagePct] * 100;
+        pcts[std::size_t(StatKey::ElementalPower)] += m[MK::CapBuffDamagePct] * 100;
+    }
     if (u.mantle && mode_on(MB::Ascension)) {  // [a2] the Mantle of the Avatar
         const std::int32_t lv = u.level - 1;
         add_stat(s, StatKey::Health, (m[MK::AscHpBase] + m[MK::AscHpLevel] * lv) * 100);
@@ -794,8 +813,8 @@ std::int32_t World::mode_damage(const Unit* src, const Unit& dst, std::int32_t p
     if (mode_on(MB::Quest) && (src->mark_until < 0 || src->mark_until > now_ms)) p = p * (100 + m[MK::QuestMarkPct]) / 100;
     if (mode_on(MB::OnFire) && dst.ablaze)
         p = p * (100 + (dst.stats.range == Range::Melee ? m[MK::FireTakenMelee] : m[MK::FireTakenRanged])) / 100;
-    if (mode_on(MB::Capture) && m[MK::CapBuffStyle] == 2 && src->kind == UnitKind::Champion && points_held(*this, src->team) >= 2)
-        p = p * (100 + m[MK::CapBuffDamagePct]) / 100;  // [S-TT-1] before 5.11: two altars = more damage
+    if (mode_on(MB::Capture) && m[MK::CapBuffStyle] == 2 && !m[MK::CapBuffStats] && src->kind == UnitKind::Champion && points_held(*this, src->team) >= 2)
+        p = p * (100 + m[MK::CapBuffDamagePct]) / 100;
     if (mode_on(MB::Waves) && src->bot && team_index(src->team) == m[MK::WaveTeam]) p = p * m[MK::DoomDmgPct] / 100;
     if (mode_on(MB::Augments) && dst.hp * 2 < dst.stats.health.total())
         for (const std::uint8_t c : src->charms)
@@ -807,8 +826,22 @@ std::int32_t World::mode_damage(const Unit* src, const Unit& dst, std::int32_t p
 }
 
 void World::mode_damage_dealt(Unit* src, Unit& dst, std::int32_t hund) {
-    if (!src || src == &dst || hund <= 0) return;
+    if (hund <= 0) return;
     const ModeRules& m = mode_rules();
+    // Only HP damage on an open, capturable circle interrupts this participant.
+    // Entering from combat elsewhere, attacking and recalling leave capture intact.
+    if (mode_on(MB::Capture) && !m[MK::CapStyle] && m[MK::CapDamageInterrupt] && champ_alive(dst)) {
+        const std::int64_t radius = m[MK::CapRadius];
+        for (const ModeObj& o : modes.objs) {
+            if ((o.kind != ModeObjKind::Point && o.kind != ModeObjKind::Altar) ||
+                now_ms < o.sealed_until || d2(dst, o.x, o.y) > radius * radius) continue;
+            if (const Unit* p = find(o.unit); p && p->team != dst.team) {
+                dst.cap_block_until = now_ms + m[MK::CapInterruptMs];
+                break;
+            }
+        }
+    }
+    if (!src || src == &dst) return;
     if (dst.kind == UnitKind::Champion && src->team != dst.team && dst.team != Team::Neutral) {
         // the Great Spirit Core's strike (Tempest Ward)
         if (src->core_until > now_ms && now_ms >= src->core_next_ms && mode_on(MB::Pads)) {
@@ -958,9 +991,11 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
         if (dead.kind == UnitKind::Turret && mode_on(MB::Match) && m[MK::Win] == 4 && m[MK::ShowdownTurret]) mode_end(kt);
     }
     // the team buffs of the altars by unit kills (S-TT-1): two altars heal, one (old) gives gold
-    if (mode_on(MB::Capture) && killer && killer->kind == UnitKind::Champion && dead.kind != UnitKind::Champion && !dead.still) {
+    if (mode_on(MB::Capture) && killer && killer->kind == UnitKind::Champion && !dead.still &&
+        (dead.kind == UnitKind::Minion || dead.kind == UnitKind::Monster || dead.kind == UnitKind::Boss)) {
         const int held = points_held(*this, killer->team);
-        if (m[MK::CapBuffStyle] == 1 && held >= 2) heal(*killer, killer->stats.health.total() * m[MK::CapBuffHealPct] / 100, killer);
+        if (m[MK::CapBuffStyle] == 1 && held >= 2)
+            heal(*killer, std::int32_t(std::int64_t(killer->stats.health.total()) * m[MK::CapBuffHealPct] / 100), killer);
         if (m[MK::CapBuffStyle] == 2 && held >= 1) earn_gold(*killer, m[MK::CapBuffGold]);
     }
     // the team share of minion / monster gold (Blitz)

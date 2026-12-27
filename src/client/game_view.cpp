@@ -22,6 +22,8 @@
 #include "client/modifiers.hpp"
 #include "core/modifiers.hpp"
 #include "game/mobs/monsters.hpp"
+#include "game/own_games.hpp"
+#include "game/sweet_region.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
@@ -152,6 +154,7 @@ void GameView::reset() {
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
     snd_recall_ = snd_welcome_ = snd_end_ = false;
     last_contact_audio_ = -1;
+    next_attack_audio_.clear();
     last_landscape_ms_ = last_step_ms_ = -1000;
     last_stride_ = -1;
     step_take_ = 0;
@@ -162,6 +165,8 @@ void GameView::reset() {
     sky_seen_once_ = false;
     sky_banners_.clear();
     anim_mem_.clear();
+    auto_fx_seen_.clear(), auto_impacts_.clear();
+    feel_hit_ = -10, feel_target_ = 0;
     terrain_job_ = {};
     terrain_started_ = initial_fog_ready_ = false;
     scenery_next_ = 0;
@@ -186,6 +191,7 @@ Rgba team_colour_for(int team, bool colourblind) {
     static constexpr std::uint32_t kMore[] = {0xe0c040, 0x40b0f0, 0xe060a0, 0x30c0b0, 0xe8e8e8, 0xf08030};
     if (team > 2) return hex(kMore[std::size_t(std::min(team, 8) - 3)]);
     if (colourblind) return team == 0 ? hex(0xe08a1a) : hex(0x2a7ad8);  // [U-99]
+    if (games::active().game.editions) return team == 0 ? hex(0x55bdf2) : hex(0xe086e2);
     return team == 0 ? hex(0xd8402a) : hex(0x4f9a35);
 }
 
@@ -1228,7 +1234,13 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                         net.mixes.push_back({{cx * kCellUnits + dx, cy * kCellUnits, 0, 0, std::uint8_t(rule), std::uint8_t(kMixRules[rule].level), 2, std::uint8_t(kMixRules[rule].fx), 0, -1}, now_s});
             }
         }
+    (void)drawn_fx();  // Load pack flags before building the shared list for drawing, picking and bars.
     for (net::NetUnit u : cur.units) {
+        // The server keeps an untargetable unit for ownership and sight. Its public
+        // point record drives the entire floor indicator, including under fog.
+        if (ground_altars_ && u.kind == std::uint8_t(UnitKind::Minion) && u.name_id < std::size(net::kMobNames) &&
+            std::string_view(net::kMobNames[u.name_id]) == kObjUnitNames[std::size_t(ModeObjKind::Altar)] &&
+            std::ranges::find(cur.points, u.id, &net::NetModePoint::unit) != cur.points.end()) continue;
         float x = float(u.x), y = float(u.y);
         if (fa && fb) {
             const auto ia = fa->pos.find(u.id), ib = fb->pos.find(u.id);
@@ -1281,7 +1293,21 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
                 comp_draw_.push_back({990'200u + std::uint32_t(k), x + (k - 4) * 190, y + 330, std::uint8_t(k), 0, {}});
         }
     if (fa && fb) {
+        // Autos appear with the current release and disappear with the current
+        // hit. Interpolate over one snapshot. Switching to the 100 ms history
+        // mid-flight used to send a new projectile backwards over its shooter.
+        const auto& prev = net.pos_hist[net.pos_hist.size() > 1 ? net.pos_hist.size() - 2 : 0];
+        const double gap = net.pos_hist.back().t - prev.t;
+        const double pace = net.paused() ? 0. : net.spectator ? net.replay_speed * .01 : 1.;
+        const double flight = pace > 0 && gap > 0 && gap <= .15 ? std::clamp((now_s - cur.arrived) * pace / gap, 0., 1.) : 1.;
         for (auto& f : fx_draw_) {  // [U-597] place, size, turn and life of each effect glide every frame (its shape grew in 64 Hz steps)
+            if (FxKind(f.kind) == FxKind::Auto || FxKind(f.kind) == FxKind::TowerShot) {
+                if (const auto it = prev.fx.find(f.id); flight < 1 && it != prev.fx.end()) {
+                    f.x = std::int32_t(std::lround(std::lerp(double(it->second.x), double(f.x), flight)));
+                    f.y = std::int32_t(std::lround(std::lerp(double(it->second.y), double(f.y), flight)));
+                }
+                continue;
+            }
             const auto ia = fa->fx.find(f.id), ib = fb->fx.find(f.id);
             if (ib == fb->fx.end()) continue;
             const net::NetFx& b = ib->second;
@@ -1820,7 +1846,7 @@ void GameView::draw_indicator(NetClient& net) {
             // [U-451] fire cones leave burning ground (and burn trees): show that second part too
             const bool burns = d->burns_ground >= 0 ? d->burns_ground > 0 : base_element(d->sub) == Element::Fire || d->sub == SubElement::Lava;
             if (burns) {
-                fill_shape(r_, view_, s, {255, 120, 40, 50});
+                if (d->geo == Geo::Auto) fill_shape(r_, view_, s, {255, 120, 40, 50});
                 label(float(ux) + float(dir.x) / kOne * range * 0.7f, float(uy) + float(dir.y) / kOne * range * 0.7f,
                       d->cc == StatusKind::Burn ? tr("burning ground + burn") : tr("burning ground"), {255, 170, 90, 255});
             }
@@ -1900,20 +1926,31 @@ void GameView::draw_indicator(NetClient& net) {
     }
     // [U-462] a chosen shape rule replaces the kind's usual shape (from the caster or at the aimed point)
     const FxKind fk = cs.kind;
-    const bool caster = from_caster(fk, d->geo);
+    const bool caster = fk == FxKind::Cone || from_caster(fk, d->geo);
     const std::int32_t ax = caster || range <= 0 ? ux : px, ay = caster || range <= 0 ? uy : py;
     if (d->geo != Geo::Auto)
         s = fx_shape_now(fk, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, flow, 1, std::uint8_t(d->geo), d->inner);
     if (geo_is_poly(d->geo)) {  // [U-510] the exact polygon
-        const Poly pl = fx_poly(fk, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, d->geo, d->poly.data(), d->npoly);
+        const Poly pl = fx_poly(fk, ax, ay, cs.radius, std::int32_t(width), std::int32_t(range), dir, d->geo, d->poly.data(), d->npoly, d->inner);
         fill_poly(r_, view_, pl, {255, 255, 255, 40});
         outline_poly(r_, view_, pl, edge, 2);
+        if ((d->sweet_pct > 0 || d->cc_sweet_only) && from_caster(fk, d->geo) && d->sweet_zone != SweetZone::Tip) {
+            const auto sw = sweet_band(pl, sweet_zone_for(fk, d->geo, d->sweet_zone), d->sweet_size, d->sweet_from, ax, ay, dir, std::int32_t(range));
+            if (sw.n) {
+                fill_poly(r_, view_, sw, {255, 152, 64, 60});
+                outline_poly(r_, view_, sw, {255, 196, 114, 230}, 1.5f);
+                float cx = 0, cy = 0;
+                for (int i = 0; i < sw.n; ++i) cx += float(sw.x[i]), cy += float(sw.y[i]);
+                label(cx/sw.n, cy/sw.n, d->sweet_pct ? std::format("+{}%", d->sweet_pct) : tr("Control zone"), {255, 212, 150, 255});
+            }
+            return;
+        }
     } else if (!s.empty()) {
         fill_shape(r_, view_, s, {255, 255, 255, 40});
         outline_shape(r_, view_, s, edge, 2);  // exact edges of the skill [U-131]
-        if (d->inner > 0) ground_ring(r_, view_, float(ax), float(ay), float(d->inner), {255, 255, 255, 160}, 40);
+        if (d->geo == Geo::Ring && d->inner > 0) ground_ring(r_, view_, float(ax), float(ay), float(d->inner), {255, 255, 255, 160}, 40);
     }
-    if (d->sweet_pct > 0 && !s.empty()) {  // [U-461] the sweet spot BEFORE the cast: magenta, + its bonus
+    if ((d->sweet_pct > 0 || d->cc_sweet_only) && !s.empty()) {
         const SweetZone z = sweet_zone_for(fk, d->geo, d->sweet_zone);
         const int sz = sweet_size_for(z, d->sweet_size);
         Shape sw;
@@ -1930,7 +1967,7 @@ void GameView::draw_indicator(NetClient& net) {
         if (!sw.empty()) {
             fill_shape(r_, view_, sw, {255, 80, 220, 60});
             outline_shape(r_, view_, sw, {255, 120, 230, 230}, 1.5f);
-            label(lx, ly, std::format("+{}%", d->sweet_pct), {255, 140, 235, 255});
+            label(lx, ly, d->sweet_pct ? std::format("+{}%", d->sweet_pct) : tr("Control zone"), {255, 140, 235, 255});
         }
     }
 }
@@ -2678,8 +2715,12 @@ void GameView::landscape_audio(NetClient& net, const DrawUnit* me, float x, floa
         last_stride_ = -1;
         return;
     }
-    // Use the replicated gait, not render frames or camera motion.
-    const int stride = me->u.walk / 512;
+    const auto actor = u3d_.find(me->u.id);
+    if (actor == u3d_.end() || !actor->second.gait.walking || !actor->second.gait.grounded) {
+        last_stride_ = -1;
+        return;
+    }
+    const int stride = actor->second.gait.step;
     const int old = std::exchange(last_stride_,stride);
     if (old < 0 || old == stride || (now >= last_step_ms_ && now-last_step_ms_ < 186)) return;
     last_step_ms_ = now;
@@ -2701,10 +2742,27 @@ void GameView::play_sounds(NetClient& net) {
         const float dx = (x - lx) * (view_.flip ? -1.f : 1.f), dy = y - ly;
         audio_.play_at(res_.sound(name), dx, dy, range);
     };
+    // One release per swing, even when it fires multiple pellets. A short
+    // voice take fills occasional gaps where the pack has no weapon sound.
+    auto attack_at = [&](int champion, float x, float y) {
+        const auto prefix = "champions/" + Resources::champion_id(champion) + "/";
+        const auto weapon = prefix + "attack";
+        const bool voice = !res_.sound(weapon);
+        const auto clip = voice ? prefix + "attack_voice" : weapon;
+        if (!res_.sound(clip)) return false;
+        auto& next = next_attack_audio_[champion];
+        if (net.cur.arrived < next) return !voice;
+        at(clip, x, y, float(kHearLoud));
+        next = net.cur.arrived + (voice ? 3.5 : .08);
+        return true;
+    };
     for (const auto& f : net.cur.fx) {  // a new skill = its sound by shape + element [U-259] (old: cast_<element>)
         if (fx_seen_.contains(f.id)) continue;
         fx_seen_[f.id] = true;
         const FxKind k = FxKind(f.kind);
+        // A non-champion projectile may carry a default zero champion.
+        if (k == FxKind::Auto && f.vslot == 9 && set_.fx_own_pictures && f.vchamp >= 0 &&
+            std::size_t(f.vchamp) < champions().size() && attack_at(f.vchamp, float(f.x), float(f.y))) continue;
         static constexpr const char* kShape[] = {"bolt", "wave", "burst", "field", "cone", "tornado", "lantern", "auto", "towershot",
                                                  "boulder", "heal", "steam"};
         // lightning has its own sounds (fx/<shape>_Lightning) [U-295]
@@ -2715,7 +2773,7 @@ void GameView::play_sounds(NetClient& net) {
         // first, else its skill's (own_sound_letters)
         const Sound* own = nullptr;
         std::string own_name;
-        if (set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
+        if (k != FxKind::Auto && k != FxKind::TowerShot && set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
             for (const char letter : own_sound_letters(champions()[std::size_t(f.vchamp)], f.vslot)) {
                 own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + letter;
                 if ((own = res_.sound(own_name))) break;
@@ -2766,15 +2824,38 @@ void GameView::play_sounds(NetClient& net) {
             if (event.born != net.cur.arrived) continue;
             const auto& hit = event.h;
             const bool boosted = set_.hit_sound && hit.is_auto && hit.src == net.my_unit && hit.amount > 0;
-            if (boosted) audio_.play(res_.sound("hit_auto"), SoundCat::Effects, float(set_.hit_sound_vol)/100.f);
+            std::string source;
+            if (set_.fx_own_pictures && hit.is_auto && hit.amount > 0) {
+                for (const auto& d : draw_) {
+                    if (d.u.id != hit.src || UnitKind(d.u.kind) != UnitKind::Champion ||
+                        d.u.champ < 0 || std::size_t(d.u.champ) >= champions().size()) continue;
+                    source = "champions/" + Resources::champion_id(d.u.champ) + "/";
+                    const auto& def = champions()[std::size_t(d.u.champ)];
+                    // Instant attacks have no projectile to trigger their swing.
+                    if (def.range != Range::Ranged || !def.auto_projectile) attack_at(d.u.champ, d.x, d.y);
+                    break;
+                }
+            }
+            std::string impact = hit.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(hit.sub))));
             for (const DrawUnit& d : draw_) {
-                if (d.u.id == hit.dst)
-                    at(hit.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(hit.sub)))), d.x, d.y, float(kHearLoud));
+                if (d.u.id == hit.dst) {
+                    if (!source.empty()) {
+                        const auto kind = UnitKind(d.u.kind);
+                        const auto material = kind == UnitKind::Minion && MinionType(d.u.mtype) == MinionType::Siege ? "hit_wood"
+                            : kind == UnitKind::Minion && MinionType(d.u.mtype) == MinionType::Super ? "hit_metal"
+                            : kind == UnitKind::Turret || kind == UnitKind::Nexus || kind == UnitKind::Inhibitor ? "hit_stone" : "hit_flesh";
+                        if (kind == UnitKind::Turret && res_.sound(source + "hit_tower")) impact = source + "hit_tower";
+                        else if (res_.sound(source + material)) impact = source + material;
+                        else if (res_.sound(source + "hit_auto")) impact = source + "hit_auto";
+                    }
+                    at(impact, d.x, d.y, float(kHearLoud));
+                }
                 if (!hit.is_auto || d.u.id != hit.src) continue;
                 const auto kind = UnitKind(d.u.kind);
                 if (kind == UnitKind::Minion || kind == UnitKind::Monster || kind == UnitKind::Boss)
                     at("mobs/" + model_id(d.u) + "_attack", d.x, d.y, float(kHearLoud) * (kind == UnitKind::Minion ? .45f : 1.f));
             }
+            if (boosted) audio_.play(res_.sound(impact), SoundCat::Effects, float(set_.hit_sound_vol)/100.f);
         }
     }
     for (const DrawUnit& d : draw_) {  // deaths

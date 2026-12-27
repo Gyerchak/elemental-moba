@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "apps/set_dialog.hpp"
 #include "client/custom_champions.hpp"
 #include "client/draw.hpp"
 #include "client/presentation.hpp"
@@ -349,12 +350,12 @@ struct VersionDoc {
 // version selector, history and save actions aligned across all makers.
 enum class Action { None, Version, New, Save, Use, History };
 
-inline Action version_bar(tool::Window& win, const std::string& title, VersionDoc& doc, bool dirty, std::string& tip, bool create = false, bool modal = false) {
+inline Action version_bar(tool::Window& win, const std::string& title, VersionDoc& doc, SetDialog& sets, bool dirty, std::string& tip, bool create = false, bool modal = false) {
     using namespace gfx;
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     float x = editor_header(win, title);
-    const float k = std::clamp((win.bar_end() - x - 24) / (create ? 890 : 770), 0.25f, 1.f);
+    const float k = std::clamp((win.bar_end() - x - 28) / (create ? 1020 : 900), 0.25f, 1.f);
     auto action = [&](float w, const std::string& label, bool active = false, bool enabled = true) {
         const float left = x;
         x += w * k + 4;
@@ -372,6 +373,10 @@ inline Action version_bar(tool::Window& win, const std::string& title, VersionDo
     if (action(108, dirty ? tr("Save *") : tr("Save"), dirty) || (key == Shortcut::Save && dirty)) result = Action::Save;
     if (!doc.name.empty() && hover(ui, x, 7, 180 * k, 29)) tip = tr("Practice and hosting then run this version; players who join get it");
     if (action(180, tr("Use version"), false, !doc.name.empty())) result = Action::Use;
+    if (action(130, tr("Create set"))) {
+        const auto kind = doc.prefix == "item." ? creator::Kind::Item : doc.prefix == "unit." ? creator::Kind::Unit : creator::Kind::Loadout;
+        sets.open(win,kind,doc.name);
+    }
     if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
     return result;
 }

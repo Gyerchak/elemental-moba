@@ -176,8 +176,7 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
 int World::effect_targets(const Effect& e) const {
     const Shape sh = shape_of(e);
     const bool is_poly = geo_is_poly(Geo(e.geo));
-    const Poly pl = is_poly ? fx_poly(e.kind, e.ux(), e.uy(), e.radius, e.width, e.length, e.dir, Geo(e.geo), e.def ? e.def->poly.data() : nullptr,
-                                      e.def ? e.def->npoly : 0) : Poly{};
+    const Poly pl = is_poly ? script_poly(script_of(e)) : Poly{};
     return e.nhit + int(std::ranges::count_if(units, [&](const Unit& o) {
                return o.alive && targetable(o) && o.team != e.team && !already_hit(e, o.id) && !o.is_structure() &&
                       (is_poly ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)));

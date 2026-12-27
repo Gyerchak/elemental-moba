@@ -197,6 +197,17 @@ constexpr std::uint8_t kPkEye = 20, kPkRose = 21, kPkCinder = 22, kPkHoney = 23,
 constexpr std::uint8_t kCampMite = 200, kHungerMite = 201, kCharger = 100;  // Unit::obj_index of the summoned / called units
 constexpr std::uint32_t kAuraSrc = 0xE91C0001u, kStoneSoulSrc = 0xE91C0002u, kCorrodeSrc = 0xE91C0003u;  // (sources of the system's statuses)
 bool is_obj(const Unit& u, ObjKind k) { return u.obj == 1 + int(k); }
+constexpr std::uint8_t kSlamPulse = 5;  // ObjLater::kind
+void corrode(World& world, Unit& target, int stacks) {
+    for (int i = 0; i < stacks; ++i) {
+        world.add_timed_stat(target, StatKey::Defence, -50, false, 8'000, 60, kCorrodeSrc);
+        world.add_timed_stat(target, StatKey::ElementalDefence, -50, false, 8'000, 60, kCorrodeSrc);
+    }
+}
+bool pit_unit(const World& world, const Unit& o) {
+    return o.team != Team::Neutral && (o.kind == UnitKind::Champion || (o.kind == UnitKind::Minion && !o.still)) &&
+           world.targetable(o) && o.vanish_until <= world.now_ms;
+}
 constexpr const char* kBaronForms[] = {"", "Hunting", "Territorial", "All-Seeing"};
 // a walkable cell near (x, y) units (a spiral of up to 8 cells); −1 / −1: none
 std::pair<std::int32_t, std::int32_t> free_spot(const Grid& g, std::int32_t x, std::int32_t y) {
@@ -290,6 +301,8 @@ void World::obj_drake_next() {
 void World::obj_spawn(Unit& u, std::string_view monster) {
     Unit m = make_monster(monster, u.home_x, u.home_y);
     m.id = u.id, m.obj = u.obj, m.obj_index = u.obj_index, m.obj_form = u.obj_form, m.deaths = u.deaths, m.team = u.team;
+    m.camp_group = u.camp_group;
+    if (is_obj(m, ObjKind::Vilemaw)) m.obj_form = 0;  // never inherit a pending web from the last fight
     apply_unit_tweak(m);  // [U-546] (as spawn_unit does)
     u = std::move(m);
     u.alive = true, u.respawn_ms = 0;
@@ -574,6 +587,8 @@ void World::obj_step() {
                 }
         } else if (l.kind == 4) {  // a plant grows back
             drop_pickup(std::uint8_t(l.dst), std::int16_t(l.y >> 16), 0, l.x, l.y & 0xffff);
+        } else if (l.kind == kSlamPulse) {
+            if (Unit* victim = find(l.dst); victim && victim->alive) corrode(*this, *victim, 5);
         }
     }
     if (half)  // Touch of the Gloom: the structures it burns
@@ -952,8 +967,24 @@ void World::obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto)
             add_timed_stat(dst, StatKey::Defence, -100, false, 8'000, 50, kCorrodeSrc);  // Frail and Unworthy: −1 armour and MR, 50 stacks
             add_timed_stat(dst, StatKey::ElementalDefence, -100, false, 8'000, 50, kCorrodeSrc);
         } else if (k == ObjKind::Vilemaw) {  // −0.5 armour / MR a stack (60 at most)
-            add_timed_stat(dst, StatKey::Defence, -50, false, 8'000, 60, kCorrodeSrc);
-            add_timed_stat(dst, StatKey::ElementalDefence, -50, false, 8'000, 60, kCorrodeSrc);
+            const auto radius = E[K::VilemawPitRange], melee = E[K::VilemawMelee], every = E[K::VilemawSlamEvery];
+            const bool ranged = radius && (src->stats.range == Range::Ranged || dist2(src->ux(), src->uy(), dst.ux(), dst.uy()) > melee * melee);
+            if (radius && !ranged && every && ++src->obj_count % every == 0) {
+                // The primary already took the attack. Other units inside the forward strip take it once.
+                const Dir dir = dir_of(dst.ux() - src->ux(), dst.uy() - src->uy());
+                for (Unit& o : units) {
+                    if (&o != &dst) {
+                        if (!pit_unit(*this, o)) continue;
+                        const std::int64_t dx = o.ux() - src->ux(), dy = o.uy() - src->uy();
+                        const auto along = dx * dir.x + dy * dir.y;
+                        if (along <= 0 || along > radius * kOne || 2 * std::abs(dx * dir.y - dy * dir.x) > E[K::VilemawSlamWidth] * kOne) continue;
+                        extra(o, src->stats.attack.total() / 100, true, false);
+                        if (!o.alive) continue;
+                    }
+                    corrode(*this, o, 5);
+                    for (int delay : {250, 500}) obj_.later.push_back({kSlamPulse, src->id, o.id, 0, 0, now_ms + delay});
+                }
+            } else corrode(*this, dst, ranged ? 4 : 1);
         } else if (k == ObjKind::Baron) {
             // Void Corruption (Gloom Rot): −0.5 armour and MR a stack for 8 s, at most corrosion_cap; every n-th attack an ability
             const auto stacks = std::uint8_t(std::min<std::int64_t>(255, std::min(E[K::BaronCorrosion], E[K::BaronCorrosionCap] * 2)));
@@ -1159,6 +1190,57 @@ void World::obj_monster_step(Unit& u, Unit& target) {
 bool World::obj_unit_step(Unit& u) {
     if (!u.obj) return false;
     const EpicConf& E = epic();
+    if (is_obj(u, ObjKind::Vilemaw) && E[K::VilemawPitRange]) {
+        // A hit starts the encounter. The nearest visible opponent tanks, even if a different player pulled.
+        const auto radius = E[K::VilemawPitRange];
+        Unit* target = nullptr;
+        auto best = radius * radius + 1;
+        if (u.aggro || u.obj_fight_ms >= 0) {
+            for (Unit& o : units) {
+                if (!pit_unit(*this, o) || (o.st.has(StatusKind::Invisible) && !o.st.has(StatusKind::Revealed))) continue;
+                const auto dd = dist2(u.ux(), u.uy(), o.ux(), o.uy());
+                if (dd < best || (dd == best && target && o.id < target->id)) best = dd, target = &o;
+            }
+        }
+        if (!target) {
+            u.aggro = 0, u.order = {}, u.windup_end_ms = 0;
+            u.obj_next_ms = 0, u.obj_form = 0, u.obj_count = 0;
+            // Poking from outside cannot indefinitely suppress the reset as it can with a roaming boss.
+            const auto max_hp = u.stats.health.total();
+            const auto heal = std::int64_t(max_hp) * kMonsters[std::size_t(u.mob)].reset_heal_pct / 100 / cfg.tick_hz;
+            u.hp = std::int32_t(std::min<std::int64_t>(max_hp, u.hp + heal));
+            return true;
+        }
+        u.aggro = target->id;
+        u.order = {OrderKind::Attack, target->id};
+        const auto cooldown = E[K::VilemawWebMs];
+        if (cooldown && !u.obj_next_ms) u.obj_next_ms = now_ms + cooldown;
+        if (cooldown && now_ms >= u.obj_next_ms) {
+            if (!u.obj_form) {
+                u.obj_form = 1;  // NetCamp::form while winding up
+                u.obj_next_ms = now_ms + E[K::VilemawWebWindup];
+                u.windup_end_ms = 0;
+            } else {
+                const auto ms = std::int32_t(E[K::VilemawPullMs]);
+                u.obj_form = 0;
+                u.obj_next_ms = now_ms + cooldown;
+                for (Unit& o : units) {
+                    if (!pit_unit(*this, o)) continue;
+                    const auto dd = dist2(u.ux(), u.uy(), o.ux(), o.uy());
+                    if (dd > radius * radius) continue;
+                    const auto distance = std::int32_t(isqrt(dd)) - 100;
+                    if (distance > 0) pull_toward(o, u.ux(), u.uy(), distance, 100, std::max(1, distance * 1'000 / ms), u.id);
+                    apply_cc(u.stats, u.id, o, StatusKind::Stun, ms, 0);
+                }
+            }
+        }
+        if (!u.obj_form) {
+            u.attack_range = std::int32_t(radius);
+            u.stats.range = best > E[K::VilemawMelee] * E[K::VilemawMelee] ? Range::Ranged : Range::Melee;
+            update_attack(u);
+        }
+        return true;
+    }
     if (u.obj == 1 + int(ObjKind::Scuttler)) {  // round its pit, 9 cells out; faster for a while when hit
         const bool scared = now_ms - u.last_hurt_ms < 4'000;
         const std::int32_t sp = move_speed_sub(u) * (scared ? 100 : 61) / 100;  // (255 hit, 155 calm)
@@ -1668,7 +1750,7 @@ bool World::obj_bot(Unit& u) {
             (o.team == u.team ? team : foes) += 1, (o.team == u.team ? my_lvl : their_lvl) += o.level;
     const int my10 = my_lvl * 10 / std::max(1, team), their10 = their_lvl * 10 / std::max(1, foes), foes_alive = foes - enemies_dead;
     const auto web_ok = [&](const Unit& m) {
-        if (!m.alive) return false;
+        if (!m.alive || allies < 2 || now_ms < u.botm.web_retry_ms) return false;
         bool they_on = false;
         for (const Unit& e : units)
             they_on |= e.alive && e.kind == UnitKind::Champion && e.team != u.team && e.team != Team::Neutral && visible_to(u.team, e) &&
@@ -1723,14 +1805,15 @@ bool World::obj_bot_commit(Unit& u) {
         if (!m.alive || !is_obj(m, ObjKind::Vilemaw) || dist2(u.ux(), u.uy(), m.ux(), m.uy()) > 5'000LL * 5'000 ||
             !visible_to(u.team, m) || m.hp >= m.stats.health.total() * 97 / 100)
             continue;
-        int on = 0, fallen = 0;
+        int on = 0, fallen = 0, living = 0;
         for (const Unit& a : units)
             if (a.kind == UnitKind::Champion && !a.master && !a.clone && a.team == u.team) {
                 fallen += !a.alive;
+                living += a.alive;
                 on += a.alive && (m.aggro == a.id || (a.order.kind == OrderKind::Attack && a.order.target == m.id)) &&
                       dist2(a.ux(), a.uy(), m.ux(), m.uy()) < 1'200LL * 1'200;
             }
-        if (on == 0 || fallen >= 2) continue;
+        if (on == 0 || fallen >= 2 || living < 2) continue;
         u.botm.goal = kGoalEpic, u.botm.goal_unit = m.id, u.botm.goal_x = m.ux(), u.botm.goal_y = m.uy();
         return true;
     }

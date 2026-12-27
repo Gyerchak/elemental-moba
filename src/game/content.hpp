@@ -23,7 +23,7 @@ namespace em {
 //   Triangle: tip towards the aim (a Cone skill: tip at the caster, range long, width at the far side); Custom: SkillDef::poly
 //   ([avl-b5] a Wall with Custom raises its poly corners joined in order at the point, turned to the aim: a sculpture)
 enum class Geo : std::uint8_t { Auto, Circle, Ring, Line, Rect, Cone, Arc, Square, Triangle, Ellipse, Diamond, Hexagon, Star, Custom };
-[[nodiscard]] constexpr bool geo_is_poly(Geo g) { return g >= Geo::Square; }
+[[nodiscard]] constexpr bool geo_is_poly(Geo g) { return g >= Geo::Line; }
 // [U-461] Where the sweet spot is (+sweet_pct damage): Auto = by kind (blasts / fields: Centre 40, cones: Edge 25,
 // projectiles: Tip 20). Centre = the middle sweet_size % of the shape; Edge = its outer sweet_size %; Tip = the last
 // sweet_size % of a projectile's flight. [U-510] Band = custom: from sweet_from % of the shape, sweet_size % wide.
@@ -127,6 +127,9 @@ enum class PassiveId : std::uint8_t {
     KeenHearing,    // [fin-bending] [U-77] hears footsteps and fights outside vision kKeenHearingPct % as far
 };
 
+inline constexpr std::uint8_t kProcOnCast = 11;
+inline constexpr std::uint8_t kCdResetOnCast = 7;
+
 struct SkillDef {
     std::string_view name;
     SkillKind kind = SkillKind::None;
@@ -181,6 +184,7 @@ struct SkillDef {
     std::uint8_t unlock_level = 0;    // first level it can be learned (0 = default: 6 for ultimates, 1 otherwise)
     std::uint8_t rank_step = 0;       // levels per extra rank (0 = default 6)
     std::uint8_t rank_cap = 0;        // non-ultimates: highest rank before the first step (0 = default 2)
+    std::uint8_t rank_limit = 0;      // optional finite ladder, one rank at unlock, then one per rank_step
     std::string_view passive_desc{};  // [U-291] a skill's OWN passive (works while the skill is learned; PassiveId in .passive)
     std::uint32_t interrupt = 0;      // [U-337] what breaks its cast / channel (InterruptBit, core/channel_rules.hpp); 0 = default
     // [U-312] a single-target projectile (not piercing): which unit categories stop it (bit per UnitCategory,
@@ -328,10 +332,14 @@ struct SkillDef {
     // ---- casting area [U-621] a cooldown reset when a condition passes (each enemy it applies to): cd_reset_if
     //   0 never, 1 this skill hits an enemy, 2 … hits a champion, 3 … kills a unit, 4 … kills a champion, 5 (old: "hits a
     //   target carrying a status" is now the condition row {Status → CdReset}; .champ cd_reset_if = 5 + cd_reset_mark still
-    //   load as that row), 6 a champion it hit dies within cd_reset_window_ms (a takedown: an assist counts)
+    //   load as that row), 6 a champion it hit dies within cd_reset_window_ms, 7 the cast completes
     std::uint8_t cd_reset_if = 0;
     std::int16_t cd_reset_pct = 100;            // % of the cooldown still left taken away (100 = ready at once) …
     std::int32_t cd_reset_ms = 0;               // … and this many ms more (a flat refund)
+    std::int32_t cd_reset_floor_ms = 0;         // stop reducing a cooldown when it reaches this value
+    // Optional historical rules for a health-spending or transformed duelist.
+    // Set on the passive, independent of the champion's name or appearance.
+    std::uint16_t duelist_era = 0;
     std::uint16_t cd_reset_slots = 0;           // which skills (bit per key like lock_slots); 0 = this one
     std::int32_t cd_reset_window_ms = 3'000;
     // ---- [U-599 … U-624] mechanics worker
@@ -1057,12 +1065,12 @@ inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kM
 // [U-291] the highest rank a skill may have at this champion level
 [[nodiscard]] constexpr int skill_max_rank(const SkillDef& d, int level) {
     const int step = d.rank_step ? d.rank_step : 6;
-    if (d.ultimate) {
-        const int unlock = d.unlock_level ? d.unlock_level : 6;
-        return level < unlock ? 0 : 1 + (level - unlock) / step;
-    }
-    const int unlock = d.unlock_level ? d.unlock_level : 1;
-    return level < unlock ? 0 : (d.rank_cap ? d.rank_cap : 2) + level / step;
+    const int unlock = d.unlock_level ? d.unlock_level : d.ultimate ? 6 : 1;
+    if (level < unlock) return 0;
+    const int incremental = 1 + (level - unlock) / step;
+    if (d.rank_limit) return std::min(int(d.rank_limit), incremental);
+    if (d.ultimate) return incremental;
+    return (d.rank_cap ? d.rank_cap : 2) + level / step;
 }
 static_assert(skill_max_rank(SkillDef{.ultimate = true}, 5) == 0 && skill_max_rank(SkillDef{.ultimate = true}, 6) == 1 &&
               skill_max_rank(SkillDef{.ultimate = true}, 12) == 2 && skill_max_rank(SkillDef{.ultimate = true}, 18) == 3);

@@ -81,6 +81,8 @@ struct MonsterDef {
     bool meter = false;              // each team fills its own damage meter, the first full one takes it (no last-hit steal): the totem
     bool drops_bomb = false;         // its death leaves the Rune-Fire Charge (the flame seer)
     std::int32_t despawn_ms = 0;     // gone at this match time (0 = never): the mid harpies at 10:00, the ox-spirit king at 15:00
+    // Optional level-18 endpoints replace growth per death. Sample the match level at spawn only.
+    std::int32_t hp_at_18 = 0, attack_at_18 = 0;
 };
 
 inline constexpr std::array kMonsters = {
@@ -377,7 +379,29 @@ inline constexpr std::array kMonsters = {
                .defence = 6'000, .elemental_defence = 6'000, .move_speed = 32'000, .attack_speed = 60, .attack_range = 190,
                .model_size = 6'000, .sight = 950, .gold = 300, .xp = 600, .patience = 1'400, .give_up_ms = 3'000, .reset_heal_pct = 8,
                .respawn_ms = 300'000, .team_reward = TeamReward::DragonGold, .team_value = 150, .aegis = true, .size = MonsterSize::Epic},
+    // Paired camp leaders and followers. Stats and bounties from the historical Golem, Wolf and Wraith camp tables.
+    MonsterDef{.name = "Cairn Golem", .hp = 134'000, .attack = 7'000, .defence = 1'200, .elemental_defence = 0,
+               .attack_speed = 61, .model_size = 2'000, .gold = 81, .xp = 120, .respawn_ms = 75'000, .first_spawn_ms = 65'000,
+               .gold_growth = 0, .xp_growth = 0, .size = MonsterSize::Great, .hp_at_18 = 268'000, .attack_at_18 = 24'500},
+    MonsterDef{.name = "Cairn Shard", .hp = 48'000, .attack = 3'300, .defence = 1'200, .elemental_defence = 0,
+               .attack_speed = 61, .model_size = -1'500, .gold = 14, .xp = 50, .respawn_ms = 75'000, .first_spawn_ms = 65'000,
+               .gold_growth = 0, .xp_growth = 0, .hp_at_18 = 96'000, .attack_at_18 = 11'600},
+    MonsterDef{.name = "Briar Wolf", .hp = 122'000, .attack = 4'000, .defence = 900, .elemental_defence = 0,
+               .move_speed = 43'000, .attack_speed = 68, .model_size = 1'500, .gold = 68, .xp = 90, .respawn_ms = 75'000, .first_spawn_ms = 65'000,
+               .gold_growth = 0, .xp_growth = 0, .size = MonsterSize::Great, .hp_at_18 = 244'000, .attack_at_18 = 14'000},
+    MonsterDef{.name = "Briar Pup", .hp = 39'000, .attack = 1'500, .defence = 600, .elemental_defence = 0,
+               .move_speed = 42'000, .attack_speed = 66, .model_size = -1'500, .gold = 14, .xp = 30, .respawn_ms = 75'000, .first_spawn_ms = 65'000,
+               .gold_growth = 0, .xp_growth = 0, .hp_at_18 = 78'000, .attack_at_18 = 5'300},
+    MonsterDef{.name = "Veil Wraith", .hp = 115'000, .attack = 5'200, .defence = 1'500, .elemental_defence = 0,
+               .move_speed = 35'000, .attack_speed = 64, .attack_range = 350, .range = Range::Ranged, .model_size = 1'500,
+               .gold = 70, .xp = 90, .respawn_ms = 75'000, .first_spawn_ms = 65'000, .gold_growth = 0, .xp_growth = 0,
+               .size = MonsterSize::Great, .hp_at_18 = 230'000, .attack_at_18 = 18'200},
+    MonsterDef{.name = "Veil Wisp", .hp = 23'000, .attack = 1'800, .defence = 500, .elemental_defence = 0,
+               .move_speed = 35'000, .attack_speed = 64, .attack_range = 250, .range = Range::Ranged, .model_size = -1'500,
+               .gold = 12, .xp = 30, .respawn_ms = 75'000, .first_spawn_ms = 65'000, .gold_growth = 0, .xp_growth = 0,
+               .hp_at_18 = 46'000, .attack_at_18 = 6'300},
 };
+static_assert(kMonsters.size() <= 128);  // Unit::mob is a signed byte, -1 means no monster.
 
 [[nodiscard]] constexpr int monster_index(std::string_view name) {
     for (std::size_t i = 0; i < kMonsters.size(); ++i)

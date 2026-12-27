@@ -421,7 +421,7 @@ struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
     ChampId champ;  // [roster16] was int8
-    std::uint8_t mtype, body, alive, pad_champ;  // (pad_champ: always 0 — no hidden padding, the XOR deltas compare every byte)
+    std::uint8_t mtype, body, alive, attack_phase;  // AttackFrame::phase (formerly pad_champ)
     std::int32_t x, y;
     std::int16_t fx, fy;
     std::uint16_t walk, size_pct, sight, model_pct, pad_model;  // size_pct: the hitbox; [U-536] model_pct: the picture; pad_model: 1 on Ice Surf, [U-710]
@@ -448,13 +448,14 @@ struct NetUnit {
     std::int16_t sweep_r;       // a sweeper drone around it: its radius (0 = none)
     // [U-761] the walking body that blocks (the collision box of the Elemental-Moba hitboxes, a circle system's walking circle): its body
     // index (as `body`) and size % (as `size_pct`)
-    std::uint8_t move_body, pad_move;
+    std::uint8_t move_body, attack_span;  // AttackFrame::span (formerly pad_move)
     std::uint16_t move_pct;
     // [U-726] the cast being cast now (0: none): the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
     // clients draw is the hitbox it becomes, with every rank, item, aspect, stat and empowered-cast change
     std::int16_t cast_range, cast_width, cast_radius;
     std::uint16_t cast_ms;
 };
+static_assert(sizeof(NetUnit) == 112);  // the attack timing uses existing bytes, including in snapshot deltas
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
 // (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
 // enemies though hidden); a ward disabled / still arming (seen by everybody)
@@ -483,7 +484,8 @@ inline constexpr const char* kMobNames[] = {"", "Spirit Wolf", "Wandering Spirit
                                      "Mist Gate", "Training Dummy", "Escort Boat",
                                      "Fountain Spirit",  // [U-710] a fountain spirit's body (models raava_spirit / vaatu_spirit by the viewer's team)
                                      "Fang", "Light Spirit", "Darkened Spirit",  // [avl-b3] [U-719] E6 summon looks 19 … 21 (World kMobNameList)
-                                     "Shirshu", "Metal Monument", "Standard Bearer", "Korg"};
+                                     "Shirshu", "Metal Monument", "Standard Bearer", "Korg",
+                                     "Cairn Golem", "Cairn Shard", "Briar Wolf", "Briar Pup", "Veil Wraith", "Veil Wisp"};
 
 struct NetFx {
     std::uint32_t id, seed;
@@ -766,7 +768,7 @@ struct NetCamp {
     // [U-689] [sec-epic] an objective's kind / form (a drake: DrakeKind; the Great Gloom / the Hungering Spirit: 1 + its form), what
     // the minimap and Tab show: flags kCamp…, the seconds until it leaves (grubs, the Herald: kCampLeaves)
     std::uint8_t form, flags;
-    std::uint16_t extra_s;
+    std::uint16_t extra_s;  // A visible web warning uses radius in units here and progress 1..255 in form.
 };
 inline constexpr std::uint8_t kCampObjective = 1, kCampBountyFire = 4, kCampBountyEarth = 8, kCampLeaves = 16, kCampComing = 32;
 inline constexpr std::uint8_t kCampBig = 64;  // [U-750] a big jungle monster (great / epic size, a buff or a team reward, a boss): its timer in Tab

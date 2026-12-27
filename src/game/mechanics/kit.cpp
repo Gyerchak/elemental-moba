@@ -106,6 +106,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.radius = e.kind == FxKind::TowerShot ? 26 : 14;
     e.end_ms = now_ms + 3'000;
     e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
+    if (u.kind == UnitKind::Turret && mode_on(MB::Match)) e.length = mode_rules().at(ML::TurretShotSpeed, u.tier, e.length);
     spawn_fx(e);
 }
 
@@ -179,11 +180,11 @@ void World::step_kit() {
 }
 
 // ---------------------------------------------------------------- hit counters, empowered autoattacks
-// A hit (kind 1 autoattack, 2 skill) the passive counts (SkillDef proc_counts; 0 = its trigger's own kind): true on the
-// proc_every-th one. A window without hits, or another target (proc_same_target), starts the count again.
+// Count completed casts (kind 0) or qualifying hits (kind 1 autoattack, 2 skill) for the passive. Return true
+// on the proc_every-th event. The count resets after the window or when proc_same_target changes target.
 bool World::count_hit(Unit& u, const Unit* target, std::uint8_t kind) {
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
-    if (!p || !((p->proc_counts ? p->proc_counts : p->proc) & kind)) return false;
+    if (!p || (kind != 0 && !((p->proc_counts ? p->proc_counts : p->proc) & kind))) return false;
     const std::uint32_t on = target ? target->id : 0;
     if ((p->proc_window_ms > 0 && now_ms - u.hit_count_ms > p->proc_window_ms) || (p->proc_same_target && on != u.hit_count_on)) u.hit_count = 0;
     u.hit_count_on = on, u.hit_count_ms = now_ms;
@@ -559,6 +560,7 @@ void World::champ_stack_pcts(StatPcts& pcts, const Unit& u) const {
 
 // every tick: the stacks fall 1, 2, 3 … (at most 5) every 0.5 s once their time is over; the rising heals and ends
 void World::kit_rise_step(Unit& u) {
+    if (u.duelist_era() && u.alive) duel_step(u);
     if (u.rise_until) {
         if (now_ms < u.rise_until && u.alive) {
             u.hp = std::min(u.stats.health.total(), u.hp + u.rise_heal / std::int32_t(cfg.tick_hz));
@@ -576,15 +578,21 @@ void World::kit_rise_step(Unit& u) {
 
 // damage that would kill me: an alive revive (revive 3) — invulnerable, untargetable, unable to act for revive_ms while it heals
 bool World::kit_rise(Unit& u) {
+    if (u.duelist_era()) return duel_rise(u);
     const SkillDef* p = u.kind == UnitKind::Champion ? u.skill[std::size_t(Slot::P)] : nullptr;
     if (!p || p->revive != 3 || u.broken || u.rise_until > now_ms || u.ab[std::size_t(Slot::P)].cd_end_ms > now_ms) return false;
     if (p->revive_stacks && (p->champ_stacks == 0 || u.cstacks < p->champ_stacks)) return false;
     const int b = lvl_bracket(u, *p);
     const std::int32_t ms = std::max(500, p->revive_ms), pct = p->lvl_revive_hp[std::size_t(b)] > 0 ? p->lvl_revive_hp[std::size_t(b)] : p->revive_hp_pct;
     u.ab[std::size_t(Slot::P)].cd_end_ms = now_ms + lvl_cd(u, *p);
+    begin_rise(u, ms, std::int32_t(std::int64_t(u.stats.health.total()) * pct / 100));
+    return true;
+}
+
+void World::begin_rise(Unit& u, int ms, int hp) {
     u.hp = 100;  // (1 HP)
     u.rise_until = now_ms + ms;
-    u.rise_heal = std::int32_t(std::int64_t(u.stats.health.total()) * pct / 100 * 1'000 / ms);
+    u.rise_heal = std::int32_t(std::int64_t(hp) * 1'000 / ms);
     u.untargetable_until = std::max(u.untargetable_until, u.rise_until);
     u.st.add(StatusKind::Invulnerable, u.rise_until, 0, u.id);
     u.st.add(StatusKind::Stun, u.rise_until, 0, u.id);
@@ -592,7 +600,6 @@ bool World::kit_rise(Unit& u) {
     for (const Slot s : {Slot::F, Slot::G})  // summoner spells that are ready wait 5 s
         if (const SkillDef* k = u.skill[std::size_t(s)]; k && k->summoner && u.ab[std::size_t(s)].cd_end_ms <= now_ms) u.ab[std::size_t(s)].cd_end_ms = now_ms + 5'000;
     add_feed(std::format("{} rises again", u.name));
-    return true;
 }
 
 // a returning bolt turns at the end of its way: its crowd control and pull on the enemies there, the way back's damage

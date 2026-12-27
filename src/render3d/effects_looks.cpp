@@ -16,6 +16,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/content.hpp"
+#include "game/sweet_region.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
 #include "map/places.hpp"
@@ -166,9 +167,13 @@ FxDecal fx_decal(const Poly& p) {
     }
     return d.n >= 3 ? bounds_done(d, (lx + hx) / 2, (lz + hz) / 2) : FxDecal{};
 }
-void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int frames) {
-    const float l = std::max(1e-3f, std::hypot(dx, dz));
-    dx /= l, dz /= l;
+namespace {
+// The tip marker and sheet share the same local axes, even on a rotated, asymmetric cone.
+void fit_axes(FxDecal& d, float dx, float dz) {
+    const float l = std::hypot(dx, dz);
+    if (l < 1e-3f) dx = 1.f, dz = 0.f;
+    else
+        dx /= l, dz /= l;
     float f0 = 1e9f, f1 = -1e9f, s0 = 1e9f, s1 = -1e9f;
     const auto add = [&](float x, float z, float r) {
         const float fw = x * dx + z * dz, sd = -x * dz + z * dx;
@@ -179,10 +184,25 @@ void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int 
     else if (d.shape == FxDecalShape::Ring) add(d.pts[0][0], d.pts[0][1], d.pts[0][2]);
     else
         for (int i = 0; i < d.n; ++i) add(d.pts[std::size_t(i)][0], d.pts[std::size_t(i)][1], d.pts[std::size_t(i)][2]);
-    d.look = FxDecalLook::Picture, d.picture = picture;
     d.pic_half_len = (f1 - f0) / 2, d.pic_half_wide = (s1 - s0) / 2, d.pic_off = (f0 + f1) / 2, d.pic_side_off = (s0 + s1) / 2;
+    d.q = {dx, dz, 0, 0};
+}
+void mark_hitbox(FxDecal& d, float dx, float dz) {
+    if (d.shape != FxDecalShape::Polygon || !d.n) return;
+    fit_axes(d, dx, dz);
+    d.look = FxDecalLook::Hitbox;
+    d.q[2] = std::hypot(dx, dz) > 1e-3f ? 1.f : 0.f;
+}
+FxDecal sweet_decal(const FxScript& sc, std::uint32_t tick) {
+    return uses_sweet_polygon(sc) ? fx_decal(script_sweet_poly(sc)) : fx_decal(script_sweet(sc, tick));
+}
+}  // namespace
+
+void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int frames) {
+    fit_axes(d, dx, dz);
+    d.look = FxDecalLook::Picture, d.picture = picture;
     frames = std::max(1, frames);
-    d.q = {dx, dz, float(((frame % frames) + frames) % frames), float(frames)};
+    d.q[2] = float(((frame % frames) + frames) % frames), d.q[3] = float(frames);
 }
 
 void Effects::set_hands(std::span<const FxHand> hands) { hands_.assign(hands.begin(), hands.end()); }
@@ -229,17 +249,18 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     if (k == FxKind::Burst && !f.armed) {  // a telegraph: the exact edge only (+ where the sweet spot will be [U-461])
         FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
         d.edge = fx_fade(col, 230.f / 255.f), d.edge_px = 2;
+        if (!v.dev && v.level > 0) mark_hitbox(d, float(f.dx), float(f.dy));
         decal(d);
-        if (const Shape sw = script_sweet(sc, std::uint32_t(v.tick)); !sw.empty()) {
-            FxDecal e = fx_decal(sw);
-            e.edge = {255, 120, 230, 220}, e.edge_px = 1.5f;
+        if (FxDecal e = sweet_decal(sc, std::uint32_t(v.tick)); e.n) {
+            if (!v.dev && v.level > 0) e.look = FxDecalLook::Sweet;
+            e.edge = {255, 196, 114, 220}, e.edge_px = 1.5f;
             decal(e);
         }
         return;
     }
     if (!v.dev) fx_look(f, sc, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
     if (f.vpad && k == FxKind::Field && !v.dev) twist(f);  // [U-561]
-    const bool best = v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
+    const bool best = !surfaces_ && v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
     if (best) {
         // [U-632] a projectile leaves the hand: its first point was the caster's hand; it glides to its own path over 250 units
         Vec3 lift{};
@@ -299,7 +320,7 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), dx = float(f.dx) / dl, dz = float(f.dy) / dl;
     if (pictured) {  // [U-510][U-639] the skill's own picture: always the size of the hitbox, along its direction, laid over its exact shape
         const float life = float(f.life) / 255.f;
-        const int frame = own.mode == 1 ? std::min(int(life * float(own.frames)), own.frames - 1) : int(now_ * double(own.fps));
+        const int frame = own.mode == 1 ? std::min(int(life * float(own.frames)), own.frames - 1) : int((now_ - tr.born) * double(own.fps));
         const FxScript ps = picture_script(sc, own.mode);  // [U-726] a growing one (vis.mode 2): the script "appears" on its shape
         FxDecal d = polygon ? fx_decal(script_poly(ps)) : fx_decal(script_shape_at(ps, v.tick));
         fx_fit_picture(d, own.picture, dx, dz, frame, own.frames);
@@ -310,9 +331,12 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     FxDecal body = shape_decal();
     body.fill = pictured ? FxColor{0, 0, 0, 0} : fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
+    if (surfaces_ && pictured && !v.hitbox_line) body.edge = fx_fade(col, .5f), body.edge_px = 1;
+    if (!v.dev && v.level > 0) mark_hitbox(body, dx, dz);
     if (v.dev) body.fill = fx_fade(col, float(std::max<int>(a, 120)) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
     if (!(k == FxKind::Auto && v.level >= 1 && !v.dev)) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
+    if (surfaces_ && pictured) return zones(f, sc, v, true);
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
         const HeatLevel* heat = fx_heat(f);
         const FxColor core = heat ? fx_hex(heat->core) : fx_mix(col, kWhite, 0.45f);
@@ -358,7 +382,14 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
             at = at + (tr.hand - tr.start) * (q * q * (3 - 2 * q));
         }
-        sprite({.at = at, .size = std::max(4.f, float(f.radius) * 0.7f), .col = fx_fade(fx_mix(col, kWhite, 0.25f), 230.f / 255.f), .shape = FxShape::Disc});
+        if (surfaces_ && k == FxKind::TowerShot && !v.dev) {
+            const auto glass = f.team == 0 ? fx_hex(0x67d9ff) : fx_hex(0xd686fc);
+            const float length = std::clamp(float(f.radius) * 3.2f, 60.f, 115.f);
+            const auto direction = normalize(Vec3{dx, -.15f, dz});
+            shard(at, direction, length, length * .22f, fx_mix(glass, kWhite, .43f), fx_mix(glass, fx_hex(0x322c49), .46f), 1.f);
+        } else {
+            sprite({.at = at, .size = std::max(4.f, float(f.radius) * 0.7f), .col = fx_fade(fx_mix(col, kWhite, 0.25f), 230.f / 255.f), .shape = FxShape::Disc});
+        }
     }
 }
 
@@ -370,6 +401,7 @@ void Effects::edge(const net::NetFx& f, const FxScript& sc, const Shape& s, cons
     tint_ = {};
     d.fill = fx_fade(ecol, 26.f / 255.f);
     d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
+    mark_hitbox(d, float(f.dx), float(f.dy));
     decal(d);
     zones(f, sc, v, false);
 }
@@ -379,15 +411,16 @@ void Effects::edge(const net::NetFx& f, const FxScript& sc, const Shape& s, cons
 void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured) {
     const FxTint hue = tint_;  // (the sweet spot's magenta is the same on every skill)
     tint_ = {};
-    if (f.inner > 0) {  // the hole
+    if (Geo(f.geo) == Geo::Ring && f.inner > 0) {  // the hole
         FxDecal h = fx_ring_decal(float(f.x), float(f.y), float(f.inner) + 1.5f, float(f.inner) - 1.5f);
         h.fill = {0, 0, 0, 120};
         decal(h);
     }
-    if (const Shape sw = script_sweet(sc, std::uint32_t(v.tick)); !sw.empty()) {
+    if (FxDecal d = sweet_decal(sc, std::uint32_t(v.tick)); d.n) {
         const float pulse = 0.5f + 0.5f * std::sin(float(now_) * 6.f);
-        FxDecal d = fx_decal(sw);
-        d.fill = pictured ? FxColor{0, 0, 0, 0} : FxColor{255, 80, 220, std::uint8_t(60 + 30 * pulse)}, d.edge = {255, 120, 230, std::uint8_t(200 + 40 * pulse)}, d.edge_px = 1.5f;
+        if (!v.dev && v.level > 0) d.look = FxDecalLook::Sweet;
+        d.fill = pictured ? FxColor{0, 0, 0, 0} : FxColor{255, 145, 75, std::uint8_t(60 + 30 * pulse)};
+        d.edge = {255, 196, 114, std::uint8_t(200 + 40 * pulse)}, d.edge_px = 1.5f;
         decal(d);
     }
     tint_ = hue;
@@ -395,7 +428,7 @@ void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bo
 
 // [U-720] a soft light ON the hitbox, never past its edge: a glow on each circle the shape is tiled by (a polygon: a plain tint of it)
 void Effects::glow_on(const FxScript& sc, FxColor fill, FxBlend blend) {
-    if (geo_is_poly(sc.geo) && !(sc.geo == Geo::Triangle && sc.kind == FxKind::Cone)) {
+    if (geo_is_poly(sc.geo)) {
         FxDecal g = fx_decal(script_poly(sc));
         g.blend = blend, g.fill = fx_fade(fill, 0.5f);
         decal(g);
@@ -422,11 +455,19 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
     if (fresh && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot)) {  // [U-632] the nearest hand of its team
         tr.start = {x, ground(x, z) + (k == FxKind::TowerShot ? 240.f : 40.f), z};
         float best = 400.f * 400.f;
-        for (const FxHand& h : hands_)
-            if (h.team == f.team && (f.vchamp < 0 || h.champ == f.vchamp))  // Keep a known caster's bolt on that caster's hand.
-                if (const float d = (h.at.x - x) * (h.at.x - x) + (h.at.z - z) * (h.at.z - z); d < best) best = d, tr.hand = h.at, tr.from_hand = true;
+        // Non-champion shots have no hand. Their default vchamp can be zero.
+        if (k == FxKind::Bolt || (k == FxKind::Auto && f.vslot == 9))
+            for (const FxHand& h : hands_)
+                if (h.team == f.team && (f.vchamp < 0 || h.champ == f.vchamp))  // Keep a known caster's bolt on that caster's hand.
+                    if (const float d = (h.at.x - x) * (h.at.x - x) + (h.at.z - z) * (h.at.z - z); d < best) best = d, tr.hand = h.at, tr.from_hand = true;
     }
-    if (v.particles && k != FxKind::Auto && k != FxKind::TowerShot) {  // [U-503] particles of its bending, on the real hitbox ([U-726] on each of its circles)
+    if (surfaces_) {
+        tr.nh = 1;
+        tr.x = bx, tr.z = bz, tr.r = rad, tr.col = col;
+        tr.flash = tr.mark_ms = 0;
+        return;
+    }
+    if (particles_ && v.particles && k != FxKind::Auto && k != FxKind::TowerShot) {  // [U-503] particles of its bending, on the real hitbox ([U-726] on each of its circles)
         const Shape pieces = script_pieces(sc);
         const float share = 1.f / std::sqrt(float(std::max<int>(1, pieces.n)));
         for (int i = 0; i < pieces.n; ++i) {
@@ -1406,7 +1447,40 @@ void Effects::storm(float x, float z, float r) {
         }
 }
 
+// A single curved cut is already across the contact point at age zero. Its
+// trailing edge catches up with the tip, leaving the silhouette clear again.
+void Effects::contact_cut(Vec3 at, float size, FxColor col, float age, float sign, bool melee) {
+    const float q = age / (melee ? .16f : .115f);
+    if (q < 0 || q >= 1) return;
+    const float s = std::clamp(size, 13.f, 68.f);
+    const Vec3 right{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]};
+    const Vec3 up{cam_.view.m[1], cam_.view.m[5], cam_.view.m[9]};
+    const Vec3 axis = right * (.84f * sign) + up * .54f;
+    const Vec3 normal = up * .84f - right * (.54f * sign);
+    const Vec3 centre = at + to_eye(at) * s;
+    const float head = .34f + .86f * q * (2.f - q);
+    const float tail = -1.f + 2.2f * q * q;
+    const float fade = 1.f - q * q;
+    group(at);
+    std::array<FxPoint, 10> stroke;
+    for (std::size_t i = 0; i < stroke.size(); ++i) {
+        const float u = float(i) / float(stroke.size() - 1);
+        const float x = tail + (head - tail) * u;
+        const Vec3 p = centre + axis * (x * s * (melee ? 1.36f : .96f)) + normal * (s * x * x * (melee ? .35f : .09f));
+        const float width = s * .13f * fade * (4.f * u * (1.f - u));
+        stroke[i] = {p, width, fx_fade(fx_mix(col, fx_hex(0x171527), .62f), .85f * fade)};
+    }
+    ribbon(stroke, FxBlend::Alpha);
+    for (std::size_t i = 0; i < stroke.size(); ++i) {
+        auto& pt = stroke[i];
+        pt.half_w *= .58f;
+        pt.col = fx_fade(fx_mix(col, kWhite, .38f * float(i) / float(stroke.size() - 1)), fade);
+    }
+    ribbon(stroke, FxBlend::Alpha);
+}
+
 void Effects::hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed) {
+    if (!particles_) return contact_cut(at, size, col, age, seed & 1 ? 1.f : -1.f, false);
     // [U-633] a burst in the drawn style at the hit height: it snaps open (pointed rays round a near-white core, the element's colours,
     // no dark line), then breaks into flecks that fly out and fall; it moves every frame. 0.32 s.
     constexpr float kLife = 0.32f;
@@ -1466,11 +1540,18 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
     const AutoLook look = AutoLook(look_id);
     const AutoPal pal = auto_pal(look);
     const float s = std::max(10.f, float(f.radius)) * 1.7f;
+    if (surfaces_) {
+        const auto colour = f.team == 0 ? fx_hex(0x67bee0) : fx_hex(0xc985d8);
+        const float len = std::clamp(s * 2.4f, 27.f, 95.f);
+        shard(at, dir, len, len * .24f, fx_mix(colour, kWhite, .32f), fx_mix(colour, fx_hex(0x322c49), .45f), 1.f);
+        return;
+    }
     const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});
     const std::uint32_t seed = f.id * 2654435761u + 7u;
     const float flown = std::hypot(float(f.x) - tr.start.x, float(f.y) - tr.start.z);  // (how far it has come: its trail is no longer than that)
     const auto trail = [&](float w, FxColor head, FxColor tail, FxBlend blend, FxPattern pat, float wobble = 0) {  // the way it came (a straight line behind it)
-        const float len = std::min(s * 7.f, flown + s);
+        if (flown < 1.f) return;
+        const float len = std::min(s * 7.f, flown);
         std::array<FxPoint, 9> pts;
         for (int i = 0; i < 9; ++i) {
             const float q = float(i) / 8.f;
@@ -1480,8 +1561,10 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
     };
     const auto glow = [&](float size, FxColor c) { sprite({.at = at, .size = size, .col = c, .blend = FxBlend::Add}); };
     const auto drip = [&](int count, float spread, float rise, FxColor c, FxShape shape, float size) {  // loose bits shed along the way
+        if (!particles_) return;
         for (int i = 0; i < count; ++i) {
             const float k = float(std::fmod(double(t_) * 2.0 + double(i) / double(count) + double(rnd01(seed, std::uint32_t(i))), 1.0));
+            if (k * s * 5.f > flown) continue;  // no particles behind the firing hand
             const Vec3 p = at - dir * (k * s * 5.f) + side * ((rnd01(seed, std::uint32_t(i + 40)) - 0.5f) * spread * (0.4f + k)) + Vec3{0, rise * k - 4.f * k * k * s * 0.3f, 0};
             sprite({.at = p, .size = size * 0.22f * (1 - k) + 0.8f, .col = fx_fade(c, 0.9f * (1 - k)), .shape = shape, .blend = shape == FxShape::Puff ? FxBlend::Alpha : FxBlend::Add});
         }
@@ -1503,7 +1586,7 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
             std::array<Vec3, 8> line;
             for (int i = 0; i < 8; ++i) {
                 const float k = float(i) / 7.f;
-                line[std::size_t(i)] = at - dir * (k * s * 5.f) + side * ((wig(seed, std::uint32_t(i), t_, 30.f) - 0.5f) * s * 1.1f * k) + Vec3{0, (wig(seed, std::uint32_t(i + 9), t_, 30.f) - 0.5f) * s * 0.9f * k, 0};
+                line[std::size_t(i)] = at - dir * (k * std::min(s * 5.f, flown)) + side * ((wig(seed, std::uint32_t(i), t_, 30.f) - 0.5f) * s * 1.1f * k) + Vec3{0, (wig(seed, std::uint32_t(i + 9), t_, 30.f) - 0.5f) * s * 0.9f * k, 0};
             }
             bolt_line(line, 1.5f, kBoltOuter, kBoltInner, kWhite, true);
             sprite({.at = at, .size = s * 0.7f, .col = kWhite, .shape = FxShape::Star, .rot = t_ * 9.f, .param = 6});
@@ -1539,6 +1622,7 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
             trail(s * 0.16f, fx_fade(kWhite, 0.8f), fx_fade(pal.core, 0.f), FxBlend::Add, FxPattern::Glow);
             for (int i = 0; i < 4; ++i) {
                 const float k = float(std::fmod(double(t_) * 2.2 + double(i) / 4.0 + double(rnd01(seed, std::uint32_t(i + 70))), 1.0)), turn = t_ * 9.f + float(i) * 1.7f;
+                if (s * (0.9f + 3.6f * k) > flown) continue;
                 const Vec3 p = at - dir * (s * (0.9f + 3.6f * k)) + side * ((rnd01(seed, std::uint32_t(i + 80)) - 0.5f) * s * 1.1f * k) + Vec3{0, -s * 0.5f * k * k, 0};
                 const Vec3 sd = normalize(dir * std::cos(turn) + side * std::sin(turn) + Vec3{0, 0.35f * std::sin(turn * 0.7f), 0});
                 shard(p, sd, s * 0.9f * (1 - 0.6f * k), s * 0.2f, fx_fade(pal.mid, 1 - k), fx_fade(pal.rim, 1 - k), 0, false);
@@ -1555,7 +1639,7 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
             std::array<FxPoint, 14> sp;
             for (int i = 0; i < 14; ++i) {
                 const float k = float(i) / 13.f, a = t_ * 14.f + k * 9.f;
-                sp[std::size_t(i)] = {at - dir * (k * s * 5.f) + side * (std::cos(a) * s * 0.9f * (0.4f + k)) + Vec3{0, std::sin(a) * s * 0.9f * (0.4f + k), 0}, s * 0.28f * (1 - k) + 0.4f, fx_fade(pal.mid, 0.75f * (1 - k))};
+                sp[std::size_t(i)] = {at - dir * (k * std::min(s * 5.f, flown)) + side * (std::cos(a) * s * 0.9f * (0.4f + k)) + Vec3{0, std::sin(a) * s * 0.9f * (0.4f + k), 0}, s * 0.28f * (1 - k) + 0.4f, fx_fade(pal.mid, 0.75f * (1 - k))};
             }
             ribbon(sp, FxBlend::Alpha, FxPattern::Glow);
             sprite({.at = at, .size = s * 0.8f, .col = fx_fade(pal.core, 0.95f), .shape = FxShape::Glow});
@@ -1614,6 +1698,11 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
 }
 
 void Effects::auto_impact(std::uint8_t look_id, Vec3 at, Vec3 dir, float size, bool melee, float age, std::uint32_t seed) {
+    if (!particles_) {
+        const float across = dir.x * cam_.view.m[0] + dir.z * cam_.view.m[8];
+        const float sign = std::abs(across) < .1f ? (seed & 1 ? 1.f : -1.f) : (across > 0 ? 1.f : -1.f);
+        return contact_cut(at, size, auto_pal(AutoLook(look_id)).mid, age, sign, melee);
+    }
     constexpr float kLife = 0.36f;
     if (age < 0 || age > kLife) return;
     const AutoLook look = AutoLook(look_id);
@@ -1709,8 +1798,9 @@ void Effects::chain(Vec3 a, Vec3 b, FxColor col, bool links) {
         sprite({.at = lerp(a, b, float(i) / 10), .size = 3.5f, .col = fx_fade(fx_mix(col, {40, 40, 40, 255}, i % 2 ? 0.4f : 0.f), 230.f / 255.f), .shape = FxShape::Disc});
 }
 
-void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames) {
-    FxDecal d = fx_decal(s);
+void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames,
+                     const Poly* poly, const Poly* sweet_poly) {
+    FxDecal d = poly ? fx_decal(*poly) : fx_decal(s);
     if (picture >= 0) {
         FxDecal p = d;
         fx_fit_picture(p, picture, dx, dz, frames - 1, frames);  // (its whole look: the last frame)
@@ -1721,10 +1811,13 @@ void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, i
     }
     d.edge = fx_fade(col, (120 + 120 * q) / 255.f), d.edge_px = 1.5f;
     if (picture >= 0) d.fill = {0, 0, 0, 0};  // [U-676] (`= {}` is FxColor's default: opaque WHITE — the full-white graphic over W1 / W2's windup)
+    if (surfaces_) mark_hitbox(d, dx, dz);
     decal(d);
-    if (sweet && sweet->n) {
-        FxDecal e = fx_decal(*sweet);
-        e.edge = {255, 120, 230, std::uint8_t(140 + 100 * q)}, e.edge_px = 1.5f;
+    if (sweet_poly || (sweet && sweet->n)) {
+        FxDecal e = sweet_poly ? fx_decal(*sweet_poly) : fx_decal(*sweet);
+        if (surfaces_) e.look = FxDecalLook::Sweet;
+        e.fill = fx_fade(fx_hex(0xff9a57), .13f + .15f * q);
+        e.edge = {255, 196, 114, std::uint8_t(140 + 100 * q)}, e.edge_px = 1.5f;
         decal(e);
     }
 }

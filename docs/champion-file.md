@@ -100,7 +100,7 @@ aspects or combinations. `base = <any champion in the roster>` (a pack's or an o
 Every field has its key: also `stance = 1` (fists and knives on Space), `auto_projectile = 0` (the autoattack hits at once),
 `unique_group = <n>` (champions with the same number: one of them per game), `awaken_element = Water` and `awaken.q … awaken.r =
 <skill>` (a non-bender's element and skills at the planetary alignment), `autos.line_width`, and the rank rules on every skill
-(`w_ultimate = 1` or `form.q.ultimate = 1`, `unlock_level`, `rank_step`, `rank_cap`).
+(`w_ultimate = 1` or `form.q.ultimate = 1`, `unlock_level`, `rank_step`, `rank_cap`, `rank_limit`).
 
 A champion file that needs no other champion (every value written out; comments, `model.*`, `@template` lines and the order stay):
 
@@ -142,8 +142,16 @@ Any existing skill works too: `w = Fire Whip`.
   DebuffImmune …), `knock`, `ap` (% of ability power), `dispel` (1 basic, 2 strong),
   `dmg_type = Normal / True / Absolute` + `true_pct` (that % of the damage is true / absolute, the rest normal) [U-492],
   `hits = Minion SiegeMinion`. ChiBlock: `cc_val` = the elements (1 water, 2 earth, 4 fire, 8 air, add them; 0 = all).
-- **Shape** [U-462] — `geo = Circle / Ring / Line / Rect / Cone / Arc` (Auto = the kind's usual shape), `inner` = the
-  hole of a Ring / Arc.
+- **Shape** [U-462] — in the skill editor open **Shape** and choose an outline. **Auto** keeps the delivery's default,
+  including fluid motion. Use **Circle** for a steady disc or **Ring** for a band with an `inner` hole.
+  **Line** extends from the caster for `range` with flat ends. **Cone** has a curved front. **Arc** leaves
+  the first `inner` units along its centre clear. **Triangle** on a Cone skill makes a straight fan.
+  **Rect** spans twice `radius` along the aim and `width` across it. Square, Diamond, Hexagon, Star, Ellipse
+  and Triangle are centred shapes for blasts. Each name is a valid `geo` value.
+  Cross, Chevron, Arrow and Crescent are editable **Custom** presets. Draw a new outline or use **Edit corners**.
+  Left click to add a corner and right click to remove the last. For a chevron use `w.geo = Custom` and
+  `w.poly = -85,-100 100,0 -85,100 -85,50 5,0 -85,-50`. Give 3–24 ordered forward,side pairs in percent
+  of `radius`. A Bolt uses half its `width`, with a minimum radius of 12.
 - **Sweet spot** [U-461] — `sweet_pct` (+% damage), `sweet_zone = Centre / Edge / Tip`, `sweet_size` (% of the shape).
   Shown in magenta: in the preview before the cast and on the skill after it.
 - **Growth per rank** [U-470] — `dmg_rank cd_rank cc_ms_rank cc_val_rank dur_ms_rank range_rank width_rank radius_rank
@@ -192,7 +200,7 @@ Any existing skill works too: `w = Fire Whip`.
   Ready-made scripts: `script = grows / shrinks / sweeps / pulses / appears` (the hitbox's keys) and `look.script = …` (the look's):
   `grows` 40 → 150 %, `shrinks` 150 → 40 %, `sweeps` turns −60° → +60°, `pulses` 70 → 130 → 70 % every 800 ms, `appears` 0 → 100 %
   (what a picture with `vis.mode = 2` does). Champion maker: page "Change with time", "Hitbox script" / "Look script" and the quick buttons.
-- **Rank rules** — `<slot>_ultimate <slot>_unlock_level <slot>_rank_step <slot>_rank_cap`.
+- **Rank rules** — `ultimate`, `unlock_level`, `rank_step`, `rank_cap` and `rank_limit`. A positive `rank_limit` starts with one rank available at unlock and adds a rank every `rank_step` levels up to that limit. With `q.unlock_level = 1`, `q.rank_step = 2` and `q.rank_limit = 5`, the five ranks become available at levels 1, 3, 5, 7 and 9. A zero limit keeps the original unbounded progression, where `rank_cap` sets the starting allowance for basic abilities.
 - **Damage numbers** [U-734] — `popup = Usual / Small / Big / Quiet / None`: how the numbers of this skill's hits show
   (a part's own: `part1.popup`). Champion maker: page "What it is", section "Damage numbers".
 
@@ -217,6 +225,7 @@ order (deterministic).
 | `partN.key` | the key whose skill sets it off: a part with a kind and no key is an error |
 | `partN.at_ms` | its time after the key's cast ends, in ms; two parts at 0 and 400 = two phases |
 | `partN.from = caster / aim` | cast from the caster toward the aim, or from the aimed point: a placed part (Burst, Field, Wall, Pillar) lands on the aimed point, a travelling one (Bolt, Wave, Cone …) starts there and goes on in the same direction |
+| `partN.from = volley` | Schedule the key's conditional extra copies as bolts or waves. The first shot uses the parent skill. Each following shot starts at the moving caster and preserves its initial aim. Set `partN.at_ms` and `partN.tick_ms` for the first offset and the spacing. A later volley part on this key takes over at its own offset. Zero copies give a single shot. |
 | `partN.<field>` | every skill field of §3 (`part2.dmg`, `part2.cc`, `part2.vis.colour` …) |
 
 A multicast (`casts`) sets its parts off on its first cast only; a combo skill does not set them off. The parts keep the
@@ -625,3 +634,29 @@ Animation keys the game asks for (a model needs only `idle`; a missing key falls
 | `emote_laugh` `emote_taunt` `emote_dance` `emote_joke` `emote_wave` `emote_cheer` | emotes | `emote` → `idle` |
 | `stunned` `frozen` `airborne` `flying` `swim` `silenced` `blinded` `bloodbent` `burning` `slowed` | effects on it | `idle` |
 | `form_<any key>` | the same while transformed (e.g. World Ender) | the key without `form_` |
+
+Place the contact pose at 42% of an attack clip. The renderer times the approach to the server's windup and advances into recovery when the server releases the attack. Keep the feet at the origin across clips. A single-image GLB can use a sibling `<model>.detail.png` with the same UV layout. Its embedded image remains the fallback. A matching `<model>.takes` library adds source clips to the lobby preview. The loader is in `src/render3d/motion_library.hpp`.
+
+### Grounding and movement
+
+The renderer measures foot travel in the model and advances the pose by the distance the unit actually moves. To override a measured value, place a text file called `<model>.gait.txt` next to the GLB. A slot line gives the metres covered by one complete loop before scaling. Include every step in a long recording. A zero distance plays by time without footfalls, which suits hovering. The optional third field selects another embedded clip or a named entry in the local motion library. A missing take leaves the original slot in place.
+
+```text
+ground -0.02
+walk 2.40
+run 3.80 Source / Run_Fwd
+form_walk 0
+form_run 0 form_walk
+```
+
+`ground` is the vertical correction in metres. It moves only the rendered mesh. Existing collision, aim and pickup rules remain in force. A skin can have its own file beside its model.
+
+### Animation overrides
+
+A sibling `<model>.clips.txt` assigns a named take to an action, one pair per line. For example, `cast_w Source / Spell2_Throw` plays the throw instead of the pickup. Slots include `cast_q`, `cast_q2`, `attack`, `attack2`, `attack_empowered`, `crit`, `dash` and `recall`. Prefix the slot with `form_` for a transformation. The loader checks the joint list against that model's `.takes` library. A missing clip or incompatible skeleton keeps the embedded action. Keep the GLB, its detail map, takes, gait and overrides together when switching to another body.
+
+## 11. Cast triggers and duelist profiles
+
+- `p.proc = 11` fires on cast. `proc_every` can count casts. `cd_reset_if = 7` applies the configured cooldown reset on cast.
+- `q.cc_sweet_only = 1` restricts control to the sweet zone. A `q.sweet_pct` of zero lets the whole shape deal the same damage.
+- `p.duelist_era` defaults to 0. Profiles 308, 511, 705 and 812 use a shared third-hit counter and a 500 ms W toggle that preserves a pending attack. The remaining profiles are 813, 903, 909, 914, 1102, 1317, 1412 and 2601. They select different charge, healing, transformation and revival rules. For example, 909 requires a takedown during the transformation to enable revival. From 914 onward the transformation grants no revival. Pair each profile with its own skill definitions and leave `p.revive = 0` to avoid stacking revival effects. See `src/game/mechanics/duelist.cpp`.

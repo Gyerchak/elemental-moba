@@ -32,6 +32,7 @@ p.proc_cc_ms = 500
 p.desc = Passive: every 4th autoattack hit (within 5 s of the last) whips up a gust: 40 more damage, and the target is knocked up for 0.5 s.
 w = @cone
 w.cost = 0
+w.geo = Cone
 w.name = Cyclone Kick
 w.sub = Air
 w.dmg = 70

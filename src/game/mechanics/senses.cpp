@@ -82,6 +82,7 @@ void World::step_vision(int only_team) {
         std::vector<std::size_t> still_at;  // [U-592] structures: their cached rays (indices: the list may grow meanwhile)
         for (const Unit& u : units) {
             if (!u.alive || u.team != team) continue;
+            if (u.still == kStillMode && !u.sight) continue;  // no minimum sight circle for a point with vision disabled
             if (u.st.has(StatusKind::Blind) && !blind_misses) continue;  // [U-160] blinded: sees nothing, relies on hearing / senses ([U-694] League: its autoattacks miss instead)
             if (u.disabled_until > now_ms) continue;     // [sec-vision] a disabled ward sees nothing
             if (const WardDef* w = ward_def_of(u.ward_id); w && w->brush) {  // [sec-vision] a sight spot that sees into bushes

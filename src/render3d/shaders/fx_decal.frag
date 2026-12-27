@@ -60,7 +60,9 @@ float band_px(float x, float w, float fw) { return clamp(w + 0.5 - abs(x) / max(
 void main() {
     Decal d = decals.d[v_idx];
     float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
-    vec3 w = fx_world_at(f, gl_FragCoord.xy, z);
+    // Keep derivatives coherent at a figure's edge. The positive-depth
+    // test below rejects figures (mesh.frag) and sky after the derivatives.
+    vec3 w = fx_world_at(f, gl_FragCoord.xy, max(abs(z), 1e-8));
     vec3 nrm = normalize(cross(dFdx(w), dFdy(w)));
     vec2 p = w.xz - d.box.xy;
     float sd = shape_sd(d, p);
@@ -170,6 +172,59 @@ void main() {
         c = vec4(tex.rgb * d.fill.rgb, tex.a * d.fill.a * inside * step(0.0, u) * step(u, 1.0) * step(0.0, v) * step(v, 1.0));
     } else if (pat == 11) {  // a storm's shadow: dark, soft at its edge
         c.a = d.fill.a * clamp(-sd / (R * 0.4), 0.0, 1.0);
+    } else if (pat == 12) { // inlaid altar. The outside arc is the actual lock or claim timer.
+        float radius = max(R - 6.0, 1.0);
+        float h = rr / radius;
+        float turn = fract(atan(p.x, -p.y + .001) / 6.2831853 + 1.0);
+        float facet = abs(fract(8.0 * turn + .5) - .5);
+        float lock = step(.0001, d.q.y);
+        float arc = step(turn, mix(d.q.x, d.q.y, lock));
+        float course = band_px(rr - radius * .95, 2.4, fw);
+        float tracery = band_px(rr - radius * (.57 + .25 * facet), 1.1, fw);
+        float teeth = band_px(rr - radius * .81, 2.0, fw) * smoothstep(.14, .25, facet);
+        float seal = band_px(rr - radius * .45, 1.4, fw) * lock;
+        float pulse = .07 * sin(t * 2.4) * (1.0 - lock);
+        vec3 metal = mix(vec3(.46,.40,.32), d.fill.rgb, .48 + .44 * d.q.z);
+        vec3 ink = mix(metal, mix(d.edge.rgb,vec3(.91,.70,.40),lock), course * arc);
+        float alpha = max(max(course*(.48+.52*arc),tracery*.83),max(teeth,seal));
+        c = vec4(ink,inside*max(alpha, (.12+pulse+.07*d.q.z) * (1.0 - smoothstep(.2,.85,h))));
+    } else if (pat == 13) { // a tightening web. The perimeter is the server's pull radius.
+        float q = d.q.x;
+        float a = atan(p.y, p.x + .001);
+        float h = rr / max(R - 6.0,1.0);
+        float rib = abs(fract(a * 2.546479 + .5) - .5);
+        float cords = band_px(rib * rr * .3927, .85, fw);
+        float loop = fract(h * 6.0 + .22 * sin(rib * 3.14159) + q * .84);
+        float lace = band_px((loop - .5) * R / 6.0, 1.0, fw);
+        float drawIn = smoothstep(.1,.65,q) * band_px((h-1.0+q*.85)*R,2.2,fw);
+        vec3 silk = mix(d.fill.rgb, d.edge.rgb, smoothstep(.54,1.0,q));
+        c = vec4(silk, inside * (.075 + .74 * max(drawIn,max(cords,lace) * smoothstep(.04,.2,h))));
+    } else if (pat == 14 || pat == 15) {
+        // Use the existing signed distance throughout. The outer edge remains
+        // the server boundary, with a dark keyline immediately inside it.
+        float inset = -sd / max(fw, 1e-5);
+        float key = band_px(inset - 1.65, .76, 1.0);
+        float ink = .23 * (1.0 - smoothstep(2.0, 7.0, inset));
+        if (pat == 14) {
+            // One chevron just behind the tip, in the same frame as the skill sheet.
+            vec2 dir = d.q.xy;
+            float along = dot(p, dir) - d.r.z;
+            float across = abs(dot(p, vec2(-dir.y, dir.x)) - d.r.w);
+            float span = min(36.0, min(d.r.x * .25, d.r.y * .55));
+            float tip = along - d.r.x + .64 * span + .65 * across;
+            float accent = band_px(tip, .98, fwidth(tip)) * (1.0 - smoothstep(.5, 1.0, across / max(span, 1.0)));
+            ink = max(ink, .88 * accent * d.q.z * smoothstep(2.0, 6.0, span / max(fwidth(along), .001)));
+        } else {
+            // Sweet zones also read by texture. Fade fine hatching at distant zooms.
+            float hatch = (p.x + p.y) / 22.0;
+            float spacing = fwidth(hatch);
+            float slash = band_px(fract(hatch + .5) - .5, .82, spacing);
+            ink = max(ink, .42 * slash * (1.0 - smoothstep(.14, .28, spacing)));
+        }
+        vec3 pigment = mix(d.edge.rgb, vec3(.065, .045, .11), key * .92);
+        float alpha = max(ink, .76 * key) * d.edge.a * inside;
+        c.rgb = mix(c.rgb, pigment, alpha / max(alpha + c.a * (1.0 - alpha), .001));
+        c.a += (1.0 - c.a) * alpha;
     }
     if (d.edge.a > 0.0 && d.p.y > 0.0 && pat != 6 && pat != 8 && pat != 9) {  // the edge line (pixels wide)
         float e = band_px(sd, d.p.y * 0.5, fw);

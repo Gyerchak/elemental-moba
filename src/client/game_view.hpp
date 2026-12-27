@@ -5,6 +5,8 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <map>
+#include <tuple>
 #include <cstdint>
 #include <optional>
 #include <future>
@@ -13,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "render3d/motion_library.hpp"
+#include "render3d/gait.hpp"
 #include "client/cursor.hpp"
 #include "client/draw.hpp"
 #include "client/modifiers.hpp"
@@ -23,6 +27,7 @@
 #include "client/net_client.hpp"
 #include "client/own_emotes.hpp"
 #include "client/anim.hpp"
+#include "game/attack_pose.hpp"
 #include "client/audio.hpp"
 #include "client/resources.hpp"
 #include "client/settings.hpp"
@@ -80,6 +85,7 @@ public:
     SDL_FRect draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
                                std::string_view anim = {}, double anim_at = 0, float turn = 0, float tilt = 0.2f);
     void draw_icon(int champ, float x, float y, float size, bool dim);  // champion icon (lobby, HUD, portraits)
+    const std::vector<std::string>& lobby_takes(int champ, const std::string& skin);
     void preload_lobby_model(int champ, const std::string& skin, double now_s);  // [U-669] the stage model read in the background (a hovered champion)
     // [U-586] a player's loadout as a card (icons, what it gives, what the keystone does); compact = the short one. Returns the height.
     float draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally, bool embedded = false);
@@ -315,7 +321,6 @@ private:
     int attack_move_ = 0;       // 0 off, 1 anything (D), 2 closest champion only (A) [X-98] ([U-765] League-like: A / D arm it, 1)
     double feel_hit_ = -10;     // [U-765] my last autoattack hit (the hit feel: hit-stop, flash, lean) …
     std::uint32_t feel_target_ = 0;  // … on whom
-    double my_windup_s_ = 0;         // [U-765] my autoattack's windup (NetMe), kept for my swing animation (unit3d has no NetClient)
     bool scan_arm_ = false;     // [sec-dota] [U-692] the SCAN button was pressed: the next click (world or minimap) is where it looks
     std::string hint_;
     double hint_t_ = -10;
@@ -357,15 +362,15 @@ private:
     struct AnimMem {
         std::uint64_t seen_status = 0;  // [U-525] ([U-612] 48 kinds)
         std::uint16_t walk = 0;
-        double moved = -10, attacked = -10, died = -10, cast_from = -10;
+        double moved = -10, died = -10, cast_from = -10;
         bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
-        double released = -10;      // [final-look] when its last autoattack projectile left (a ranged swing is timed to this, not to the hit after the flight)
-        bool crit = false;          // [U-486] the last autoattack was a crit
-        std::uint32_t attack_n = 0; // [U-486] swings so far (alternating attack / attack2)
+        AttackPose attack;
+        // Only used with servers predating AttackFrame.
+        double legacy_release = -10, legacy_hit = -10;
+        bool legacy_crit = false, legacy_alt = false;
         double hit = -10;           // [U-633] when it was last hit (its picture flashes)
-        double period = 0;          // [U-667] seconds between its last two swings (its next swing winds up ahead of the hit)
         gfx::Rgba hit_col{};        // … in the colour of what hit it
         float death_speed = 1;      // [U-713] its death clip plays this fast (a minion's quick, an epic monster's slow)
     };
@@ -419,7 +424,7 @@ private:
     std::vector<MixShown> mix_shown_;
     void draw_popups(float W, float H, float rs, float rs_y);  // [U-723] every word of skills over the world, off the fight (world3d.cpp)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
-    struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; };  // (f: the effect it will be — its picture)
+    struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; Poly poly{}, sweet_poly{}; };
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
     [[nodiscard]] std::string skill_sheet(const net::NetFx& f) const;  // [U-639] the own picture's file (pack-relative; "" = none)
     [[nodiscard]] net::NetFx look_script_of(const net::NetFx& f, const net::NetFxPoly* poly) const;  // [U-538] [U-726] an effect as its look is drawn
@@ -432,6 +437,14 @@ private:
     struct TestCast { int slot; double at; float dx, dy; bool sent; };
     std::vector<TestCast> test_casts_;
     int auto_shot_n_ = -1, auto_seen_ = 0, auto_frame_ = -1;  // [final-look] EM_SHOT_ON_AUTO
+    struct AutoImpact {
+        double born;
+        r3d::Vec3 at, dir;
+        float size;
+        std::uint8_t look;
+        bool melee;
+    };
+    std::map<std::tuple<std::uint32_t, std::uint32_t, std::int64_t>, AutoImpact> auto_impacts_;
     std::unordered_set<std::uint32_t> auto_ids_;
     double auto_last_cmd_ = -10;
     std::unordered_set<std::uint32_t> auto_fx_seen_;  // [final-look] autoattack projectiles already seen (their release times the swing)
@@ -460,6 +473,11 @@ private:
     [[nodiscard]] bool drawn_fx();  // [U-558] the best look of skills is the drawn one: Options, else the pack's fx/style.txt
     std::string fx_style_pack_;
     bool fx_style_drawn_ = true;
+    bool fx_surfaces_ = false;
+    bool ground_altars_ = false;
+    bool painted_minions_ = false;
+    int web_caster_ = -1;
+    float web_phase_ = 0;
     // [U-503][U-667] bending particles of the game itself (the 3D effects'; only with the Options' particles on)
     void burst3d(Element el, SubElement sub, float x, float y, float r, gfx::Rgba c, float power = 1);
     void trail3d(Element el, SubElement sub, float x, float y, float r, gfx::Rgba c, float boost = 1);
@@ -526,6 +544,7 @@ private:
     // a unit's 3D state: what it plays (render-time animation), the way it faces (turned smoothly), the pose held while frozen
     struct Unit3D {
         r3d::AnimState st;
+        bool attacking = false;
         float yaw = 0;
         int mdl = -1;                   // [final-look] the model drawn (for the strike-timing log)
         bool turned = false;
@@ -536,15 +555,19 @@ private:
         bool far = false;               // drawn by its far model (lod3d) last frame
         float last_x = 0, last_z = 0;   // [U-396] where it was the frame before (a jump = a blink)
         std::uint64_t last_seen = 0;
-        std::uint16_t walk_last = 0;    // [U-675] the server's step counter the frame before; walk_cycles = the steps since, as cycles of 90 units
-        double walk_cycles = 0;
-        double blink_at = -10;          // [U-396] when it blinked, and from where (the flash fades over 0.45 s)
-        float blink_x = 0, blink_z = 0;
+        r3d::Gait gait;
+        double blink_at = -10;
+        std::int64_t last_sim_ms = -1;
+        float blink_x = 0, blink_z = 0, arrival_x = 0, arrival_z = 0;
+        std::uint8_t surface_slot = 0;
+        double surface_start = -1;
+        bool surface_casting = false;
     };
     std::map<std::pair<int, int>, float> stride3d_;  // [U-675] (model, clip) → metres one cycle of that clip covers (0 = unknown)
     std::uint64_t frame3d_ = 0;
     // [U-647][U-667] D7: champion select's stage: the real animated model (models3d/<champion>.glb) through a renderer of its own (a stage:
     // no sky, a clear background). Returns the model's box on the screen ({}: none yet)
+    MotionLibrary lobby_takes_;
     std::unique_ptr<r3d::Renderer> lobby3d_;
     double lobby3d_retry_at_ = 0, lobby_pumped_ = -1;  // [U-670] when to try it again; [U-669] the frame it made models in
     std::map<std::pair<long, long>, int> lobby_last3d_;  // [U-669] the model each place of the stage showed last
@@ -562,13 +585,13 @@ private:
     // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking), skin (skin3d). Returns its box on the screen.
     SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
                      float fall, const std::string& skin, double now_s);
-    void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s);  // [U-396] the 3D looks of skills that only change the body
+    void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s, std::int64_t sim_ms);
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer
     void dev_cells(NetClient& net);      // [U-685]
     // [U-667] phase C in the game: the skills' effects as 3D geometry (render3d effects.*), between the renderer's begin and end
     void effects3d(NetClient& net, double now_s);
     std::vector<r3d::FxHand> hands3d_;                  // [U-632] this frame's hands (unit3d)
-    std::unordered_map<int, r3d::FxHandBone> hand_bone_;  // per model: its right arm's fist
+    std::unordered_map<int, std::array<r3d::FxHandBone, 2>> hand_bone_;  // right and left fists
     std::unordered_map<std::string, int> fx_pics3d_;    // [U-639] own pictures given to the effects (file → id, -1: none)
     // [U-667] D3: what stands on the map's cells (trees, swamp trees, bushes, rocks, icebergs) as instances, kept per 32 × 32 chunk and
     // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
@@ -659,6 +682,7 @@ private:
     // [U-259] my events → sounds
     int snd_level_ = 0, snd_items_ = -1, snd_gold_ = 0, snd_notice_ = -1;
     double last_contact_audio_ = -1;
+    std::unordered_map<int, double> next_attack_audio_;  // throttle pellets and short attack grunts
     std::int64_t last_landscape_ms_ = -1000, last_step_ms_ = -1000;
     int last_stride_ = -1, step_take_ = 0;
     std::string soundscape_;

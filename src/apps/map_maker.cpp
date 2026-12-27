@@ -232,6 +232,7 @@ public:
     void run() {
         std::string drop;
         while (win.begin([&](const SDL_Event& e) {
+            if (sets_.active()) return;
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !picker_.active() && !saving_ && !inspection_) drop = e.drop.data;
             if (e.type == SDL_EVENT_KEY_DOWN) hotkey(e.key);
         })) {
@@ -239,7 +240,7 @@ public:
                 take_drop(drop);
                 drop.clear();
             }
-            frame();
+            if (sets_.active()) sets_.draw(win); else frame();
             tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
@@ -259,6 +260,7 @@ public:
     void take_drop(const std::string& path, bool confirmed = false);
     void start_at(int tab, bool preview) { tab_ = std::clamp(tab, 0, 4), inspect_requested_ = preview; }
     tool::Window win;
+    makers::SetDialog sets_;
 
 private:
     MapDoc d_;
@@ -2712,7 +2714,7 @@ void MapMaker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     float x = makers::editor_header(win, tr("Map maker"));
-    const float k = std::clamp((win.bar_end() - x - 20) / 670, 0.2f, 1.f);  // [U-596] never under the language / Back buttons
+    const float k = std::clamp((win.bar_end() - x - 24) / 800, 0.2f, 1.f);  // [U-596] never under the language / Back buttons
     if (button(r, ui, x, 8, 80 * k, 28, tr("New"))) choose_map(true);
     x += 80 * k + 4;
     if (button(r, ui, x, 8, 80 * k, 28, tr("Open"))) choose_map(false);
@@ -2750,6 +2752,8 @@ void MapMaker::toolbar() {
             else status_ = SDL_GetError();
         }
     }
+    x += 170 * k + 4;
+    if (button(r, ui, x, 8, 130 * k, 28, tr("Create set"))) sets_.open(win,creator::Kind::Map);
     if (button(r, ui, win.w - 120, 8, 110, 28, std::format("{}: {}", tr("Language"), loc::current()))) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Terrain", "Objects", "Lanes", "Settings", "Check"};
     float tx = 14;

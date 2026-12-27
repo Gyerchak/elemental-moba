@@ -361,10 +361,11 @@ const std::vector<Page>& skill_pages() {
             Field{"lock_slots", "Which ones it locks", FT::Mask, 0, 0, 0, "Empty = all the others", [](const SkillDef& s) { return int(s.lock_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
             SH("Cooldown reset"),
             // [U-621] a cooldown reset when a condition passes
-            Field{"cd_reset_if", "Cooldown reset when", FT::Enum, 0, 0, 0, "The condition that must pass (checked for each enemy it hits)", [](const SkillDef& s) { return int(s.cd_reset_if); },
-                  {"Never", "It hits an enemy", "It hits a champion", "It kills", "It kills a champion", "(a condition row: status : cd_reset)", "A champion it hit dies soon"}, {}, false},
+            Field{"cd_reset_if", "Cooldown reset when", FT::Enum, 0, 0, 0, "The event that refunds cooldown", [](const SkillDef& s) { return int(s.cd_reset_if); },
+                  {"Never", "It hits an enemy", "It hits a champion", "It kills", "It kills a champion", "(a condition row: status : cd_reset)", "A champion it hit dies soon", "The cast completes"}, {}, false},
             SI("cd_reset_pct", "Reset: % of what is left", cd_reset_pct, 0, 100, 5, "100 = ready at once"),
             SI("cd_reset_ms", "Reset: and this many ms", cd_reset_ms, 0, 60000, 250, "A flat refund"),
+            SI("cd_reset_floor_ms", "Reset: keep at least (ms)", cd_reset_floor_ms, 0, 60000, 250, "The refund stops at this much remaining cooldown"),
             Field{"cd_reset_slots", "Reset: which skills", FT::Mask, 0, 0, 0, "Empty = this one", [](const SkillDef& s) { return int(s.cd_reset_slots); }, {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"}, {}, false},
             SI("cd_reset_window_ms", "Reset: dies within (ms)", cd_reset_window_ms, 0, 20000, 250, "A champion it hit dies this soon (anyone's kill)"),
         }},
@@ -571,10 +572,11 @@ const std::vector<Page>& skill_pages() {
             SI("_unlock_level", "First level", unlock_level, 0, 30, 1, "0 = usual"),
             SI("_rank_step", "Levels per rank", rank_step, 0, 12, 1, "0 = usual (6)"),
             SI("_rank_cap", "Ranks before the first step", rank_cap, 0, 9, 1, "0 = usual (2)"),
+            SI("_rank_limit", "Maximum skill rank", rank_limit, 0, 255, 1, "0 = unlimited. A limit starts with one rank at unlock."),
             Field{"passive", "Always-on passive", FT::Enum, 0, 0, 0, "Works while the skill is learned", [](const SkillDef& s) { return int(s.passive); }, kPassiveNames},
             Field{"passive_desc", "Passive text", FT::Text, 0, 0, 0, "", {}, {}, [](const SkillDef& s) { return std::string(s.passive_desc); }},
             SH("Passive trigger and its effect"),
-            SI("proc", "Passive trigger", proc, 0, 10, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once, 9 a dash or blink of yours, 10 full speed of its Momentum. Every proc also puts Self effect on you and empowers your next autoattacks (Empowers the next autoattacks); with Relies on it procs only while that is near"),  // ([avl-b4] [U-719] 8, [avl-b5] 9, [avl-b6] 10)
+            SI("proc", "Passive trigger", proc, 0, kProcOnCast, 1, "1 next autoattack hit, 2 a skill hit, 3 by itself on a timer, 4 HP falls low, 5 a takedown of mine, 6 a kill of mine, 7 an autoattack leaves (on-attack, a miss too) (5 to 7: League section), 8 an enemy's crowd control lands on an ally champion within Range (0 = 600): cleansed at once, 9 a dash or blink of yours, 10 full speed of its Momentum, 11 a completed Q, W, E or R cast. Every proc also puts Self effect on you and empowers your next autoattacks (Empowers the next autoattacks); with Relies on it procs only while that is near"),  // ([avl-b4] [U-719] 8, [avl-b5] 9, [avl-b6] 10)
             SI("attack_bolts", "On-attack: companion bolts", attack_bolts, 0, 6, 1, "Trigger 7: a companion fires this many bolts at what you attack (passive damage + its ability power % each)"),  // [U-694]
             SB("applies_on_attack", "Sets off on-attack effects", applies_on_attack, "A hit of this skill sets off your on-attack effects (League section), at the strength below"),
             SI("on_attack_pct", "On-attack strength %", on_attack_pct, 0, 100, 5, "Of your on-attack effects' damage (100 = full)"),
@@ -610,7 +612,7 @@ const std::vector<Page>& skill_pages() {
                   {"No", "The next mode", "Mode 1", "Mode 2", "Mode 3", "Mode 4"}, {}, false},
             SI("auto_mode_ms", "Mode lasts (ms)", auto_mode_ms, 0, 60000, 250, "Then the mode before comes back (0 = it stays)"),
             SH("Counting hits"),
-            SI("proc_every", "Passive on every N-th hit", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive (a summon skill: every N-th hit of each summon puts its crowd control on what it hits)"),  // ([avl-b5] [U-719] a summon's)
+            SI("proc_every", "Passive on every N-th event", proc_every, 0, 20, 1, "The passive (trigger 1 or 2) works only on every N-th counted hit, e.g. 3 = a three-hit passive (a summon skill: every N-th hit of each summon puts its crowd control on what it hits)"),  // ([avl-b5] [U-719] a summon's)
             Field{"proc_counts", "Hits that count", FT::Mask, 0, 0, 0, "Empty = the trigger's own kind", [](const SkillDef& s) { return int(s.proc_counts); }, {"Autoattacks", "Skills"}, {}, false},
             SI("proc_window_ms", "Count resets after (ms)", proc_window_ms, 0, 20000, 250, "Without a counted hit this long the count starts again (0 = never)"),
             SB("proc_same_target", "Same target only", proc_same_target, "Hits on another unit start the count again"),
@@ -947,6 +949,7 @@ public:
     void run() {
         std::string drop;
         while (win.begin([&](const SDL_Event& e) {
+            if (sets_.active()) return;
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !saving_ && !picker_.active()) drop = e.drop.data;
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && (e.key.mod & SDL_KMOD_CTRL) && !saving_ && !picker_.active() && !discard_) {
                 if (e.key.key == SDLK_Z && !(e.key.mod & SDL_KMOD_SHIFT)) wants_undo_ = true;
@@ -957,13 +960,14 @@ public:
                 take_drop(drop);
                 drop.clear();
             }
-            frame();
+            if (sets_.active()) sets_.draw(win); else frame();
             tour();  // [fin-ui]
             win.dirty = dirty_;
             win.end();
         }
     }
     tool::Window win;
+    makers::SetDialog sets_;
     // [fin-ui] (a test: EM_MAKER_TOUR=<prefix>: a picture of every tab and every skill page (of the skills P and W), each scrolled to the end, as
     //  <prefix>_<tab>_<slot>_<page>_<scroll>.bmp, then it quits; EM_MAKER_TOUR_SLOTS=pw: the slots to go through)
     void tour() {
@@ -1845,49 +1849,112 @@ void Maker::page_shape(float x, float& y, float w) {
     Ui& ui = win.ui;
     text_fit(r, x, y, tr("Hitbox shape: click one. The preview shows the exact hitbox."), w, {255, 220, 150});
     y += 18;
-    const float cell = (w - 12) / 7;
+    const bool projectile = sk().kind == SkillKind::Bolt || sk().kind == SkillKind::Dash || sk().kind == SkillKind::Wave || sk().kind == SkillKind::Boulder;
+    const bool swing = sk().kind == SkillKind::Cone;
+    const auto select_shape = [&](Geo g, std::string points = {}) {
+        const Draft before = d_;
+        set_kv(kv(), "geo", std::string(kGeoNames[std::size_t(g)]));
+        if (!points.empty()) set_kv(kv(), "poly", points);
+        const bool aimed = from_caster(swing ? FxKind::Cone : FxKind::Burst, g);
+        if (g != Geo::Auto) {
+            // Supply missing dimensions in the same undo step. Keep sizes already set by the author.
+            if (aimed && sk().range <= 0) set_kv(kv(), "range", "450");
+            if ((projectile || aimed || g == Geo::Rect || g == Geo::Ellipse) && sk().width <= 0)
+                set_kv(kv(), "width", projectile ? "100" : aimed && g != Geo::Line ? "320" : "120");
+            if (!aimed && !projectile && sk().radius <= 0) set_kv(kv(), "radius", "180");
+            if (g == Geo::Arc || g == Geo::Ring) {
+                const int size = aimed ? (sk().range > 0 ? sk().range : 450) : projectile ? (sk().width > 0 ? sk().width / 2 : 50) : (sk().radius > 0 ? sk().radius : 180);
+                if (sk().inner <= 0 || sk().inner >= size) set_kv(kv(), "inner", std::to_string(size / 2));
+            }
+        }
+        changed(before);
+        draw_mode_ = 0;
+        edit_corners_ = g == Geo::Custom && sk().npoly < 6;
+        if (edit_corners_) playing_ = false, life_ = 0.5f;
+    };
+    const float cell = w / 7;
     for (std::size_t i = 0; i < kGeoNames.size(); ++i) {
         const float bx = x + cell * float(i % 7), by = y + 62 * float(i / 7);
-        const bool sel = sk().geo == Geo(i);
-        if (button(r, ui, bx, by, cell - 4, 56, "", sel)) set_skill("geo", std::string(kGeoNames[i]));
-        const float cx = bx + (cell - 4) / 2, cy = by + 24;
-        View v;
-        v.cx = 0, v.cy = 0, v.zoom = 0.09f, v.sw = cx * 2, v.sh = cy * 2;
         const Geo g = Geo(i);
+        const bool sel = sk().geo == g;
+        if (button(r, ui, bx, by, cell - 4, 56, "", sel)) select_shape(g);
+        const float cx = bx + (cell - 4) / 2, cy = by + 22;
+        View v;
+        v.cx = 0, v.cy = 0, v.zoom = std::min(.09f, (cell - 10) / 400), v.sw = cx * 2, v.sh = cy * 2;
         const Rgba c = sel ? Rgba{255, 210, 140, 255} : Rgba{200, 205, 225, 255};
         if (geo_is_poly(g)) {
-            const SkillDef& d = sk();
-            const FxKind k = g == Geo::Triangle ? FxKind::Burst : FxKind::Burst;
-            outline_poly(r, v, fx_poly(k, 0, 0, 180, 240, 300, Dir{kOne, 0}, g, d.poly.data(), d.npoly), c, 1.5f);
+            const FxKind k = swing ? FxKind::Cone : FxKind::Burst;
+            const bool aimed = from_caster(k, g);
+            const int wide = g == Geo::Line || g == Geo::Rect ? 112 : aimed ? 320 : 190;
+            if (g == Geo::Custom && sk().npoly < 6) text(r, cx - 8, cy - 8, "+", c, 2);
+            else outline_poly(r, v, fx_poly(k, aimed ? -170 : 0, 0, 170, wide, 340, Dir{}, g, sk().poly.data(), sk().npoly, 155), c, 1.5f);
         } else if (g == Geo::Auto) {
             text(r, cx - 10, cy - 8, "?", c, 2);
         } else {
-            const Shape s = fx_shape(g == Geo::Cone || g == Geo::Arc || g == Geo::Line ? FxKind::Cone : FxKind::Burst, g == Geo::Cone || g == Geo::Arc || g == Geo::Line ? -170 : 0, 0, 170,
-                                     g == Geo::Line ? 100 : 240, 340, Dir{kOne, 0}, Flow::Plain, 1, 0, std::uint8_t(g), g == Geo::Ring || g == Geo::Arc ? 80 : 0);
-            outline_shape(r, v, s, c, 1.f);
+            ground_ring(r, v, 0, 0, 170, c, 32);
+            if (g == Geo::Ring) ground_ring(r, v, 0, 0, 85, c, 24);
         }
         const std::string lab = fit_text(tr(kGeoNames[i]), cell - 8);
         text(r, cx - text_w(lab) / 2, by + 44, lab, {225, 225, 235});
     }
-    y += 62 * 2 + 6;
+    y += 62 * 2;
+    // Ready-to-edit silhouettes use the existing Custom format, including on the wire.
+    struct Preset { const char* name; std::initializer_list<std::int8_t> points; };
+    static const Preset presets[] = {
+        {"Cross", {-30,-100, 30,-100, 30,-30, 100,-30, 100,30, 30,30, 30,100, -30,100, -30,30, -100,30, -100,-30, -30,-30}},
+        {"Chevron", {-85,-100, 100,0, -85,100, -85,50, 5,0, -85,-50}},
+        {"Arrow", {-100,-26, 10,-26, 10,-75, 100,0, 10,75, 10,26, -100,26}},
+        {"Crescent", {-55,-100, 12,-84, 55,-48, 70,0, 55,48, 12,84, -55,100, -10,64, 10,34, 16,0, 10,-34, -10,-64}},
+    };
+    const float step = w / std::size(presets);
+    for (std::size_t i = 0; i < std::size(presets); ++i) {
+        const auto& preset = presets[i];
+        const float bx = x + step * float(i);
+        const bool active = sk().geo == Geo::Custom && sk().npoly == preset.points.size() && std::equal(preset.points.begin(), preset.points.end(), sk().poly.begin());
+        if (button(r, ui, bx, y, step - 4, 46, "", active)) {
+            std::string list;
+            for (auto it = preset.points.begin(); it != preset.points.end(); it += 2) list += std::format("{},{} ", it[0], it[1]);
+            select_shape(Geo::Custom, list);
+        }
+        View v;
+        const float cx = bx + step / 2 - 2;
+        v.cx = 0, v.cy = 0, v.zoom = 0.12f, v.sw = cx * 2, v.sh = (y + 15) * 2;
+        outline_poly(r, v, fx_poly(FxKind::Burst, 0, 0, 100, 0, 0, Dir{}, Geo::Custom, preset.points.begin(), int(preset.points.size())), {220, 218, 198, 255}, 1.5f);
+        const std::string lab = fit_text(tr(preset.name), step - 8);
+        text(r, cx - text_w(lab) / 2, y + 31, lab, {225, 225, 235});
+    }
+    y += 52;
     auto num = [&](const char* key, const char* label, int v, int lo, int hi, const char* tip) {
         if (hover(ui, x, y, w, 26) && *tip) tip_ = tr(tip);
         if (slider(r, ui, id_for(std::string(1, slot_) + key), x, y, w - 56, v, lo, hi, tr(label), -kTyped, kTyped)) set_skill(key, std::to_string(v));
         y += 28;
     };
     const Geo g = sk().geo;
+    const bool aimed = from_caster(swing ? FxKind::Cone : FxKind::Burst, g);
     num("range", "Range / length", sk().range, 0, 3000, "How far it reaches or flies");
-    num("width", "Width", sk().width, 0, 1500, "Width of the projectile, line, cone's far side");
-    num("radius", "Radius / size", sk().radius, 0, 1200, "Size of blasts, fields and the polygon shapes");
-    if (g == Geo::Ring || g == Geo::Arc) num("inner", "Hole in the middle", sk().inner, 0, 1000, "What is inside the hole is not hit");
+    if (projectile || aimed || g == Geo::Auto || g == Geo::Rect || g == Geo::Ellipse)
+        num("width", "Width", sk().width, 0, 1500, "Width of the projectile, line, cone's far side");
+    if (!projectile && !aimed) num("radius", "Radius / size", sk().radius, 0, 1200, "Size of blasts, fields and the polygon shapes");
+    if (g == Geo::Ring || g == Geo::Arc) num("inner", "Hole in the middle", sk().inner, 0, std::max(1, (aimed ? sk().range : projectile ? sk().width / 2 : sk().radius) - 1), "What is inside the hole is not hit");
     if (hover(ui, x, y, w, 26)) tip_ = tr("Hold the button in the preview and draw any shape: it becomes the exact hitbox of this skill");
-    if (button(r, ui, x, y, w, 26, draw_mode_ == 2 ? tr("Now draw in the preview (click again to cancel)") : tr("Draw the shape with the mouse"), draw_mode_ == 2)) draw_mode_ = draw_mode_ == 2 ? 0 : 2;
+    if (button(r, ui, x, y, w, 26, draw_mode_ == 2 ? tr("Now draw in the preview (click again to cancel)") : tr("Draw the shape with the mouse"), draw_mode_ == 2)) {
+        draw_mode_ = draw_mode_ == 2 ? 0 : 2;
+        edit_corners_ = false;
+        if (draw_mode_) playing_ = false, life_ = 0.5f;
+    }
     y += 32;
     if (g == Geo::Custom) {
-        text(r, x, y + 6, trf("{} corners", sk().npoly / 2), {210, 210, 220});
-        if (button(r, ui, x + 120, y, 240, 24, edit_corners_ ? tr("Click in the preview to add corners") : tr("Draw the corners in the preview"), edit_corners_)) edit_corners_ = !edit_corners_;
-        if (button(r, ui, x + 370, y, 90, 24, tr("Clear"))) set_skill("poly", "");
+        text_fit(r, x, y + 6, trf("{} / 24 corners", sk().npoly / 2), w * .26f, {210, 210, 220});
+        if (button(r, ui, x + w * .27f, y, w * .54f, 24, edit_corners_ ? tr("Done") : tr("Edit corners"), edit_corners_)) {
+            edit_corners_ = !edit_corners_;
+            if (edit_corners_) draw_mode_ = 0, playing_ = false, life_ = 0.5f;
+        }
+        if (button(r, ui, x + w * .82f, y, w * .18f, 24, tr("Clear"))) set_skill("poly", "");
         y += 30;
+        if (edit_corners_) {
+            text_fit(r, x, y, tr("Left click adds a corner. Right click removes the last one."), w, {255, 220, 150});
+            y += 18;
+        }
     } else {
         edit_corners_ = false;
     }
@@ -2516,8 +2583,10 @@ void Maker::part_settings(float x, float& y, float w) {
         open_picker(tr("The key whose cast sets this part off"), std::move(items), [this](const std::string& v) { set_skill("key", v); });
     }
     if (hover(ui, x + 196, y, 300, 24)) tip_ = tr("From the caster towards the aimed point, or from the aimed point on along the aim");
-    if (button(r, ui, x + 196, y, 300, 24, p.part_from ? tr("Starts at: the aimed point") : tr("Starts at: the caster"), p.part_from == 1))
-        set_skill("from", p.part_from ? "caster" : "aim");
+    if (button(r, ui, x + 196, y, 300, 24, p.part_from == 2 ? tr("Timed volley") :
+               p.part_from ? tr("Starts at: the aimed point") : tr("Starts at: the caster"), p.part_from != 0))
+        set_skill("from", p.part_from == 0 ? "aim" : p.part_from == 1 &&
+                  (p.kind == SkillKind::Bolt || p.kind == SkillKind::Wave) ? "volley" : "caster");
     y += 30;
     int at = p.part_at_ms;
     if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"), -kTyped, kTyped)) set_skill("at_ms", std::to_string(at / 50 * 50));
@@ -3592,6 +3661,7 @@ void Maker::finish_skill_drawing(Dir f, float cx, float cy) {
         if (std::ranges::count(keep, true) <= 24) break;
     }
     std::string list;
+    if (std::ranges::count(keep, true) < 3) return status_ = tr("Too small: hold the button and draw the shape."), void();
     const int radius = int(std::ceil(ext));
     for (std::size_t i = 0; i < o.size(); ++i)
         if (keep[i]) list += std::format("{},{} ", std::clamp(int(std::lround(o[i].first * 100 / radius)), -127, 127), std::clamp(int(std::lround(o[i].second * 100 / radius)), -127, 127));
@@ -3752,11 +3822,11 @@ void Maker::preview(float x, float y, float w, float h) {
             const float qm = d.kind == SkillKind::Blink && d.teleport ? (q >= 0.5f ? 1.f : 0.f) : q;
             sx += afx * travel * qm, sy += afy * travel * qm;
         } else if (moves) sx += afx * range * q, sy += afy * range * q;
-        else if (!caster) sx += afx * clamped, sy += afy * clamped;
+        else if (fk != FxKind::Cone && (!caster || draw_mode_ == 2)) sx += afx * clamped, sy += afy * clamped;
         // [U-726] the hitbox script posed as the engine poses it, and the look script on top of it (fx_script.hpp)
         FxScript sc;
         sc.kind = fk, sc.geo = d.geo, sc.flow = flow_of(d.sub), sc.x = std::int32_t(sx), sc.y = std::int32_t(sy), sc.dir = aim, sc.seed = 7;
-        sc.radius = d.kind == SkillKind::Blink ? 20 : moves ? std::max(12, d.width / 2) : d.radius;
+        sc.radius = d.kind == SkillKind::Blink ? 20 : cast_shape(d.kind, d.range, d.width, d.radius).radius;
         sc.width = d.width, sc.length = d.range, sc.inner = d.inner, sc.poly = d.poly.data(), sc.npoly = d.npoly, sc.q = qk, sc.life = std::int32_t(q * 1000);
         sc = posed(sc, pose);
         sx = float(sc.x), sy = float(sc.y);
@@ -3794,7 +3864,10 @@ void Maker::preview(float x, float y, float w, float h) {
             const float ah = 26.f;  // the arrow's arms, in world units
             for (const float side : {-1.f, 1.f})
                 line(r, v.sx(ex), v.sy(ey), v.sx(ex - afx * ah + afy * ah * 0.6f * side), v.sy(ey - afy * ah - afx * ah * 0.6f * side), thin);
-            if (life_ <= 1.f && armed) outline_shape(r, v, s, thin, 1.f);
+            if (life_ <= 1.f && armed) {
+                if (poly) outline_poly(r, v, pl, thin, 1.f);
+                else outline_shape(r, v, s, thin, 1.f);
+            }
             draw_champion(sx, sy, q > 0.f && q < 1.f && !d.teleport ? "dash" : anim_key_);
         } else if (life_ <= 1.f) {
             if (poly) {
@@ -3804,7 +3877,7 @@ void Maker::preview(float x, float y, float w, float h) {
                 if (armed && !pictured) fill_shape(r, v, s, with_alpha(col, alpha));
                 outline_shape(r, v, s, mixc(col, {255, 255, 255, 255}, 40), 2);
             }
-            if (d.inner > 0 && (d.geo == Geo::Ring || d.geo == Geo::Arc)) ground_ring(r, v, sx, sy, float(d.inner), {0, 0, 0, 160}, 40);
+            if (d.inner > 0 && d.geo == Geo::Ring) ground_ring(r, v, sx, sy, float(d.inner), {0, 0, 0, 160}, 40);
             if (d.sweet_pct > 0) {
                 const SweetZone z = sweet_zone_for(fk, d.geo, d.sweet_zone);
                 const Shape sw = sweet_shape(fk, d.geo, z, d.sweet_size, std::int32_t(sx), std::int32_t(sy), radius, width, length, sd, d.sweet_from);
@@ -3834,7 +3907,7 @@ void Maker::preview(float x, float y, float w, float h) {
             else outline_poly(r, v, script_poly(lsc), {255, 255, 255, 120}, 1);
         }
         if (draw_mode_ == 2) {  // [U-536] draw the shape of the skill
-            if (over && ui.clicked && ui.my > y + 64) stroking_ = true, stroke_.clear(), ui.clicked = false;
+            if (over && ui.clicked && ui.my > y + 64 && ui.my < y + h - 72) stroking_ = true, stroke_.clear(), ui.clicked = false;
             if (stroking_) {
                 const std::pair<float, float> p{v.wx(ui.mx), v.wy(ui.my)};
                 if (stroke_.empty() || std::hypot(p.first - stroke_.back().first, p.second - stroke_.back().second) > 2.f) stroke_.push_back(p);
@@ -3846,20 +3919,21 @@ void Maker::preview(float x, float y, float w, float h) {
         }
         // corners being drawn
         if (edit_corners_ && d.geo == Geo::Custom) {
+            const float dx = float(sd.x) / kOne, dy = float(sd.y) / kOne;
             for (int i = 0; i + 1 < d.npoly; i += 2) {
-                const float px = sx + (afx * float(d.poly[std::size_t(i)]) - afy * float(d.poly[std::size_t(i + 1)])) * float(radius) / 100.f;
-                const float py = sy + (afy * float(d.poly[std::size_t(i)]) + afx * float(d.poly[std::size_t(i + 1)])) * float(radius) / 100.f;
+                const float px = sx + (dx * float(d.poly[std::size_t(i)]) - dy * float(d.poly[std::size_t(i + 1)])) * float(radius) / 100.f;
+                const float py = sy + (dy * float(d.poly[std::size_t(i)]) + dx * float(d.poly[std::size_t(i + 1)])) * float(radius) / 100.f;
                 fill_circle(r, v.sx(px), v.sy(py), 5, {255, 230, 120, 255}, 10);
             }
-            if (over && (ui.clicked || ui.rclicked) && radius > 0) {
+            if (over && ui.my > y + 64 && ui.my < y + h - 72 && (ui.clicked || ui.rclicked) && radius > 0) {
                 ui.clicked = false;
                 std::string list;
                 const int have = ui.rclicked ? std::max(0, d.npoly - 2) : d.npoly;
                 for (int i = 0; i + 1 < have; i += 2) list += std::format("{},{} ", d.poly[std::size_t(i)], d.poly[std::size_t(i + 1)]);
                 if (!ui.rclicked && d.npoly < 48) {
                     const float mx = v.wx(ui.mx) - sx, my = v.wy(ui.my) - sy;
-                    const int fw = std::clamp(int((mx * afx + my * afy) * 100.f / float(radius)), -127, 127);
-                    const int sd2 = std::clamp(int((-mx * afy + my * afx) * 100.f / float(radius)), -127, 127);
+                    const int fw = std::clamp(int((mx * dx + my * dy) * 100.f / float(radius)), -127, 127);
+                    const int sd2 = std::clamp(int((-mx * dy + my * dx) * 100.f / float(radius)), -127, 127);
                     list += std::format("{},{}", fw, sd2);
                 }
                 set_skill("poly", list);
@@ -4043,7 +4117,7 @@ void Maker::toolbar() {
     SDL_Renderer* r = win.ren();
     Ui& ui = win.ui;
     float x = makers::editor_header(win, tr("Champion maker"));
-    const float k = std::clamp((win.bar_end() - x - 28) / 810, .2f, 1.f);
+    const float k = std::clamp((win.bar_end() - x - 32) / 940, .2f, 1.f);
     if (button(r, ui, x, 8, 90 * k, 28, tr("New"))) {
         if (dirty_) discard_ = 1;
         else new_champion();
@@ -4102,6 +4176,8 @@ void Maker::toolbar() {
     if (button(r, ui, x, 8, 75 * k, 28, tr("Undo"), false, !undo_.empty()) || wants_undo_) history(false);
     x += 75 * k + 4;
     if (button(r, ui, x, 8, 75 * k, 28, tr("Redo"), false, !redo_.empty()) || wants_redo_) history(true);
+    x += 75 * k + 4;
+    if (button(r, ui, x, 8, 130 * k, 28, tr("Create set"))) sets_.open(win,creator::Kind::Champion);
     wants_undo_ = wants_redo_ = false;
     if (button(r, ui, win.w - 120, 8, 110, 28, loc::current() == "en" ? "EN" : "PL")) loc::load(tool::next_language(loc::current()));
     const char* const tabs[] = {"Champion", "Skills", "Model & audio", "Combinations", "Aspects"};  // [U-641] ([U-680] [fin-aspects] Aspects)

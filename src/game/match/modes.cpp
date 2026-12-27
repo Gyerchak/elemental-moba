@@ -66,7 +66,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.style", "Capture: 0 stand in the circle, 1 channel standing still", 1, 0, 1, MB::Capture},
     {"capture.radius", "Capture circle (units)", 450, 100, 3'000, MB::Capture},
     {"capture.revert_ms", "Unheld progress fades in (ms, 0 = never)", 30'000, 0, 600'000, MB::Capture},
-    {"capture.interrupt_ms", "Broken channel: wait (ms)", 2'500, 0, 30'000, MB::Capture},
+    {"capture.interrupt_ms", "Wait after capture interruption (ms)", 2'500, 0, 30'000, MB::Capture},
     {"capture.two_step", "An enemy point: neutralise, then capture", 1, 0, 1, MB::Capture},
     {"capture.minions_capture", "Minions help capture", 1, 0, 1, MB::Capture},
     {"capture.shoot", "Owned points shoot enemy champions", 1, 0, 1, MB::Capture},
@@ -83,7 +83,7 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.minion_super", "… super minions", 1, 0, 10, MB::Capture},
     {"capture.buff_style", "Team buff by points held: 0 none, 1 speed / heal on kills, 2 gold / damage (before 5.11)", 0, 0, 2, MB::Capture},
     {"capture.buff_speed_pct", "1 point: + move speed %", 10, 0, 100, MB::Capture},
-    {"capture.buff_heal_pct", "2 points: heal % max health per kill", 1, 0, 100, MB::Capture},
+    {"capture.buff_heal_pct", "2 points: heal % max health per minion or monster kill", 1, 0, 100, MB::Capture},
     {"capture.buff_gold", "1 point (old): + gold per kill", 3, 0, 100, MB::Capture},
     {"capture.buff_damage_pct", "2 points (old): + damage %", 10, 0, 100, MB::Capture},
     {"capture.score", "Score race: points per capture", 0, 0, 1'000, MB::Capture},
@@ -296,6 +296,16 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"book.swap_gold", "… a swap gives gold", 300, 0, 10'000, MB::Book},
     {"book.swap_bonus", "… the first swaps that give gold and stats", 4, 0, 50, MB::Book},
     {"pick.summoners_only", "Allow only summoner spells on G/H", 0, 0, 1, MB::Pick},
+    {"match.camp_radius", "Shared monster focus within this spawn radius (units, 0 = off)", 0, 0, 3'000, MB::Match},
+    {"match.minion_focus", "League minions defend champions against direct attacks", 0, 0, 1, MB::Match},
+    {"match.camp_respawn_ms", "Grouped camps return after the last kill (ms, 0 = individual)", 0, 0, 3'600'000, MB::Match},
+    {"capture.damage_interrupt", "Circle capture pauses for each champion taking damage", 0, 0, 1, MB::Capture},
+    {"capture.no_stealth", "Stealthed champions cannot capture or contest", 0, 0, 1, MB::Capture},
+    {"capture.fixed_revert", "Opponents erase progress at the unattended decay rate", 0, 0, 1, MB::Capture},
+    {"capture.vision_radius", "Owned point sight radius (units)", 1'000, 0, 5'000, MB::Capture},
+    {"capture.true_sight", "Owned point detection radius (units, 0 = off)", 0, 0, 5'000, MB::Capture},
+    {"capture.buff_stats", "Gold buff style: increase attack and elemental power instead of all damage", 0, 0, 1, MB::Capture},
+    {"economy.minion_gold_flat", "Minion and monster gold adjustment before scaling", 0, -1'000, 1'000, MB::Economy},
 };
 
 namespace {
@@ -371,6 +381,16 @@ bool set_mode_rule(ModeRules& m, std::string_view key, std::string_view value) {
                 const std::size_t c = value.find(',');
                 std::int32_t x = 0;
                 if (!read_int(value.substr(0, c), x)) return false;
+                if (l >= std::size_t(ML::TurretHp) && l <= std::size_t(ML::TurretHelpVictim)) {
+                    if (out.size() >= (ML(l) == ML::TurretHeat ? 32u : 4u) || x < 0) return false;
+                    switch (ML(l)) {
+                        case ML::TurretPeriodMs: if (x < 200 || x > 5'000) return false; break;
+                        case ML::TurretShotSpeed: if (x < 1 || x > 20'000) return false; break;
+                        case ML::TurretHelpVictim: if (x > 1) return false; break;
+                        case ML::TurretHp: if (x > 100'000) return false; break;
+                        default: if (x > 10'000) return false; break;
+                    }
+                }
                 out.push_back(x);
                 value = c == std::string_view::npos ? std::string_view{} : value.substr(c + 1);
             }
@@ -439,8 +459,10 @@ constexpr ModePreset kModePresets[] = {
      "foggy_swamp",
      "allow.mode_economy 1\nallow.capture_points 1\nallow.map_pads 1\nallow.boss_buff 1\n"
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\ncapture.reward_gold 80\n"
-     "capture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\ncapture.buff_style 1\n"
-     "capture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
+     "capture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.buff_style 1\n"
+     "capture.speed 100,150,190\ncapture.damage_interrupt 1\ncapture.interrupt_ms 2000\ncapture.no_stealth 1\n"
+     "capture.revert_ms 9000\ncapture.fixed_revert 1\ncapture.true_sight 400\n"
+     "capture.buff_speed_pct 10\ncapture.buff_heal_pct 1\neconomy.minion_gold_flat 3\n"
      "boss.monster Swamp Monster\nboss.first_ms 600000\nboss.respawn_ms 360000\nboss.buff_ms 180000\nboss.ghost_ms 180000\nepic.vilemaw.on 0\n"
      "pad.wisp_missing_pct 20\npad.wisp_first_ms 150000\npad.wisp_respawn_ms 90000\n"
      "economy.start_gold 850\n"
@@ -538,8 +560,8 @@ constexpr ModePreset kModePresets[] = {
      "snowball.damage 5\nsnowball.damage_level 3"},
     {"seal_trio", "Seal Trio", "Three seals, first to take 500 from the enemy Nation Flame", "seal_ring",
      "@spirit_crossing\nscore.drain 2\nobject point 256 80 Gale Mill\nobject point 118 362 Stone Quarry\nobject point 394 362 Ash Grave"},
-    {"old_altars", "Twin Altars (old)", "Twin Altars before V5.11: altars give gold per kill and damage", "foggy_swamp",
-     "@twin_altars\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10"},
+    {"old_altars", "Twin Altars (old)", "Twin Altars before V5.11: altars give gold per kill, attack and elemental power", "foggy_swamp",
+     "@twin_altars\ncapture.unlock_ms 180000\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10\ncapture.buff_stats 1\neconomy.minion_gold_flat 0"},
     // ---- [U-699] the old 3v3 mode (Twisted Treeline, V5.11 … V7.x: the last years of the old runes and masteries) as OUR OWN preset on our
     // own map (the Crescent Hollow): the League game system; only the classic runes and masteries in the loadout (no keystones, trees,
     // shards, aspects); its summoner spells (all of that time but the Ice Seeker; Moon Calm left the map at V5.22: the 2015 variant); its
@@ -557,8 +579,10 @@ constexpr ModePreset kModePresets[] = {
      "shop.no_wards 1\nshop.start Crescent Lamp\nshop.extra Wisp-Witch Hood,Moonpetal Spellblade,Hollow Reaver\n"
      "shop.deny Hourglass of Ages,Masterforged Hourglass of Ages,Crown of Ages,Masterforged Crown of Ages\n"
      "capture.ms 9000\ncapture.style 0\ncapture.radius 400\ncapture.speed 100,150,190\ncapture.unlock_ms 150000\ncapture.seal_ms 90000\n"
-     "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\ncapture.revert_ms 0\n"
-     "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\n"
+     "capture.reward_gold 80\ncapture.vision 1\ncapture.minions 0\ncapture.shoot 0\ncapture.two_step 0\ncapture.minions_capture 0\n"
+     "capture.damage_interrupt 1\ncapture.interrupt_ms 2000\ncapture.no_stealth 1\n"
+     "capture.revert_ms 9000\ncapture.fixed_revert 1\ncapture.true_sight 400\n"
+     "capture.buff_style 1\ncapture.buff_speed_pct 10\ncapture.buff_heal_pct 1\neconomy.minion_gold_flat 3\n"
      "capture.team_play 1\ncapture.fog_seen 1\n"  // [tune-3v3] T02: the whole team plays the altars from 2:30; T12: their capture seen through the fog
      "boss.monster Web Mother\nboss.buff_ms 180000\nboss.ghost_ms 180000\n"
      // [tune-3v3] how the old mode PLAYED (research/tt-gameplay-study.md, its tuning list T01 … T14):
@@ -574,13 +598,14 @@ constexpr ModePreset kModePresets[] = {
      // T04 the matches end: turrets about the old mode's (≈ 55 % of ours outside, the Nation Shrine's turret kept), the bots push together
      // from 12:00 (Riot's target: 15 … 20 minutes)
      "allow.mode_match 1\nmatch.structure_hp_pct 55,60,70,100,100,100\nmatch.group_ms 720000\nmatch.lane_push 1\nmatch.unstick 1\n"
+     "match.camp_radius 320\nmatch.minion_focus 1\nmatch.camp_respawn_ms 75000\n"
      // T05 the jungle: camps first at 1:05 (the wiki's timer box and camp boxes; the V5.11 note says 1:35), back after 75 s, ≈ 95 gold and
      // 280 XP a camp of three (one camp = level 2, a full clear = level 3: V5.11's camps of level 2); no buff camp (the map's third camp is a
      // plain one)
      "match.camps_first_ms 65000\nunit.Wandering_Spirit.respawn 62\nunit.Wandering_Spirit.gold 45\nunit.Wandering_Spirit.xp 67\n"
      "unit.Wandering_Spirit.hp 45\nunit.Spirit_Wolf.respawn 62\nunit.Spirit_Wolf.gold 45\nunit.Spirit_Wolf.xp 67\nunit.Spirit_Wolf.hp 45\n"
      "object altar 206 256 m\nobject wisp 256 330"},
-    {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: altars give gold per kill and damage; Moon Calm may be picked",
+    {"hollow_altars_2015", "Hollow Altars (2015)", "Hollow Altars before V5.11: gold per kill, attack and elemental power. Moon Calm may be picked",
      "crescent_hollow", "@hollow_altars_classic\nrule.ward_era 3\npick.summoners 1,2,3,4,5,6,7,8,9,10,12"},
     // ---- [U-695] the legacy modes the first presets missed (research/lol-modes.md a5, a7)
     {"ember_pit_6", "Ember Pit: six trios", "6 teams of three in the pits (an event of the bouts)", "ember_pit",
@@ -590,14 +615,16 @@ constexpr ModePreset kModePresets[] = {
     {"six_winds_hollow", "Six Winds of the Hollow", "Six players a team in the Crescent Hollow (the 3 v 3 map's six-a-side event)", "crescent_hollow",
      // [U-784] The six-a-side event keeps its existing unrestricted specials and default equipment eras.
      "@hollow_altars\nallow.mode_match 1\nmatch.team_size 6\npick.summoners_only 0\npick.summoners 1,2,3,4,5,6,7,8,9,10\npick.loadout 24\n"
+     "match.camp_radius 0\nmatch.minion_focus 0\nmatch.camp_respawn_ms 0\n"
      "rule.lol_position_era -\nrule.level_cap -\nrule.lol_smite_era -\nrule.lol_jungle_item_era -\nrule.lol_support_era -\nrule.ward_era -"},
     {"pup_king", "Legend of the Pup King", "The single lane before the Ice Seeker: everyone throws the frost pup's first snowball (long, quick, weak), random champions",
      "howling_gorge",
      "@frostbridge\npick.mode 1\nsnowball.range 2500\nsnowball.cd_ms 20000\nsnowball.width 100\nsnowball.damage 5\nsnowball.damage_level 3\n"
      "pups.treats 2\npups.treats_max 4"},
     // [tune-3v3] T08 (last: a preset's index goes over the network) the eras of the altars: 5.11 (hollow_altars, the default) and the classic ones before it (gold per kill, then more damage)
-    {"hollow_altars_classic", "Hollow Altars: classic altars", "Hollow Altars with the altars before V5.11: one altar gives gold per kill, two give more damage",
-     "crescent_hollow", "@hollow_altars\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10"},
+    {"hollow_altars_classic", "Hollow Altars: classic altars", "Before V5.11: one altar gives gold per kill, two raise attack and elemental power",
+     "crescent_hollow", "@hollow_altars\ncapture.unlock_ms 180000\ncapture.buff_style 2\ncapture.buff_gold 3\ncapture.buff_damage_pct 10\n"
+     "capture.buff_stats 1\neconomy.minion_gold_flat 0"},
 };
 static_assert(std::size(kModePresets) > 1);
 

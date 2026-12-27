@@ -73,6 +73,8 @@ enum class Choice {
     Custom,
     OwnMaps,
     OwnGames,
+    GameCreators,
+    CreateElse,
     Help,
     Champion,
     Map,
@@ -97,11 +99,13 @@ constexpr Entry collection[] = {{Choice::Heroes, "Champions"},
                                 {Choice::OwnMaps, "Own maps"},
                                 {Choice::OwnGames, "OwnGames"},
                                 {Choice::Help, "Game rules"}};
-constexpr Entry create[] = {{Choice::Champion, "Champion maker"},
+constexpr Entry create[] = {{Choice::GameCreators, "Game Creators"},
+                            {Choice::Champion, "Champion maker"},
                             {Choice::Map, "Map maker"},
                             {Choice::Item, "Item maker"},
                             {Choice::Loadout, "Loadout maker"},
-                            {Choice::Unit, "Unit maker"}};
+                            {Choice::Unit, "Unit maker"},
+                            {Choice::CreateElse, "Create else"}};
 
 // The control glyphs share a 24-unit pen grid. Large areas remain open so they
 // are legible at the smallest menu size and over a custom pack's background.
@@ -202,6 +206,8 @@ void glyph(SDL_Renderer *r, Choice key, float x, float y, float side, Rgba c) {
         edge(7, 4, 12, 21);
         edge(17, 4, 12, 21);
         break;
+    case Choice::GameCreators:
+    case Choice::CreateElse:
     case Choice::OwnGames:
         box(3, 5, 14, 14);
         edge(7, 2, 21, 2);
@@ -427,6 +433,8 @@ void App::menu() {
             status_.clear();
             go(Screen::CustomMaps);
             break;
+        case Choice::GameCreators: return open_creators(false);
+        case Choice::CreateElse: return open_creators(true);
         case Choice::OwnGames:
             return open_games();
         case Choice::Help:

@@ -40,6 +40,7 @@ p.proc_cc = IceRoot
 p.proc_cc_ms = 600
 p.desc = Passive: your autoattacks are a spray of three hail shards (up close all three hit). Three shard hits on the same enemy within 2 s freeze its feet to the ground for 0.6 s.
 w = @cone
+w.geo = Cone
 w.name = Brine Blast
 w.sub = Ice
 w.dmg = 70

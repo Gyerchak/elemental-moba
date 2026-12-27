@@ -18,6 +18,7 @@
 #include "core/channel_rules.hpp"
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
+#include "game/attack_pose.hpp"
 #include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
@@ -228,6 +229,7 @@ struct BotMem {
     std::int64_t next_plan_ms = 0;
     std::uint8_t goal = 0;        // BotGoal (bots.cpp): 0 my lane, 1 defend, 2 join a fight, 3 epic monster, 4 push
     std::uint32_t goal_unit = 0;  // the structure / ally / monster of the goal (0 = only the point)
+    std::int64_t web_wait_until = 0, web_retry_ms = 0;  // staging at the pit, then give other goals a turn
     std::uint32_t skip_obj = 0;   // [U-695] a map object it could not reach (dota_bot leaves it alone a while) …
     std::int64_t skip_until = 0;  // … until then
     std::uint32_t skip_pick = 0;  // [U-695] a thing on the ground it walked to and could not take (Pickup::id)
@@ -302,7 +304,9 @@ inline constexpr const char* kMobNameList[] = {"", "Spirit Wolf", "Wandering Spi
                                                // borrows one)
                                                "Fang", "Light Spirit", "Darkened Spirit",
                                                // [avl-b5] [U-719] E6 (96, 97): June's shirshu Nyla, Huan's monument (models shirshu, metal_monument)
-                                               "Shirshu", "Metal Monument", "Standard Bearer", "Korg"};
+                                               "Shirshu", "Metal Monument", "Standard Bearer", "Korg",
+                                               "Cairn Golem", "Cairn Shard", "Briar Wolf", "Briar Pup", "Veil Wraith", "Veil Wisp"};
+static_assert(std::size(kMobNameList) <= 255);  // mob_name_id iterates with a uint8_t.
 struct TakenHit {
     std::int64_t ms = 0;
     std::uint32_t src = 0;
@@ -365,9 +369,19 @@ struct Unit {
     std::int64_t attack_ready_ms = 0;
     std::int64_t windup_end_ms = 0;
     std::uint32_t windup_target = 0;
+    AttackMotion attack_motion;
 
     std::array<AbilityRt, std::size_t(Slot::Count)> ab{};
     std::array<const SkillDef*, std::size_t(Slot::Count)> skill{};
+    [[nodiscard]] int duelist_era() const {
+        return kind == UnitKind::Champion && skill[0] ? skill[0]->duelist_era : 0;
+    }
+    struct Duel {
+        std::int64_t charged_until = 0, last_fill = 0, form_start = 0, sweep_until = 0;
+        std::int32_t restore_hp = 0;
+        std::uint8_t hits = 0;
+        bool price = false, takedown = false, refill = false;
+    } duel;
     std::int64_t cast_end_ms = 0;
     Order cast;           // the cast being wound up
     bool casting = false;
@@ -464,6 +478,8 @@ struct Unit {
     std::uint32_t last_hitter = 0;
     std::array<std::pair<std::uint32_t, std::int64_t>, 6> assist_by{};
     std::uint32_t aggro = 0;
+    int camp_group = -1;  // shared focus, independent of Dota camp stacking
+    bool returning_home = false;
     std::int64_t next_scan_ms = 0;
     std::int32_t lane_wp = 0;
     int player = -1;  // network player slot, −1 = none
@@ -1331,7 +1347,7 @@ public:
     [[nodiscard]] FxScript script_of(const Effect& e) const;
     // [U-726] the size of a unit's cast now: its multicast stage's own (stage_sized), an empowered cast's (+ boost_size %), a charge-up's
     // range so far; how full a charge-up is now (0 … 1 000; 1 000: none held); how long its cast takes (a charge-up: until full)
-    void cast_sized(const Unit& u, const SkillDef& d, ResolvedAbility& r) const;
+    void cast_sized(const Unit& u, const SkillDef& d, std::size_t stage, ResolvedAbility& r) const;
     [[nodiscard]] std::int64_t charged(const Unit& u, const SkillDef& d) const;
     [[nodiscard]] std::int64_t cast_time(const Unit& u, Slot s) const;  // [U-726] its shape script now (fx_script.hpp: the client reads the same)
     [[nodiscard]] bool targetable(const Unit& u) const;
@@ -1624,6 +1640,16 @@ public:
     void set_cell(int cx, int cy, Cell c);
     void add_feed(std::string text);
     void recompute_stats(Unit& u);
+    void duel_stats(Unit& u, Stats& stats) const;
+    void duel_cast(Unit& u, Slot slot);
+    void duel_refresh(Unit& u, const Unit& other);
+    void duel_hit(Unit& u, Unit& target);
+    void duel_step(Unit& u);
+    void duel_fill(Unit& u, int amount);
+    void duel_takedown(Unit& u);
+    bool duel_rise(Unit& u);
+    void begin_rise(Unit& u, int ms, int hp);
+    [[nodiscard]] int duel_recharge(const Unit& u, std::size_t slot, const SkillDef& d) const;
 
     // sim_units.cpp
     void step_units();
@@ -1724,7 +1750,7 @@ public:
     void throw_unit(Unit& u, Unit& o, const Effect& e, std::int32_t x, std::int32_t y, std::int32_t dist);  // CondDo::Throw
     void recall_drops(Unit& u, const Effect& proto, std::int64_t speed);  // SkillDef recall_drops
     void split_bolt(const Effect& e);                          // SkillDef split
-    bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // a counted hit for the passive (kind 1 auto, 2 skill): true on the N-th
+    bool count_hit(Unit& u, const Unit* target, std::uint8_t kind);  // count for the passive (0 cast, 1 auto hit, 2 skill hit): true on the N-th
     void empower_autos(Unit& u, const SkillDef& d);                    // the next autoattacks get stronger
     void gain_charge(Unit& u, std::uint8_t why, const SkillDef* by = nullptr);  // a charge comes back (SkillDef charge_on bits; by = the skill that hit)
     void skill_boost(Unit& u, std::size_t slot);           // finish_cast: is this cast empowered (next-skill empowerment, a full own bar, heat)?
@@ -2017,8 +2043,8 @@ public:
     bool cast_order(Unit& u, const Order& o);
     [[nodiscard]] std::int32_t item_range(const Unit& u, int slot) const;  // [U-654] (economy.cpp) how near the item's active acts (0 = anywhere / on me)
     // [U-621] cooldown refunds / resets (casting.cpp): pct % of what is left + ms off one key …
-    void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms);
-    void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot);  // … the skill's own reset rule …
+    void refund_cooldown(Unit& u, std::size_t slot, std::int32_t pct, std::int32_t ms, std::int32_t floor_ms = 0);
+    void cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot, std::size_t exclude_slot = std::size_t(Slot::Count));
     void skill_hit_resets(Unit& owner, const SkillDef& d, const Unit& target);  // … checked on its hit
     // ---- [U-602][U-607][U-603] conditions, scaling, marked ground (mechanics/conditions.cpp)
     std::vector<GroundMark> ground_marks;
@@ -2144,6 +2170,15 @@ public:
     [[nodiscard]] bool siege_wave(int n) const;                             // [U-742] wave n brings a siege minion (minion.*, the map's)
     void step_turret(Unit& u);
     void step_monster(Unit& u);
+    struct CampGroup {
+        std::vector<std::uint32_t> members;
+        std::vector<std::pair<std::uint32_t, std::int64_t>> attackers;
+        std::uint32_t focus = 0;
+        std::int64_t outside_ms = -1;
+    };
+    std::vector<CampGroup> camp_groups;
+    void join_camp(Unit& u);
+    void camp_focus(Unit& u, const Unit* attacker = nullptr);
     std::int64_t give_xp(Unit& u, std::int64_t xp);  // returns XP really gained (sky boosts)
     void level_up(Unit& u, Slot s);
     void respawn(Unit& u);

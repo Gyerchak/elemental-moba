@@ -89,6 +89,9 @@ enum class MK : std::uint16_t {
     // the book of ultimates (Ultimate Spellbook)
     BookOffers, BookPickMs, BookCdMs, BookSwapFirstMs, BookSwapEveryMs, BookSwapGold, BookSwapBonus,
     PickSummonersOnly,  // [U-784] keep earlier key indices stable
+    CampRadius, MinionFocus, CampRespawnMs,
+    CapDamageInterrupt, CapNoStealth, CapFixedRevert, CapVisionRadius, CapTrueSight, CapBuffStats,
+    MinionGoldFlat,
     Count
 };
 // which block a key belongs to (its Mech switch)
@@ -121,11 +124,22 @@ enum class ML : std::uint8_t {
     BrawlerHp,     // + health per level
     PickSummoners, // [U-699] the summoner spells the mode allows (Summoner numbers: 1 Wind Step, 2 Kindle …); empty = all
     StructHpPct,   // [tune-3v3] structure health % by tier: outer, inner, inhibitor turret, Nation Shrine turret, inhibitor, Nation Shrine
+    // Optional absolute values by turret tier (1 … 4). Explicit zero HP omits a tier.
+    TurretHp, TurretHpPerEnemy, TurretAd, TurretAdPerMin, TurretAdCap, TurretAdFirstS,
+    TurretPeriodMs, TurretArmor, TurretMr, TurretBackdoorResist, TurretGold, TurretRegen,
+    TurretRange, TurretSight, TurretShotSpeed,
+    TurretHeat,   // bonus damage per mille by consecutive shot on champions, starting with the first
+    TurretHeatKeep, TurretHelpVictim,   // stacks kept on switch by tier, measure call range from victim
     Count
 };
 inline constexpr const char* kModeListKeys[] = {"economy.respawn_s", "capture.speed", "round.level", "round.gold", "round.damage",
                                                 "augment.rounds", "augment.rarity", "anvil.rounds", "anvil.kind", "augment.at_min",
-                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners", "match.structure_hp_pct"};
+                                                "brawlers.upgrade", "brawlers.attack", "brawlers.health", "pick.summoners", "match.structure_hp_pct",
+                                                "match.turret_hp", "match.turret_hp_per_enemy", "match.turret_ad", "match.turret_ad_per_min",
+                                                "match.turret_ad_cap", "match.turret_ad_first_s", "match.turret_period_ms", "match.turret_armor",
+                                                "match.turret_mr", "match.turret_backdoor_resist", "match.turret_gold", "match.turret_regen",
+                                                "match.turret_range", "match.turret_sight", "match.turret_shot_speed", "match.turret_heat",
+                                                "match.turret_heat_keep", "match.turret_help_victim"};
 static_assert(std::size(kModeListKeys) == std::size_t(ML::Count));
 
 // ---- what a mode places on the map (map file / preset: "object <kind> <x> <y> [m] [name]"; m = also at the mirror point)

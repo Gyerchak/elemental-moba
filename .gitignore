@@ -29,3 +29,6 @@ dev_share_private.txt
 
 # Local OwnGames and all nested versions, media, settings and recordings.
 /versions/own_games/
+
+# Local creator snapshots
+/custom_makers/sets/

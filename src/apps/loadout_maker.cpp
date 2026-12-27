@@ -42,6 +42,7 @@ constexpr const char* kKindNames[] = {"Keystones", "Trees", "Tree nodes", "Shard
 class LoadoutMaker {
 public:
     tool::Window win;
+    makers::SetDialog sets_;
     bool init() {
         if (!win.embedded() && !win.open("Elemental MOBA - Loadout maker", 1400, 860)) return false;
         resources_.init(win.ren(), "_maker");
@@ -53,7 +54,7 @@ public:
     }
     void run() {
         while (win.begin()) {
-            frame();
+            if (sets_.active()) sets_.draw(win); else frame();
             doc_.finish_edit(win.ui.drag);
             tour();  // [fin-ui]
             win.dirty = dirty_;
@@ -363,7 +364,7 @@ private:
     void toolbar(bool modal) {
         SDL_Renderer* r = win.ren();
         Ui& ui = win.ui;
-        const auto action = makers::version_bar(win, tr("Loadout maker"), doc_, dirty_, tip_, false, modal);
+        const auto action = makers::version_bar(win, tr("Loadout maker"), doc_, sets_, dirty_, tip_, false, modal);
         if (action == makers::Action::Version) choose_version();
         if (action == makers::Action::History) {
             dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());

@@ -608,6 +608,7 @@ void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead)
     if (k && k->kind == UnitKind::Champion && std::ranges::find(all, k) == all.end()) all.push_back(k);
     for (Unit* x : all) {
         x->last_takedown_ms = now_ms;
+        if (x->duelist_era()) duel_takedown(*x);
         if (x->drain_until > now_ms) x->drain_until = 0, add_feed(std::format("{} is saved", x->name));  // a takedown saves it
         passive_proc(*x, &dead, 5);
         item_stack_event(*x, 4);  // [U-656] item stacks per champion takedown (economy.cpp)

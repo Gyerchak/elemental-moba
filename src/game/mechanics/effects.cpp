@@ -153,44 +153,46 @@ bool World::area_hits(const Effect& e, const Unit& o) const {
 }
 
 void World::effect_hits(Effect& e) {
+    int refunded_ms = 0;  // one cooldown refund per strike, even across a group
     struct HitState {  // [U-588] a "very" hit / an unavoidable CC never outlives the skill's hits (every return)
         World& w;
         ~HitState() { w.very_ = 10'000, w.unavoid_cc_ = false; }
     } hit_state{*this};
     Unit* owner = find(e.owner);
     const Shape sh = shape_of(e);
+    const FxScript sc = script_of(e);  // [U-726] its shape script now: the polygon
+    const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
+    const Poly pl = script_poly(sc);
+    const auto hits = [&](const auto& target) { return is_poly ? touches(pl, target) : touches(sh, target); };
     if (e.def && e.def->collects && owner)  // [U-599] a collecting skill takes my things off the ground
         for (Effect& d : fx)
             if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
-                touches(sh, Circle{d.ux(), d.uy(), d.radius}))
+                hits(Circle{d.ux(), d.uy(), d.radius}))
                 pick_up(d, *owner);
     if (e.def && e.def->kick > 0 && (e.def->kick_bodies & 2))  // [U-614] dead bodies it touches are kicked too
         for (Unit& b : units)
             if (!b.alive && b.id != e.owner && !b.is_structure() && b.kind != UnitKind::Inhibitor && !already_hit(e, b.id) && !kicked(b.id) &&
-                touches(sh, hitbox(b))) {
+                hits(hitbox(b))) {
                 mark_hit(e, b.id);
                 kick_unit(b, e);
             }
     if (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Cone) hit_walls_in(e, sh);  // [U-614]
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
-        std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && touches(sh, Circle{c.x, c.y, c.radius}); });
+        std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && hits(Circle{c.x, c.y, c.radius}); });
     if (e.heat >= 5)  // [U-523] white fire and hotter: water on the ground turns to steam, ice patches melt
         for (Cloud& c : clouds)
-            if ((c.kind == CloudKind::Puddle || c.kind == CloudKind::IcePatch) && touches(sh, Circle{c.x, c.y, c.radius})) {
+            if ((c.kind == CloudKind::Puddle || c.kind == CloudKind::IcePatch) && hits(Circle{c.x, c.y, c.radius})) {
                 if (c.kind == CloudKind::IcePatch) c.kind = CloudKind::Puddle;
                 else c.kind = CloudKind::Steam, c.until_ms = now_ms + elements::kSteamMs;
             }
     if (e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
-    const FxScript sc = script_of(e);  // [U-726] its shape script now: the polygon
-    const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
-    const Poly pl = script_poly(sc);
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& o = units[i];
         if (!o.alive || !targetable(o) || already_hit(e, o.id)) continue;
         // [U-241][U-286] fire or waterbending touching an ally dries them (no damage to allies, as always)
         if (!e.ally && o.team == e.team && o.st.has(StatusKind::Wet) &&
-            ((fire_family(e.sub) && e.sub != SubElement::Lightning) || base_element(e.sub) == Element::Water) && touches(sh, hitbox(o)))
+            ((fire_family(e.sub) && e.sub != SubElement::Lightning) || base_element(e.sub) == Element::Water) && hits(hitbox(o)))
             dry(o);
         // [U-381] an ally may throw lightning INTO an ally who is redirecting: the ally sends it on (ally → ally → enemy)
         const bool ally_redirect = !e.ally && o.team == e.team && o.id != e.owner && e.sub == SubElement::Lightning &&
@@ -199,7 +201,7 @@ void World::effect_hits(Effect& e) {
         // [avl-b5] [U-719] an area skill's ally effect (ally_cc; a Field gives it at every tick, step_effects): the allied champion it
         // touches gets it once (while it still has it from me, a passing wave does not give it again)
         if (!e.ally && o.team == e.team && o.kind == UnitKind::Champion && e.kind != FxKind::Field && e.def && !e.def->targeted &&
-            e.def->ally_cc != StatusKind::Count && e.def->ally_cc_ms > 0 && (is_poly ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
+            e.def->ally_cc != StatusKind::Count && e.def->ally_cc_ms > 0 && hits(hitbox(o))) {
             bool has = false;
             for (int k = 0; k < o.st.size(); ++k) has |= o.st[k].kind == e.def->ally_cc && o.st[k].source == e.owner;
             if (!has) give_ally_cc(e, o);
@@ -207,8 +209,8 @@ void World::effect_hits(Effect& e) {
         if (!ally_redirect && !own_lava && (e.ally ? o.team != e.team : o.team == e.team)) continue;
         if (o.is_structure() && (e.kind == FxKind::Field || e.kind == FxKind::Tornado)) continue;
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
-        if (is_poly ? !touches(pl, hitbox(o)) : !touches(sh, hitbox(o))) continue;  // ONE rule: any touch = hit
-        if (e.inner > 0) {  // [U-462] Ring / Arc: a body completely inside the hole is not hit
+        if (!hits(hitbox(o))) continue;  // ONE rule: any touch = hit
+        if (Geo(e.geo) == Geo::Ring && e.inner > 0) {  // [U-462] Ring: a body completely inside the hole is not hit
             const std::int64_t in = std::int64_t(e.inner) - body_reach(*o.body, size_pct(o));
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
         }
@@ -299,7 +301,7 @@ void World::effect_hits(Effect& e) {
         // [U-222] sweet spot: a better hit in the best part of the hitbox (not a crit [U-221])
         bool sweet = false;
         const std::int32_t sweet_pct = e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0;  // [U-456] per cast stage
-        if (e.def && sweet_pct > 0 && allows(Mech::SweetSpots)) {  // [U-461] one rule for every shape (see SweetZone) ([U-591])
+        if (e.def && (sweet_pct > 0 || e.def->cc_sweet_only) && allows(Mech::SweetSpots)) {
             sweet = script_sweet_at(script_of(e), o.ux(), o.uy());  // [U-726] the shape script's rule now (the client draws the same zone)
             if (sweet) dmg = dmg * (100 + sweet_pct) / 100;
             // [U-523] the sweet part may burn at another heat than the rest of the skill
@@ -354,6 +356,15 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
+        if (owner && owner->duelist_era() >= 813 && e.def && !e.auto_shot && o.team != e.team && hp_before > o.hp &&
+            (o.kind == UnitKind::Champion || o.kind == UnitKind::Boss || (o.kind == UnitKind::Monster && o.camp_group >= 0))) {
+            const bool edge_hit = key == std::uint8_t(Slot::Q) && sweet;
+            const int reduction = owner->duelist_era() < 909 ? (edge_hit ? 2000 : 0) : (edge_hit ? 4000 : 2000);
+            if (reduction > refunded_ms) {
+                owner->proc_ready_ms = std::max(now_ms, owner->proc_ready_ms - (reduction - refunded_ms));
+                refunded_ms = reduction;
+            }
+        }
         if (owner && o.team != e.team && !e.auto_shot) note_hit(o, owner->id, key);  // [U-602] (an autoattack shot: apply_hit)
         if (owner && e.def) skill_hit_resets(*owner, *e.def, o);  // [U-621]
         if (owner && e.def && ch.reset)  // [U-602] a condition row resets the cooldown
@@ -765,8 +776,10 @@ void World::step_effects() {
         if (e.kind == FxKind::Burst && e.trap) {  // [U-614] a trap: the first enemy that touches it sets it off
             if (e.def && now_ms < e.born_ms + e.def->trap_arm_ms) continue;  // [sec-vision] still arming
             const Shape sh = shape_of(e);
+            const Poly pl = script_poly(script_of(e));
             for (const Unit& o : units)
-                if (o.alive && o.team != e.team && o.team != Team::Neutral && !o.is_structure() && !o.flying() && targetable(o) && touches(sh, hitbox(o))) {
+                if (o.alive && o.team != e.team && o.team != Team::Neutral && !o.is_structure() && !o.flying() && targetable(o) &&
+                    (geo_is_poly(Geo(e.geo)) ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
                     e.trap = false;
                     e.arm_ms = now_ms + (e.def ? e.def->delay_ms : 0);
                     e.end_ms = e.arm_ms + 300;
@@ -819,8 +832,10 @@ void World::step_effects() {
                 // (strength ally_cc_val), e.g. less damage taken inside a defiant stand; it ends ally_cc_ms after they leave
                 if (e.def && !e.ally && e.def->ally_cc != StatusKind::Count) {
                     const Shape sh = shape_of(e);
+                    const Poly pl = script_poly(script_of(e));
                     for (Unit& a : units)
-                        if (a.alive && a.team == e.team && a.kind == UnitKind::Champion && touches(sh, hitbox(a)) && !give_ally_cc(e, a)) break;
+                        if (a.alive && a.team == e.team && a.kind == UnitKind::Champion &&
+                            (geo_is_poly(Geo(e.geo)) ? touches(pl, hitbox(a)) : touches(sh, hitbox(a))) && !give_ally_cc(e, a)) break;
                 }
                 effect_hits(e);
             }

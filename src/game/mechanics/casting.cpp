@@ -79,16 +79,21 @@ bool World::steering(const Unit& u, const SkillDef* d) const {
 }
 
 // [U-621] pct % of the cooldown still left + ms come off this key (a charge skill: its next charge comes that much sooner)
-void World::refund_cooldown(Unit& u, std::size_t sl, std::int32_t pct, std::int32_t ms) {
+void World::refund_cooldown(Unit& u, std::size_t sl, std::int32_t pct, std::int32_t ms, std::int32_t floor_ms) {
     if (sl >= u.ab.size()) return;
     AbilityRt& a = u.ab[sl];
-    for (std::int64_t* t : {&a.cd_end_ms, &a.charge_next_ms})
-        if (*t > now_ms) *t -= std::min<std::int64_t>(*t - now_ms, (*t - now_ms) * std::clamp(pct, 0, 100) / 100 + std::max(0, ms));
+    for (std::int64_t* t : {&a.cd_end_ms, &a.charge_next_ms}) {
+        const std::int64_t remaining = *t - now_ms;
+        if (remaining <= floor_ms) continue;
+        const std::int64_t refund = remaining * std::clamp(pct, 0, 100) / 100 + std::max(0, ms);
+        *t -= std::min(remaining - floor_ms, refund);
+    }
 }
 
-void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot) {
+void World::cd_reset(Unit& u, const SkillDef& d, std::size_t own_slot, std::size_t exclude_slot) {
     for (std::size_t sl = 0; sl < u.ab.size(); ++sl)
-        if (d.cd_reset_slots ? ((d.cd_reset_slots >> sl) & 1) != 0 : sl == own_slot) refund_cooldown(u, sl, d.cd_reset_pct, d.cd_reset_ms);
+        if (sl != exclude_slot && (d.cd_reset_slots ? ((d.cd_reset_slots >> sl) & 1) != 0 : sl == own_slot))
+            refund_cooldown(u, sl, d.cd_reset_pct, d.cd_reset_ms, d.cd_reset_floor_ms);
 }
 
 // [U-621] the skill d of `owner` hit `target` (an enemy): does its reset come? ([U-602] "the target carries a status" is a
@@ -136,7 +141,7 @@ void World::queue_parts(Unit& u, Slot s) {
     if (u.kind != UnitKind::Champion || u.champ < 0) return;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
     for (std::size_t i = 0; i < c.parts.size(); ++i)
-        if (c.parts[i].kind != SkillKind::None && c.parts[i].part_key == std::uint8_t(s) + 1)
+        if (c.parts[i].kind != SkillKind::None && c.parts[i].part_from != 2 && c.parts[i].part_key == std::uint8_t(s) + 1)
             part_casts_.push_back({.owner = u.id, .target = u.cast.target, .part = std::uint8_t(i), .slot = std::uint8_t(s), .at_ms = now_ms + c.parts[i].part_at_ms,
                                    .x = u.cast.x, .y = u.cast.y, .from_x = u.ux(), .from_y = u.uy()});
 }
@@ -155,7 +160,11 @@ void World::cast_parts() {
         // from the aimed point: what is placed (a blast, a field, a wall, a pillar) lands ON it; what travels (a bolt, a wave,
         // a cone …) starts there and goes on along the aim (as far again)
         const bool placed = def.kind == SkillKind::Burst || def.kind == SkillKind::Field || def.kind == SkillKind::Wall || def.kind == SkillKind::Pillar;
-        if (def.part_from == 1 && placed) {
+        if (def.part_from == 2) {
+            // Advance the origin with the shooter while preserving the original aim.
+            tx = u->ux() + (p.x - p.from_x);
+            ty = u->uy() + (p.y - p.from_y);
+        } else if (def.part_from == 1 && placed) {
             cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
         } else if (def.part_from == 1) {
             cast_at_ = true, cast_at_x_ = p.x, cast_at_y_ = p.y;
@@ -171,6 +180,15 @@ void World::start_cast(Unit& u, const Order& o) {
     const ComboOnKey on_key(u, o.slot, combo_def(u, o.combo));  // [U-579]
     const Slot s = Slot(o.slot);
     if (!can_cast_now(u, s, nullptr, o.sx, o.sy)) return;
+    // A stance toggle is independent of the swing already winding up.
+    // In particular it must not cancel the hit that consumes the counter.
+    if (s == Slot::W && !o.combo && u.duelist_era() && u.duelist_era() < 813) {
+        duel_cast(u, s);
+        auto& rt = u.ab[o.slot];
+        rt.cd_end_ms = now_ms + 500;
+        rt.last_cast_ms = now_ms;
+        return;
+    }
     u.casting = true;
     u.cast = o;
     u.windup_end_ms = 0;
@@ -227,7 +245,7 @@ bool World::walk_into_range(Unit& u, std::int16_t bits, const Order& o) {
 }
 
 bool World::cast_order(Unit& u, const Order& o) {
-    if (!u.casting) {
+    if (!u.casting || (o.slot == std::uint8_t(Slot::W) && !o.combo && u.duelist_era() && u.duelist_era() < 813)) {
         start_cast(u, o);
         return true;
     }
@@ -286,12 +304,16 @@ void World::finish_cast(Unit& u) {
         a.cd_end_ms = a.mc.casts_used >= d.casts ? now_ms + r.cooldown_ms : now_ms + d.recast_ms + r.cooldown_ms;
         if (a.mc.casts_used >= d.casts) a.mc = {};
     } else if (d.charges > 0) {  // [U-433] one charge used; empty → wait for the next charge
-        if (a.charges_used == 0) a.charge_next_ms = d.charge_ms > 0 ? now_ms + d.charge_ms : std::numeric_limits<std::int64_t>::max() / 2;  // ([U-614] 0: only by charge_on)
+        if (a.charges_used == 0) a.charge_next_ms = d.charge_ms > 0 ? now_ms + duel_recharge(u, std::size_t(s), d) : std::numeric_limits<std::int64_t>::max() / 2;
         a.charges_used = std::uint8_t(std::min<int>(a.charges_used + 1, d.charges));
-        a.cd_end_ms = a.charges_used < d.charges ? now_ms + d.charge_gap_ms : a.charge_next_ms;
+        const auto gap = u.duelist_era() == 813 && s == Slot::E ? r.cooldown_ms : d.charge_gap_ms;
+        a.cd_end_ms = a.charges_used < d.charges ? now_ms + gap : a.charge_next_ms;
     } else {
         a.cd_end_ms = now_ms + r.cooldown_ms;
         u.cast_stage = 0;
+    }
+    if (const int era = u.duelist_era(); era && !u.cast.combo && s >= Slot::Q && s <= Slot::R) {
+        duel_cast(u, s);
     }
     // [U-279] Elemental Cycle: this skill gets the bonus if the cycle was complete; then count its element
     const bool cycle_bonus = u.cycle_ready && d.kind != SkillKind::AvatarState;
@@ -299,6 +321,17 @@ void World::finish_cast(Unit& u) {
     u.cycle_boost = cycle_bonus;
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
+    if (d.cd_reset_if == kCdResetOnCast) cd_reset(u, d, std::size_t(s));
+    if (u.kind == UnitKind::Champion && s >= Slot::Q && s <= Slot::R && !d.summoner && !u.cast.combo) {
+        const SkillDef* passive = u.skill[std::size_t(Slot::P)];
+        if (passive && passive->proc == kProcOnCast) {
+            if (now_ms < u.proc_ready_ms && passive->cd_reset_if == kCdResetOnCast &&
+                !u.st.has(StatusKind::Break) && cond_refuses(u, *passive, false).empty())
+                cd_reset(u, *passive, std::size_t(Slot::P), std::size_t(s));
+            else
+                passive_proc(u, nullptr, kProcOnCast);
+        }
+    }
     if (!u.cast.combo && (d.casts <= 1 || u.cast_stage == 0)) queue_parts(u, s);  // [U-734] its parts (a multicast: its first cast)
     if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->kind == SkillKind::Passive && p->drop_ms > 0 && s != Slot::P && allows(Mech::GroundDrops))
         drop_thing(*p, u.team, u.id, u.x, u.y, u.face, p->sub, u.stats);  // [avl-b4] [U-719] a passive's thing (drop_ms) at every cast (Agam's kachoris)
@@ -355,7 +388,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     SkillKind kind = d.kind;
     if (const SkillDef::CastStage* st = cast_stage_of(d, u.cast_stage)) kind = st->kind, r.damage = r.damage * st->dmg_pct / 100;
     if (u.boost_pct || u.boost_size) r.damage = r.damage * (100 + u.boost_pct) / 100;  // [U-614] an empowered cast (skill_boost): stronger and bigger
-    cast_sized(u, d, r);  // [U-726] its size (its cast, empowered, the charge's range): the numbers its wind-up shows
+    cast_sized(u, d, u.cast_stage, r);  // [U-726] the same dimensions as the wind-up
     const std::int64_t charged = World::charged(u, d);  // [U-614] a charge-up skill: how full (0 … 1 000) — range and damage grow with it
     if (d.charge_up_ms > 0 && u.charge_from_ms > 0) {
         r.damage = r.damage * (100'000 + (d.charge_dmg_pct - 100) * charged) / 100'000;
@@ -400,7 +433,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     // [U-264] sky events (planetary alignment) stretch durations; damage-over-time has its own %
     const bool dot_skill = d.kind == SkillKind::Field && d.dmg > 0;
     const std::int32_t rk = std::max<std::int32_t>(1, u.ab[std::size_t(slot)].rank) - 1;  // [U-470] ranks above 1
-    const std::int32_t cc_ms = d.cc_ms + d.cc_ms_rank * rk, cc_val = d.cc_val + d.cc_val_rank * rk;
+    const std::int32_t cc_ms = d.cc_ms + d.cc_ms_rank * rk;
+    const std::int32_t cc_val = slot == Slot::W && u.duelist_era() >= 1317 ? 25 + (5 * rk + 1) / 2 : d.cc_val + d.cc_val_rank * rk;
     const std::int32_t dur_ms = std::int32_t(std::int64_t(d.dur_ms + d.dur_ms_rank * rk) * (dot_skill ? r.dot_pct : r.dur_pct) / 100);
     reveal(u, kStealthKeepCasts);  // [U-478] casting ends invisibility ([sec-vision] unless the stealth keeps through casts)
     if (d.targeted && target)       // [sec-vision] [U-688] League: a targeted skill from fog / a bush shows the caster 2 s
@@ -532,6 +566,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (st.sweet_zone != SweetZone::Auto) e.sweet_zone = std::uint8_t(st.sweet_zone);
         if (st.sweet_size > 0) e.sweet_size = std::uint8_t(st.sweet_size);
     }
+    if (Geo(e.geo) != Geo::Arc && Geo(e.geo) != Geo::Ring) e.inner = 0;
     e.sub = skill_sub(u, d);  // [U-264]
     e.flow = flow_of(e.sub);
     e.x = starts_at_source || from_point ? ox * kSub : u.x;
@@ -720,8 +755,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Burst: {
             const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
             e.kind = cs.kind;
-            e.x = px * kSub;
-            e.y = py * kSub;
+            if (!from_caster(cs.kind, Geo(e.geo))) e.x = px * kSub, e.y = py * kSub;
             e.radius = cs.radius;
             e.arm_ms = now_ms + d.delay_ms;
             e.end_ms = e.arm_ms + 300;
@@ -750,8 +784,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         case SkillKind::Heal: {
             const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
             e.kind = cs.kind;
-            e.x = px * kSub;
-            e.y = py * kSub;
+            if (!from_caster(cs.kind, Geo(e.geo))) e.x = px * kSub, e.y = py * kSub;
             e.radius = cs.radius;
             std::int32_t dur = kind == SkillKind::Heal ? 450 : dur_ms;
             if (has_passive(u, PassiveId::Molten) && d.sub == SubElement::Lava) dur += 1'000;
@@ -768,8 +801,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 std::int32_t amount = std::int32_t(r.damage * 100);
                 if (has_passive(u, PassiveId::Tide)) amount = amount * 130 / 100;
                 const Shape sh = shape_of(f);
+                const Poly pl = script_poly(script_of(f));
                 for (Unit& o : units)
-                    if (o.alive && o.team == u.team && o.kind == UnitKind::Champion && touches(sh, hitbox(o))) {
+                    if (o.alive && o.team == u.team && o.kind == UnitKind::Champion &&
+                        (geo_is_poly(Geo(f.geo)) ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
                         const std::int32_t heal_here = amount + std::int32_t(pct_hp_part(d, o));  // [U-313] + % of the ally's health
                         u.stat_healing += std::max(0, std::min(heal_here, o.stats.health.total() - o.hp)) / 100;
                         heal(o, heal_here, &u);  // [U-484] my heal power
@@ -783,6 +818,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.kind = cs.kind;
             e.length = cs.length;
             e.width = cs.width;
+            if (!from_caster(cs.kind, Geo(e.geo))) e.radius = cs.radius;
             e.end_ms = now_ms + (d.nkeys && dur_ms > 0 ? dur_ms : 250);  // [U-510] a cone with keys lasts as long as it is set to
             Effect& f = spawn_fx(e);
             effect_hits(f);
@@ -1072,6 +1108,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         }
         case SkillKind::Transform:  // [U-456] the form: attack %, healing %, speed, size for dur_ms
             u.transform_until = now_ms + dur_ms;
+            if (slot == Slot::R && u.duelist_era() >= 813) u.ghost_until = std::max(u.ghost_until, u.transform_until);
             u.transform_attack_pct = std::int16_t(lol_buff(&u, d.buff_attack_pct));  // [U-484] buff power
             u.transform_heal_pct = std::int16_t(lol_buff(&u, d.buff_heal_pct));
             if (cc_val > 0) haste();
@@ -1149,6 +1186,30 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     }
     // [U-602] more copies of what was just thrown: projectiles fan out (≈ 11° apart), blasts land around the first one.
     // [avl-b3] [U-719] E10 the first ones are the versions in the other elements (cones fan out too and hit at once)
+    // Volley parts consume the conditional copies of a successful shot.
+    // Each part supplies a first offset and cadence. Merge the schedules
+    // in time order, changing cadence when a later part takes over.
+    if (copies > 0 && !d.part_key && !u.cast.combo && u.kind == UnitKind::Champion && u.champ >= 0 &&
+        (kind == SkillKind::Bolt || kind == SkillKind::Wave) && !fx.empty() && fx.back().owner == u.id && fx.back().def == &d) {
+        const auto& parts = champions()[std::size_t(u.champ)].parts;
+        std::size_t active = parts.size();
+        std::int64_t next = 0;
+        for (int shot = 0; shot < std::min(copies, 8); ++shot) {
+            const auto previous = active;
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                const SkillDef& part = parts[i];
+                if (part.part_from != 2 || part.part_key != std::uint8_t(slot) + 1 || part.kind == SkillKind::None) continue;
+                if (previous != parts.size() && part.part_at_ms <= parts[previous].part_at_ms) continue;
+                if (active == parts.size() || part.part_at_ms < next ||
+                    (part.part_at_ms == next && active == previous)) active = i, next = part.part_at_ms;
+            }
+            if (active == parts.size()) break;
+            part_casts_.push_back({.owner = u.id, .part = std::uint8_t(active), .slot = std::uint8_t(slot),
+                                   .at_ms = now_ms + next, .x = ox + dir.x, .y = oy + dir.y, .from_x = ox, .from_y = oy});
+            next += std::max(1, parts[active].tick_ms);
+        }
+        if (active != parts.size()) copies = 0;
+    }
     const int extra = std::min(copies + versions - 1, 8);
     if (extra > 0 && !fx.empty() && fx.back().owner == u.id && fx.back().def == &d &&
         (kind == SkillKind::Bolt || kind == SkillKind::Wave || kind == SkillKind::Burst || (kind == SkillKind::Cone && versions > 1))) {

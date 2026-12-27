@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "client/game_view.hpp"
+#include "game/sweet_region.hpp"
 
 namespace em {
 
@@ -40,6 +41,7 @@ const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
     if ((u.anim_flags & 1) && slot >= int(Slot::Q) && slot <= int(Slot::R) && cd.form[std::size_t(slot - int(Slot::Q))].kind != SkillKind::None)
         return &cd.form[std::size_t(slot - int(Slot::Q))];
     switch (Slot(slot)) {
+        case Slot::Q: return cd.q_own.kind == SkillKind::None ? nullptr : &cd.q_own;
         case Slot::W: return &cd.w;
         case Slot::E: return &cd.e;
         case Slot::R: return &cd.r;
@@ -61,15 +63,22 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         const SkillDef::CastStage* st = cast_stage_of(*d, stage);
         const SkillKind kind = st ? st->kind : d->kind;
         const Geo geo = st && st->geo != Geo::Auto ? st->geo : d->geo;
-        if (kind != SkillKind::Cone || geo_is_poly(geo)) continue;
+        const bool point_blast = kind == SkillKind::Burst && geo == Geo::Circle && !d->trap_ms && u.cast_radius > 0;
+        if (kind != SkillKind::Cone && !point_blast) continue;
         const auto am = anim_mem_.find(u.id);
         const float q = am == anim_mem_.end() ? 0.f : std::clamp(float((now_s - am->second.cast_from) * 1000.0 / u.cast_ms), 0.f, 1.f);
         const float fl = std::max(1.f, std::hypot(float(u.fx), float(u.fy)));
         // [U-726] the cone it becomes: its script from the size the server will give it (rank, items, aspects, stats, its cast, empowered)
         FxScript sc;
-        sc.kind = FxKind::Cone, sc.geo = geo, sc.x = std::int32_t(du.x), sc.y = std::int32_t(du.y);
+        sc.kind = point_blast ? FxKind::Burst : FxKind::Cone;
+        sc.geo = geo, sc.x = std::int32_t(du.x), sc.y = std::int32_t(du.y);
         sc.dir = Dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))};
         sc.length = u.cast_range, sc.width = u.cast_width, sc.radius = u.cast_radius, sc.inner = st && st->inner >= 0 ? st->inner : d->inner;
+        if (point_blast) {
+            sc.x += std::int32_t(std::int64_t(sc.dir.x) * u.cast_range / kOne);
+            sc.y += std::int32_t(std::int64_t(sc.dir.y) * u.cast_range / kOne);
+            sc.length = sc.width = 0;
+        }
         sc.sweet_pct = st && st->sweet_pct >= 0 ? st->sweet_pct : d->sweet_pct, sc.zone = st && st->sweet_zone != SweetZone::Auto ? st->sweet_zone : d->sweet_zone;
         sc.sweet_size = st && st->sweet_size > 0 ? st->sweet_size : d->sweet_size, sc.sweet_from = d->sweet_from;
         const Shape s = script_shape(sc, 0);
@@ -79,8 +88,12 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         net::NetFx& f = w.f;  // (the effect it will be: its picture)
         f.vchamp = std::int16_t(u.champ), f.geo = std::uint8_t(geo), f.length = u.cast_range, f.width = u.cast_width, f.radius = u.cast_radius;
         f.vstage = std::uint8_t(d->casts > 1 && stage < d->stage_vis.size() ? stage + 1 : 0);
-        f.vslot = std::uint8_t(u.casting - 1 == int(Slot::P) ? 0 : std::clamp(u.casting - 2, 1, 5));
-        w.sweet = script_sweet(sc, 0);
+        f.vslot = std::uint8_t(u.casting - 1 == int(Slot::Q) ? 6 : std::clamp(u.casting - 2, 0, 5));
+        if (d->cc_sweet_only && !sc.sweet_pct) sc.sweet_pct = 1; // show the control zone without granting damage
+        sc.poly = d->poly.data(), sc.npoly = d->npoly;
+        w.poly = script_poly(sc);
+        if (uses_sweet_polygon(sc)) w.sweet_poly = script_sweet_poly(sc);
+        else w.sweet = script_sweet(sc, 0);
         out(w);
     }
 }

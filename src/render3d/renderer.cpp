@@ -1,5 +1,6 @@
 // [U-667] See renderer.hpp. The GPU side: shaders (SPIR-V; MSL on macOS when the CI made it), a pipeline cache, uploads, the pass.
 #include "render3d/renderer.hpp"
+#include "render3d/cliffs.hpp"
 
 #include <algorithm>
 #include <future>
@@ -356,6 +357,30 @@ int Renderer::add_model(std::unique_ptr<ModelData> d) {
     models_.emplace_back();
     finish(int(models_.size()) - 1, std::move(g), std::move(d));
     return int(models_.size()) - 1;
+}
+
+void Renderer::update_cliff(int chunk, const Grid& grid) {
+    auto& handle = cliff_handles_[std::size_t(chunk)];
+    auto mesh = cliff_mesh(grid, chunk);
+    if (!handle) {
+        if (mesh) handle = 1 + add_model(std::move(mesh));
+        return;
+    }
+    // Keep the handle and batch slot stable when terrain breaks or regrows.
+    auto& old = models_[std::size_t(handle - 1)];
+    GpuModel replacement;
+    if (mesh && !make_buffers(replacement, *mesh)) return;
+    replacement.batch[0] = old.batch[0];
+    if (old.vb) SDL_ReleaseGPUBuffer(dev_, old.vb);
+    if (old.ib) SDL_ReleaseGPUBuffer(dev_, old.ib);
+    if (old.data) vram_ -= std::int64_t(old.data->vertices.size() * sizeof(Vertex) + old.data->indices.size() * 4);
+    if (mesh) finish(handle - 1, std::move(replacement), std::move(mesh));
+    else old = std::move(replacement);
+}
+
+void Renderer::draw_cliff(int chunk) {
+    const int handle = cliff_handles_[std::size_t(chunk)];
+    if (handle) draw(handle - 1, {});
 }
 
 bool Renderer::make_buffers(GpuModel& g, const ModelData& d) {

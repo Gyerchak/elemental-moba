@@ -404,7 +404,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "fx_sharpen") fx_sharpen = b;
         else if (k == "fx_particles") fx_particles = std::clamp(to_int(v, 0), 0, 4);
         else if (k == "fx_skills") fx_skills = std::clamp(to_int(v, 3), 0, 4);  // (was 0..3: the top level was lost on every start)
-        else if (k == "fx_style") fx_style = std::clamp(to_int(v, 0), 0, 2);
+        else if (k == "fx_style") fx_style = std::clamp(to_int(v, 0), 0, 3);
         else if (k == "fx_own_pictures") fx_own_pictures = v == "1";
         else if (k == "camera_mode") camera_mode = std::clamp(to_int(v, 0), 0, 3);
         else if (k == "arrow_move") arrow_move = v == "1";

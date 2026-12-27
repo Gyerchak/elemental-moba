@@ -19,10 +19,12 @@
 #include "core/sky_effects.hpp"
 #include "core/world_clock.hpp"
 #include "game/match/maps.hpp"
+#include "game/mobs/objectives.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
 #include "map/map_noise.hpp"
 #include "render3d/fx_noise.hpp"
+#include "render3d/cliffs.hpp"
 
 namespace em {
 
@@ -118,15 +120,6 @@ int clip_for(const r3d::ModelData& m, std::string key) {
     return own_form ? m.clip("form_idle") : m.clips.empty() ? -1 : 0;
 }
 
-constexpr float kStrikeAt = 0.42f;  // [U-667] where an attack clip strikes (tools/art/art_model_blender.py: the arm furthest out at 42 %)
-// [U-765] the share of a unit's attack time that is its windup, as the server counts it (World::attack_windup_ms): a champion's own
-// windup_pct, else the rule's melee / ranged default; other units 30 %
-float windup_share(const net::NetUnit& u) {
-    if (UnitKind(u.kind) != UnitKind::Champion || u.champ < 0 || u.champ >= int(champions().size())) return 0.30f;
-    const ChampionDef& c = champions()[std::size_t(u.champ)];
-    const int pct = c.autos.windup_pct ? c.autos.windup_pct : rule_value(c.range == Range::Melee ? RuleKey::AttackWindupMelee : RuleKey::AttackWindupRanged, u.champ) / 100;
-    return float(pct) / 100.f;
-}
 // [U-667] behind the champion and in first person: how far (units) trees and the small things (long grass, shrubs) are drawn; they fade
 // out over the last fifth (kFadeOut) by the see-through pattern of a unit in a bush, so nothing pops in or out
 constexpr float kTreesFade = 2600, kSmallFade = 1500, kFadeOut = 1.25f;
@@ -368,15 +361,13 @@ void GameView::trail3d(Element el, SubElement sub, float x, float y, float r, Rg
     if (r3d_ && !set_.dev_mode && dir_.particles && set_.fx_particles > 0) r3d_->effects().trail(el, sub, {x, r3d_->terrain().height(x, y), y}, r, {c.r, c.g, c.b, c.a}, boost);
 }
 
-// [U-558] the top level of "Look of skills": Options can say drawn or soft; otherwise the resource pack's fx/style.txt ("drawn" / "soft"),
-// drawn without one
+// fx/style.txt can also describe how the pack paints its objectives and units.
 bool GameView::drawn_fx() {
-    if (set_.fx_style == 1) return true;
-    if (set_.fx_style == 2) return false;
     const std::string key = res_.pack();
     if (key != fx_style_pack_) {
         fx_style_pack_ = key;
         fx_style_drawn_ = true;
+        fx_surfaces_ = ground_altars_ = painted_minions_ = false;
         if (const std::string path = res_.file("fx/style.txt"); !path.empty()) {
             std::ifstream in(path);
             std::string w;
@@ -385,12 +376,16 @@ bool GameView::drawn_fx() {
                     std::getline(in, w);
                     continue;
                 }
-                fx_style_drawn_ = w != "soft";
-                break;
+                if (w == "ground_altars") ground_altars_ = true;
+                else if (w == "painted_minions") painted_minions_ = true;
+                else if (w == "soft" || w == "drawn" || w == "animated") {
+                    fx_style_drawn_ = w != "soft";
+                    fx_surfaces_ = w == "animated";
+                }
             }
         }
     }
-    return fx_style_drawn_;
+    return set_.fx_style == 1 || (set_.fx_style != 2 && fx_style_drawn_);
 }
 
 // [U-565] the comet: it comes for three minutes before it lands (29:00), burns over the world while its power lasts, then fades
@@ -558,6 +553,13 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     light.comet = cam3_.ortho ? 0.f : comet_q_;
     // [U-777] A director can bypass post-processing. The stage and map maker have no bloom pass.
     light.bloom = screen && dir_.post && post_.ready() && !set_.dev_mode && set_.fx_bloom;
+    web_caster_ = -1;
+    for (const auto& camp : net.cur.camps)
+        if (camp.epic == 2 + int(ObjKind::Vilemaw) && camp.form && camp.extra_s && !camp.respawn_s) {
+            web_caster_ = camp.name_id;
+            web_phase_ = float(camp.form - 1) / 254.f;
+        }
+    r3d_->effects().set_animation_style(fx_surfaces_ || set_.fx_style == 3, dir_.particles && set_.fx_particles > 0 && !set_.dev_mode);
     r3d_->begin(rc, light, now_s);
     r3d_->set_models_hidden(set_.dev_mode);  // [U-685] the developer view draws no models: the hitboxes on the ground layer are all of it
     // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
@@ -704,30 +706,28 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             if (const int lod = model3d(mid->second + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
     Unit3D& s = u3d_[u.id];
+    if (s.mdl != model) {
+        // Clip indices are local to the skeleton, including a skin or late LOD swap.
+        s.st = {};
+        s.gait = {};
+        s.attacking = false;
+    }
     s.mdl = model;
     const float dt = float(std::clamp(frame_ms_ / 1000.0, 0.0, 0.1));
     // ---- the way it faces: smoothly to where it looks (snapshots turn it in steps); a building as the classic view shows it (3/4)
-    const float want = building ? r3d::yaw_to(building_turn(), building_turn()) : (u.fx || u.fy) ? r3d::yaw_to(float(u.fx), float(u.fy)) : s.yaw;
+    const float move_x = du.x - s.gait.x, move_z = du.y - s.gait.z;
+    const float travel = s.gait.sample(du.x, du.y, frame3d_, dt);
+    const bool stepping = k.walking && !mounted;
+    const bool was_stepping = s.gait.walking;
+    if (!stepping) s.gait.walking = s.gait.grounded = false;
+    const float want = building ? r3d::yaw_to(building_turn(), building_turn()) :
+                       stepping && travel >= .25f ? r3d::yaw_to(move_x, move_z) :
+                       (u.fx || u.fy) ? r3d::yaw_to(float(u.fx), float(u.fy)) : s.yaw;
     if (!s.turned || building) s.yaw = want, s.turned = true;
     else s.yaw += std::remainder(want - s.yaw, 6.2831853f) * (1 - std::exp(-dt / 0.06f));
-    // ---- an autoattack swing: its strike on the hit; with the unit's rhythm known, the next swing starts its wind-up ahead of the next hit
-    const bool free_body = u.alive && !u.casting && (k.name.ends_with("idle") || k.walking || k.name.ends_with("dash") || k.name.ends_with("attack") ||
-                                                     k.name.ends_with("attack2") || k.name.ends_with("crit"));
-    const auto swing = [&](float dur, double& from, float& speed) {
-        // [U-765] the clip is scaled so its wind-up (start to strike) lasts the unit's windup: the strike lands as the hit leaves (mine: the
-        // server's number; the others: their share of the time between their last two swings; before that, as it was)
-        const double windup = u.id == me_id_ && my_windup_s_ > 0 ? my_windup_s_ : am.period > 0.05 ? am.period * windup_share(u) : 0;
-        speed = windup > 0.01 ? std::clamp(float(kStrikeAt * dur / windup), 0.25f, 8.f) : am.period > 0.05 ? std::max(1.f, dur / float(am.period)) : 1.f;
-        const double lead = kStrikeAt * dur / speed;  // the wind-up: from the start of the swing to its strike
-        if (am.period > 0.05 && now_s - am.attacked < am.period * 1.5 && now_s >= am.attacked + am.period - lead) from = am.attacked + am.period - lead;
-        else if (now_s < am.attacked + double(dur / speed) - lead) from = am.attacked - lead;
-        else return false;
-        return free_body;
-    };
-    // [U-675] the walk cycle follows the ground covered, at the clip's own stride (the server counts one cycle per 90 units for everyone):
-    // a clip that strides 2 m with a 3 m model plays as far per cycle as that model really steps; unknown or extreme strides are kept near 1
-    s.walk_cycles += double(std::int16_t(std::uint16_t(u.walk - s.walk_last))) / 1024.0, s.walk_last = u.walk;
-    float walk_phase = float(u.walk % 1024) / 1024.f;
+    const bool attacking = !mounted && am.attack.active() && (k.name.ends_with("attack") || k.name.ends_with("attack2") ||
+                            k.name.ends_with("attack_empowered") || k.name.ends_with("crit"));
+    bool left_hand = false;
     double at = now_s;  // the moment the pose is sampled
     float lean = 0, bob = 0;  // (placeholders: their whole body leans / bobs instead)
     if (md && md->skinned()) {
@@ -739,37 +739,77 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         } else {
             s.frozen = -1;
             std::string key = mounted ? "ride" : k.name;
+            const int duel = kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size() ?
+                             champions()[std::size_t(u.champ)].p.duelist_era : 0;
+            if (duel && key.ends_with("dash")) key = std::string(form ? "form_" : "") + (duel < 813 ? "cast_q" : "cast_e");
+            if (attacking && !duel && ((u.anim_flags & 8) || (s.attacking && am.attack.released))) {
+                const std::string empowered = form ? "form_attack_empowered" : "attack_empowered";
+                const int special = md->clip(empowered);
+                // A consumed empowerment disappears at contact. Keep its
+                // follow-through until the recovery for this strike ends.
+                if (special >= 0 && ((u.anim_flags & 8) || special == s.st.clip)) key = empowered;
+            }
+            if (key.ends_with("attack_empowered") && md->clip(key) < 0 && md->clip("attack_empowered") < 0) key = "attack";
             int clip = clip_for(*md, key);
             double start = -1;
+            bool timed_step = false;
             float speed = k.name.ends_with("dash") ? 1.6f : 1.f;
             bool loop = true;
-            const int ac = clip_for(*md, std::string(form ? "form_" : "") + (am.crit ? "crit" : am.attack_n % 2 ? "attack2" : "attack"));
-            double from = 0;
-            float spd = 1;
-            if (ac >= 0 && swing(std::max(0.05f, md->clips[std::size_t(ac)].duration), from, spd)) clip = ac, start = from, speed = spd, loop = false;
-            else if (k.name.ends_with("attack") || k.name.ends_with("attack2") || k.name.ends_with("crit")) clip = clip_for(*md, form ? "form_idle" : "idle");
-            else if (!u.alive && !spirit_home) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
-            else if (u.casting || k.name.ends_with("recall")) start = am.cast_from, loop = k.name.ends_with("recall");
-            else if (k.walking && clip >= 0) {
-                auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
-                if (fresh) st_it->second = r3d::clip_stride(*md, clip);
-                const float cover = st_it->second * kUnitsPerMetre * size;  // [U-675] units one cycle of the clip covers
-                const double rate = cover > 1.f ? std::clamp(90.0 / double(cover), 0.4, 2.5) : 1.0;
-                walk_phase = float(std::fmod(s.walk_cycles * rate, 1.0));
-                if (walk_phase < 0) walk_phase += 1.f;
-                start = now_s - double(walk_phase * md->clips[std::size_t(clip)].duration);
+            float fade = .15f;
+            if (u.alive && kind == UnitKind::Boss && u.name_id == web_caster_ && md->clip("cast") >= 0) {
+                clip = md->clip("cast");
+                start = now_s - double(md->clips[std::size_t(clip)].duration * .8f * web_phase_);
+                loop = false;
+                fade = .065f;
+            } else if (attacking && clip >= 0) {
+                const auto& action = md->clips[std::size_t(clip)];
+                left_hand = action.name.ends_with("attack2");
+                const float duration = action.duration;
+                speed = duration * am.attack.rate;
+                start = now_s - double(am.attack.phase / am.attack.rate);
+                loop = false;
+                // Even a very short windup must finish blending before the strike.
+                fade = std::clamp((kStrikeAt - am.attack.phase) / am.attack.rate, 0.f, .085f);
+            } else if (!u.alive && !spirit_home) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
+            else if (u.casting || k.name.ends_with("recall")) {
+                start = am.cast_from, loop = k.name.ends_with("recall");
+                if (duel && u.cast_ms && clip >= 0 && key.find("cast_") != std::string::npos) {
+                    speed = md->clips[std::size_t(clip)].duration * 1000.f / float(u.cast_ms);
+                    fade = std::min(.09f, .0002f * float(u.cast_ms));
+                }
+            } else if (duel && k.name.ends_with("dash") && clip >= 0) {
+                const int ms = duel < 813 ? champions()[std::size_t(u.champ)].q_own.leap_ms : 220;
+                speed = md->clips[std::size_t(clip)].duration * 1000.f / float(std::max(100, ms));
+                loop = false;
+                fade = .05f;
             }
-            if (clip != s.st.clip) s.st.play(clip, now_s, loop, speed);
+            else if (stepping && clip >= 0) {
+                const auto& action = md->clips[std::size_t(clip)];
+                auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
+                if (fresh) st_it->second = action.travel_m >= 0 ? action.travel_m : r3d::clip_stride(*md, clip);
+                start = now_s - s.gait.advance(travel, st_it->second, kUnitsPerMetre * size, action.duration, dt);
+                timed_step = true;
+                fade = was_stepping ? .13f : .07f;
+            }
+            if (was_stepping && !stepping && loop) fade = .095f;
+            if (s.attacking && !attacking) fade = .07f;
+            if (clip != s.st.clip) {
+                s.st.play(clip, now_s, loop, speed, fade);
+                if (was_stepping && !stepping) s.st.from_loop = false;
+            }
             else s.st.speed = speed, s.st.loop = loop;
-            if (start >= 0) s.st.start = start;
+            if (timed_step || attacking || start >= 0 || (kind == UnitKind::Boss && u.name_id == web_caster_)) s.st.start = start;
+            if (attacking && am.attack.phase >= kStrikeAt) s.st.from = -1;
+            s.attacking = attacking;
         }
     } else if (!building) {  // ---- a placeholder: the whole body moves
-        double from = 0;
-        float spd = 1;
         if (!u.alive && !spirit_home) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
-        else if (swing(0.5f, from, spd)) lean = 0.3f * std::sin(3.14159f * std::clamp(float(now_s - from) * spd / 0.5f, 0.f, 1.f));
-        else if (u.casting) lean = -0.12f;
-        else if (k.walking) bob = std::abs(std::sin(walk_phase * 6.2831853f)) * 0.04f;
+        else if (attacking) {
+            const float t = am.attack.phase;
+            const float reach = t < kStrikeAt ? t / kStrikeAt : (1 - t) / (1 - kStrikeAt);
+            lean = .3f * reach * reach * (3 - 2 * reach);
+        } else if (u.casting) lean = -0.12f;
+        else if (k.walking) bob = std::abs(std::sin(float(u.walk % 1024) * (6.2831853f / 1024.f))) * 0.04f;
     }
     // [U-765] the hit feel of my autoattacks (Options): the target leans back this far, this long
     if (const double ft = now_s - feel_hit_; set_.hit_lean && u.id == feel_target_ && u.alive && !building && ft >= 0 && ft < set_.hit_lean_ms / 1000.0)
@@ -782,6 +822,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const float k_m = kUnitsPerMetre * size;  // model metres → units
     const float tall = md ? (md->hi.y - md->lo.y) * k_m : height;
     r3d::Vec3 foot{du.x, r3d_->terrain().height(du.x, du.y) + lift + bob * tall, du.y};
+    const float rig_offset = md ? md->floor_offset * k_m : 0.f;
     if (k.name.ends_with("swim")) foot.y -= tall * 0.45f;
     if (building && fall > 0) foot.y -= tall * 1.05f * fall * fall * (3 - 2 * fall);  // a destroyed building sinks out of sight ([U-310] its rubble stays, below)
     if (home > 0) {  // [avl-b6] [U-719] a spirit sinks away, fading, into a glow of water rings
@@ -818,7 +859,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     Rgba tc = team_colour(u.team);
     in.team[0] = tc.r, in.team[1] = tc.g, in.team[2] = tc.b, in.team[3] = u.team < 2 ? 255 : 0;
     if (md) {
-        in.world = r3d::trs(foot, q, {k_m, k_m, k_m});
+        in.world = r3d::trs(foot + r3d::Vec3{0, rig_offset, 0}, q, {k_m, k_m, k_m});
     } else {  // the placeholder: as wide as the hitbox, as tall as the unit; a champion in its own colour
         const Ph ph = kind == UnitKind::Turret ? Ph::Tower : building ? Ph::Crystal : Ph::Body;
         model = placeholder3d(ph);
@@ -860,8 +901,9 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * tall * 0.2f, tall * 0.6f, std::cos(s.yaw) * tall * 0.2f};
         if (md && md->skinned()) {
             auto [hb, fresh] = hand_bone_.try_emplace(model);
-            if (fresh) hb->second = r3d::find_hand(*md, "armR");
-            if (hb->second.joint >= 0) hand = r3d::hand_point(hb->second, rows3d_, in.world);
+            if (fresh) hb->second = {r3d::find_hand(*md, "armR"), r3d::find_hand(*md, "armL")};
+            const auto& bone = hb->second[left_hand && hb->second[1].joint >= 0 ? 1 : 0];
+            if (bone.joint >= 0) hand = r3d::hand_point(bone, rows3d_, in.world);
         }
         hands3d_.push_back({hand, u.team, u.champ});  // [U-684] (whose: its own autoattack leaves this one)
     }
@@ -1073,11 +1115,8 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
         const int bush = model3d("bush");
         put(bush, Ph::Grass, wx, wy, turn, bush >= 0 ? r3d::Vec3{kUnitsPerMetre * tk, kUnitsPerMetre * tk, kUnitsPerMetre * tk} : r3d::Vec3{w, h, w},
             reed ? Rgba{170, 175, 140, 255} : Rgba{255, 255, 255, 255}, kSmallFade);
-    } else if (c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() >= 1 && c.wall() == Wall::Stone) {  // [U-346] a map rock
-        const RockSize r = rock_size(x, y, false);
-        int m = model3d(std::format("rock_{}", r.hash % 3 == 0 ? 3u : r.hash / 3 % 3));
-        if (m < 0) m = model3d("rock_0");  // (one rock model for every lump until the others exist)
-        put(m, Ph::Lump, wx, wy, turn, m >= 0 ? r3d::Vec3{r.height, r.height, r.height} : r3d::Vec3{r.radius * 2.4f, r.height, r.radius * 2.4f}, m >= 0 ? Rgba{255, 255, 255, 255} : Rgba{130, 124, 116, 255}, 0, true);
+    } else if (r3d::cliff_cell(c)) {
+        return;  // the joined cliff mesh follows these cells
     } else if (c.wall() == Wall::Ice && c.walk() == Walk::Blocked && c.surface() == Surface::Glacier) {  // [U-611] an iceberg
         const RockSize r = rock_size(x, y, true);
         const int m = model3d(std::format("iceberg_{}", r.hash % 3));
@@ -1091,6 +1130,7 @@ void GameView::cells3d_chunk(NetClient& net, int chunk) {
     constexpr int n = r3d::kChunks, cells = r3d::kChunkCells;
     auto& objects = cells3d_[std::size_t(chunk)];
     auto& walls = walls3d_[std::size_t(chunk)];
+    r3d_->update_cliff(chunk, net.seen);
     objects.clear();
     walls.clear();
     const int left = (chunk % n) * cells, top = (chunk / n) * cells;
@@ -1136,6 +1176,7 @@ void GameView::statics3d(NetClient& net, double now_s) {
     // is small on the screen (far3d: the units' rule, by quality; Ultra never). One test per chunk: the classic camera sees all alike
     const float tall = 6.5f * 0.66f * terrain_scale() * kUnitsPerMetre;
     for (std::size_t ci = 0; ci < cells3d_.size(); ++ci) {
+        r3d_->draw_cliff(int(ci));
         const float half = float(r3d::kChunkCells * kCellUnits) / 2;
         const float cx = float(int(ci) % r3d::kChunks) * 2 * half + half, cz = float(int(ci) / r3d::kChunks) * 2 * half + half;
         const bool chunk_far = near_only && std::hypot(cx - cam3_.eye.x, cz - cam3_.eye.z) - half * 1.42f > kTreesFade * kFadeOut;
@@ -1258,6 +1299,13 @@ void GameView::preload_lobby_model(int champ, const std::string& skin, double no
     if (champ >= 0 && lobby3d_ready(now_s)) (void)lobby_load3d(champ, skin);
 }
 
+const std::vector<std::string>& GameView::lobby_takes(int champ, const std::string& skin) {
+    static const std::vector<std::string> empty;
+    if (!lobby3d_) return empty;
+    const auto* model = lobby3d_->model(lobby_load3d(champ, skin));
+    return model ? lobby_takes_.names(*model) : empty;
+}
+
 SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
                                   std::string_view anim, double anim_at, float turn, float tilt) {
     if (!lobby3d_ready(now_s)) return {};
@@ -1300,7 +1348,9 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     lobby3d_->begin(cam, r3d::sky_light(noon), now_s);
     if (md->skinned()) {
         rows3d_.resize(md->joints.size());
-        r3d::evaluate(*md, st, now_s, rows3d_);
+        // '@' requests a looping stage preview. Normal cast and lock-in cues still play once.
+        if (!anim.starts_with('@') || !lobby_takes_.evaluate(*md, anim.substr(1), now_s - anim_at, rows3d_))
+            r3d::evaluate(*md, st, now_s, rows3d_);
         lobby3d_->draw_skinned(model, in, rows3d_);
     } else {
         lobby3d_->draw(model, in);
@@ -1318,28 +1368,37 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
 // [U-396] Skills that make no effect of their own, only change the body, get their look here (skill_audit: the kinds without an Effect):
 // WaterSpout (WaterRide: a column of water with rings and spray), Haste / Flight / AvatarState (wind streaks, whirling cloud under the
 // feet), a root (vines round the feet), Blink (a flash where it left and where it landed: a jump of the body in one frame).
-void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s) {
+void GameView::skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s, std::int64_t sim_ms) {
     r3d::Effects& fx = r3d_->effects();
     using r3d::FxColor, r3d::FxBlend, r3d::Vec3;
     const auto has = [&](StatusKind k) { return (net::status_mask(u) >> int(k)) & 1; };
     const float ground = r3d_->terrain().height(du.x, du.y), tall = std::max(1.f, b.top.y - b.foot.y + b.radius), r = std::max(b.radius, 14.f);
     const float fxd = float(u.fx) / kOne, fyd = float(u.fy) / kOne;  // where it looks
-    // a blink: the body jumped further than any walk or dash in one frame (not a knock-up, not the frame after it came into view); the flash
-    // at both places fades over 0.45 s
-    if (b.last_seen + 1 == frame3d_ && !has(StatusKind::Airborne) && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f) b.blink_at = now_s, b.blink_x = b.last_x, b.blink_z = b.last_z;
-    if (const float q = float((now_s - b.blink_at) / 0.45); q >= 0 && q < 1) {
+    // A replay seek, late snapshot or fast-forward can move an entire wave
+    // in one frame. Only infer a blink during uninterrupted champion motion.
+    const bool continuous = b.last_seen + 1 == frame3d_ && b.last_sim_ms >= 0 && sim_ms >= b.last_sim_ms &&
+                            sim_ms - b.last_sim_ms <= 125 && frame_ms_ <= 125;
+    if (!continuous) b.blink_at = -10;
+    const bool blink = continuous && u.kind == std::uint8_t(UnitKind::Champion) && !has(StatusKind::Airborne) &&
+                       now_s - b.blink_at > .2 && std::hypot(du.x - b.last_x, du.y - b.last_z) > 280.f;
+    b.last_sim_ms = sim_ms;
+    if (blink) {
+        b.blink_at = now_s, b.blink_x = b.last_x, b.blink_z = b.last_z;
+        b.arrival_x = du.x, b.arrival_z = du.y;
+    }
+    if (const float q = float((now_s - b.blink_at) / .32); q >= 0 && q < 1) {
         const float fade = (1 - q) * (1 - q);
-        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{du.x, du.y}}) {  // [final-look] a bright pillar of light, a glow, a ring and a star at each place (the flash was a faint glow, lost on a bright ground)
+        for (const auto [x, z] : {std::pair{b.blink_x, b.blink_z}, std::pair{b.arrival_x, b.arrival_z}}) {
             const float gy = r3d_->terrain().height(x, z);
             const Vec3 at{x, gy + tall * 0.5f, z};
             fx.group(at);
             const r3d::FxPoint beam[] = {{{x, gy, z}, r * (0.9f - 0.5f * q), {150, 205, 255, std::uint8_t(230 * fade)}}, {{x, gy + tall * 0.7f, z}, r * (0.7f - 0.45f * q), {235, 248, 255, std::uint8_t(250 * fade)}},
                                          {{x, gy + tall * 1.5f, z}, r * 0.1f, {235, 248, 255, 0}}};
             fx.ribbon(beam, FxBlend::Add, r3d::FxPattern::Glow);
-            fx.sprite({.at = at, .size = tall * (0.9f + 0.7f * q), .col = {170, 215, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
+            fx.sprite({.at = at, .size = tall * (.55f + .35f * q), .col = {147, 195, 234, std::uint8_t(110 * fade)}, .shape = r3d::FxShape::Glow, .blend = FxBlend::Add});
             fx.sprite({.at = {x, gy + 4, z}, .size = r * (1.2f + 2.6f * q), .col = {220, 240, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Ring, .blend = FxBlend::Add, .param = 170, .flat = true});
             fx.sprite({.at = at, .size = tall * (0.5f - 0.25f * q), .col = {255, 255, 255, std::uint8_t(255 * fade)}, .shape = r3d::FxShape::Star, .blend = FxBlend::Add, .rot = q * 3.f, .param = 4});
-            if (q < 0.1f) fx.burst(Element::Air, SubElement::Air, at, r * 1.4f, {200, 230, 255, 255}, 1.f);
+            if (blink && set_.fx_particles > 0) fx.burst(Element::Air, SubElement::Air, at, r, {176, 213, 245, 196}, .55f);
         }
     }
     b.last_x = du.x, b.last_z = du.y, b.last_seen = frame3d_;
@@ -1540,24 +1599,6 @@ void GameView::effects3d(NetClient& net, double now_s) {
             thunder_heard_[f.id] = true;
             audio_.play(res_.sound("hit_Lightning"), SoundCat::Effects, 1.f);
         }
-    // [final-look] a ranged autoattack: its swing is timed to the projectile's RELEASE, so the clip's strike (42 %) is when it leaves the hand
-    if (auto_fx_seen_.size() > 2'000) auto_fx_seen_.clear();
-    for (const net::NetFx& f : fx_draw_)
-        if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && auto_fx_seen_.insert(f.id).second) {
-            const net::NetUnit* from = nullptr;
-            float best = 1e18f;
-            for (const DrawUnit& du : draw_)
-                if (du.u.alive && du.u.kind == std::uint8_t(UnitKind::Champion) && du.u.champ == f.vchamp && du.u.team == f.team)
-                    if (const float d = std::hypot(du.x - float(f.x), du.y - float(f.y)); d < best) best = d, from = &du.u;
-            if (!from) continue;
-            AnimMem& am = anim_mem_[from->id];
-            if (now_s > am.attacked) {  // a new swing (as the hits' bookkeeping in draw_units)
-                ++am.attack_n;
-                am.period = now_s - am.attacked < 3.0 ? now_s - am.attacked : 0.0;
-                am.attacked = now_s;
-            }
-            am.released = now_s;
-        }
     if (auto_shot_n_ > 0 && auto_frame_ < 0)  // [final-look] EM_SHOT_ON_AUTO: the n-th autoattack projectile of my champion (a log line: how far its attack clip had come)
         if (const auto me = net.roster.find(net.my_unit); me != net.roster.end())
             for (const net::NetFx& f : fx_draw_)
@@ -1579,6 +1620,66 @@ void GameView::effects3d(NetClient& net, double now_s) {
         for (const DrawUnit& du : draw_)
             if (const auto it = u3d_.find(du.u.id); du.u.alive && it != u3d_.end() && it->second.drawn == frame3d_) bodies.push_back({it->second.foot, it->second.top, it->second.radius});
         fx.set_units(bodies);
+        if (!set_.dev_mode && mode_on(MB::Capture)) {
+            const auto& rules = mode_rules();
+            const bool altar = std::ranges::any_of(rules.objects, [](const ModeObject& o) { return o.kind == ModeObjKind::Altar; });
+            for (const auto& p : net.cur.points) {
+                if (!altar) break;
+                auto d = r3d::fx_disc_decal(float(p.x), float(p.y), float(rules[MK::CapRadius]));
+                d.look = r3d::FxDecalLook::Altar;
+                d.fill = p.owner < 2 ? col3(team_colour(p.owner)) : r3d::fx_hex(0x82c2bc);
+                d.edge = p.toward < 2 ? col3(team_colour(p.toward)) : r3d::fx_hex(0xdac28e);
+                const int lock = p.owner < 2 ? rules[MK::CapSealMs] : rules[MK::CapUnlockMs];
+                d.q = {float(p.pct) * .01f, float(p.sealed_s) * 1000.f / float(std::max(1, lock)), float(p.owner < 2), 0};
+                fx.decal(d);
+            }
+        }
+        if (!set_.dev_mode && web_caster_ >= 0) {
+            for (const auto& c : net.cur.camps) {
+                if (c.name_id != web_caster_ || !c.form || !c.extra_s || c.respawn_s) continue;
+                const auto visible = std::ranges::find_if(draw_, [&](const DrawUnit& du) {
+                    return du.u.kind == std::uint8_t(UnitKind::Boss) && du.u.alive && du.u.name_id == web_caster_;
+                });
+                if (visible == draw_.end()) continue;
+                auto d = r3d::fx_disc_decal(visible->x, visible->y, float(c.extra_s));
+                d.look = r3d::FxDecalLook::Web;
+                d.q[0] = web_phase_;
+                d.fill = r3d::fx_hex(0x91cfbc);
+                d.edge = r3d::fx_hex(0xfaa262, 214);
+                d.edge_px = 2.f;
+                fx.decal(d);
+            }
+        }
+        // Spells without a travelling effect (a stance, self-buff or dash)
+        // can still play their assigned surface for the actual cast.
+        if ((fx_surfaces_ || set_.fx_style == 3) && set_.fx_own_pictures && !set_.dev_mode)
+            for (const auto& du : draw_) {
+                const auto& unit = du.u;
+                if (!unit.alive || unit.kind != std::uint8_t(UnitKind::Champion) || unit.champ < 0 ||
+                    std::size_t(unit.champ) >= champions().size()) continue;
+                const auto it = u3d_.find(unit.id);
+                if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
+                auto& pose = it->second;
+                if (unit.casting && (!pose.surface_casting || unit.casting != pose.surface_slot))
+                    pose.surface_start = now_s, pose.surface_slot = unit.casting;
+                pose.surface_casting = unit.casting != 0;
+                if (!pose.surface_slot || now_s - pose.surface_start > 1.) continue;
+                const auto& kit = champions()[std::size_t(unit.champ)];
+                const SkillDef* skills[] = {&kit.p, &kit.q_own, &kit.w, &kit.e, &kit.r, &kit.t, &kit.y, &kit.f_own, &kit.g_own};
+                const auto slot = std::size_t(pose.surface_slot - 1);
+                if (slot >= std::size(skills)) continue;
+                const auto& look = skills[slot]->vis;
+                if (look.sheet.empty() || !look.frames || !look.fps) continue;
+                const int frame = int((now_s - pose.surface_start) * look.fps);
+                if (frame < 0 || frame >= look.frames) continue;
+                const int id = picture("skills/" + std::string(look.sheet));
+                if (id < 0) continue;
+                auto d = r3d::fx_disc_decal(du.x, du.y, std::clamp(pose.radius * 1.65f, 64.f, 145.f));
+                const float len = std::max(1.f, std::hypot(float(unit.fx), float(unit.fy)));
+                r3d::fx_fit_picture(d, id, float(unit.fx) / len, float(unit.fy) / len, frame, look.frames);
+                d.fill = r3d::fx_hex(0xffffff, std::uint8_t(155 * (1.f - float(frame) / float(look.frames))));
+                fx.decal(d);
+            }
         for (const net::NetFx& real : fx_draw_) {
             const net::NetFxPoly* poly = nullptr;
             if (Geo(real.geo) == Geo::Custom)
@@ -1598,32 +1699,44 @@ void GameView::effects3d(NetClient& net, double now_s) {
         if (!set_.dev_mode) {  // [U-685] (the developer view shows no windups, hits, cues, tethers or labels)
         windups(net, now_s, [&](const Windup& w) {  // [U-639] swings being cast: where they will land
             const std::string file = skill_sheet(w.f);
-            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, file.empty() ? -1 : picture(file), w.dx, w.dy, w.frames);
+            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, file.empty() ? -1 : picture(file),
+                      w.dx, w.dy, w.frames, w.poly.n ? &w.poly : nullptr, w.sweet_poly.n ? &w.sweet_poly : nullptr);
         });
+        // Keep the burst in world space at contact. Following the moving head
+        // for its whole lifetime glued bright flecks to the victim's skin.
+        std::erase_if(auto_impacts_, [&](const auto& entry) { return now_s - entry.second.born > .36; });
         for (const LocalHit& lh : net.hits)  // [U-633] a unit is hit: a burst on its body at the hit height
             if (const auto it = u3d_.find(lh.h.dst); lh.h.amount > 0 && it != u3d_.end() && it->second.drawn == frame3d_) {
                 const Rgba c = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
                 const Unit3D& b = it->second;
                 const std::uint32_t seed = lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000);
-                if (lh.h.is_auto && !set_.dev_mode) {  // [U-684] an autoattack lands: the impact of its champion's look (a melee one: its swing too)
+                if (lh.h.is_auto) {
+                    const auto key = std::tuple{lh.h.src, lh.h.dst, lh.h.ms};
+                    if (now_s - lh.born > .36 || auto_impacts_.contains(key)) continue;
                     const auto sd = std::find_if(draw_.begin(), draw_.end(), [&](const DrawUnit& d) { return d.u.id == lh.h.src; });
-                    const ChampionDef* cd = sd != draw_.end() && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 ? &champions()[std::size_t(sd->u.champ)] : nullptr;
+                    const ChampionDef* cd = sd != draw_.end() && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 && std::size_t(sd->u.champ) < champions().size() ? &champions()[std::size_t(sd->u.champ)] : nullptr;
                     const auto from = u3d_.find(lh.h.src);
                     r3d::Vec3 dir{b.foot.x - (from != u3d_.end() ? from->second.foot.x : b.foot.x), 0, b.foot.z - (from != u3d_.end() ? from->second.foot.z : b.foot.z + 1)};
                     dir = std::hypot(dir.x, dir.z) > 1e-3f ? r3d::normalize(dir) : r3d::Vec3{0, 0, 1};
-                    fx.auto_impact(std::uint8_t(cd ? auto_look_of(*cd) : auto_look_for(SubElement(lh.h.sub), true)), (b.foot + b.top) * 0.5f, dir, b.radius * 0.9f,
-                                   cd && cd->range != Range::Ranged, float(now_s - lh.born), seed);
+                    const auto look = cd ? auto_look_of(*cd) : auto_look_for(SubElement(lh.h.sub), true);
+                    auto_impacts_.emplace(key, AutoImpact{lh.born, (b.foot + b.top) * .5f, dir, b.radius * .9f,
+                                                          std::uint8_t(look), cd && cd->range != Range::Ranged});
                 } else {
-                    fx.hit((b.foot + b.top) * 0.5f, b.radius * (lh.h.is_auto ? 0.9f : 1.3f), col3(c), float(now_s - lh.born), seed);
+                    fx.hit((b.foot + b.top) * .5f, b.radius * 1.3f, col3(c), float(now_s - lh.born), seed);
                 }
             }
+        for (const auto& [key, burst] : auto_impacts_) {
+            const auto [src, dst, ms] = key;
+            const auto seed = dst * 2654435761u + src * 2246822519u + std::uint32_t(ms);
+            fx.auto_impact(burst.look, burst.at, burst.dir, burst.size, burst.melee, float(now_s - burst.born), seed);
+        }
         fountain_fx3d(net, now_s);  // [U-710] the fountain spirits' auras and strikes, the sections' fountains
         for (const DrawUnit& du : draw_) {
             const auto it = u3d_.find(du.u.id);
             if (!du.u.alive || it == u3d_.end() || it->second.drawn != frame3d_) continue;
             Unit3D& b = it->second;
             const std::uint64_t st = net::status_mask(du.u);
-            skill_cues3d(b, du.u, du, now_s);
+            skill_cues3d(b, du.u, du, now_s, net.cur.now_ms);
             if ((st >> int(StatusKind::Shield)) & 1)  // a unit's shield
                 fx.shield((b.foot + b.top) * 0.5f, std::max(b.radius * 1.5f, (b.top.y - b.foot.y) * 0.75f), r3d::fx_hex(0xc8e6ff));
             if ((st >> int(StatusKind::Bleed)) & 1) {  // [fin-bending] [U-614] drops of blood falling from the body, [final-look] bigger, with splashes where they land and a dark red sheen

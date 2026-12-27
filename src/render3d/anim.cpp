@@ -61,13 +61,17 @@ float clip_time(const Clip& c, double start, double now, float speed, bool loop)
 void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out) {
     thread_local std::vector<Local> a, b;
     thread_local std::vector<Mat4> global;
-    const auto time_of = [&](int clip, double start, float speed, bool loop) {
-        return clip >= 0 && std::size_t(clip) < m.clips.size() ? clip_time(m.clips[std::size_t(clip)], start, now, speed, loop) : 0.f;
+    const auto time_of = [&](int clip, double start, double at, float speed, bool loop) {
+        return clip >= 0 && std::size_t(clip) < m.clips.size() ? clip_time(m.clips[std::size_t(clip)], start, at, speed, loop) : 0.f;
     };
-    pose_of(m, st.clip, time_of(st.clip, st.start, st.speed, st.loop), a);
+    pose_of(m, st.clip, time_of(st.clip, st.start, now, st.speed, st.loop), a);
     if (st.from >= 0 && st.fade > 0 && now < st.fade_start + st.fade) {  // the cross-fade from the animation before
-        pose_of(m, st.from, time_of(st.from, st.from_start, st.from_speed, st.from_loop), b);
-        float w = float((now - st.fade_start) / st.fade);
+        // A cancelled one-shot must not keep advancing into its strike during fade-out.
+        const double source = st.from_loop ? now : std::min(now, st.fade_start);
+        pose_of(m, st.from, time_of(st.from, st.from_start, source, st.from_speed, st.from_loop), b);
+        // Hit-stop can sample just before the transition. A negative smoothstep
+        // weight extrapolates the previous pose, including joint translations.
+        float w = std::clamp(float((now - st.fade_start) / st.fade), 0.f, 1.f);
         w = w * w * (3 - 2 * w);
         for (std::size_t j = 0; j < a.size(); ++j)
             a[j] = {lerp(b[j].t, a[j].t, w), slerp(b[j].r, a[j].r, w), lerp(b[j].s, a[j].s, w)};
@@ -85,7 +89,7 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
 
 // [U-675] the ground a walk / run clip covers in one cycle: the feet's low vertices (a cluster per foot: left / right, and front / back
 // for an animal) are followed through the cycle in the model's space; while a cluster is on the ground (at its lowest) it slides back
-// at the body's speed: the stride is how far they swing (back to front) over the share of the cycle they spend moving back.
+// at the body's speed. Sum the returning strokes, since a clip can contain many steps.
 float clip_stride(const ModelData& m, int clip) {
     if (!m.skinned() || clip < 0 || std::size_t(clip) >= m.clips.size() || m.clips[std::size_t(clip)].duration <= 0.05f) return 0;
     const float body = m.hi.y - m.lo.y, cut = m.lo.y + 0.07f * body;
@@ -147,18 +151,26 @@ float clip_stride(const ModelData& m, int clip) {
             zs[f][std::size_t(n)] = feet[f].empty() ? 0.f : sz / float(feet[f].size());
         }
     }
-    // a foot goes back only while it stands: its swing back and forth P over the share d of the cycle it moves back = a stride P / d
+    // Exclude the loop seam. An unmatched first/last pose is not a stride.
     float sum = 0;
     int count = 0;
     for (std::size_t f = 0; f < 4; ++f) {
         if (feet[f].empty()) continue;
         const auto [lo_z, hi_z] = std::minmax_element(zs[f].begin(), zs[f].end());
-        int back = 0;
-        for (int n = 0; n < kN; ++n) back += zs[f][std::size_t((n + 1) % kN)] < zs[f][std::size_t(n)];
         if (*hi_z - *lo_z < 0.03f * body) continue;  // (a foot that does not swing tells nothing)
-        sum += (*hi_z - *lo_z) / std::clamp(float(back) / kN, 0.35f, 0.8f), ++count;
+        int back = 0;
+        float distance = 0;
+        for (std::size_t n = 1; n < kN; ++n) {
+            const float returned = zs[f][n-1] - zs[f][n];
+            if (returned > .0001f * body) distance += returned, ++back;
+        }
+        if (back < 6) continue;
+        sum += distance / std::clamp(float(back) / kN, 0.35f, 0.8f), ++count;
     }
-    return count ? sum / float(count) : 0.f;
+    if (!count) return 0;
+    // Ambiguous contacts (cloth hems, gliding forms) keep the authored pace.
+    const float metres = sum / float(count);
+    return metres >= .55f * dur && metres <= 8.f * dur ? metres : 0.f;
 }
 
 }  // namespace em::r3d

@@ -9,7 +9,6 @@
 
 #include "game/ai/bot_goal.hpp"
 #include "game/fx_script.hpp"
-#include "game/own_games.hpp"
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
 #include "game/mobs/rules.hpp"
@@ -40,6 +39,16 @@ std::span<const std::string_view> treeline_build(const ChampionDef& c) {
         case Role::Support: return kTreelineSupport;
         default: return c.mage ? std::span(kTreelineMage) : std::span(kTreelineFighter);
     }
+}
+
+bool shop_recipe_available(const World& w, int item, int depth = 0) {
+    // Versions can override recipes. Reject a missing part or a cyclic chain before planning a purchase.
+    if (item < 0 || depth == 8) return false;
+    const ItemDef& d = kItems[std::size_t(item)];
+    if (d.masterwork || !item_available(d, w.cfg.features, w.cfg.ruleset)) return false;
+    return std::ranges::all_of(d.from, [&](std::string_view part) {
+        return part.empty() || shop_recipe_available(w, item_index(part), depth + 1);
+    });
 }
 
 // ([U-745] next_buy, the next item on the way to a target: core/items.hpp, shared with the auto-buy and the shop)
@@ -339,16 +348,10 @@ std::pair<int, int> World::bot_special_picks(const ChampionDef& c) const {
     return best;
 }
 
-// [U-752] a bot spends its skill points at once (give_xp). A level that reads every skill's data: an ultimate as soon as it may, every
-// skill once (none waits unlearned: a fifth key got no point before level ~12), then the one that gains most damage a second per rank
-// (crowd control counts); the others spread them as before: the ultimate first, then by key while that key is not ahead of Q [U-291]
+// [U-752] Skip empty keys and learn an available ultimate on any key. Simple bots
+// favour the lowest rank in key order. Expert bots weigh damage and control.
 void World::bot_level_up(Unit& u) {
-    if (!(bot_level(u.botm.level).can & kBotSkillData)) {
-        for (int k = 0; k < kSkillSlots && u.skill_points > 0; ++k)
-            for (Slot s : {Slot::Y, Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T})
-                if (s == Slot::Y || u.ab[std::size_t(s)].rank <= u.ab[std::size_t(Slot::Q)].rank) level_up(u, s);
-        return;
-    }
+    const bool by_gain = bot_level(u.botm.level).can & kBotSkillData;
     while (u.skill_points > 0) {
         Slot pick = Slot::Count;
         std::int64_t best = -1;
@@ -356,6 +359,11 @@ void World::bot_level_up(Unit& u) {
             const SkillDef* d = u.skill[std::size_t(s)];
             const int rank = u.ab[std::size_t(s)].rank;
             if (!d || d->kind == SkillKind::None || rank >= skill_max_rank(*d, u.level)) continue;
+            if (!by_gain) {
+                const int score = d->ultimate ? 256 : 255 - rank;
+                if (score > best) best = score, pick = s;
+                continue;
+            }
             const std::int64_t gain = std::int64_t(d->dmg_rank + (d->cc != StatusKind::Count ? d->cc_ms_rank / 20 + 10 : 0) + 5) * 100'000 /
                                       std::max<std::int64_t>(1'000, d->cd_ms + std::int64_t(d->cd_rank) * rank);
             const std::int64_t score = d->ultimate ? 1'000'000'000 : rank == 0 ? 100'000'000 - std::int64_t(s) : gain * 8 / (8 + rank);
@@ -458,15 +466,78 @@ void World::step_bot(Unit& u) {
         // ([U-695] Dota-like: with the courier on, a bot with gold to spend buys from the field: into the stash, the courier brings it
         // (dota_bot); one courier load at a time)
         const bool by_courier = feature(kFeatCourier) && u.alive && u.gold >= 1'500 && std::ranges::all_of(u.stash, [](std::int16_t i) { return i < 0; });
-        if (in_shop(u) || !u.alive || mode_buy_anywhere() || by_courier) {  // ([U-617] the shop range; [sec-modes] a mode's shop phase)
+        const bool at_shop = in_shop(u);
+        const bool can_shop = at_shop || !u.alive || mode_buy_anywhere() || by_courier;
+        const bool restricted_shop = mode_on(MB::Economy) && !mode_rules().shop_allow.empty();
+        const bool wants_to_shop = u.gold >= 1'400 || (u.gold >= 900 && hp < 55);
+        const auto standard_build = def.mage ? std::span<const std::string_view>(kMageBuild)
+                                            : std::span<const std::string_view>(kFighterBuild);
+        bool shopping_recall = false;
+        if (restricted_shop && (can_shop || wants_to_shop)) {
+            const auto own_build = can(kBotCounter) ? counter_build(*this, u, def) : std::array<std::string_view, 6>{};
+            // Hollow's exclusive item identifies its catalog in both the game and headless simulation.
+            const int reaver = item_index("Hollow Reaver");
+            const auto build = reaver >= 0 && mode_item_allowed(kItems[std::size_t(reaver)]) ? treeline_build(def)
+                               : can(kBotCounter) ? std::span<const std::string_view>(own_build) : standard_build;
+            const auto choose = [&](std::uint8_t places) {
+                if (places & kShopAtClosed) return -1;
+                const auto can_carry = [&](int item) {
+                    if (item < 0) return false;
+                    const ItemDef& d = kItems[std::size_t(item)];
+                    const int place = buy_place(d, places);
+                    if (place < 0 || u.level < d.level_req || lol_buy_refuses(u, d)) return false;
+                    const BuyPlan plan = plan_buy(u.items, item);
+                    return (place == 1 || buy_slot(u.items, d, plan.used) >= 0) && carry_limit(u, item, plan.used).empty();
+                };
+                const auto owned = [&](int item) {
+                    const ItemDef& d = kItems[std::size_t(item)];
+                    return std::ranges::any_of(u.items, [&](std::int16_t i) {
+                        if (i < 0) return false;
+                        const std::string_view name = kItems[std::size_t(i)].name;
+                        return i == item || name == d.quest_up || name == d.upgrade;
+                    });
+                };
+                for (std::string_view target : build) {
+                    const int item = item_index(target);
+                    if (item < 0 || owned(item) || !shop_recipe_available(*this, item) || !can_carry(item)) continue;
+                    const int next = next_buy(u.items, u.gold, item);
+                    return can_carry(next) ? next : -1;
+                }
+                // Fill gaps in other curated shops with permanent equipment suited to the role.
+                int fallback = -1, best = -1;
+                for (int item = 0; item < int(kItems.size()); ++item) {
+                    const ItemDef& d = kItems[std::size_t(item)];
+                    if (d.cost <= 0 || d.group == ItemGroup::Special || d.consumed || d.charges ||
+                        d.jungle || d.role || owned(item) || !shop_recipe_available(*this, item) || !can_carry(item)) continue;
+                    const int next = next_buy(u.items, u.gold, item);
+                    if (!can_carry(next)) continue;
+                    const bool tanky = def.role == Role::Tank || def.role == Role::Support;
+                    const bool fits = tanky ? d.health > 0 || d.defence > 0 || d.elemental_defence > 0
+                                            : def.mage ? d.elemental_power > 0 : d.attack > 0 || d.attack_speed > 0;
+                    const int score = d.cost + (fits ? d.cost / 2 : 0);
+                    if (score > best) fallback = next, best = score;
+                }
+                return fallback;
+            };
+            const std::uint8_t places = shop_places(u);
+            if (can_shop) {
+                for (int round = 0; round < 3; ++round) {
+                    const int want = choose(places);
+                    if (want < 0) break;
+                    const auto before = u.items;
+                    const int gold = u.gold;
+                    send({.kind = CmdKind::Buy, .item = std::int16_t(want)});
+                    if (u.gold == gold && u.items == before) break;
+                }
+            }
+            if (!at_shop && wants_to_shop && !(places & kShopAtClosed) && !mode_buy_anywhere())
+                shopping_recall = choose(kShopAtMain) >= 0;
+        } else if (can_shop) {  // ([U-617] the shop range; [sec-modes] a mode's shop phase)
             // [U-136] one element-defensive item against the strongest enemy element
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air
             const std::array<std::string_view, 6> own_build = can(kBotCounter) ? counter_build(*this, u, def) : std::array<std::string_view, 6>{};  // [U-752]
-            const bool treeline = games::active().game.id == "treeline" && !mode_rules().shop_allow.empty();
-            const auto build = treeline ? treeline_build(def)
-                               : can(kBotCounter) ? std::span<const std::string_view>(own_build)
-                               : def.mage    ? std::span<const std::string_view>(kMageBuild) : std::span<const std::string_view>(kFighterBuild);
+            const auto build = can(kBotCounter) ? std::span<const std::string_view>(own_build) : standard_build;
             // [final-sim] what the build lists do not know: the scepter where it is sold (Dota-like: the ultimate changes), after two
             // finished items; one deployable to place in fights (Smite-like) while a bag place is free
             int scepter = -1, deploy = -1;
@@ -651,9 +722,11 @@ void World::step_bot(Unit& u) {
             }
         }
         bot_mode_plan(u);  // [U-691] [sec-modes] offers, ready, brawlers, pups, a mode goal (lol modes: bot_modes.cpp)
+        if (!u.alive || u.botm.goal != kGoalEpic || !u.botm.goal_unit) u.botm.web_wait_until = 0;
         // spend the gold: home when there is much of it (or some and I am hurt)
         if (recall_refusal()) u.botm.recall_to_shop = false;
-        else if (!in_shop(u) && (u.gold >= 1'400 || (u.gold >= 900 && hp < 55))) u.botm.recall_to_shop = true;
+        else if (restricted_shop) u.botm.recall_to_shop = shopping_recall;
+        else if (!at_shop && wants_to_shop) u.botm.recall_to_shop = true;
     }
 
     if (!u.alive || u.channel_end_ms) {
@@ -1057,6 +1130,11 @@ void World::step_bot(Unit& u) {
     const bool clear_first = can(kBotWave) && hp >= 55 && u.gold < 2'500 &&
                              (L.nfoes || (turret && !turret_unsafe && vulnerable(*turret)));
     if (!swinging && u.botm.recall_to_shop && !enemy && !clear_first && now_ms >= u.companion_ready_ms) {  // [U-573] safe: go and spend
+        if (mode_on(MB::Economy) && !mode_rules().shop_allow.empty() && in_base(u)) {
+            const auto [sx, sy] = shop_point(u.team);
+            move_to((u.ux() + sx) / 2, (u.uy() + sy) / 2, 800);
+            return;
+        }
         auto coming = [&] { return std::ranges::any_of(companions, [&](const Companion& c) { return c.owner == u.id; }); };
         if (u.order.kind != OrderKind::Recall && !coming()) {
             send({.kind = CmdKind::Recall});
@@ -1380,12 +1458,42 @@ void World::step_bot(Unit& u) {
             }
             if (u.botm.goal == kGoalEpic && g && dist2(gx, gy, u.ux(), u.uy()) < 1'000LL * 1'000) {
                 // together, or finish it ([sec-epic] a crab / grub alone; [tune-3v3] the Web Mother once the team started on her)
-                const bool web = g->obj == 1 + int(ObjKind::Vilemaw) && g->hp < g->stats.health.total() * 97 / 100;
+                const bool pit = g->obj == 1 + int(ObjKind::Vilemaw);
+                const bool web = pit && g->hp < g->stats.health.total() * 97 / 100;
+                bool ready = L.allies_near >= 2;
+                if (pit) {
+                    // obj_bot can call two survivors. Count real teammates, excluding the bot itself.
+                    int living = 0, nearby = 0;
+                    for (const Unit& a : units) {
+                        if (a.id == u.id || a.team != u.team || !a.alive || a.kind != UnitKind::Champion || a.master || a.clone) continue;
+                        ++living;
+                        nearby += dist2(a.ux(), a.uy(), u.ux(), u.uy()) < 1'200LL * 1'200;
+                    }
+                    ready = living && (web || nearby >= std::min(2, living));
+                    if (!ready) {
+                        // The boss occupies its centre. Regroup close enough to see one another across the pit.
+                        if (!u.botm.web_wait_until) u.botm.web_wait_until = now_ms + 8'000;
+                        if (!living || now_ms >= u.botm.web_wait_until) {
+                            u.botm.web_wait_until = 0;
+                            u.botm.web_retry_ms = now_ms + 20'000;
+                            u.botm.goal = kGoalLane, u.botm.goal_unit = 0;
+                            u.botm.next_plan_ms = now_ms;
+                        } else if (dist2(gx, gy, u.ux(), u.uy()) > 500LL * 500) {
+                            move_to(gx, gy, 600);
+                            return;
+                        }
+                        if (u.order.kind == OrderKind::Move || u.order.kind == OrderKind::AttackMove ||
+                            (u.order.kind == OrderKind::Attack && u.order.target == g->id))
+                            send({.kind = CmdKind::Stop});
+                        return;
+                    }
+                }
+                if (pit) u.botm.web_wait_until = 0;
                 // ([tune-3v3] her damage skills too, with resource to spare: autoattacks alone took so long the team fell back at a quarter)
-                if ((web || (can(kBotObjectives) && L.allies_near >= 2)) && (u.res_max == 0 || u.res > u.res_max * 3 / 10))
+                if ((web || (can(kBotObjectives) && ready)) && (u.res_max == 0 || u.res > u.res_max * 3 / 10))
                     for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::T, Slot::Y})
                         if (const SkillDef* d = u.skill[std::size_t(s)]; d && !d->ultimate && !escape(*d) && offensive(d->kind) && cast_at(s, *g)) return;
-                if (L.allies_near >= 2 || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss || web) attack(*g);
+                if (ready || g->hp < g->stats.health.total() / 4 || g->kind != UnitKind::Boss || web) attack(*g);
                 else move_to(gx, gy, 600);
                 return;
             }

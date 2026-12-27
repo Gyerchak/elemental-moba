@@ -78,11 +78,12 @@ void World::level_up(Unit& u, Slot s) {
     AbilityRt& a = u.ab[std::size_t(s)];
     // [U-291] every skill's own rule (ultimates: 6 / 12 / 18 …; others: 2 before 6, 3 before 12 …)
     const SkillDef* d = u.skill[std::size_t(s)];
-    if (!d) return refuse(u, "no skill here");
+    if (!d || d->kind == SkillKind::None) return refuse(u, "no skill here");
+    if (d->rank_limit && a.rank >= d->rank_limit) return refuse(u, "Max rank");
     if (a.rank >= skill_max_rank(*d, u.level)) {
         const int step = d->rank_step ? d->rank_step : 6;
-        const int next = d->ultimate ? (a.rank == 0 ? (d->unlock_level ? d->unlock_level : 6) : (d->unlock_level ? d->unlock_level : 6) + a.rank * step)
-                                     : (u.level / step + 1) * step;
+        const int unlock = d->unlock_level ? d->unlock_level : d->ultimate ? 6 : 1;
+        const int next = d->ultimate || d->rank_limit ? unlock + a.rank * step : std::max(unlock, (u.level / step + 1) * step);
         return refuse(u, std::format("{}: next rank at level {}", d->name, next));
     }
     ++a.rank;

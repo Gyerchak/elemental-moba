@@ -41,6 +41,16 @@ vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     float transition = clamp(0.10 + 0.85 * fwidth(nl), 0.10, 0.30);
     float facing = max(dot(n, view), 0.0);
     float edgeWidth = clamp(0.11 + 0.42 * fwidth(facing), 0.11, 0.25);
+    // A broad reflected key on muted, mid-value vertex paint. White
+    // tint-only vertices and saturated dyes retain their diffuse response.
+    float hi = max(max(v_col.r, v_col.g), v_col.b);
+    float lo = min(min(v_col.r, v_col.g), v_col.b);
+    float finish = smoothstep(.08, .27, hi) * (1.0 - smoothstep(.77, .98, hi));
+    finish *= 1.0 - smoothstep(.26, .83, (hi - lo) / max(hi, .001));
+    vec3 halfDir = view + direction;
+    float nh = dot(n, halfDir) * inversesqrt(max(dot(halfDir, halfDir), .001));
+    float spread = clamp(fwidth(nh), .0, .14);
+    float sheen = smoothstep(.90 - spread, .995 + spread, nh);
     applyCoverage(alpha);
     float light = 0.11 + 0.27 * smoothstep(0.08-transition, 0.08+transition, nl)
                        + 0.24 * smoothstep(0.62-transition, 0.62+transition, nl)
@@ -51,6 +61,10 @@ vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     vec3 ambient = skyFill(f, n.y) * mix(1.0, 0.79, stage);
     ambient += f.sky_col.rgb * (0.14 * facing + 0.33 * bounce);
     vec3 lit = albedo * (ambient * (1.0 - 0.42 * ao) + light * key * (1.0 - 0.67 * cover));
+
+    // Attenuate small facets with a wide normal footprint to avoid sparkle.
+    float visibility = smoothstep(.02, .44, nl) * (1.0 - cover) * (1.0 - .78 * ao);
+    lit += key * vec3(.064, .074, .089) * finish * visibility * sheen / (1.0 + 14.0 * spread);
 
     // Keep the grazing accent inside the surface. Its derivative widens the
     // transition on tiny figures so it does not flicker between their pixels.
@@ -102,5 +116,7 @@ void main() {
     vec3 col = pigment(lit,f.sun_col.w) + albedo * v_extra.y * 2.5;
     col *= v_tint.rgb;
     o_color = vec4(to_srgb(place_light(f, col, v_world, u_light)), clamp(v_tint.a, 0.0, 1.0));
-    o_depth = vec4(gl_FragCoord.z);
+    // Tag figures in the auxiliary R32F only. A boot or weapon can face up
+    // inside a ground decal's height range. Hardware depth stays unchanged.
+    o_depth = vec4(part.p.z > 0.5 ? -gl_FragCoord.z : gl_FragCoord.z);
 }

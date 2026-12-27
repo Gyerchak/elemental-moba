@@ -50,6 +50,7 @@ e.cd_ms = 8000
 e.cost = 45
 e.desc = A bolt of lightning straight along your aim, through every enemy on it: slowed 25 % for 1 s.
 r = @field
+r.geo = Square
 r.name = Static Net
 r.sub = Lightning
 r.burns_ground = 0          # (lightning: no burning patch on the ground)

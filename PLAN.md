@@ -470,3 +470,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 ## 26 December 2026 · Movement and shop [U-802–803]
 
 Options → Controls keeps separate keyboard bindings for click-to-move and WASD. Gamepad and touch include aim sensitivity, targeting priority and adjustable dead zones. The shop supports a pinned quick-buy shelf, recommendation cards, multiword searches and a purchase queue. Version-specific catalogues also govern bot targets and component orders.
+
+## 27 December 2026 · Custom arenas and combat [U-804–807]
+
+[Game Creators](docs/own-games.md) combines saved sets, checks for conflicts and explains the folders for manual editing. Custom arenas can use continuous cliff faces, grouped camp resets, tier-specific structures and floor-only altar indicators. The server controls attack release and the client fits the contact frame to it. Packs can supply animated spell surfaces, model detail textures and lobby preview clips. The [champion guide](docs/champion-file.md) describes the new controls. Deep checks cover creator sets, camps, capture rules, combat and attack timing.
+
+## 27 December 2026 · Movement and hit feedback [U-808–809]
+
+Walking follows interpolated ground travel and the full clip's stride. Packs can tune the gait and rig origin and bind a motion from their own take library. Directional hit regions use the cast polygon for both the warning and the strike. Combat sound selection accounts for the attacker's equipment and the target material. Intermediate bots learn active skills across available slots, and boss rallies have a time limit. Skill definitions can opt into a finite rank progression.

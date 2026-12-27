@@ -5,6 +5,7 @@
 #include "game/match/dota_rules.hpp"
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/champions/stat_systems.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/world.hpp"
 
@@ -47,10 +48,29 @@ void World::spawn_structures() {
     const bool scaled = mode_on(MB::Match) && !hp_pct.empty();
     const std::int32_t nexus_hp = rule_value(RuleKey::NexusHp), nexus_range = rule_value(RuleKey::NexusRange) / 100;  // [U-742] (0: the game's)
     const auto spawn_unit = [this, scaled, nexus_hp, nexus_range](Unit u) {
+        const auto& m = mode_rules();
+        const bool tower = u.kind == UnitKind::Turret && mode_on(MB::Match);
+        const int hp = tower ? m.at(ML::TurretHp, u.tier, -1) : -1;
+        if (hp == 0) return;  // A missing outer tier leaves the inner turret vulnerable.
+        if (tower) {
+            u.stats.attack.base = m.at(ML::TurretAd, u.tier, u.stats.attack.base / 100) * 100;
+            u.stats.defence.base = m.at(ML::TurretArmor, u.tier, u.stats.defence.base / 100) * 100;
+            u.stats.elemental_defence.base = m.at(ML::TurretMr, u.tier, u.stats.elemental_defence.base / 100) * 100;
+            u.stats.hp_regen = m.at(ML::TurretRegen, u.tier, 0) * 100;
+            u.attack_range = m.at(ML::TurretRange, u.tier, u.attack_range);
+            u.sight = m.at(ML::TurretSight, u.tier, u.sight);
+            if (const int ms = m.at(ML::TurretPeriodMs, u.tier, 0)) u.as100 = (100'000 + ms / 2) / ms;
+        }
         if (u.kind == UnitKind::Nexus && nexus_hp > 0) u.stats.health.base = nexus_hp, u.hp = u.stats.health.total();
         if (u.kind == UnitKind::Nexus && nexus_range > 0) u.attack_range = nexus_range;
-        if (u.attack_range > 0) u.attack_range = std::max<std::int32_t>(0, u.attack_range - (body_reach(*u.body, size_pct(u)) - body_reach(*u.body, 100)));
-        if (scaled) {
+        // The circular rulesets install fixed gameplay and walking radii
+        // at spawn. Only the core body grows with the building model.
+        if (u.attack_range > 0 && active_hitbox_system() == StatSystem::Core)
+            u.attack_range = std::max<std::int32_t>(0, u.attack_range - (body_reach(*u.body, size_pct(u)) - body_reach(*u.body, 100)));
+        if (hp > 0) {
+            u.stats.health.base = hp * 100;
+            u.hp = u.stats.health.total();
+        } else if (scaled) {
             const int row = u.kind == UnitKind::Nexus ? 6 : u.kind == UnitKind::Inhibitor ? 5 : std::clamp<int>(u.tier, 1, 4);
             u.stats.health.base = std::int32_t(std::int64_t(u.stats.health.base) * mode_rules().at(ML::StructHpPct, row, 100) / 100);
             u.hp = u.stats.health.total();
@@ -81,6 +101,23 @@ void World::spawn_structures() {
 }
 
 void World::step_turret(Unit& u) {
+    const auto& m = mode_rules();
+    const bool tower = u.kind == UnitKind::Turret && mode_on(MB::Match);
+    if (tower) {
+        // Historical backdoor protection raises both defences before penetration.
+        if (const int resist = m.at(ML::TurretBackdoorResist, u.tier, 0)) {
+            const bool wave = enemy_minion_near(u, rule_value(RuleKey::TurretBackdoorRange) / 100);
+            u.stats.defence.bonus = u.stats.elemental_defence.bonus = wave ? 0 : resist * 100;
+        }
+        if (const int growth = m.at(ML::TurretAdPerMin, u.tier, 0)) {
+            const auto elapsed = now_ms - 1'000LL * m.at(ML::TurretAdFirstS, u.tier, 60);
+            const int cap = m.at(ML::TurretAdCap, u.tier, 10'000) * 100;
+            const auto gain = elapsed < 0 ? 0LL : (1 + elapsed / 60'000) * growth * 100;
+            u.stats.attack.bonus = int(std::min<long long>(gain, std::max(0, cap - u.stats.attack.base)));
+        }
+        if (!m.list(ML::TurretRegen).empty() && u.hp < u.stats.health.total())
+            u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + per_tick(u.stats.hp_regen, tick, cfg.tick_hz)));
+    }
     unit_cast_skills(u);  // [U-546]
     if (u.kind == UnitKind::Inhibitor && !allows(Mech::SmiteStructures)) return;  // ([U-690] (sec-smite) a phoenix shoots)
     if (u.kind == UnitKind::Nexus && !rule_value(RuleKey::NexusShoots)) return;   // [U-742] League's nexus, Dota's ancient: no attack
@@ -115,6 +152,10 @@ void World::step_turret(Unit& u) {
             }
         }
         u.order = best ? Order{OrderKind::Attack, best} : Order{};
+    }
+    if (tower && m.at(ML::TurretHelpVictim, u.tier, 0)) {
+        if (!ag || u.order.target != ag->id) u.aggro = 0;
+        if (u.order.target != u.windup_target) u.windup_end_ms = 0;
     }
     if (u.order.kind == OrderKind::Attack) {
         const std::int64_t was = u.attack_ready_ms;

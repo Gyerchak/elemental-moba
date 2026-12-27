@@ -2,6 +2,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/packs.hpp"
 #include "game/world.hpp"
+#include "game/sweet_region.hpp"
 
 #include <algorithm>
 #include <memory>
@@ -13,6 +14,69 @@ using namespace em;
 void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
+void skill_shapes() {
+    SkillDef basic;
+    basic.rank_limit = 5;
+    basic.rank_step = 2;
+    check(skill_max_rank(basic, 1) == 1 && skill_max_rank(basic, 2) == 1 && skill_max_rank(basic, 3) == 2 &&
+          skill_max_rank(basic, 9) == 5 && skill_max_rank(basic, 30) == 5, "finite basic ranks");
+    basic.ultimate = true;
+    basic.rank_limit = 3;
+    basic.rank_step = 5;
+    check(!skill_max_rank(basic, 5) && skill_max_rank(basic, 6) == 1 && skill_max_rank(basic, 11) == 2 &&
+          skill_max_rank(basic, 16) == 3 && skill_max_rank(basic, 30) == 3, "finite ultimate ranks");
+    FxScript sc;
+    sc.kind = FxKind::Cone;
+    sc.geo = Geo::Line;
+    sc.length = 1800;
+    sc.width = 40;
+    const auto hit = [&](int x, int y, int r = 1) { return touches(script_poly(sc), Circle{x, y, r}); };
+    check(hit(75, 20) && !hit(75, 22), "no gaps along a long narrow beam");
+    check(hit(1801, 0) && !hit(1802, 0) && !hit(-2, 0), "flat ends of beam");
+    sc.sweet_pct = 75;
+    sc.zone = SweetZone::Edge;
+    check(uses_sweet_polygon(sc), "beam bonus uses the beam outline");
+    const auto edge = script_sweet_poly(sc);
+    check(edge.n == 4 && contains(edge, 1351, 0) && !contains(edge, 1349, 0) && !contains(edge, 1801, 0) &&
+          !contains(edge, 1780, 21), "beam bonus stops at the end and both sides");
+    sc.dir = {0, kOne};
+    sc.zone = SweetZone::Band;
+    sc.sweet_from = 30;
+    sc.sweet_size = 20;
+    const auto band = script_sweet_poly(sc);
+    check(band.n == 4 && contains(band, -19, 541) && !contains(band, -19, 539) && !contains(band, 1, 901), "rotated bonus band");
+    sc.zone = SweetZone::Auto;
+    sc.sweet_size = sc.sweet_from = 0;
+    sc.geo = Geo::Rect;
+    sc.radius = 150;
+    sc.dir = {0, kOne};
+    check(hit(19, -149) && !hit(22, 0) && !hit(0, 152), "rotated rectangle");
+    sc.dir = {};
+    sc.geo = Geo::Cone;
+    sc.length = 400;
+    sc.width = 300;
+    check(hit(50, 0) && !hit(50, 100) && hit(365, 140) && !hit(395, 140), "curved fan");
+    const auto tip = script_sweet_poly(sc);
+    for (int x : {90, 285, 315, 365, 395, 430})
+        for (int y : {-140, -40, 0, 60, 130})
+            check(contains(tip, x, y) == (contains(script_poly(sc), x, y) && script_sweet_at(sc, x, y)), "fan edge agrees with server");
+    sc.sweet_pct = 0;
+    sc.geo = Geo::Arc;
+    sc.inner = 200;
+    check(!hit(100, 0) && hit(199, 0) && hit(300, 90), "safe area inside an arc");
+    const std::int8_t chevron[] = {-85,-100, 100,0, -85,100, -85,50, 5,0, -85,-50};
+    sc.geo = Geo::Custom;
+    sc.radius = cast_shape(SkillKind::Cone, 400, 300, 100).radius;
+    sc.poly = chevron;
+    sc.npoly = int(std::size(chevron));
+    check(hit(50, 0) && !hit(-50, 0) && hit(-50, 60), "concave custom shape on a swing");
+    sc.geo = Geo::Circle;
+    sc.flow = Flow::Fire;
+    const Shape disc = script_shape(sc, 270);
+    check(disc.n == 1 && disc.c[0].r == 100, "explicit circle keeps its radius");
+    std::println("Beam, rotated rectangle, fan, arc, custom and circle passed");
+}
+
 void doubles() {
     MatchConfig cfg;
     cfg.ruleset = std::uint8_t(RuleSet::DotaLike);
@@ -125,6 +189,7 @@ int main() try {
     const auto packs = split_pack_list(default_lobby_packs());
     set_pack_data(pack_data_text(packs));
     check(join_pack_champions(packs) > 0, "default champion pack");
+    skill_shapes();
     combat();
     doubles();
 } catch (const std::exception& e) {

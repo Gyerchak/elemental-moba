@@ -21,6 +21,7 @@
 #include "client/resources.hpp"
 #include "net/server.hpp"
 #include "game/own_games.hpp"
+#include "game/creator_sets.hpp"
 #include <optional>
 
 namespace em {
@@ -67,7 +68,7 @@ private:
     enum class Screen {
         Menu, Options, Multiplayer, ServerEdit, HostMatch, HostServer, ServerRunning,
         ChampSelect, Loading, Game, PostGame,
-        Items, Setups, ChampionInfo, CustomChampions, CustomMaps, OwnGames, Interactions, Replays,
+        Items, Setups, ChampionInfo, CustomChampions, CustomMaps, OwnGames, GameCreators, Interactions, Replays,
         ServerReplays,  // [U-771]
     };
     // ---- app.cpp
@@ -102,6 +103,12 @@ private:
     // ---- screens/menu.cpp
     void menu();
     void own_games();
+    void game_creators();
+    void open_creators(bool guide);
+    void refresh_sets();
+    std::vector<creator::Set> creator_sets_;
+    bool creator_guide_ = false;
+    int creator_page_ = 0;
     void open_games(games::Route route = games::Route::Menu);
     void open_build(const games::Launch& launch);
     void refresh_games(std::string_view game, std::string_view version = {});
@@ -206,6 +213,8 @@ private:
     int stage_champ_ = -1, stage_hover_ = -1;
     double stage_hover_at_ = 0, stage_anim_at_ = -10;
     std::string stage_anim_;
+    int preview_take_ = -1, voiced_pick_ = -1, voiced_ban_ = -1;
+    std::string preview_skin_;
     bool stage_mouse_on_ = false;
     std::array<double, 3> frame_parts_ms_{};  // [U-636] the last frame: network, drawing, present (ms)
     float pick_scroll_ = 0;

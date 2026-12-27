@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <sstream>
 #include <map>
 #include <span>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include "core/json.hpp"
 #include "render3d/model.hpp"
 #include "render3d/model_detail.hpp"
+#include "render3d/motion_library.hpp"
 
 namespace em::r3d {
 
@@ -245,16 +247,25 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
     // ---- images (PNG inside the file)
     if (const Json* imgs = d.list("images"))
         for (std::size_t i = 0; i < imgs->size(); ++i) {
+            const auto rgba = [](SDL_Surface* raw) -> SDL_Surface* {
+                if (!raw || (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB))
+                    return raw;
+                SDL_Surface* converted = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+                SDL_DestroySurface(raw);
+                return converted;
+            };
+            // Optional sibling atlas for a single-image model. Retain the embedded fallback.
             SDL_Surface* s = nullptr;
-            if (const Json* bv = imgs->at(i)->get("bufferView")) {
-                const std::span<const std::uint8_t> bytes = d.view(int(bv->num()));
-                if (SDL_Surface* raw = SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true)) {
-                    if (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB) s = raw;
-                    else {
-                        s = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
-                        SDL_DestroySurface(raw);
-                    }
+            if (imgs->size() == 1 && path.ends_with(".glb")) {
+                const std::string detail_path = path.substr(0, path.size() - 4) + ".detail.png";
+                if (SDL_GetPathInfo(detail_path.c_str(), nullptr)) {
+                    s = rgba(SDL_LoadPNG(detail_path.c_str()));
+                    if (!s) SDL_Log("render3d: %s: %s (using embedded image)", detail_path.c_str(), SDL_GetError());
                 }
+            }
+            if (const Json* bv = imgs->at(i)->get("bufferView"); !s && bv) {
+                const std::span<const std::uint8_t> bytes = d.view(int(bv->num()));
+                s = rgba(SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true));
             }
             if (!s) SDL_Log("render3d: %s: image %zu is not a PNG inside the file (white instead)", path.c_str(), i);
             m->images.emplace_back(s, &SDL_DestroySurface);
@@ -399,6 +410,66 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             }
             if (!c.channels.empty()) m->clips.push_back(std::move(c));
         }
+    // A pack may replace locomotion slots without duplicating a mesh. Load
+    // named takes here on the model worker, never in the frame loop.
+    if (m->skinned() && path.ends_with(".glb")) {
+        const auto stem = path.substr(0, path.size() - 4);
+        std::ifstream settings(stem + ".gait.txt");
+        MotionLibrary library;
+        std::string line;
+        for (int n = 0; n < 16 && std::getline(settings, line); ++n) {
+            if (line.size() > 320) continue;
+            std::istringstream row(line);
+            std::string slot, source;
+            float value{};
+            if (!(row >> slot >> value) || !std::isfinite(value)) continue;
+            if (slot == "ground" && std::abs(value) <= 2.f) {
+                m->floor_offset = value;
+                continue;
+            }
+            if ((slot != "walk" && slot != "run" && slot != "form_walk" && slot != "form_run") ||
+                value < 0.f || value > 250.f) continue;
+            const int index = m->clip(slot);
+            std::getline(row >> std::ws, source);
+            if (source.ends_with('\r')) source.pop_back();
+            if (source.empty() || source == slot) {
+                if (index >= 0) m->clips[std::size_t(index)].travel_m = value;
+                continue;
+            }
+            Clip replacement;
+            if (const int other = m->clip(source); other >= 0) replacement = m->clips[std::size_t(other)];
+            else if (!library.load_take(*m, source, replacement) || replacement.duration < .05f) {
+                SDL_Log("render3d: %s: missing or invalid gait %s, keeping embedded clip", path.c_str(), source.c_str());
+                continue;
+            }
+            replacement.name = slot;
+            replacement.travel_m = value;
+            if (index >= 0) m->clips[std::size_t(index)] = std::move(replacement);
+            else m->clips.push_back(std::move(replacement));
+        }
+        // A ruleset can change the action for a skill while keeping the same
+        // walking rig. The library checks every joint name before binding.
+        std::ifstream motions(stem + ".clips.txt");
+        for (int n = 0; n < 32 && std::getline(motions, line); ++n) {
+            if (line.empty() || line[0] == '#' || line.size() > 320) continue;
+            std::istringstream row(line);
+            std::string slot, source;
+            if (!(row >> slot) || slot.size() > 32) continue;
+            const auto key = std::string_view(slot).substr(slot.starts_with("form_") ? 5 : 0);
+            if (!key.starts_with("cast_") && key != "dash" && key != "attack" && key != "attack2" &&
+                key != "crit" && key != "attack_empowered" && key != "recall") continue;
+            std::getline(row >> std::ws, source);
+            if (source.ends_with('\r')) source.pop_back();
+            Clip replacement;
+            if (!library.load_take(*m, source, replacement) || replacement.duration < .05f || replacement.duration > 30.f) {
+                SDL_Log("render3d: %s: invalid motion %s for %s, keeping embedded clip", path.c_str(), source.c_str(), slot.c_str());
+                continue;
+            }
+            replacement.name = slot;
+            if (const int index = m->clip(slot); index >= 0) m->clips[std::size_t(index)] = std::move(replacement);
+            else m->clips.push_back(std::move(replacement));
+        }
+    }
     // [U-772] A model with artist-baked occlusion or deliberately angular surfaces can opt out.
     const Json* asset = d.list("asset");
     const Json* extras = asset ? asset->get("extras") : nullptr;

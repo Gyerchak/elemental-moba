@@ -382,6 +382,7 @@ NetFx net_fx(const World& W, const Effect& e) {
     n.ally = e.ally;
     n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
     n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
+    if (!n.spct && e.def && e.def->cc_sweet_only) n.spct = 1; // wire visibility only, server damage stays unchanged
     if (e.def) {  // [U-459]
         const SkillDef::Visual v = e.stage ? stage_look(*e.def, e.stage - 1u) : e.def->vis;  // [U-763] its cast's own look
         n.vstage = e.stage;
@@ -472,6 +473,11 @@ void Server::send_snapshot(Player& p) {
         n.mtype = std::uint8_t(u.mtype);
         n.body = std::uint8_t(unit_body_index(u));
         n.alive = u.alive;
+        if (u.alive && !ghost) {
+            const AttackFrame frame = u.attack_motion.snapshot(W.now_ms, u.windup_end_ms);
+            n.attack_phase = frame.phase;
+            n.attack_span = frame.span;
+        }
         n.x = u.ux();
         n.y = u.uy();
         n.fx = std::int16_t(std::clamp(u.face.x, -32'767, 32'767));
@@ -522,12 +528,24 @@ void Server::send_snapshot(Player& p) {
             n.cast_stage |= kCastMulti;                                                                                // option, a form's …)
         if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot]) {  // [U-726] the size and time of the cast being cast
             ResolvedAbility r = W.resolved(u, Slot(u.cast.slot));
-            W.cast_sized(u, *u.skill[u.cast.slot], r);
+            // u.cast_stage is the last completed swing. The preview needs the
+            // upcoming stage, including its own range, width and blast radius.
+            const auto& skill = *u.skill[u.cast.slot];
+            const auto stage = std::size_t(n.cast_stage & ~kCastMulti);
+            W.cast_sized(u, skill, stage, r);
+            const auto* part = cast_stage_of(skill, stage);
+            const auto geo = part && part->geo != Geo::Auto ? part->geo : skill.geo;
+            if ((part ? part->kind : skill.kind) == SkillKind::Burst && geo == Geo::Circle && !skill.trap_ms) {
+                // A point blast may land short of its maximum range.
+                r.range = std::min<std::int64_t>(r.range, isqrt(dist2(u.ux(), u.uy(), u.cast.x, u.cast.y)));
+            }
             n.cast_range = std::int16_t(std::clamp<std::int64_t>(r.range, 0, 32'000)), n.cast_width = std::int16_t(std::clamp<std::int64_t>(r.width, 0, 32'000));
             n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(W.cast_time(u, Slot(u.cast.slot)), 0, 60'000));
         }
         n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
-                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |  // [U-614] 8 = empowered autoattacks,
+                                    (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |
+                                    (u.duelist_era() && (u.duel.sweep_until > W.now_ms ||
+                                     (u.windup_end_ms > W.now_ms && (u.duelist_era() < 813 ? u.duel.hits == 2 : u.proc_ready_ms <= W.now_ms))) ? 8 : 0) |
                                     ((u.esk_n && u.esk_until > W.now_ms) || (u.champ >= 0 && champions()[std::size_t(u.champ)].own.at_full == 1 && u.res_max > 0 && u.res >= u.res_max) ? 16 : 0)  // 16 skills,
                                     // 32 = they are held things (thrown up by the hits)
                                     | (u.magic_until > W.now_ms ? 64 : 0)  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
@@ -828,6 +846,18 @@ void Server::send_snapshot(Player& p) {
                           std::uint16_t(u.alive ? 0 : std::clamp<std::int64_t>((W.respawn_at(u) - W.now_ms + 999) / 1000, 1, 65'000)), u.obj_form, 0, 0};
                 if (u.obj) {
                     const ObjKind ok = ObjKind(u.obj - 1);
+                    // This form is a combat tell. Its public timer must not reveal a fight in fog.
+                    if (ok == ObjKind::Vilemaw && c.form) {
+                        if (!u.alive || !W.visible_to(team, u)) c.form = 0;
+                        else {
+                            // This objective never uses the departure countdown.
+                            // Encode the actual warning radius and phase for its animation.
+                            const auto duration = std::max<std::int64_t>(1, W.ek(EpicKey::VilemawWebWindup));
+                            const auto left = std::clamp<std::int64_t>(u.obj_next_ms - W.now_ms, 0, duration);
+                            c.form = std::uint8_t(255 - left * 254 / duration);
+                            c.extra_s = std::uint16_t(W.ek(EpicKey::VilemawPitRange));
+                        }
+                    }
                     c.flags = kCampObjective | (W.obj_bounty(Team::FireNation, ok) ? kCampBountyFire : 0) | (W.obj_bounty(Team::EarthNation, ok) ? kCampBountyEarth : 0);
                     const std::int64_t leaves = ok == ObjKind::Grubs ? W.ek(EpicKey::GrubsDespawn) : ok == ObjKind::Herald ? W.ek(EpicKey::HeraldDespawn) : 0;
                     if (u.alive && leaves > W.now_ms) c.flags |= kCampLeaves, c.extra_s = std::uint16_t(std::min<std::int64_t>(65'000, (leaves - W.now_ms) / 1000));
@@ -896,7 +926,7 @@ void Server::send_snapshot(Player& p) {
         {  // [U-433]
             const SkillDef* cd = me->skill[std::size_t(i)];
             m.charges[i] = cd && cd->charges ? std::uint8_t(cd->charges - a.charges_used) : 255;
-            m.charge_total_ms[i] = cd ? cd->charge_ms : 0;
+            m.charge_total_ms[i] = cd ? W.duel_recharge(*me, std::size_t(i), *cd) : 0;
             m.charge_left_ms[i] = cd && cd->charges && a.charges_used > 0 ? std::int32_t(std::max<std::int64_t>(0, a.charge_next_ms - W.now_ms)) : 0;
             if (cd && cd->charges && cd->charge_ms == 0 && a.charges_used >= cd->charges) m.cd_left_ms[i] = 0, m.charge_left_ms[i] = 0;  // [U-614] it waits for charge_on, not for time
         }
@@ -1032,7 +1062,7 @@ void Server::send_snapshot(Player& p) {
     m.wind_sense_ms = std::int32_t(std::max<std::int64_t>(0, me->wind_sense_until - W.now_ms));
     m.stolen_ms = std::int32_t(std::max<std::int64_t>(0, me->stolen_until - W.now_ms));
     m.stolen_slot = std::uint8_t(me->stolen_slot | (me->bending_lost ? 0x80 : 0));  // [avl-b2] [U-719] E2 bit 128: its bending was taken
-    m.stance_b = me->stance_b;
+    m.stance_b = me->duelist_era() && me->duelist_era() < 813 ? me->duel.price : me->stance_b;
     m.no_cd = me->no_cooldowns;
     m.can_shop = (W.in_shop(*me) || !me->alive || W.in_side_shop(*me) || W.mode_buy_anywhere()) && W.mode_buy_refused(*me).empty();  // ([sec-dota] [U-693] the old side shops; [sec-modes] shop.buy)
     m.attack_range = me->attack_range;

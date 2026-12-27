@@ -1112,3 +1112,12 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-801] Improve character presentation, the clarity of elemental abilities and the overall appearance of the battlefield.
 - [U-802] Offer configurable WASD movement and joystick controls alongside click-to-move.
 - [U-803] Improve shop browsing, recommendations and purchase planning. Let custom game versions restrict the shop to their own catalogues.
+
+## 27 December 2026 · Creator sets and arena presentation
+
+- [U-804] Save sets in all five makers and combine them into a local game or version. Provide a file guide with direct folder access.
+- [U-805] Keep attack animation contact in sync with the hit. Allow textured, animated spell shapes without particle effects and make control areas editable separately.
+- [U-806] Shape connected cliffs around walkable ground. Support grouped camps, independent tower targeting and collision radii, and configurable epic attacks. Let packs show capture progress on the ground with an empty centre.
+- [U-807] Support historical kit variants, toggles, independent revive conditions and source animation previews. Keep private assets and rosters local.
+- [U-808] Fit movement to measured foot travel and clip length, including turns, different model sizes and transitions into attacks. Support model-specific grounding and local movement takes.
+- [U-809] Clip the bonus region to the actual shape, preview the next cast at its own size and draw a brief contact effect. Match weapon and impact sounds to the actor and surface when recordings are available.

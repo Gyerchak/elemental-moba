@@ -39,7 +39,7 @@ enum class FxKind : std::uint8_t { Bolt, Wave, Burst, Field, Cone, Tornado, Lant
                                 std::int32_t width, std::int32_t length, Dir dir, int from = 0);
 // [U-510] the exact outline of a polygon shape (Geo::Square …); pts = Geo::Custom's forward, side pairs in % of the radius
 [[nodiscard]] Poly fx_poly(FxKind kind, std::int32_t x, std::int32_t y, std::int32_t radius, std::int32_t width, std::int32_t length, Dir dir, Geo geo,
-                           const std::int8_t* pts = nullptr, int npts = 0);
+                           const std::int8_t* pts = nullptr, int npts = 0, std::int32_t inner = 0);
 // [U-510] where a skill's hitbox keys are at this moment (q = 0 … 1000 of its life); also used by the champion maker's preview
 struct HitPose { std::int32_t size = 100, len = 100, rot = 0, fwd = 0; };
 [[nodiscard]] HitPose hit_pose(std::span<const SkillDef::HitKey> keys, std::int32_t q);  // [U-726] any key list (the hitbox's, the look's)

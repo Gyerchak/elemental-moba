@@ -342,7 +342,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     if (d->casts > 1) L.push_back(trf("{} {} {:.1f} s", d->casts, tr("casts, the next within"), d->recast_ms / 1000.0));
     if (d->kind != SkillKind::Passive && i != int(Slot::P) && i < int(Slot::F)) {
         const int step = d->rank_step ? d->rank_step : 6;
-        if (d->ultimate)
+        if (d->rank_limit)
+            L.push_back(std::format("{} {} · {} {} · {} {}", tr("Max rank"), d->rank_limit, tr("Unlocks at level"),
+                                    d->unlock_level ? d->unlock_level : d->ultimate ? 6 : 1, tr("a new rank every"), step));
+        else if (d->ultimate)
             L.push_back(trf("{} {}, {} {}", tr("Unlocks at level"), d->unlock_level ? d->unlock_level : 6, tr("a new rank every"), step));
         else
             L.push_back(trf("{} {} {} {}, +1 {} {} {}", tr("Max rank"), d->rank_cap ? d->rank_cap : 2, tr("before level"), step, tr("every"), step,
@@ -552,8 +555,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (l.key != StatKey::Count && allows(l.key))  // ([U-591])
                 L.push_back(trf("While learned: {} {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
-        if (d->proc_every > 1)  // [U-614] coreB
-            L.push_back(trf("Works on every {}. hit{}", d->proc_every, d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string()));
+        if (d->proc_every > 1) {
+            const std::string window = d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string();
+            L.push_back(d->proc == kProcOnCast ? trf("Works on every {}. cast{}", d->proc_every, window) : trf("Works on every {}. hit{}", d->proc_every, window));
+        }
         if (d->empower_hits)
             L.push_back(stat_icon(StatKey::Attack) + trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
                                                          d->empower_range ? " " + trf("(+{} range)", stat_icon(StatIcon::AttackRange) + std::to_string(d->empower_range)) : std::string()) +
@@ -611,9 +616,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->auto_mode)
             L.push_back((d->auto_mode == 1 ? tr("Switches to the next autoattack mode") : trf("Switches the autoattacks to mode {}", d->auto_mode - 1)) +
                         (d->auto_mode_ms > 0 ? " " + trf("for {} s", sec1(d->auto_mode_ms)) : std::string()));
-        if (d->cd_reset_if > 0 && d->cd_reset_if <= 6 && d->cd_reset_if != 5) {  // [U-621] ([U-602] 5 is a condition row now)
+        if (d->cd_reset_if > 0 && d->cd_reset_if <= kCdResetOnCast && d->cd_reset_if != 5) {  // [U-621] ([U-602] 5 is a condition row now)
             static constexpr const char* kWhen[] = {"", "it hits an enemy", "it hits a champion", "it kills", "it kills a champion",
-                                                    "", "a champion it hit dies within {:.1f} s"};
+                                                    "", "a champion it hit dies within {:.1f} s", "the cast completes"};
             const std::string when = d->cd_reset_if == 6 ? trf(kWhen[6], d->cd_reset_window_ms / 1000.0) : tr(kWhen[d->cd_reset_if]);
             std::string what = d->cd_reset_pct >= 100 ? tr("Cooldown reset") : trf("Cooldown {}% shorter", d->cd_reset_pct);
             if (d->cd_reset_ms > 0) what += trf(" (+{:.1f} s)", d->cd_reset_ms / 1000.0);
@@ -988,6 +993,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     // [U-747] the stance under the stats (on the Loadout page its lines fill that place); the gold went over the items (below)
     if (cd.stance && (compact || panel_page_ == 0))
         text(r_, compact ? x0 + 4 : sx0, compact ? y0 + 85 : y0 + 108, me.stance_b ? tr("stance: knives") : tr("stance: fists"), {200, 200, 220});
+    if (cd.p.duelist_era && cd.p.duelist_era < 813 && me.rank[int(Slot::W)] && (compact || panel_page_ == 0))
+        text_fit(r_, compact ? x0 + 4 : sx0, compact ? y0 + 85 : y0 + 108, me.stance_b ? tr("Damage stance") : tr("Healing stance"),
+                 lw - 10, me.stance_b ? Rgba{245, 145, 128} : Rgba{132, 228, 185});
 
     // middle: skills, then HP + resource UNDER the skills [U-170]
     const float kx = x0 + lw, ky = y0 + (compact ? 6.f : 10.f);

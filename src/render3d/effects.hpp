@@ -81,7 +81,7 @@ struct FxPoint {
 
 // ---- ground decals
 enum class FxDecalShape : std::uint8_t { Circles, Polygon, Ring, Box };
-enum class FxDecalLook : std::uint8_t { Plain, Glow, Scorch, Frost, Cracks, Marked, Twist, LavaPool, WaterPool, Rings, Picture, Storm };
+enum class FxDecalLook : std::uint8_t { Plain, Glow, Scorch, Frost, Cracks, Marked, Twist, LavaPool, WaterPool, Rings, Picture, Storm, Altar, Web, Hitbox, Sweet };
 struct FxDecal {
     FxDecalShape shape = FxDecalShape::Circles;
     FxDecalLook look = FxDecalLook::Plain;
@@ -162,6 +162,12 @@ public:
 
     // ---- quality: 0 … 3 (particles, the number of flames / rocks, soft particles from 1)
     void set_quality(int q);
+    // Effects drawn as coherent animated surfaces need no particle emitter.
+    void set_animation_style(bool sheets, bool particles) {
+        surfaces_ = sheets;
+        particles_ = particles && !sheets;
+        if (!particles_) parts_.clear();
+    }
 
     // ---- primitives (between Renderer::begin and end)
     void group(Vec3 anchor);     // what follows is one effect, sorted as one by this point's distance (its own layers keep their order)
@@ -207,7 +213,8 @@ public:
     void shield(Vec3 at, float r, FxColor col);                  // a unit's shield
     // [U-639] a swing being cast (a cone / line from the caster): where it will land, brighter as the hit comes (q 0 … 1), its sweet
     // spot, its own picture (its last frame) when it has one
-    void windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames);
+    void windup(const Shape& s, const Shape* sweet, FxColor col, float q, int picture, float dx, float dz, int frames,
+                const Poly* poly = nullptr, const Poly* sweet_poly = nullptr);
 
     // ---- after Renderer::end
     [[nodiscard]] const std::vector<FxLabel>& screen_labels() const { return labels_out_; }
@@ -306,6 +313,7 @@ private:
     void quad(bool solid, Vec3 a, Vec3 b, Vec3 c, Vec3 d, FxColor col, FxPattern pat, float ink_px);
     [[nodiscard]] float ground(float x, float z) const;
     [[nodiscard]] Vec3 to_eye(Vec3 p) const;
+    void contact_cut(Vec3 at, float size, FxColor col, float age, float sign, bool melee);
     void spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col);
     void step_particles();
     // [U-684] an autoattack's projectile in flight: its core, trail and extras by AutoLook (at: its place with the hand's glide, dir: along the ground)
@@ -325,6 +333,7 @@ private:
     [[nodiscard]] SDL_GPUGraphicsPipeline* pipeline(int kind, FxBlend b, int samples);
 
     int quality_ = 2;
+    bool particles_ = false, surfaces_ = false;
     float comet_q_ = 0;  // the comet's power on this frame's fire (FxView::comet)
     // [U-726] a look laid over a hitbox that is no disc: its sprites stay on that shape (its circles, or its polygon; + clip_margin_)
     const Shape* clip_pieces_ = nullptr;

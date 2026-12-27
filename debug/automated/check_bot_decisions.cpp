@@ -19,6 +19,32 @@ void require(bool ok, std::source_location at = std::source_location::current())
     if (!ok) throw std::runtime_error(std::string(at.function_name()) + " failed at line " + std::to_string(at.line()));
 }
 
+void four_slot_training() {
+    World w(MatchConfig{});
+    Unit u;
+    u.botm.level = BotLevel::Intermediate;
+    SkillDef basic, ultimate, empty;
+    basic.kind = SkillKind::Bolt;
+    basic.rank_step = 2;
+    basic.rank_limit = 5;
+    ultimate.kind = SkillKind::Burst;
+    ultimate.ultimate = true;
+    ultimate.rank_step = 5;
+    ultimate.rank_limit = 3;
+    for (Slot s : {Slot::Q, Slot::W, Slot::E}) u.skill[std::size_t(s)] = &basic;
+    u.skill[std::size_t(Slot::R)] = &ultimate;
+    u.skill[std::size_t(Slot::Y)] = &empty;
+    for (int level = 1; level <= 18; ++level) {
+        u.level = level;
+        u.skill_points = 1;
+        w.bot_level_up(u);
+        require(u.skill_points == 0 && u.ab[std::size_t(Slot::Y)].rank == 0);
+        require(u.ab[std::size_t(Slot::R)].rank == skill_max_rank(ultimate, level));
+        if (level == 3 || level == 18)
+            for (Slot s : {Slot::Q, Slot::W, Slot::E}) require(u.ab[std::size_t(s)].rank == (level == 3 ? 1 : 5));
+    }
+}
+
 void retreat(bool frost, bool assault, bool classic, bool rich) {
     MatchConfig cfg;
     cfg.classic_recall = classic;
@@ -181,6 +207,7 @@ int main() {
             retreat(false, false, true, shopping);
             retreat(false, false, false, shopping);
         }
+        four_slot_training();
         pickups();
         sight();
     } catch (const std::exception &e) {

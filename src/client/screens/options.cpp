@@ -337,8 +337,8 @@ void App::options(bool in_game) {
             if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Look of skills"), tr(kD[std::clamp(set_.fx_skills, 0, 4)])))) set_.fx_skills = (set_.fx_skills + 1) % 5, set_.fx_preset = 5, changed = true;  // [U-523]
             y += 27;
             {  // [U-558] what the best look is: hand-drawn or soft
-                constexpr const char* kS[] = {"as the resource pack says", "drawn", "soft"};
-                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Style of the best look"), tr(kS[std::clamp(set_.fx_style, 0, 2)])))) set_.fx_style = (set_.fx_style + 1) % 3, changed = true;
+                constexpr const char* kS[] = {"as the resource pack says", "drawn", "soft", "Animated surfaces"};
+                if (button(ren_, ui_, x, y, 640, 24, std::format("{}: {}", tr("Spell style"), tr(kS[std::clamp(set_.fx_style, 0, 3)])))) set_.fx_style = (set_.fx_style + 1) % 4, changed = true;
                 y += 27;
             }
             fx(tr("Own pictures and sounds of skills"), set_.fx_own_pictures);

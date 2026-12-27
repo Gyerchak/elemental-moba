@@ -240,6 +240,13 @@ struct ObjSlotAt {
     X(VilemawGold, "vilemaw", "gold", 190, 0, 3'000)                                                                             \
     X(VilemawXp, "vilemaw", "xp", 290, 0, 3'000)                                                                                 \
     X(VilemawAura, "vilemaw", "aura", 1, 0, 1) /* [tune-3v3] the Gloom-like minion aura (0: a mode's own Crest table instead) */  \
+    X(VilemawPitRange, "vilemaw", "pit_range", 0, 0, 3'000) /* 0 keeps the roaming boss */                                       \
+    X(VilemawMelee, "vilemaw", "melee_radius", 300, 0, 1'500)                                                                  \
+    X(VilemawSlamEvery, "vilemaw", "slam_every", 4, 0, 50) /* every nth melee hit, 0 disables */                                \
+    X(VilemawSlamWidth, "vilemaw", "slam_width", 240, 1, 1'500)                                                                 \
+    X(VilemawWebMs, "vilemaw", "web_ms", 8'000, 0, 120'000) /* cooldown after pull, 0 disables */                               \
+    X(VilemawWebWindup, "vilemaw", "web_windup_ms", 1'000, 100, 5'000)                                                         \
+    X(VilemawPullMs, "vilemaw", "pull_ms", 500, 100, 3'000)                                                                     \
     /* objective bounties [Bounty] */                                                                                            \
     X(BountyMode, "bounty", "mode", 2, 0, 2)            /* 0 off, 1 V11.23, 2 V14.21 */                                         \
     X(BountyDelay, "bounty", "delay_ms", 15'000, 0, 120'000) /* on / off this long after the gap crosses the line */            \

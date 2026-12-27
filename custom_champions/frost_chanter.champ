@@ -53,6 +53,7 @@ e.cd_ms = 8000
 e.cost = 40
 e.desc = A lance of ice: the first enemy hit is chilled (slowed 40 % for 1.5 s); a wet enemy starts to freeze.
 r = @frost_field
+r.geo = Hexagon
 r.name = Rime Ground
 r.ep = 30
 r.radius = 230

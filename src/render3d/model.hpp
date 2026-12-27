@@ -55,6 +55,7 @@ struct Clip {
     std::string name;
     float duration = 0;       // seconds
     std::vector<Channel> channels;
+    float travel_m = -1;     // metres covered by the complete clip, 0 for hovering, negative to measure
 };
 
 struct ModelData {
@@ -67,6 +68,7 @@ struct ModelData {
     Mat4 skeleton_root;            // what stands above the first joints in the file (the armature object)
     std::vector<Clip> clips;
     Vec3 lo, hi;                   // the rest pose's box (metres)
+    float floor_offset = 0;        // rig origin correction, metres along the up axis
     [[nodiscard]] bool skinned() const { return !joints.empty(); }
     [[nodiscard]] int clip(std::string_view name) const {
         for (std::size_t i = 0; i < clips.size(); ++i)

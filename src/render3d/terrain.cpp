@@ -1,5 +1,6 @@
 // [U-667] See terrain.hpp.
 #include "render3d/terrain.hpp"
+#include "render3d/cliffs.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -148,8 +149,9 @@ bool Terrain::update(const Grid& g) {
             raw_[i] = now.raw();
             // [U-778] Trees and rocks depend on their neighbours, including
             // those on the other side of a shared corner.
-            for (int cy = std::max(y - 1, 0) / kChunkCells; cy <= std::min(y + 1, kGridSize - 1) / kChunkCells; ++cy)
-                for (int cx = std::max(x - 1, 0) / kChunkCells; cx <= std::min(x + 1, kGridSize - 1) / kChunkCells; ++cx)
+            const int halo = cliff_cell(now) != cliff_cell(was) ? 3 : 1;
+            for (int cy = std::max(y - halo, 0) / kChunkCells; cy <= std::min(y + halo, kGridSize - 1) / kChunkCells; ++cy)
+                for (int cx = std::max(x - halo, 0) / kChunkCells; cx <= std::min(x + halo, kGridSize - 1) / kChunkCells; ++cx)
                     scenery_changed[std::size_t(chunk_of(cx, cy))] = true;
             auto* px = &cell_px_[i * 4];
             const unsigned old_flags = px[1], old_layer = px[0];

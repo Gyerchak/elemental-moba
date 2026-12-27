@@ -412,23 +412,44 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         // [X-90] "call for help": hitting an enemy champion makes nearby minions / turrets target you ([U-742] the turrets by the turret
         // part: turret.help, turret.help_range, turret.help_ms, turret.help_busy)
         if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion) {
+            const bool focus = mode_on(MB::Match) && mode_rules()[MK::MinionFocus];
+            const bool direct = tag.from == DmgFrom::Auto || (tag.from == DmgFrom::Skill && tag.slot < src->skill.size() &&
+                                src->skill[tag.slot] && src->skill[tag.slot]->targeted);
             const bool tower_help = rule_value(RuleKey::TurretHelp) > 0, busy_off = rule_value(RuleKey::TurretHelpBusy) > 0;
             const std::int64_t tr = rule_value(RuleKey::TurretHelpRange) / 100, tms = rule_value(RuleKey::TurretHelpMs) / 100;
             for (Unit& o : units) {
                 if (!o.alive || o.team != dst.team || (o.kind != UnitKind::Minion && o.kind != UnitKind::Turret)) continue;
                 const bool tower = o.kind == UnitKind::Turret;
+                if (!tower && focus) {
+                    if (!direct || src->team == dst.team || o.master || o.still) continue;
+                    const std::int64_t radius = rule_value(RuleKey::MinionHelpRange) / 100;
+                    const auto hold = rule_value(RuleKey::MinionHelpMs) / 100;
+                    if (!hold || dist2(o.ux(), o.uy(), dst.ux(), dst.uy()) >= radius * radius ||
+                        dist2(o.ux(), o.uy(), src->ux(), src->uy()) >= radius * radius) continue;
+                    // A second attacker cannot steal an active call.
+                    if (const Unit* cur = find(o.aggro); cur && cur != src && o.aggro_until > now_ms && targetable(*cur) &&
+                        visible_to(o.team, *cur) && dist2(o.ux(), o.uy(), cur->ux(), cur->uy()) < radius * radius) continue;
+                    o.aggro = src->id;
+                    o.aggro_until = now_ms + hold;
+                    o.next_scan_ms = now_ms;
+                    continue;
+                }
                 if (tower && (!tower_help || (busy_off && o.order.kind == OrderKind::Attack && [&] {
                                   const Unit* cur = find(o.order.target);
                                   return cur && cur->alive && cur->kind == UnitKind::Champion;
                               }())))
                     continue;  // (League: a turret already shooting a champion does not answer)
                 const std::int64_t r = tower ? tr : turrets::kCallForHelpRange;
-                if (dist2(o.ux(), o.uy(), src->ux(), src->uy()) >= r * r) continue;
+                const bool victim = tower && mode_on(MB::Match) && mode_rules().at(ML::TurretHelpVictim, o.tier, 0);
+                const Unit& caller = victim ? dst : *src;
+                if (dist2(o.ux(), o.uy(), caller.ux(), caller.uy()) >= r * r) continue;
+                if (victim && (src->team == o.team || !targetable(*src) || edge_gap(o, *src) > o.attack_range || !visible_to(o.team, *src))) continue;
                 o.aggro = src->id;
                 o.aggro_until = tower ? (tms > 0 ? now_ms + tms : 0) : now_ms + turrets::kCallForHelpMs;  // [X-108][U-309] (0: until it dies or leaves)
             }
         }
-        if (dst.kind == UnitKind::Monster || dst.kind == UnitKind::Boss) dst.aggro = src->id;
+        if (dst.camp_group >= 0) camp_focus(dst, src);
+        else if (dst.kind == UnitKind::Monster || dst.kind == UnitKind::Boss) dst.aggro = src->id;
         if (src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion && src->team != dst.team) scent_hit(*src, dst);  // [avl-b5] [U-719]
         if (src->kind == UnitKind::Champion && has_passive(*src, PassiveId::ChiFlow)) src->res = std::min(src->res_max, src->res + 2'000);
     }
@@ -450,8 +471,12 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     mode_damage_dealt(src, dst, hund);                    // [U-691] [sec-modes] the Great Spirit Core's strike, charms
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting
-    if (dst.stats.resource == ResourceKind::Rage) dst.res = std::min(dst.res_max, dst.res + hund * kRageTakenPct / 100);
-    if (src && src->stats.resource == ResourceKind::Rage && src != &dst) src->res = std::min(src->res_max, src->res + hund * kRageDealtPct / 100);
+    if (dst.stats.resource == ResourceKind::Rage && !dst.duelist_era()) dst.res = std::min(dst.res_max, dst.res + hund * kRageTakenPct / 100);
+    if (src && src->stats.resource == ResourceKind::Rage && src != &dst && !src->duelist_era()) src->res = std::min(src->res_max, src->res + hund * kRageDealtPct / 100);
+    if (src && src != &dst && src->team != dst.team && hund > 0) {
+        if (dst.duelist_era()) duel_refresh(dst, *src);
+        if (src->duelist_era()) duel_refresh(*src, dst);
+    }
     // ---- statistics [U-179]
     if (src && src->kind == UnitKind::Champion) {  // [U-371]
         if (dst.kind == UnitKind::Minion) src->stat_dmg_minions += hund / 100;
@@ -630,6 +655,7 @@ void World::update_attack(Unit& u) {
         if (now_ms < u.attack_ready_ms) return;
         // [U-715] Dota-like: the swing starts only once the attacker faces the target (within 11.5°)
         if (turn_sys_ == StatSystem::Dota && (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
+        u.attack_motion.begin(now_ms);
         u.windup_end_ms = now_ms + std::max(1, attack_windup_ms(u));  // [U-765] (it was 30 % of the attack time for everyone)
         u.windup_target = t->id;
         return;
@@ -664,12 +690,14 @@ void World::update_attack_wall(Unit& u) {
     if (!auto_allowed(u) || u.st.has(StatusKind::Blind)) return;  // [U-474]
     if (u.windup_end_ms == 0) {
         if (now_ms < u.attack_ready_ms) return;
+        u.attack_motion.begin(now_ms);
         u.windup_end_ms = now_ms + std::max(1, attack_windup_ms(u));  // [U-765]
         return;
     }
     if (now_ms < u.windup_end_ms) return;
     u.windup_end_ms = 0;
     u.attack_ready_ms = now_ms + attack_period_ms(u) - attack_windup_ms(u);
+    u.attack_motion.release(now_ms, u.attack_ready_ms, false);
     if (bush) {  // [U-614] the hit cuts the bush (and the ones touching it)
         cut_bushes(wx, wy, kCellUnits);
         u.order = {};
@@ -698,9 +726,16 @@ void World::fire_auto(Unit& u, Unit& target) {
             // shot on a champion (0: never)
             const std::int64_t cool = rule_value(RuleKey::TurretRampMs) / 100;
             const bool cold = !u.turret_last || (cool > 0 && now_ms - u.turret_heat_ms > cool);
-            u.turret_streak = !cold && (u.turret_last == t->id || rule_value(RuleKey::TurretRampKeep) > 0) ? u.turret_streak + 1 : 0;
+            if (mode_on(MB::Match) && !mode_rules().list(ML::TurretHeat).empty()) {
+                const auto& m = mode_rules();
+                const int next = cold ? 0 : std::min(int(m.list(ML::TurretHeat).size()) - 1, u.turret_streak + 1);
+                u.turret_streak = u.turret_last == t->id ? next : std::min(next, m.at(ML::TurretHeatKeep, u.tier, 0));
+                dmg = std::int32_t(std::int64_t(dmg) * (1'000 + m.at(ML::TurretHeat, u.turret_streak + 1, 0)) / 1'000);
+            } else {
+                u.turret_streak = !cold && (u.turret_last == t->id || rule_value(RuleKey::TurretRampKeep) > 0) ? u.turret_streak + 1 : 0;
+                dmg = dmg * (100 + std::min(rule_value(RuleKey::TurretRampMaxPct) / 100, rule_value(RuleKey::TurretRampPct) / 100 * u.turret_streak)) / 100;
+            }
             u.turret_last = t->id, u.turret_heat_ms = now_ms;
-            dmg = dmg * (100 + std::min(rule_value(RuleKey::TurretRampMaxPct) / 100, rule_value(RuleKey::TurretRampPct) / 100 * u.turret_streak)) / 100;
         }
     }
     if (const std::int32_t rp = rule_value(RuleKey::NexusRampPct) / 100; u.kind == UnitKind::Nexus && rp > 0 && t->kind == UnitKind::Champion) {
@@ -738,6 +773,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     const bool crit_roll = roll_crit(u, dmg, nullptr, false);  // [U-463][U-588] (chances.cpp): both rolls always
     u.stats.crit_chance -= emp_crit;
     const bool crit = roll_very(u, dmg) > 10'000 || crit_roll;
+    u.attack_motion.release(now_ms, u.attack_ready_ms, crit);
     if (emp) {
         dmg += emp->empower_dmg;
         if (emp->empower_cc && emp->cc != StatusKind::Count) next_auto_cc_ = {emp->cc, emp->cc_ms, emp->cc_val};
@@ -828,7 +864,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (!cond_refuses(u, *p, false).empty()) return;     // [avl-b5] [U-719] its refuse rows stop it while they hold (Desna: only with Eska near)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
-    } else if (p->proc != trigger) {
+    } else if (p->proc != trigger || (trigger == kProcOnCast && p->proc_every > 1 && !count_hit(u, nullptr, 0))) {
         return;
     }
     if (trigger == 4 && std::int64_t(u.hp) * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
@@ -900,7 +936,8 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
         u.hit_count = 0, apply_cc(u.stats, u.id, primary, sd->cc, sd->cc_ms, sd->cc_val, sd->sub);
     if (u.kind != UnitKind::Champion) return;
     champ_stack_hit(u, primary);   // [sec-roles] [U-614] champion stacks (kit.cpp)
-    passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
+    if (u.duelist_era()) duel_hit(u, primary);
+    else passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, dmg, sub, physical);  // [U-473] on-hit damage (lol.cpp; [U-614] charged, double hits, cards)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)
     dota_item_on_hit(u, primary, dmg); // [U-657] the Dota-like item passives (cleave, armour cut, slows, procs …)
@@ -1332,9 +1369,11 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             const bool denied = k && k->team == dead.team;  // [U-657] Dota-like: a denied turret gives the enemies half its gold
             // (the enemies: the other team with two, every team but its own with more — not "the other one of two")
             if (denied) kt = modes.teams == 2 ? (dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation) : Team::Neutral;
+            const int gold = dead.kind == UnitKind::Inhibitor ? 50 : dead.kind == UnitKind::Turret && mode_on(MB::Match)
+                                 ? mode_rules().at(ML::TurretGold, dead.tier, 150) : 150;
             for (Unit& o : units)
                 if (o.kind == UnitKind::Champion && (denied ? o.team != dead.team && o.team != Team::Neutral : o.team == kt))
-                    earn_gold(o, (dead.kind == UnitKind::Inhibitor ? 50 : 150) / (denied ? 2 : 1));
+                    earn_gold(o, gold / (denied ? 2 : 1));
             lol_structure_killed(k, dead, kt);  // [sec-roles] [U-687] League: trial points (lol_roles.cpp)
             add_feed(std::format("{} {} destroyed", side_name(dead.team, ""),
                                  dead.kind == UnitKind::Turret ? "turret" : dead.kind == UnitKind::Inhibitor ? "inhibitor" : "NATION SHRINE"));
@@ -1349,6 +1388,19 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 add_feed(winner == Team::FireNation ? "FIRE NATION WINS" : "EARTH NATION WINS");
             }
             break;
+        }
+    }
+    if (dead.camp_group >= 0) {
+        auto& group = camp_groups[std::size_t(dead.camp_group)];
+        const auto delay = dead.kind == UnitKind::Monster ? mode_rules()[MK::CampRespawnMs] : 0;
+        dead.aggro = 0;
+        dead.returning_home = false;
+        if (delay) dead.respawn_ms = 0;  // step_match waits for the remaining members
+        if (std::ranges::none_of(group.members, [&](auto id) { return find(id)->alive; })) {
+            group.focus = 0;
+            group.attackers.clear();
+            group.outside_ms = -1;
+            if (delay) for (auto id : group.members) find(id)->respawn_ms = now_ms + delay;
         }
     }
     mode_on_kill(k, dead, kt);  // [U-691] [sec-modes] score, streaks, shells, treats, crests, bosses

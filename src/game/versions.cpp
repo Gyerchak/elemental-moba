@@ -459,6 +459,7 @@ bool set_skill(SkillDef& s, const std::string& key, const NumExpr& e) {
     else if (key == "unlock_level") put(s.unlock_level);
     else if (key == "rank_step") put(s.rank_step);
     else if (key == "rank_cap") put(s.rank_cap);
+    else if (key == "rank_limit") put(s.rank_limit);
     else return false;
     return true;
 }

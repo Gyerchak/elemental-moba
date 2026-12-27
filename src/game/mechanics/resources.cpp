@@ -55,6 +55,7 @@ void World::regen(Unit& u) {
             r = r * fuel_regen_pct(sky) / 100;  // [U-139] sun height
             break;
         case ResourceKind::Rage:  // [U-268] drains after 5 s without dealing or taking damage; the comet keeps it full
+            if (u.duelist_era()) return; // health costs and stack decay own this bar
             if (unlimited_fuel(sky_for(u))) {
                 u.res = u.res_max;
                 return;

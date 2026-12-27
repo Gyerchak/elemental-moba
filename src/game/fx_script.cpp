@@ -80,7 +80,7 @@ Shape script_shape_at(const FxScript& s, double tick) {
 }
 
 Poly script_poly(const FxScript& s) {
-    return geo_is_poly(s.geo) ? fx_poly(s.kind, s.x, s.y, s.radius, s.width, s.length, s.dir, s.geo, s.poly, s.npoly) : Poly{};
+    return geo_is_poly(s.geo) ? fx_poly(s.kind, s.x, s.y, s.radius, s.width, s.length, s.dir, s.geo, s.poly, s.npoly, s.inner) : Poly{};
 }
 
 Shape script_sweet(const FxScript& s, std::uint32_t tick) {
@@ -111,7 +111,7 @@ bool script_sweet_at(const FxScript& s, std::int32_t ux, std::int32_t uy) {
 }
 
 Shape script_pieces(const FxScript& s) {
-    if (geo_is_poly(s.geo) && !(s.geo == Geo::Triangle && s.kind == FxKind::Cone)) {  // one disc round the polygon (a look on it is kept on the polygon)
+    if (s.geo >= Geo::Square && !from_caster(s.kind, s.geo)) {  // one disc round the polygon (a look on it is kept on the polygon)
         std::int64_t r = std::max(8, s.radius);
         if (s.geo == Geo::Ellipse) r = std::max<std::int64_t>(r, s.width / 2);
         if (s.geo == Geo::Custom)
@@ -144,7 +144,7 @@ CastShape cast_shape(SkillKind kind, std::int64_t range, std::int64_t width, std
             c.radius = std::int32_t(std::max<std::int64_t>(12, width / 2)), c.width = std::int32_t(width);
             break;
         case SkillKind::Dash: c.kind = FxKind::Bolt, c.radius = std::int32_t(std::max<std::int64_t>(20, width / 2)); break;
-        case SkillKind::Cone: c.kind = FxKind::Cone, c.length = std::int32_t(range), c.width = std::int32_t(width); break;
+        case SkillKind::Cone: c.kind = FxKind::Cone, c.radius = std::int32_t(radius), c.length = std::int32_t(range), c.width = std::int32_t(width); break;
         case SkillKind::Field: c.kind = FxKind::Field, c.radius = std::int32_t(radius); break;
         case SkillKind::Heal: c.kind = FxKind::Heal, c.radius = std::int32_t(radius); break;
         case SkillKind::Tornado: c.kind = FxKind::Tornado, c.radius = std::int32_t(radius); break;

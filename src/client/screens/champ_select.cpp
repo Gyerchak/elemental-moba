@@ -137,6 +137,8 @@ void App::send_skin() {
 void App::pick_champion(int champ) {
     if (rule_value(RuleKey::RandomGod) > 0) return;  // [U-690] (sec-smite) random champions: the server draws them
     status_.clear();  // [U-636] (a line about the last pick, e.g. "your pick was reset", stayed after a new one)
+    if (champ != pick_champ_ && champ >= 0 && games::active().enabled())
+        audio_.play(res_.sound("champions/" + Resources::champion_id(champ) + "/select"), SoundCat::Ui, .48f);
     pick_champ_ = champ;
     apply_champion_defaults(champ);
     send_pick();
@@ -233,6 +235,21 @@ void App::champ_select() {
     const auto roster = champions();
     // A changed lobby pack can shorten the roster between snapshots.
     const auto known = [&](int id) { return id >= 0 && id < int(roster.size()); };
+    const auto& game = games::active();
+    const bool grove = game.enabled() && game.game.editions;
+    if (game.enabled() && !net_.spectator) {
+        for (const auto& seat : net_.lobby) {
+            if (seat.id != net_.my_id) continue;
+            const auto cue = [&](int current, int& heard, const char* event) {
+                if (known(current) && current != heard)
+                    audio_.play(res_.sound("champions/" + Resources::champion_id(current) + event), SoundCat::Voice, .9f);
+                heard = current;
+            };
+            cue(seat.ban, voiced_ban_, "/ban");
+            cue(seat.ready ? seat.champ : -1, voiced_pick_, "/choose");
+            break;
+        }
+    }
     if (!known(pick_champ_)) pick_champ_ = -1;
     if (!known(stage_champ_)) stage_champ_ = -1;
     if (!known(ban_pick_)) ban_pick_ = -1;
@@ -335,10 +352,18 @@ void App::champ_select() {
                 if (s.champ < 0) rerolls_used_ = 0;
                 if (s.champ < 0 && now_s_ - pick_sent_at_ > 1.0) send_pick();  // (asks the server to draw one)
             }
-    fill_rect(ren_, 0, 0, W, 56, with_alpha(chrome::ink, 244));
+    if (grove) {
+        fill_rect(ren_, 0, 0, W, H, {13, 9, 29, 162});
+        soft_disc(ren_, W * .5f, H * .34f, W * .4f, H * .57f, {72, 53, 105, 78});
+    }
+    fill_rect(ren_, 0, 0, W, 56, grove ? Rgba{18, 15, 33, 248} : with_alpha(chrome::ink, 244));
     chrome::rule(ren_, 12, 55, W - 24);
-    fill_rect(ren_, 10, 58, 262, H - 64, {14, 26, 37, 228});
-    fill_rect(ren_, W - 272, 58, 262, H - 64, {14, 26, 37, 228});
+    fill_rect(ren_, 10, 58, 262, H - 64, grove ? Rgba{13, 24, 44, 230} : Rgba{14, 26, 37, 228});
+    fill_rect(ren_, W - 272, 58, 262, H - 64, grove ? Rgba{34, 20, 45, 230} : Rgba{14, 26, 37, 228});
+    if (grove) {
+        fill_rect(ren_, 10, 58, 262, 2, {111, 198, 238});
+        fill_rect(ren_, W - 272, 58, 262, 2, {214, 125, 221});
+    }
     const std::string title = lobby_tab_ == 1 ? tr("Game loadout")  // [U-698]
                               : net_.spectator ? tr("WATCHING — the match starts when the lobby owner starts it")  // [U-584]
                               : banning      ? tr("BAN PHASE — choose a champion to ban")
@@ -352,7 +377,7 @@ void App::champ_select() {
     display_text(ren_, 288, 4, title, heading_w, banning ? Rgba{244, 139, 117} : Rgba{240, 194, 122}, 24);
     if (!gs_small || !setup_open) {
         const std::string sub = net_.server_motd.empty() ? net_.server_name : std::format("{}  ·  {}", net_.server_name, net_.server_motd);
-        text_fit(ren_, 288, 36, sub, heading_w, {162, 185, 197});
+        text_fit(ren_, 288, 36, grove ? game.version.name + "  ·  " + sub : sub, heading_w, grove ? Rgba{192, 182, 218} : Rgba{162, 185, 197});
     }
     // [U-276] the pick timer of the server
     if (net_.lobby_timer_s > 0) {
@@ -523,7 +548,10 @@ void App::champ_select() {
                                                                                  button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
         ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
     // [U-429] the travel companion (recall) — also in Options → Game; sent when the match starts
-    if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
+    if (grove) {
+        chrome::rule(ren_, 18, H - 79, 246);
+        text_fit(ren_, 21, H - 69, std::format("{}   ·   {}", game.game.name, game.version.id), 237, {185, 184, 218}, 1.24f);
+    } else if (button(ren_, ui_, 16, H - 82, 250, 30, std::format("{}: {}", tr("Companion"), tr(kCompanionNames[std::size_t(std::clamp(set_.companion, 0, int(CompanionKind::Count) - 1))])), false))
         set_.companion = (std::clamp(set_.companion, 0, 5) + 1) % int(CompanionKind::Count), set_.save();
 
     // [U-776] Keep the roster and the selected champion visible at once.
@@ -533,8 +561,7 @@ void App::champ_select() {
     static bool filters = false;
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
     const auto previous_query = search_;
-    const auto& game = games::active();
-    const bool editions = game.enabled() && game.game.editions && !game.old.empty() && cur_map().id == game.version.map;
+    const bool editions = grove && !game.old.empty() && cur_map().id == game.version.map;
     if (!editions) filter_edition_ = 0;
     const auto legacy = [&](int id) { return game.old.contains(Resources::champion_id(id)); };
     const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0) + (filter_edition_ != 0);
@@ -603,7 +630,24 @@ void App::champ_select() {
     std::ranges::sort(list, [&](int a, int b) {
         const auto& left = tr(roster[std::size_t(a)].name);
         const auto& right = tr(roster[std::size_t(b)].name);
-        return left == right ? (editions && legacy(a) && !legacy(b)) : left < right;
+        if (left == right) return editions && legacy(a) && !legacy(b);
+        if (!editions) return left < right;
+        // Compare numeric patch components as numbers (9.9 precedes 9.14).
+        const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+        std::size_t i = 0, j = 0;
+        while (i < left.size() && j < right.size()) {
+            if (digit(left[i]) && digit(right[j])) {
+                const std::size_t p = i, q = j;
+                while (i < left.size() && digit(left[i])) ++i;
+                while (j < right.size() && digit(right[j])) ++j;
+                if (i - p != j - q) return i - p < j - q;
+                if (const int cmp = left.compare(p, i - p, right, q, j - q)) return cmp < 0;
+            } else {
+                if (left[i] != right[j]) return left[i] < right[j];
+                ++i, ++j;
+            }
+        }
+        return left.size() < right.size();
     });
     text_fit(ren_, gx, y + 5, list.size() == 1 ? tr("1 champion") : trf("{} champions", list.size()), gw - 88, {162, 185, 197}, 1.14f);
     if ((!needle.empty() || active || filter_fav_) && button(ren_, ui_, gx + gw - 82, y, 82, 23, tr("Reset"))) reset();
@@ -750,13 +794,45 @@ void App::champ_select() {
         // [U-668] Going back to my pick waits that moment too: the gap between two icons flipped the stage to my champion and on to the
         // next one (two swaps and casts per icon as the mouse went over the grid)
         const int shown = now_s_ - stage_hover_at_ > 0.12 ? (stage_hover_ >= 0 ? stage_hover_ : pick_champ_) : stage_champ_;
-        if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_;
+        if (shown != stage_champ_) stage_champ_ = shown, stage_anim_ = "cast", stage_anim_at_ = now_s_, preview_take_ = -1;
         if (known(shown)) {  // me, in front, big, with my skin
+            const auto& skin = set_.prefs(roster[std::size_t(shown)].name).skin;
+            if (preview_skin_ != skin) {
+                preview_skin_ = skin;
+                preview_take_ = -1;
+                stage_anim_.clear();
+            }
+            if (game.enabled() && sh >= 250 && !ready_ && !overlay && !accept_open) {
+                const auto& clips = view_->lobby_takes(shown, skin);
+                if (!clips.empty()) {
+                    const int count = int(clips.size());
+                    const float x = sx0 + 5, y = sy0 + 6;
+                    if (preview_take_ >= count) preview_take_ = -1;
+                    const bool prev = button(ren_, ui_, x, y, 27, 24, "<", false);
+                    const bool next = button(ren_, ui_, x + sw - 37, y, 27, 24, ">", false);
+                    const int wheel = hover(ui_, x, y, sw - 10, 24) && ui_.wheel ? (ui_.wheel > 0 ? -1 : 1) : 0;
+                    if (prev || next || wheel) {
+                        const int delta = prev ? -1 : next ? 1 : wheel;
+                        if (preview_take_ < 0 && delta < 0) preview_take_ = 0;
+                        preview_take_ = (preview_take_ + count + delta) % count;
+                        stage_anim_ = "@" + clips[std::size_t(preview_take_)];
+                        stage_anim_at_ = now_s_;
+                        ui_.wheel = 0;
+                    }
+                    const std::string label = preview_take_ < 0 ? trf("{} animations", count) :
+                        std::format("{}/{}  {}", preview_take_ + 1, count, clips[std::size_t(preview_take_)]);
+                    if (button(ren_, ui_, x + 30, y, sw - 70, 24, label, preview_take_ >= 0)) {
+                        preview_take_ = preview_take_ >= 0 ? -1 : 0;
+                        stage_anim_ = preview_take_ < 0 ? "idle" : "@" + clips.front();
+                        stage_anim_at_ = now_s_;
+                    }
+                }
+            }
             soft_disc(ren_, cx, floor_y, base*.8f, base*.16f, hex(0x030916, 224));
             const SDL_FRect box = view_->draw_lobby_model(shown, set_.prefs(roster[std::size_t(shown)].name).skin, cx, floor_y, ppm, sw - 8,
                                                           now_s_, shown == pick_champ_ ? 255 : 210, stage_anim_, stage_anim_at_, .16f, .14f);
             const bool on = hover(ui_, box.x + box.w * 0.25f, box.y + box.h * 0.2f, box.w * 0.5f, box.h * 0.75f);
-            if (on && !stage_mouse_on_) stage_anim_ = "cast", stage_anim_at_ = now_s_;
+            if (on && !stage_mouse_on_ && preview_take_ < 0) stage_anim_ = "cast", stage_anim_at_ = now_s_;
             stage_mouse_on_ = on;
             const auto nm = fit_text(tr(roster[std::size_t(shown)].name), sw - 8, 2);
             text(ren_, cx - text_w(nm, 2) / 2, sy0 + sh * .91f, nm, shown == pick_champ_ ? Rgba{255, 225, 150} : Rgba{200, 200, 215}, 2);
@@ -793,19 +869,37 @@ void App::champ_select() {
             return at;
         };
         const ChampionDef& c = roster[std::size_t(pick_champ_)];
-        text_fit(ren_, px0 + 2, py + 2, std::format("{}   ·   {}   ·   {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)])), pw - 8,
+        const auto title_line = grove ? std::format("{}   ·   {}", tr(c.name), tr(role_name(c.role)))
+                                      : std::format("{}   ·   {}   ·   {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)]));
+        text_fit(ren_, px0 + 2, py + 2, title_line, pw - 8,
                  mixc(hex(c.colour), {244, 238, 224}, 50), 1.65f);
         py += 26;
         std::string tip;
-        text(ren_, px0, py + 4, "Q:", {255, 220, 140});
-        float qx = px0 + 40;
-        for (int q = 0; q < int(q_options().size()); ++q)
-            if (q_allowed(pick_champ_, q)) {
-                const float at = wrap(qx, px0 + 40, 150);
-                if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
-                if (hover(ui_, at, py, 150, 22)) tip = tr(q_options()[std::size_t(q)].desc);
+        if (grove && pick_q_ >= 0 && pick_q_ < int(q_options().size())) {
+            const SkillDef* kit[] = {&c.p, &q_options()[std::size_t(pick_q_)], &c.w, &c.e, &c.r};
+            const float size = std::min(40.f, (pw - 20.f) / 5.f);
+            for (int slot = 0; slot < 5; ++slot) {
+                const SDL_FRect tile{px0 + float(slot) * (size + 5), py, size, size};
+                const auto& skill = *kit[slot];
+                if (auto* icon = res_.skill_icon(skill.name)) SDL_RenderTexture(ren_, icon, nullptr, &tile);
+                const bool on = hover(ui_, tile.x, py, size, size);
+                rect(ren_, tile.x, py, size, size, on ? Rgba{253, 213, 139} : Rgba{143, 125, 167});
+                fill_rect(ren_, tile.x + 1, py + size - 14, 14, 13, {10, 14, 27, 238});
+                text(ren_, tile.x + 4, py + size - 12, std::string(1, "PQWER"[slot]), {243, 212, 153});
+                if (on) tip = tr(skill.name) + "  " + tr(skill.desc);
             }
-        py += 26;
+            py += size + 5;
+        } else {
+            text(ren_, px0, py + 4, "Q:", {255, 220, 140});
+            float qx = px0 + 40;
+            for (int q = 0; q < int(q_options().size()); ++q)
+                if (q_allowed(pick_champ_, q)) {
+                    const float at = wrap(qx, px0 + 40, 150);
+                    if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
+                    if (hover(ui_, at, py, 150, 22)) tip = tr(q_options()[std::size_t(q)].desc);
+                }
+            py += 26;
+        }
         if (!mode_summoners_only()) {
             text(ren_, px0, py + 4, "G/H:", {255, 220, 140});  // [U-289] the specials' keys
             float sx = px0 + 40;
@@ -982,7 +1076,7 @@ void App::champ_select() {
     }
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
-        if (ready_) stage_anim_ = "attack", stage_anim_at_ = now_s_;  // [U-647] locked in: my champion shows off
+        if (ready_) stage_anim_ = "attack", stage_anim_at_ = now_s_, preview_take_ = -1;
         if (ready_ && pick_champ_ >= 0) {
             send_skin();
             const auto mine = load_own_emotes();       // [U-414] my own emotes (separate from the skin)

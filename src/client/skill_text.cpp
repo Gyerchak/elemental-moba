@@ -221,7 +221,10 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.casts > 1) L.push_back(std::format("{} {} {:.1f} s", s.casts, tr("casts, the next within"), s.recast_ms / 1000.0));
     if (s.kind != SkillKind::Passive) {
         const int step = s.rank_step ? s.rank_step : 6;
-        if (s.ultimate) L.push_back(std::format("{} {}, {} {}", tr("Unlocks at level"), s.unlock_level ? s.unlock_level : 6, tr("a new rank every"), step));
+        if (s.rank_limit)
+            L.push_back(std::format("{} {} · {} {} · {} {}", tr("Max rank"), s.rank_limit, tr("Unlocks at level"),
+                                    s.unlock_level ? s.unlock_level : s.ultimate ? 6 : 1, tr("a new rank every"), step));
+        else if (s.ultimate) L.push_back(std::format("{} {}, {} {}", tr("Unlocks at level"), s.unlock_level ? s.unlock_level : 6, tr("a new rank every"), step));
         else L.push_back(std::format("{} {} {} {}, +1 {} {} {}", tr("Max rank"), s.rank_cap ? s.rank_cap : 2, tr("before level"), step, tr("every"), step, tr("levels")));
     }
     if (s.dmg || s.dmg_rank || s.ep || s.ad || s.bonus_ad) {

@@ -168,6 +168,8 @@ FxColor Effects::tinted(FxColor c) const {  // [U-720]
 }
 
 void Effects::sprite(const FxSprite& sp) {
+    if (!particles_ && (sp.shape == FxShape::Spark || sp.shape == FxShape::Fleck || sp.shape == FxShape::Puff)) return;
+    if (surfaces_ && (sp.shape == FxShape::Glow || sp.shape == FxShape::Star || sp.shape == FxShape::Flame)) return;
     if (clip_pieces_) {  // [U-726] (a look laid over a shape that is no disc)
         const Circle at{std::int32_t(sp.at.x), std::int32_t(sp.at.z), clip_margin_};
         if (clip_poly_ && clip_poly_->n ? !contains(*clip_poly_, at.x, at.y) && !touches(*clip_poly_, at) : !touches(*clip_pieces_, at)) return;
@@ -474,6 +476,7 @@ int Effects::picture(SDL_GPUTexture* t) {
 
 // ---------------------------------------------------------------- particles (as the old 2D look's: [U-503] embers, droplets, dust, wisps, sparks)
 void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float power, FxColor col) {
+    if (!particles_) return;
     static constexpr std::size_t kCap[4] = {300, 1200, 3000, 7000};
     if (parts_.size() >= kCap[std::size_t(quality_)]) return;
     const auto rnd = [&] {
@@ -521,12 +524,14 @@ void Effects::spawn(Element el, SubElement sub, Vec3 at, float spread, float pow
 }
 
 void Effects::burst(Element el, SubElement sub, Vec3 at, float spread, FxColor col, float power) {
+    if (!particles_) return;
     static constexpr int kN[4] = {6, 14, 24, 36};
     const int n = int(float(kN[quality_]) * std::clamp(spread / 50.f, 0.5f, 3.f) * power);
     for (int i = 0; i < n; ++i) spawn(el, sub, at, spread, 90.f * power, col);
 }
 
 void Effects::trail(Element el, SubElement sub, Vec3 at, float radius, FxColor col, float boost) {
+    if (!particles_) return;
     static constexpr float kRate[4] = {5, 12, 26, 44};  // a second, for a skill the size of a bolt; big areas give more ([U-557] few: no glitter)
     float want = kRate[quality_] * dt_ * boost * std::clamp(radius / 40.f, 0.6f, 5.f);
     const auto r = [&] {

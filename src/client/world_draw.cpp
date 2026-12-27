@@ -419,11 +419,13 @@ GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const
         // cast_w1 / cast_w2 / cast_w3 ([U-763] the server says whether the skill being cast has more casts: any key, a Q option, a form's)
         if (u.cast_stage & net::kCastMulti) an += std::to_string((u.cast_stage & ~net::kCastMulti) + 1);
         t = now_s - am.cast_from, hold = true;
-    } else if (now_s - am.attacked < 0.32) {
-        an = am.crit ? "crit" : am.attack_n % 2 ? "attack2" : "attack";  // alternating swings, crits their own
-        t = now_s - am.attacked, hold = true;
+    } else if (am.attack.active()) {
+        const bool empowered = (u.anim_flags & 8) && u.champ >= 0 && std::size_t(u.champ) < champions().size() &&
+                               champions()[std::size_t(u.champ)].p.duelist_era;
+        an = empowered ? "attack_empowered" : am.attack.crit ? "crit" : am.attack.alternate ? "attack2" : "attack";
+        t = am.attack.phase / am.attack.rate, hold = true;
     } else if (dashing) an = "dash";
-    else if (now_s - am.moved < 0.15) {
+    else if (now_s - am.moved < 0.065) {
         an = hasted ? "run" : "walk", k.walking = true;
     } else if (anim == AnimSlot::Asleep) an = "asleep";  // [U-524]
     else if (anim == AnimSlot::Charmed) an = "charmed";
@@ -443,7 +445,7 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     const bool statue = has_status(u, StatusKind::Stasis);
     // [U-260] the look of what happens to it: frozen = iced skin, burning = glowing red, wet / slowed = bluish
     Rgba tint{255, 255, 255, 255};
-    if (kind == UnitKind::Minion) tint = mixc(tint, tc, 55);
+    if (kind == UnitKind::Minion && !(painted_minions_ && !u.name_id)) tint = mixc(tint, tc, 55);
     if (has_status(u, StatusKind::Wet) || has_status(u, StatusKind::Slow)) tint = mixc(tint, {170, 200, 255, 255}, 35);
     if (anim == AnimSlot::Burning || has_status(u, StatusKind::Burn))
         tint = mixc(tint, {255, 110, 40, 255}, int(35 + 20 * std::sin(now_s * 14)));
@@ -506,20 +508,32 @@ void GameView::draw_units(NetClient& net, double now_s) {
     });
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear(), stealth_seen_.clear(), shimmer_heard_.clear();  // old minions / monsters (ids are never reused) ([sec-vision])
-    for (const LocalHit& h : net.hits)  // [U-258] who just autoattacked → attack animation
-        if (h.h.is_auto) {
-            AnimMem& am = anim_mem_[h.h.src];
-            if (h.born - am.released < 3.0 && h.born >= am.released) {  // [final-look] a projectile hit: its swing was timed to the release (effects3d), not to this impact
-                am.crit = (h.h.pad & 8) != 0;
-                continue;
-            }
-            if (h.born > am.attacked) {  // [U-486] a new swing; [U-667] its rhythm
-                ++am.attack_n, am.crit = (h.h.pad & 8) != 0;
-                am.period = h.born - am.attacked < 3.0 ? h.born - am.attacked : 0.0;
-            }
-            am.attacked = std::max(am.attacked, h.born);
+    // Older servers only expose the local windup, projectile births and damage.
+    // Resolve these before sampling any bones. Never use impact to restart a ranged clip.
+    const bool legacy = std::ranges::none_of(draw_, [](const DrawUnit& d) { return !AttackFrame{d.u.attack_phase, d.u.attack_span}.legacy(); });
+    if (legacy) {
+        if (auto_fx_seen_.size() > 2'000) auto_fx_seen_.clear();
+        for (const net::NetFx& f : fx_draw_) {
+            if (FxKind(f.kind) != FxKind::Auto || f.vchamp < 0 || f.vslot != 9 || !auto_fx_seen_.insert(f.id).second) continue;
+            const DrawUnit* from = nullptr;
+            float best = 400;
+            for (const DrawUnit& du : draw_)
+                if (du.u.alive && du.u.kind == std::uint8_t(UnitKind::Champion) && du.u.champ == f.vchamp && du.u.team == f.team)
+                    if (const float d = std::hypot(du.x - float(f.x), du.y - float(f.y)); d < best) best = d, from = &du;
+            if (!from) continue;
+            AnimMem& am = anim_mem_[from->u.id];
+            if (am.legacy_release < now_s) am.legacy_alt = !am.legacy_alt;
+            am.legacy_release = now_s, am.legacy_crit = false;
         }
-    if (net.cur.me.windup_total_ms > 0) my_windup_s_ = net.cur.me.windup_total_ms / 1000.0;  // [U-765] my swing animation, my last hit (the hit feel)
+        for (const LocalHit& h : net.hits)
+            if (h.h.is_auto) {
+                AnimMem& am = anim_mem_[h.h.src];
+                if (h.born <= am.legacy_hit || h.born - am.legacy_release < 3) continue;
+                am.legacy_alt = !am.legacy_alt, am.legacy_crit = (h.h.pad & 8) != 0, am.legacy_hit = h.born;
+            }
+    }
+    const float rate = net.paused() ? 0.f : net.spectator ? float(net.replay_speed) / 100.f : 1.f;
+    const float elapsed = float(std::clamp(now_s - net.cur.arrived, 0.0, 0.1)) * rate;
     for (const LocalHit& h : net.hits)
         if (h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0 && h.born > feel_hit_) feel_hit_ = h.born, feel_target_ = h.h.dst;
     for (const LocalHit& h : net.hits)  // [U-633] who was just hit → its picture flashes in the colour of the hit
@@ -552,6 +566,19 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;  // ([U-660] draw_building)
         // [U-258] animation memory for the model sprite (before the "dead" check: the death animation plays 2 s)
         AnimMem& am = anim_mem_[u.id];
+        am.attack = AttackFrame{u.attack_phase, u.attack_span}.sample(elapsed, am.attack);
+        if (legacy && u.alive) {
+            const auto& me = net.cur.me;
+            if (u.id == net.my_unit && me.windup_total_ms > 0) {
+                const float duration = float(me.windup_total_ms) * .001f;
+                const float t = std::clamp(1.f + (elapsed - float(me.windup_left_ms) * .001f) / duration, 0.f, 1.f);
+                am.attack = {kStrikeAt * t, kStrikeAt / duration, !am.legacy_alt, false};
+            } else {
+                const float age = float(now_s - std::max(am.legacy_release, am.legacy_hit));
+                constexpr float tail_rate = (1.f - kStrikeAt) / .32f;
+                if (age >= 0 && age < .32f) am.attack = {kStrikeAt + age * tail_rate, tail_rate, am.legacy_alt, am.legacy_crit};
+            }
+        }
         if (u.walk != am.walk) am.walk = u.walk, am.moved = now_s;
         if (am.was_alive && !u.alive) am.died = now_s;
         am.was_alive = u.alive != 0;
@@ -733,7 +760,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     }
                 }
                 stealth_cues(net, du, lift, H, now_s);  // [sec-vision] [U-688] camouflage cues, wards, sweepers (stealth_look.cpp)
-                if (u.anim_flags & 8) {  // [U-614] empowered autoattacks wait: a pulsing glow in the striking hand
+                if ((u.anim_flags & 8) && !fx_surfaces_ && set_.fx_particles > 0) {  // Optional hand cue
                     const float hx = du.x + float(u.fx) / kOne * (rb + 6), hy = du.y + float(u.fy) / kOne * (rb + 6);
                     const float pr = (5 + 2 * std::sin(float(now_s) * 9)) * z;
                     fill_circle(r_, view_.sx(hx), view_.sy_h(hy, lift + H * 0.55f), pr + 3 * z, {255, 190, 70, 90}, 10);

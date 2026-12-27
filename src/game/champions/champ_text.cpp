@@ -83,6 +83,7 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     t("name", std::string(d.name)), t("desc", std::string(d.desc)), t("passive_desc", std::string(d.passive_desc));
     t("kind", word(kKinds, std::size_t(d.kind))), t("sub", word(kSubs, std::size_t(d.sub))), t("passive", word(kPassives, std::size_t(d.passive)));
     n("ultimate", d.ultimate), n("unlock_level", d.unlock_level), n("rank_step", d.rank_step), n("rank_cap", d.rank_cap);
+    n("rank_limit", d.rank_limit);
     // ---- numbers
     n("dmg", d.dmg), n("dmg_rank", d.dmg_rank), n("ep", d.ep), n("ad", d.ad), n("bonus_ad", d.bonus_ad), n("ap", d.ap);
     t("dmg_type", word(kDmgTypes, d.dmg_type)), n("true_pct", d.true_pct), n("pct_current_hp", d.pct_current_hp), n("pct_max_hp", d.pct_max_hp);
@@ -150,7 +151,8 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     n("unavoidable", d.unavoidable), n("unavoidable_cc", d.unavoidable_cc), n("crit", d.crit), n("crit_pct", d.crit_pct);
     // ---- cooldowns
     n("cd_reset_if", d.cd_reset_if), n("cd_reset_pct", d.cd_reset_pct), n("cd_reset_ms", d.cd_reset_ms), n("cd_reset_slots", d.cd_reset_slots);
-    n("cd_reset_window_ms", d.cd_reset_window_ms), n("lock_ms", d.lock_ms), n("lock_slots", d.lock_slots), t("lvl_at", list(d.lvl_at)), t("lvl_cd_ms", list(d.lvl_cd_ms));
+    n("duelist_era", d.duelist_era);
+    n("cd_reset_floor_ms", d.cd_reset_floor_ms), n("cd_reset_window_ms", d.cd_reset_window_ms), n("lock_ms", d.lock_ms), n("lock_slots", d.lock_slots), t("lvl_at", list(d.lvl_at)), t("lvl_cd_ms", list(d.lvl_cd_ms));
     t("lvl_revive_hp", list(d.lvl_revive_hp));
     // ---- cast stages, parts
     for (std::size_t i = 0; i < d.stages.size(); ++i) {
@@ -165,7 +167,7 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
         look(o, pre + "vis.", d.stage_vis[i], d.stage_vis_set[i]);
     }
     if (d.part_key) t("key", std::string(1, kKeyLetters[std::size_t(d.part_key - 1)]));
-    if (d.part_key) n("at_ms", d.part_at_ms), t("from", d.part_from ? "aim" : "caster");
+    if (d.part_key) n("at_ms", d.part_at_ms), t("from", d.part_from == 2 ? "volley" : d.part_from ? "aim" : "caster");
     // ---- the look
     look(o, "vis.", d.vis, 0xffff);
     t("popup", word(kPopupNames, d.popup)), n("light", d.light), n("light_ms", d.light_ms), n("heat", d.heat), n("sweet_heat", d.sweet_heat);
@@ -249,7 +251,7 @@ std::vector<std::pair<std::string, const SkillDef*>> champion_skill_slots(const 
 }
 
 std::string skill_line_key(std::string_view slot, std::string_view field) {
-    const bool rank_rule = field == "ultimate" || field == "unlock_level" || field == "rank_step" || field == "rank_cap";  // t_ultimate = 1 [U-291]
+    const bool rank_rule = field == "ultimate" || field == "unlock_level" || field == "rank_step" || field == "rank_cap" || field == "rank_limit";
     return std::format("{}{}{}", slot, rank_rule && slot.size() == 1 && std::string_view("pwerty").contains(slot[0]) ? "_" : ".", field);
 }
 

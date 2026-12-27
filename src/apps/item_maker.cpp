@@ -34,6 +34,7 @@ namespace {
 class ItemMaker {
 public:
     tool::Window win;
+    makers::SetDialog sets_;
     bool init() {
         if (!win.embedded() && !win.open("Elemental MOBA - Item maker", 1400, 860)) return false;
         resources_ = std::make_unique<Resources>();
@@ -47,9 +48,10 @@ public:
     }
     void run() {
         while (win.begin([this](const SDL_Event& e) {
+            if (sets_.active()) return;
             if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && !naming_ && !picker_.active()) icon_path_ = e.drop.data;
         })) {
-            frame();
+            if (sets_.active()) sets_.draw(win); else frame();
             doc_.finish_edit(win.ui.drag);
             tour();  // [fin-ui]
             win.dirty = dirty_;
@@ -225,7 +227,7 @@ private:
 
     void toolbar(bool modal) {
         Ui& ui = win.ui;
-        const auto action = makers::version_bar(win, tr("Item maker"), doc_, dirty_, tip_, true, modal);
+        const auto action = makers::version_bar(win, tr("Item maker"), doc_, sets_, dirty_, tip_, true, modal);
         if (action == makers::Action::Version) choose_version();
         if (action == makers::Action::History) {
             dirty_ = doc_.lines != doc_.original || !fs::exists(doc_.file());

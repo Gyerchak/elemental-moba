@@ -373,7 +373,14 @@ void App::go(Screen s) {
     bind_wait_ = pad_bind_wait_ = -1;
     apply_window();
     // music: menu / match [U-197]
-    if (s == Screen::Game) audio_.play_music(res_.music("match"));
+    if (s == Screen::ChampSelect && previous != s) {
+        voiced_pick_ = voiced_ban_ = preview_take_ = -1;
+        if (const auto* selection = res_.music("champ_select")) audio_.play_music(selection);
+    }
+    if (s == Screen::Game) {
+        audio_.play_music(res_.music("match"));
+        if (games::active().enabled() && previous == Screen::Loading) audio_.play(res_.sound("world/intro"), SoundCat::Voice);
+    }
     else if (s != Screen::PostGame && s != Screen::Loading &&
              (previous == Screen::PostGame || previous == Screen::Game || s == Screen::Menu))
         audio_.play_music(res_.music("menu"));
@@ -749,6 +756,7 @@ int App::run() {
             }
         }
         if (view_ && screen_ == Screen::Game) view_->record_frame(now_s_);  // [U-549]
+        if (const char* page = SDL_getenv("EM_GAME_CREATORS"); page && screen_ == Screen::Menu && menu_frames_ == 0) open_creators(std::string_view(page) == "guide");
         if (const char* page = SDL_getenv("EM_HOME_GROUP"); page && screen_ == Screen::Menu && menu_frames_ == 0) {
             home_group_ = std::clamp(std::atoi(page), 0, 2);
             if (*page == 'v') home_versions();
@@ -796,7 +804,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::CustomMaps || screen_ == Screen::OwnGames || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::CustomMaps || screen_ == Screen::OwnGames || screen_ == Screen::GameCreators || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             SDL_FlushRenderer(ren_);  // [U-769] (without it the picture was one line only, as EM_PICK_SHOT's)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
@@ -894,6 +902,7 @@ void App::run_maker() {
     if (ex.quit) quit_ = true;
     if (!ex.use_version.empty()) set_.version = ex.use_version, set_.save();
     if (server_) return;  // (a running server keeps what it started with)
+    if (screen_ == Screen::GameCreators) refresh_sets();
     load_custom_maps();  // [U-775] resolve when.map before applying the selected version
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;
     practice_with_ = ex.practice_file;  // [U-707]
@@ -1077,6 +1086,7 @@ void App::frame(double now_s) {
         case Screen::CustomChampions: custom_champions(); break;
         case Screen::CustomMaps: custom_maps(); break;
         case Screen::OwnGames: own_games(); break;
+        case Screen::GameCreators: game_creators(); break;
         case Screen::Interactions: interactions(); break;
         case Screen::Replays: replays_screen(); break;
         case Screen::ServerReplays: server_replays(); break;  // [U-771]

@@ -30,6 +30,7 @@ p.name = Unquenched Ember
 p.sub = Fire
 p.desc = Passive: when you fall, the embers in your scars relight you where you fell after 3 s with 40 % health (once every 4 minutes).
 w = @cone                    # a fan of fire from the sword; the tip burns hardest
+w.geo = Cone
 w.name = Ember Fan
 w.sub = Fire
 w.dmg = 70
