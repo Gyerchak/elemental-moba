@@ -54,6 +54,7 @@ struct ServerConfig {
     int share_replays_kb = 4'096;
     std::string replay_file;              // [X-19] this server plays that replay to whoever joins
     std::string version = std::string(kVersion);  // [U-95] the game version this server runs (official or versions/<name>)
+    std::string own_game;  // installed game ID, separate from the version within it
     std::uint16_t port = kDefaultPort;
     // ---- simulation
     std::uint32_t tick_hz = 128;          // [U-102][U-103] default 128 Hz

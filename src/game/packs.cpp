@@ -1,5 +1,6 @@
 // [U-698] Resource packs as data: manifests, pack data, pack game loadouts, model variants (see packs.hpp, docs/making-a-pack.md).
 #include "game/packs.hpp"
+#include "game/own_games.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -196,14 +197,22 @@ std::vector<std::string> pack_folders() {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator("resourcepacks", ec))
         if (e.is_directory()) out.push_back(e.path().filename().string());
+    if (games::active().enabled()) {
+        for (const auto& entry : fs::directory_iterator(games::home() / "resourcepacks", ec)) {
+            const auto id = entry.path().filename().string();
+            if (entry.is_directory(ec) && std::ranges::find(out, id) == out.end()) out.push_back(id);
+        }
+    }
     std::ranges::sort(out);
     return out;
 }
 
 std::string default_lobby_packs() {  // [U-768]
+    if (const auto& p = games::active(); p.enabled() && !p.version.packs.empty())
+        return p.version.packs == "none" ? std::string{} : p.version.packs;
     std::string out;
     for (const std::string& p : pack_folders())
-        if (read_pack_txt(fs::path("resourcepacks") / p).lobby) out += (out.empty() ? "" : ", ") + p;
+        if (read_pack_txt(games::pack_dir(p)).lobby) out += (out.empty() ? "" : ", ") + p;
     return out;
 }
 
@@ -211,7 +220,7 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
     std::string out;
     for (auto p = packs.rbegin(); p != packs.rend(); ++p) {  // the first pack's lines last: it wins
         if (p->empty() || p->find_first_of("/\\") != std::string::npos || *p == "." || *p == "..") continue;
-        const fs::path dir = fs::path("resourcepacks") / *p;
+        const fs::path dir = games::pack_dir(*p);
         std::vector<std::string> files;
         if (const PackManifest* m = pack_manifest(dir.string())) files = m->data;
         else {  // (no manifest: the data folder as it is)
@@ -312,7 +321,7 @@ static std::vector<std::pair<std::string, std::string>> collect_champions(const 
     std::vector<std::pair<std::string, std::string>> out;
     for (const std::string& p : packs) {
         if (p.find_first_of("/\\") != std::string::npos || p.find("..") != std::string::npos) continue;  // (a folder of resourcepacks/ only)
-        const fs::path dir = fs::path("resourcepacks") / p;
+        const fs::path dir = games::pack_dir(p);
         std::vector<std::string> files;
         if (const PackManifest* m = pack_manifest(dir.string())) {
             for (const std::string& f : m->paths)
@@ -338,7 +347,7 @@ static std::vector<std::pair<std::string, std::string>> collect_champions(const 
 std::vector<GameLoadout> pack_game_loadouts() {
     std::vector<GameLoadout> out;
     for (const std::string& p : pack_folders()) {
-        const std::string dir = (fs::path("resourcepacks") / p).string();
+        const std::string dir = games::pack_dir(p).string();
         if (const PackManifest* m = pack_manifest(dir); m && !m->loadouts.empty()) {
             out.insert(out.end(), m->loadouts.begin(), m->loadouts.end());
             continue;

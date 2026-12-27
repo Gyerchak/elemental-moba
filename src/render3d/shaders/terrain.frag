@@ -126,6 +126,12 @@ void main() {
     art *= 0.89+0.15*dye.x+0.06*dye.z;
     art *= mix(vec3(1),vec3(0.33,0.54,0.68),occlusion*0.83);
     col = mix(col,art,paint);
+    // Quiet the high frequencies of distant painted ground behind units.
+    // Use existing screen-space texture footprint and broad canopy samples.
+    float distant = smoothstep(0.07,0.34,footprint);
+    float value = dot(col,vec3(0.2126,0.7152,0.0722));
+    col = mix(col,vec3(value)*vec3(0.91,1.00,1.09),paint*distant*0.17);
+    col *= mix(vec3(1.0),vec3(0.85,0.91,1.05),paint*occlusion*0.6);
     if (f.mappic.x>0.0) col = mix(col,texture(u_mappic,v_world.xz*f.map.x).rgb,f.mappic.x);
     col *= 1.0-0.35*shade_k-0.4*dent-0.18*snow;
     // [U-777] Cast shadows cut the warm key, leaving the blue skylight.

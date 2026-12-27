@@ -209,7 +209,18 @@ struct Settings {
     int hit_stop_ms = 60, hit_flash_pct = 60, hit_flash_ms = 120, hit_sound_vol = 80, hit_lean_deg = 12, hit_lean_ms = 160;
     bool system_cursor = false;            // [U-727] the system's mouse cursor instead of ours (the Equalist glove, client/cursor.hpp)
     bool both_buttons_center = true;       // [U-164] left + right click together = camera on me
-    std::array<SDL_Scancode, kActions> keys{};
+    // The active bindings stay in keys so HUD prompts, held keys and casts agree.
+    std::array<SDL_Scancode, kActions> keys{}, other_keys{};
+    bool wasd = false;
+    struct Movement {
+        std::array<SDL_Scancode, 4> key{SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D};
+        bool rotate = false, right_skill = true, left_attack = true, finish_swing = true;
+        int look_ahead = 20;
+        int pad_dead = 22, touch_dead = 16, aim_speed = 100, priority = 0;
+        bool eight_way = false, dash_move = false;
+    } movement;
+    void use_wasd(bool enable);
+    void bind_key(int index, SDL_Scancode key);
     // ---- [U-771] gamepads (SDL gamepads, any platform): on = a connected pad plays (the left stick moves, the right stick aims) and
     // moves through the menus; each action's chord (kPadNone = none)
     bool pad_on = true;

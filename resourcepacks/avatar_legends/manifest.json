@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing; batch 7, the Fire Lord: Ozai with a Phoenix King skin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-20",
+ "generated": "2026-12-26",
  "assets": [
   {
    "id": "CREDITS",
@@ -1529,8 +1529,8 @@
    "id": "champions_data/ozai",
    "kind": "champion",
    "path": "champions_data/ozai.champ",
-   "size": 7014,
-   "hash": "f1e92cf8eb2cfdff"
+   "size": 7198,
+   "hash": "17b2d5f5ada38d5a"
   },
   {
    "id": "champions_data/pakku",
@@ -1564,8 +1564,8 @@
    "id": "champions_data/roku",
    "kind": "champion",
    "path": "champions_data/roku.champ",
-   "size": 5138,
-   "hash": "a9afe31c446cbfe7"
+   "size": 5317,
+   "hash": "e009b1bf94de2b45"
   },
   {
    "id": "champions_data/ruhi",
@@ -1585,8 +1585,8 @@
    "id": "champions_data/sozin",
    "kind": "champion",
    "path": "champions_data/sozin.champ",
-   "size": 5136,
-   "hash": "cb6fe332b7fc3b5a"
+   "size": 5319,
+   "hash": "a56f2a9d7dc5fadd"
   },
   {
    "id": "champions_data/suki",
@@ -1606,8 +1606,8 @@
    "id": "champions_data/szeto",
    "kind": "champion",
    "path": "champions_data/szeto.champ",
-   "size": 4526,
-   "hash": "c27aa6484c297913"
+   "size": 4706,
+   "hash": "34663f81d975b37f"
   },
   {
    "id": "champions_data/tagah",

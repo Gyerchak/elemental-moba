@@ -462,3 +462,11 @@ clang 22 and GCC 16 (`README.md` → Build / Play).
 - Korg guards the main epic camp in base mode. Older replay formats keep the previous encounter. Directional marks are easier to see, respect fog and clear on expiry. An empty resource bar no longer draws.
 - The [match controls guide](docs/match-controls.md) covers separate pause ballots, surrender, group orders, private review and retention. Protocol 46 carries the new actions. Newly recorded matches keep version data and a portable observation track.
 - `debug/automated/check_combat.cpp` exercises the objective, directional passive and double. `check_loading.py` drives local clients through the votes, moderation, retention, playback and ownership changes.
+
+## 26 December 2026 · OwnGames [U-799–801]
+
+[OwnGames](docs/own-games.md) supports separate profiles with named revisions, selectable defaults and a shared local and server setup. Each revision can choose its own map, mode, packs and gameplay rules. The default game keeps its own 3v3 shortcut. Private profile data is excluded from Git and release staging. The graphics pass adjusts silhouette shading and ground contrast, ties known projectiles to their caster and joins trail samples into tapered strokes. Four existing team combinations now reference the available Air Blade skill.
+
+## 26 December 2026 · Movement and shop [U-802–803]
+
+Options → Controls keeps separate keyboard bindings for click-to-move and WASD. Gamepad and touch include aim sensitivity, targeting priority and adjustable dead zones. The shop supports a pinned quick-buy shelf, recommendation cards, multiword searches and a purchase queue. Version-specific catalogues also govern bot targets and component orders.

@@ -30,6 +30,12 @@ using namespace gfx;
 
 App::App(AppOptions o) : opt_(std::move(o)) {
     set_.load();  // settings.cfg next to where the game starts [U-99]
+    if (const auto& game = games::active(); game.enabled()) {
+        set_.version = game.version.id;
+        set_.ruleset = game.version.systems;
+        if ((set_.resource_pack.empty() || set_.resource_pack == "default") && game.version.packs != "none")
+            set_.resource_pack = game.version.packs;
+    }
     if (set_.player_secret == 0) {  // [U-592] made once on this computer; kept even when this run does not save other settings
         std::random_device rd;
         while (set_.player_secret == 0) set_.player_secret = (std::uint64_t(rd()) << 32) ^ rd();
@@ -49,12 +55,14 @@ App::App(AppOptions o) : opt_(std::move(o)) {
         acct_pass_ = v.substr(0, v.find(',')), acct_register_ = v.find(",register") != std::string::npos, acct_remember_ = v.find(",forget") == std::string::npos;
     }
     if (SDL_getenv("EM_SETTINGS_SAVE")) set_.hold_saves = false;  // [U-103] (a test of what a run keeps: it may write settings.cfg)
+    if (SDL_getenv("EM_WASD")) set_.use_wasd(true), set_.hold_saves = true;
     if (SDL_getenv("EM_FACE_REPLAY")) set_.face_on = true, set_.hold_saves = true;  // [U-704] (a test: the face and hands from a recording; never saved)
     if (SDL_getenv("EM_VOICE_KEYS_WAV")) set_.voice_keys_on = true, set_.hold_saves = true;  // [U-705] (a test: a sound file instead of the microphone)
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
     if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
     loc::load(set_.language);  // [U-239]
     load_custom_maps();  // [U-775] resolve when.map before applying the selected version
+    if (games::active().enabled()) set_.map = std::max(0, map_index(games::active().version.map));
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;  // [U-95] own version (bad file → official)
     if (!opt_.practice_file.empty() && std::ranges::find(set_.custom_champions, opt_.practice_file) == set_.custom_champions.end())
         set_.custom_champions.push_back(opt_.practice_file);  // [U-510] the champion maker's test run (saved too, so it stays on)
@@ -66,7 +74,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
 #if !defined(__APPLE__)
     SDL_SetHint(SDL_HINT_GPU_DRIVER, "vulkan");
 #endif  // ([U-524] macOS has no Vulkan of its own: SDL's GPU renderer runs on Metal there, without our SPIR-V post effects)
-    win_ = SDL_CreateWindow("elemental-moba", opt_.width, opt_.height, base);
+    win_ = SDL_CreateWindow(games::active().enabled() ? games::active().game.name.c_str() : "elemental-moba", opt_.width, opt_.height, base);
     if (win_) ren_ = SDL_CreateRenderer(win_, "gpu");
     if (ren_) {  // (never anything else than Vulkan under it)
         auto* dev = static_cast<SDL_GPUDevice*>(SDL_GetPointerProperty(SDL_GetRendererProperties(ren_), SDL_PROP_RENDERER_GPU_DEVICE_POINTER, nullptr));
@@ -113,6 +121,14 @@ App::~App() {
     net_.disconnect();
     stop_server();
     view_.reset();
+    if (next_game_) {
+        reset_custom_champions();
+        set_pack_data({});
+        set_server_rules({});
+        set_mode_preset(0, 0);
+        set_match_ruleset(0);
+        set_map(0);
+    }
     res_.release_images();
     gfx::release_text();
     SDL_DestroyRenderer(ren_);
@@ -140,6 +156,7 @@ void App::apply_window() {
 
 bool App::start_server(net::ServerConfig cfg, std::string* err) {
     stop_server();
+    if (games::active().enabled()) cfg.own_game = games::active().game.id;
     if (cfg.practice && !practice_with_.empty() && practice_champ() < 0) {
         if (err) *err = trf("Could not load {}: {}", practice_with_, tr("The champion did not join the roster."));
         practice_with_.clear();
@@ -367,7 +384,8 @@ int App::run() {
     using clock = std::chrono::steady_clock;
     const auto t0 = clock::now();
     audio_.play_music(res_.music("menu"));
-    if (!opt_.replay.empty()) start_replay(opt_.replay);  // [X-19]
+    if (opt_.launch.game == "@library") open_games();
+    else if (!opt_.replay.empty()) start_replay(opt_.replay);  // [X-19]
     else if (opt_.autotest_s > 0 && SDL_getenv("EM_TUTORIAL")) start_practice(false, true);  // [U-753] guided lobby / lane screenshots
     else if (opt_.autotest_s > 0 && !opt_.join_host.empty()) {  // automated client against a running server
         connect_to(std::format("{}:{}", opt_.join_host, opt_.join_port));
@@ -398,7 +416,8 @@ int App::run() {
         watch_next_ = opt_.spectate;  // [U-584] --spectate: only watch the bots
         connect_local(c.port);
     }
-    if (!opt_.practice_preset.empty() && opt_.autotest_s == 0 && opt_.replay.empty()) {
+    if (opt_.launch.route != games::Route::Menu && !opt_.autotest_s && opt_.replay.empty()) open_build(opt_.launch);
+    else if (!opt_.practice_preset.empty() && opt_.autotest_s == 0 && opt_.replay.empty()) {
         if (mode_preset_index(opt_.practice_preset) <= 0) return SDL_Log("Unknown practice preset"), 1;
         start_practice(false, false, opt_.practice_preset);
     } else if ((!opt_.practice_file.empty() || !opt_.practice_map.empty() || !opt_.practice_name.empty()) && opt_.autotest_s == 0 && opt_.replay.empty()) {  // [U-510][U-518] straight into practice
@@ -522,7 +541,8 @@ int App::run() {
                 pad_menu(e);
                 continue;
             }
-            if (view_ && !ui_typing && (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP)) view_->note_key(e.key.scancode, e.key.down);  // [U-333]
+            if (view_ && (e.type == SDL_EVENT_KEY_UP || (e.type == SDL_EVENT_KEY_DOWN && game_input && !ui_typing && !view_->wants_text())))
+                view_->note_key(e.key.scancode, e.key.down);
             if (view_ && e.type == SDL_EVENT_WINDOW_FOCUS_LOST) view_->note_key(SDL_SCANCODE_UNKNOWN, false);
             if (e.type == SDL_EVENT_MOUSE_WHEEL) ui_.wheel += e.wheel.y;  // scroll lists [U-250]
             if (e.type == SDL_EVENT_QUIT) quit_ = true;
@@ -553,7 +573,7 @@ int App::run() {
                 last_key_ = std::format("{} (scancode {})", SDL_GetKeyName(e.key.key), int(e.key.scancode));
             }
             if (bind_wait_ >= 0 && e.type == SDL_EVENT_KEY_DOWN) {  // Controls page: new key [U-165]
-                if (e.key.scancode != SDL_SCANCODE_ESCAPE) set_.keys[std::size_t(bind_wait_)] = e.key.scancode;
+                set_.bind_key(bind_wait_, e.key.scancode);
                 bind_wait_ = -1;
                 set_.save();
                 continue;
@@ -776,7 +796,7 @@ int App::run() {
             interactions_scroll_ = SDL_getenv("EM_INTERACTIONS_SCROLL") ? float(std::atof(SDL_getenv("EM_INTERACTIONS_SCROLL"))) : 0.f;
         if (SDL_getenv("EM_SCREEN_TOUR") && !quit_) screen_tour();  // [fin-ui]
         // (a picture of the menu, then quit; EM_MENU_SHOT_AT=<s>: not before then, for live things such as the face [U-635])
-        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::CustomMaps || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
+        if (const char* shot = SDL_getenv("EM_MENU_SHOT"); shot && (screen_ == Screen::Menu || screen_ == Screen::Options || screen_ == Screen::ChampionInfo || screen_ == Screen::CustomChampions || screen_ == Screen::CustomMaps || screen_ == Screen::OwnGames || screen_ == Screen::Setups || screen_ == Screen::Replays || screen_ == Screen::Interactions || screen_ == Screen::Multiplayer || screen_ == Screen::ChampSelect || screen_ == Screen::ServerReplays || screen_ == Screen::ServerEdit) && ++menu_frames_ >= 20 &&
             now_s_ >= (SDL_getenv("EM_MENU_SHOT_AT") ? std::atof(SDL_getenv("EM_MENU_SHOT_AT")) : 0.0) && !quit_) {
             SDL_FlushRenderer(ren_);  // [U-769] (without it the picture was one line only, as EM_PICK_SHOT's)
             if (SDL_Surface* s = SDL_RenderReadPixels(ren_, nullptr)) {
@@ -986,7 +1006,7 @@ void App::frame(double now_s) {
         std::string same;
         for (const std::string& v : list_versions())
             if (!net_.server_version_id.empty() && version_id(v) == net_.server_version_id) same = v;
-        if (!same.empty() && same != set_.version && !net_.reject_reason.starts_with("protocol mismatch") && apply_version(same).empty()) {  // ([final-net2] another release: no version helps)
+        if (!games::active().enabled() && !same.empty() && same != set_.version && !net_.reject_reason.starts_with("protocol mismatch") && apply_version(same).empty()) {
             set_.version = same;
             set_.save();
             status_ = std::format("{} {} — {}", tr("switched to the server's version"), same, tr("join again"));
@@ -996,7 +1016,7 @@ void App::frame(double now_s) {
         } else {
             status_ = std::format("{}: {}", tr("rejected"), tr_server(net_.reject_reason));
             // [U-374] a server with a version I do not have (or the same name with other files): offer to download it
-            if (net_.reject_reason.starts_with("server runs version") && net_.server_version != kOfficialVersion) version_offer_ = net_.server_version;
+            if (!games::active().enabled() && net_.reject_reason.starts_with("server runs version") && net_.server_version != kOfficialVersion) version_offer_ = net_.server_version;
             stop_server();
             go(Screen::Menu);
             left_server();
@@ -1056,6 +1076,7 @@ void App::frame(double now_s) {
         case Screen::ChampionInfo: champion_info(); break;
         case Screen::CustomChampions: custom_champions(); break;
         case Screen::CustomMaps: custom_maps(); break;
+        case Screen::OwnGames: own_games(); break;
         case Screen::Interactions: interactions(); break;
         case Screen::Replays: replays_screen(); break;
         case Screen::ServerReplays: server_replays(); break;  // [U-771]
@@ -1095,6 +1116,12 @@ void App::frame(double now_s) {
 
 void App::back_key(bool typing) {
     if (typing) ui_.focus = -1;  // [U-745] (the field lets go; the next Esc closes the shop)
+    else if (screen_ == Screen::OwnGames && games_form_) games_form_ = 0;
+    else if (screen_ == Screen::OwnGames) {
+        const auto previous = back_;
+        back_ = Screen::Menu;
+        go(previous);
+    }
     else if (screen_ == Screen::Menu && choosing_version_) choosing_version_ = false;
     else if (screen_ == Screen::Menu && !version_offer_.empty()) version_offer_.clear();
     else if (screen_ == Screen::Menu) home_group_ = 0;

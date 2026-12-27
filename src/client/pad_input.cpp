@@ -17,20 +17,19 @@ namespace em {
 using namespace gfx;
 
 namespace {
-constexpr float kDead = 0.22f;      // a stick's dead zone (of its whole way)
 constexpr float kConeCos = 0.866f;  // the aim cone: 30° to either side
 float axis(SDL_Gamepad* g, SDL_GamepadAxis a) { return g ? float(SDL_GetGamepadAxis(g, a)) / 32767.f : 0.f; }
-void dead_zone(float& x, float& y) {  // round, and the rest of the way scaled to 0 … 1
+void dead_zone(float& x, float& y, float dead) {
     const float n = std::hypot(x, y);
-    if (n < kDead) return void(x = y = 0);
-    const float k = std::min(1.f, (n - kDead) / (1 - kDead)) / n;
+    if (n <= dead) return void(x = y = 0);
+    const float k = std::min(1.f, (n - dead) / (1 - dead)) / n;
     x *= k, y *= k;
 }
 }  // namespace
 
 const GameView::DrawUnit* GameView::nearest_enemy(const NetClient& net, float x, float y, float reach, float dx, float dy, bool champs) const {
     const DrawUnit* best = nullptr;
-    float best_d = 0;
+    float best_d = 0, best_score = 0;
     bool best_champ = false;
     const float dn = std::hypot(dx, dy);
     for (const DrawUnit& d : draw_) {
@@ -38,7 +37,9 @@ const GameView::DrawUnit* GameView::nearest_enemy(const NetClient& net, float x,
         const bool champ = d.u.kind == std::uint8_t(UnitKind::Champion);
         const float ex = d.x - x, ey = d.y - y, dist = std::hypot(ex, ey);
         if ((champs && !champ) || dist > reach || (dn > 0 && dist > 60 && (ex * dx + ey * dy) / (dist * dn) < kConeCos)) continue;
-        if (!best || (champ && !best_champ) || (champ == best_champ && dist < best_d)) best = &d, best_d = dist, best_champ = champ;
+        const float score = set_.movement.priority == 1 ? float(d.u.hp) : set_.movement.priority == 2 ? float(d.u.hp) / float(std::max(1, d.u.hp_max)) : dist;
+        if (!best || (champ && !best_champ) || (champ == best_champ && (score < best_score || (score == best_score && dist < best_d))))
+            best = &d, best_d = dist, best_score = score, best_champ = champ;
     }
     return best;
 }
@@ -61,6 +62,8 @@ std::pair<float, float> GameView::aim_point(const NetClient& net, int slot, floa
     }
     const float cx = aimed || !any_way ? dx : 0, cy = aimed || !any_way ? dy : 0;
     const SkillDef* d = skill_of(net, slot);
+    if (!aimed && set_.movement.dash_move && d && d->kind == SkillKind::Dash && stick_dir_ != std::pair{0.f, 0.f})
+        return {me->x + range * stick_dir_.first, me->y + range * stick_dir_.second};
     const DrawUnit* t = locked_target();
     if (t && std::hypot(t->x - me->x, t->y - me->y) > range + 150.f) t = nullptr;
     if (!t) t = nearest_enemy(net, me->x, me->y, range + 100.f, cx, cy, !(d && d->targeted));  // (skill shots go for champions only)
@@ -109,6 +112,13 @@ void GameView::toggle_lock(NetClient& net, float dx, float dy) {
 
 // [U-771] Don't cancel a click-to-move order or cast something when its button is lost.
 void GameView::release_controls(NetClient* net) {
+    if (net && !net->spectator && (walking_keys_ || !stopped_arrows_)) net->send_cmd({.kind = CmdKind::Stop});
+    walking_keys_ = false;
+    stopped_arrows_ = 1;
+    walk_x_ = walk_y_ = 0;
+    walk_next_ms_ = attack_next_s_ = 0;
+    stick_dir_ = arrow_dir_ = {};
+    keys_down_.fill(false);
     release_pad(net);
     if (net && !net->spectator && touch_walking_) net->send_cmd({.kind = CmdKind::Stop});
     if (pending_ == touch_held_) pending_ = -1;
@@ -137,7 +147,7 @@ void GameView::pad_event(const SDL_Event& e, NetClient& net) {
     bool down = false;
     if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.axis <= SDL_GAMEPAD_AXIS_RIGHTY) {
         // [U-771] A stick may be the first input. pad_frame checks the round dead zone before acting.
-        if (!pad_id_ || std::abs(int(e.gaxis.value)) > kDead * 32767) pad_id_ = e.gaxis.which;
+        if (!pad_id_ || std::abs(int(e.gaxis.value)) > set_.movement.pad_dead * 32767 / 100) pad_id_ = e.gaxis.which;
         return;
     }
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
@@ -221,7 +231,8 @@ void GameView::pad_frame(NetClient& net, double now_s) {
         return;
     }
     float lx = axis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = axis(g, SDL_GAMEPAD_AXIS_LEFTY), rx = axis(g, SDL_GAMEPAD_AXIS_RIGHTX), ry = axis(g, SDL_GAMEPAD_AXIS_RIGHTY);
-    dead_zone(lx, ly), dead_zone(rx, ry);
+    const float dead = float(set_.movement.pad_dead) * .01f;
+    dead_zone(lx, ly, dead), dead_zone(rx, ry, dead);
     if (lx != 0 || ly != 0 || rx != 0 || ry != 0) pad_active_ = true;
     if ((!pad_active_ && !pad_walking_) || menu_open) return;
     if (!pad_cam_set_ && !net.spectator && set_.camera_mode < 2) cam_lock_ = true;  // (a pad has no screen edges: the camera follows me)
@@ -238,8 +249,14 @@ void GameView::pad_frame(NetClient& net, double now_s) {
         return;
     }
     if ((lx != 0 || ly != 0) && !wants_text()) {  // walking: the stick's way on the screen
+        if (set_.movement.eight_way) {
+            constexpr float step = 0.7853981634f;
+            const float a = (std::round(std::atan2(ly, lx) / step) + (set_.movement.rotate ? 1.f : 0.f)) * step;
+            lx = std::cos(a), ly = std::sin(a);
+        }
         const float n = std::hypot(lx, ly);
         const auto [gx, gy] = screen_to_ground(lx / n, ly / n, false);
+        stick_dir_ = {gx, gy};
         if (walk_way(net, now_s, gx, gy, pad_next_ms_)) pad_walking_ = true, touch_walking_ = false;
     } else if (pad_walking_) {
         net.send_cmd({.kind = CmdKind::Stop});
@@ -259,6 +276,7 @@ void GameView::pad_frame(NetClient& net, double now_s) {
     }
     if (pad_push_ > 0) std::tie(pad_dx_, pad_dy_) = screen_to_ground(rx / pad_push_, ry / pad_push_, false);
     else pad_dx_ = pad_dy_ = 0;
+    pad_push_ = std::min(1.f, pad_push_ * float(set_.movement.aim_speed) * .01f);
     if (!cam_lock_ && pad_held_ < 0 && pad_push_ > 0) pan(rx, ry), pad_dx_ = pad_dy_ = pad_push_ = 0;  // a free camera: the right stick moves it
     const DrawUnit* me = me_unit();
     if (!me) return;

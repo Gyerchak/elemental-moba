@@ -1104,3 +1104,11 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-796] Put multi-unit selection, direct orders, independent doubles and control of disconnected allies in the Dota section.
 - [U-797] Offer optional reports, review logs, replay markers and fully manual bans with visible reasons and durations. Default to off.
 - [U-798] Configure replay count and retention time by server. Carry the original match version forward for playback.
+
+## OwnGames and visual quality
+
+- [U-799] Group complete local games and their separate versions under Collection → OwnGames. Choose a build for practice, hosting or a dedicated server. Keep private game data out of Git and installers.
+- [U-800] Keep Hollow Altars independently selectable in the base game. Support optional old and new roster filters in the custom lobby.
+- [U-801] Improve character presentation, the clarity of elemental abilities and the overall appearance of the battlefield.
+- [U-802] Offer configurable WASD movement and joystick controls alongside click-to-move.
+- [U-803] Improve shop browsing, recommendations and purchase planning. Let custom game versions restrict the shop to their own catalogues.

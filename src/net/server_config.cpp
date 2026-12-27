@@ -22,6 +22,7 @@ void each_field(ServerConfig& c, F&& f) {
     f("voice_port", c.voice_port);
     f("public_ip", c.public_ip);
     f("version", c.version);
+    f("own_game", c.own_game);
     f("port", c.port);
     f("tick_hz", c.tick_hz);
     f("snap_div", c.snap_div);

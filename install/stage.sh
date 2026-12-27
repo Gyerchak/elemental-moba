@@ -12,6 +12,10 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$(cd "${1:?usage: stage.sh <build folder> <out folder> [--linux]}" && pwd)"
 OUT="${2:?usage: stage.sh <build folder> <out folder> [--linux]}"
 mkdir -p "$OUT"
+if [ -e "$OUT/versions/own_games" ]; then
+    echo "Choose a clean package destination. Private games exist in $OUT." >&2
+    exit 1
+fi
 # [U-785] Later steps archive the whole stage. Never mix it with an old
 # installation, even when staging Windows or macOS into a reused directory.
 for dir in custom_champions custom_maps resourcepacks; do
@@ -42,10 +46,18 @@ done < "$SRC/install/game-files.txt"
 # resource pack. Use tracked paths only, including for the map and champion
 # seeds. A distribution source tarball already contains its exported files.
 if [ -e "$SRC/.git" ]; then
-    git -C "$SRC" ls-files -z --error-unmatch -- "${payload[@]}" |
+    git -C "$SRC" ls-files -z --error-unmatch -- "${payload[@]}" ':(exclude)versions/own_games/**' |
         tar -C "$SRC" -cf - --null -T - | tar -C "$OUT" -xf -
 else
     for f in "${payload[@]}"; do
+        if [ "$f" = versions ]; then
+            mkdir -p "$OUT/versions"
+            for item in "$SRC"/versions/*; do
+                [ -e "$item" ] || continue
+                [ "$(basename "$item")" = own_games ] || cp -R "$item" "$OUT/versions/"
+            done
+            continue
+        fi
         dest="$OUT/$(dirname "$f")"
         mkdir -p "$dest"
         cp -R "$SRC/$f" "$dest/"

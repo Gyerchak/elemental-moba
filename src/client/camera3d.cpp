@@ -74,6 +74,39 @@ void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, b
     walk_way(net, now_s, dx, dy, next_arrow_ms_);
 }
 
+// Use physical keys, including remapped accessibility sticks. Never synthesize a click:
+// the server still applies the ordinary speed, collision and attack rules.
+void GameView::keyboard_walk(NetClient& net, double now_s, bool enabled) {
+    const auto& m = set_.movement;
+    const auto held = [&](int i) { return enabled && keys_down_[std::size_t(m.key[std::size_t(i)])]; };
+    const int x = int(held(3)) - int(held(1)), y = int(held(2)) - int(held(0));
+    if (x != walk_x_ || y != walk_y_) walk_next_ms_ = 0;
+    walk_x_ = x, walk_y_ = y;
+    if (!x && !y) {
+        if (walking_keys_ && !net.spectator && !pad_walking_ && !touch_walking_ && stopped_arrows_) {
+            if (m.finish_swing && net.cur.me.windup_left_ms > 0) {
+                if (const auto* me = me_unit())
+                    net.send_cmd({.kind = CmdKind::Move, .item = kMoveStraight | kMoveAfterSwing, .x = int(me->x), .y = int(me->y)});
+            } else net.send_cmd({.kind = CmdKind::Stop});
+        }
+        walking_keys_ = false;
+        return;
+    }
+    if (now_s * 1000 < walk_next_ms_) return;
+    const DrawUnit* me = me_unit();
+    if (!me || !me->u.alive) return;
+    const float sx = float(m.rotate ? x - y : x), sy = float(m.rotate ? x + y : y);
+    const float len = std::hypot(sx, sy);
+    const auto [dx, dy] = screen_to_ground(sx / len, sy / len, false);
+    const float px = view_.sx(me->x), py = view_.sy(me->y);
+    const bool offscreen = cam_mode() == 0 && (px < 0 || py < 0 || px > view_.sw || py > view_.sh);
+    const float distance = offscreen ? 800.f : 420.f;
+    const auto flags = std::int16_t((offscreen ? 0 : kMoveStraight) | (m.finish_swing ? kMoveAfterSwing : 0));
+    net.send_cmd({.kind = CmdKind::Move, .item = flags, .x = int(me->x + dx * distance), .y = int(me->y + dy * distance)});
+    walking_keys_ = true;
+    walk_next_ms_ = now_s * 1000 + (offscreen ? 180 : 90);
+}
+
 // [U-704] a way held: straight (kMoveStraight). The server's grid path for a point sent again every 110 ms walked only its first leg
 // (0 / 45 / 90°): in the turning cameras up to 22° off the way held, whenever a tree or a bank was near the line. ([U-771] the pad's
 // stick and the touch joystick walk the same way, with their own clocks)
@@ -120,7 +153,10 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
         }
     }
     const bool* ks = SDL_GetKeyboardState(nullptr);
-    const bool acting = !wants_text() && !net.spectator && net.state == NetClient::State::Match;  // ([U-745] not while typing)
+    const bool acting = !menu_open && !wants_text() && !net.spectator && net.state == NetClient::State::Match;
+    const bool practice_combo = (net.practice || net.practice_tools) && (SDL_GetModState() & SDL_KMOD_CTRL) && (SDL_GetModState() & SDL_KMOD_SHIFT);
+    keyboard_walk(net, now_s, acting && set_.wasd && !practice_combo && !show_shop_ && !pad_walking_ && !touch_walking_);
+    if (!acting && !stopped_arrows_ && !net.spectator) arrow_control(net, now_s, false, false, false, false, false);
     voice_keys_.step(set_.voice_keys_on, set_.voice_keys_device, set_.voice_keys_gate, set_.voice_keys_cal);  // [U-705] (nothing opens when it is off)
     for (const VoiceSound snd : voice_keys_.rec.take()) {
         voice_keys_.said = int(snd), voice_keys_.said_at = now_s;
@@ -130,8 +166,8 @@ void GameView::camera_input(NetClient& net, double now_s, Ui& ui) {
     const FaceTrack::Pads face = face_.step(set_, now_s);  // [U-551] the face holds the same arrows (nothing here when it is off)
     for (const FaceTrack::Press& p : face_.take_presses())  // [U-567] fingers fold = keys; [U-704] gestures; [U-568] bending moves
         if (acting) control_do(net, p.todo, p.ctrl, p.dx, p.dy);
-    if (!wants_text() && !net.spectator && (set_.arrow_move || set_.camera_mode >= 1 || set_.face_on)) {
-        const bool keys = set_.arrow_move || set_.camera_mode >= 1;
+    if (acting && (set_.arrow_move || set_.camera_mode >= 1 || set_.face_on || !stopped_arrows_)) {
+        const bool keys = !set_.wasd && (set_.arrow_move || set_.camera_mode >= 1);
         // [U-704] an open mouth = S: the champion stops and the face's arrows wait until it closes. (It went in as "S held", and S + a side
         // TURNS the look: speaking with the head turned walked in circles.)
         const bool fu = face.up && !face.stop, fd = face.down && !face.stop, fl = face.left && !face.stop, fr = face.right && !face.stop;

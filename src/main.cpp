@@ -5,6 +5,8 @@
 //                  [--version <name>]  own game version from versions/<name>/version.txt                  [U-95]
 //   elemental_moba --autotest S --shot f.bmp [--champ i] [--start-min m] [--first-wave s] [--manual]
 #include "game/match/maps.hpp"
+#include "game/own_games.hpp"
+#include "game/versions.hpp"
 #include <SDL3/SDL.h>
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
 #include <SDL3/SDL_main.h>  // [U-771] SDL starts the game there (Android: libmain.so's SDL_main; iOS: inside the app's own start)
@@ -198,7 +200,10 @@ int main(int argc, char** argv) {
         else if (a == "--queue") scfg.queue_mode = true;                              // [U-423] matchmaking queue
         else if (a == "--queue-min") scfg.queue_min = std::max(1, std::atoi(next().c_str()));
         else if (a == "--unranked") scfg.ranked = false;            // [U-276] no MMR / LP
-        else if (a == "--version") scfg.version = next();          // [U-95] own game version (versions/<name>/)
+        else if (a == "--version") scfg.version = opt.launch.version = next();
+        else if (a == "--game" || a == "--own-game") scfg.own_game = opt.launch.game = next();
+        else if (a == "--own-games") opt.launch.route = em::games::Route::Menu, opt.launch.game = "@library";
+        else if (a == "--play-game") opt.launch.route = em::games::Route::Practice;
         else if (a == "--no-matchmaking") scfg.matchmaking = false;
         else if (a == "--port") scfg.port = std::uint16_t(std::atoi(next().c_str()));
         else if (a == "--tick") scfg.tick_hz = std::uint32_t(std::atoi(next().c_str()));
@@ -239,6 +244,14 @@ int main(int argc, char** argv) {
         }
     }
     if (dedicated) {  // [U-103] headless
+        if (!scfg.own_game.empty()) {
+            const auto v = opt.launch.game.empty() && scfg.version != em::kOfficialVersion ? scfg.version : opt.launch.version;
+            if (const auto why = em::games::activate(scfg.own_game, v); !why.empty()) {
+                std::println(stderr, "{}", why);
+                return 2;
+            }
+            scfg.version = em::games::active().version.id;
+        }
         em::net::Server s(scfg);
         std::string err;
         if (!s.start(&err)) {
@@ -267,9 +280,23 @@ int main(int argc, char** argv) {
         return 1;
     }
     int rc = 0;
-    {
+    for (;;) {
+        const auto id = opt.launch.game == "@library" ? std::string{} : opt.launch.game;
+        if (const auto why = em::games::activate(id, opt.launch.version); !why.empty()) {
+            std::println(stderr, "{}", why);
+            rc = 2;
+            break;
+        }
+        if (em::games::active().enabled()) opt.launch.version = em::games::active().version.id;
         em::App app(opt);
         rc = app.run();
+        if (!app.next_game()) break;
+        opt.launch = *app.next_game();
+        opt.practice_preset.clear();
+        opt.practice_file.clear();
+        opt.practice_map.clear();
+        opt.practice_name.clear();
+        opt.replay.clear();
     }
     SDL_Quit();
     return rc;

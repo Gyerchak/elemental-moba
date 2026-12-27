@@ -306,7 +306,7 @@ void App::champ_select() {
     if (lobby_tab_auto_ && !net_.lobby.empty()) {
         lobby_tab_auto_ = false;
         for (const auto& s : net_.lobby)
-            if (s.id == net_.my_id && s.host && !net_.spectator && !net_.queue_mode && opt_.autotest_s == 0) lobby_tab_ = 1;  // (the owner sets it up first)
+            if (s.id == net_.my_id && s.host && !net_.spectator && !net_.queue_mode && opt_.autotest_s == 0 && !games::active().enabled()) lobby_tab_ = 1;
     }
     // ([U-717] from y 64: over the champion search; on a small screen all of it under the tabs: the team lists, the buttons and the
     // status line under it, the status in its header)
@@ -533,7 +533,11 @@ void App::champ_select() {
     static bool filters = false;
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
     const auto previous_query = search_;
-    const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0);
+    const auto& game = games::active();
+    const bool editions = game.enabled() && game.game.editions && !game.old.empty() && cur_map().id == game.version.map;
+    if (!editions) filter_edition_ = 0;
+    const auto legacy = [&](int id) { return game.old.contains(Resources::champion_id(id)); };
+    const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0) + (filter_edition_ != 0);
     const float chip = std::min(106.f, gw * .27f);
     text_field(ren_, ui_, 50, gx, 82, gw - chip * 2 - 12, search_, tr("Search"));
     if (previous_query != search_) grid_scroll_ = 0;
@@ -542,7 +546,16 @@ void App::champ_select() {
     if (button(ren_, ui_, gx + gw - chip, 82, chip, 28, active ? trf("Filters ({})", active) : tr("Filters"), filters || active))
         filters = !filters;
     float y = 118;
+    if (editions) {
+        const float width = (gw-8)/3;
+        const char* labels[] = {"All", "Old", "New"};
+        for (int k = 0; k < 3; ++k)
+            if (button(ren_, ui_, gx + k*(width+4), y, width, 27, tr(labels[k]), filter_edition_ == k))
+                filter_edition_ = k, grid_scroll_ = 0;
+        y += 32;
+    }
     const auto reset = [&] {
+        filter_edition_ = 0;
         search_.clear();
         filter_role_ = filter_element_ = -1;
         filter_avatar_ = 0;
@@ -578,6 +591,7 @@ void App::champ_select() {
         const ChampionDef& c = roster[std::size_t(i)];
         if (!res_.matches_champion(i, needle)) continue;
         if (filter_role_ >= 0 && int(c.role) != filter_role_) continue;
+        if (filter_edition_ && legacy(i) != (filter_edition_ == 1)) continue;
         if (filter_element_ >= 0 && int(c.element) != filter_element_) continue;
         if (filter_non_mage_ && c.mage) continue;
         if (filter_fav_ && !set_.prefs(c.name).favourite) continue;
@@ -586,7 +600,11 @@ void App::champ_select() {
         if (!champion_available(i)) continue;  // [U-698] not in this match (the version / mode / rules / a patch: champions)
         list.push_back(i);
     }
-    std::ranges::sort(list, {}, [&](int i) { return roster[std::size_t(i)].name; });
+    std::ranges::sort(list, [&](int a, int b) {
+        const auto& left = tr(roster[std::size_t(a)].name);
+        const auto& right = tr(roster[std::size_t(b)].name);
+        return left == right ? (editions && legacy(a) && !legacy(b)) : left < right;
+    });
     text_fit(ren_, gx, y + 5, list.size() == 1 ? tr("1 champion") : trf("{} champions", list.size()), gw - 88, {162, 185, 197}, 1.14f);
     if ((!needle.empty() || active || filter_fav_) && button(ren_, ui_, gx + gw - 82, y, 82, 23, tr("Reset"))) reset();
     y += 32;
@@ -628,6 +646,10 @@ void App::champ_select() {
         if (pick_champ_ == i || ban_pick_ == i) rect(ren_, cx - 2, cy - 2, 72, 72, banning ? Rgba{255, 90, 90} : Rgba{255, 220, 120});
         if (set_.prefs(c.name).favourite) text(ren_, cx + 48, cy + 4, "★", {255, 222, 126}, 1.45f);
         if (banned || taken) text_fit(ren_, cx + 5, cy + 30, banned ? tr("BANNED") : tr("Taken"), 58, {255, 180, 138});
+        if (editions && legacy(i)) {
+            fill_rect(ren_, cx, cy + 50, 37, 18, {32, 24, 21, 233});
+            text_fit(ren_, cx + 3, cy + 54, tr("Old"), 31, {246, 202, 132});
+        }
         const std::vector<std::string> nm = wrap_lines(tr(c.name), cell - 6);  // [U-596] the whole name (two lines at most)
         for (std::size_t l = 0; l < std::min<std::size_t>(nm.size(), 2); ++l)
             text(ren_, cx + 34 - std::min(text_w(nm[l]), cell - 6) / 2, cy + 74 + float(l) * 14, fit_text(nm[l], cell - 6), hot || i == pick_champ_ ? Rgba{245, 240, 222} : Rgba{180, 200, 208});
@@ -900,6 +922,13 @@ void App::champ_select() {
             if (button(ren_, ui_, bx, H - 218, 250, 30, queued ? std::format("{} ({} {})", tr("Leave the queue"), same, tr("in it"))
                                                               : std::format("{} ({} {})", tr("Find a match"), same, tr("waiting")), queued))
                 net_.send_queue(!queued, queue_map_, queue_rules_);
+        } else if (game.enabled()) {
+            fill_rect(ren_,bx,H-308,250,116,{15,32,42,225});
+            rect(ren_,bx,H-308,250,116,{65,116,124});
+            text_fit(ren_,bx+10,H-298,game.game.name,230,{239,192,116},1.26f);
+            text_fit(ren_,bx+10,H-269,game.version.name,230,{156,219,207},1.07f);
+            text_fit(ren_,bx+10,H-242,tr(kRuleSetNames[game.version.systems]),230,{215,224,233});
+            text_fit(ren_,bx+10,H-215,tr("Version settings apply to both teams."),230,{171,190,199});
         } else {
             // [U-695] the League mode preset (a click: the next, a right click: the one before; it brings its own map) and its blocks
             const int np = int(mode_presets().size()), pr = std::min<int>(net_.preset, np - 1);

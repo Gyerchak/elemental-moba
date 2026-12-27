@@ -67,7 +67,7 @@ std::pair<float, float> GameView::touch_aim(const NetClient& net, const Finger& 
     const float dx = f.x - b.x, dy = f.y - b.y, n = std::hypot(dx, dy);
     if (!f.out || n < 0.4f * l.u) return aim_point(net, f.slot, 0, 0, 1, true);
     const auto [gx, gy] = screen_to_ground(dx / n, dy / n, false);
-    return aim_point(net, f.slot, gx, gy, std::clamp((n - 0.4f * l.u) / (1.6f * l.u), 0.05f, 1.f), false);
+    return aim_point(net, f.slot, gx, gy, std::clamp((n - 0.4f * l.u) * float(set_.movement.aim_speed) / (160.f * l.u), 0.05f, 1.f), false);
 }
 
 void GameView::touch_event(const SDL_Event& e, NetClient& net) {
@@ -100,7 +100,15 @@ void GameView::touch_event(const SDL_Event& e, NetClient& net) {
             return;
         }
         const bool on_panel = x >= panel_x_ && x < panel_x_ + panel_w_ && y >= panel_top_ - 24;
-        if (set_.touch_move == 0 && x < view_.sw * 0.45f && y > view_.sh * 0.28f && !on_panel) f->role = kJoy;
+        if (set_.touch_move != 1 && x < view_.sw * 0.45f && y > view_.sh * 0.28f && !on_panel) {
+            for (const Finger& g : fingers_) if (g.role == kJoy) return void(f->role = kHeld);
+            if (set_.touch_move == 2) {
+                const float cx = view_.sw * .13f, cy = view_.sh * .66f;
+                if (std::hypot(x - cx, y - cy) > 1.65f * l.u) return;
+                f->x0 = cx, f->y0 = cy;
+            }
+            f->role = kJoy;
+        }
         return;
     }
     Finger* f = finger(e.tfinger.fingerID);
@@ -179,7 +187,11 @@ void GameView::touch_frame(NetClient& net, double now_s, Ui& ui) {
         ring_arc(r_, f.x0, f.y0, 1.1f * u, 1.f, ring, 2);
         fill_circle(r_, f.x0 + dx * k, f.y0 + dy * k, 0.45f * u, {230, 220, 190, 190}, 28);
     }
-    if (!joy && set_.touch_move == 0) ring_arc(r_, view_.sw * 0.13f, view_.sh * 0.66f, 1.1f * u, 1.f, {230, 220, 190, 60}, 2);
+    if (!joy && set_.touch_move != 1) {
+        const float cx = view_.sw * .13f, cy = view_.sh * .66f;
+        ring_arc(r_, cx, cy, 1.1f * u, 1.f, set_.touch_move == 2 ? ring : Rgba{230, 220, 190, 60}, 2);
+        if (set_.touch_move == 2) fill_circle(r_, cx, cy, .45f * u, {230, 220, 190, 140}, 28);
+    }
     // the skills, the attack button
     const auto& me = net.cur.me;
     const double since = now_s - net.cur.arrived;
@@ -217,13 +229,20 @@ void GameView::touch_frame(NetClient& net, double now_s, Ui& ui) {
 // [U-771] before the world is drawn: the joystick walks; a held skill's cursor goes where it is aimed (its shape shows there)
 void GameView::touch_update(NetClient& net, double now_s) {
     if (!touch_on() || net.spectator || menu_open) return;
+    if (wants_text()) {
+        if (touch_walking_) net.send_cmd({.kind = CmdKind::Stop});
+        touch_walking_ = false;
+        touch_next_ms_ = 0;
+        return;
+    }
     bool moving = false;
     const TouchLayout l = touch_layout();
     for (const Finger& f : fingers_) {
         if (f.role == kJoy) {
             const float dx = f.x - f.x0, dy = f.y - f.y0, n = std::hypot(dx, dy);
-            if (n <= 0.18f * l.u) continue;
+            if (n <= float(set_.movement.touch_dead) * .011f * l.u) continue;
             const auto [gx, gy] = screen_to_ground(dx / n, dy / n, false);
+            stick_dir_ = {gx, gy};
             moving = true;
             if (walk_way(net, now_s, gx, gy, touch_next_ms_)) touch_walking_ = true, pad_walking_ = false;
         }

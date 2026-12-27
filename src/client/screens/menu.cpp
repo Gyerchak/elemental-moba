@@ -72,6 +72,7 @@ enum class Choice {
     Setups,
     Custom,
     OwnMaps,
+    OwnGames,
     Help,
     Champion,
     Map,
@@ -94,6 +95,7 @@ constexpr Entry collection[] = {{Choice::Heroes, "Champions"},
                                 {Choice::Setups, "Loadouts"},
                                 {Choice::Custom, "Own champions"},
                                 {Choice::OwnMaps, "Own maps"},
+                                {Choice::OwnGames, "OwnGames"},
                                 {Choice::Help, "Game rules"}};
 constexpr Entry create[] = {{Choice::Champion, "Champion maker"},
                             {Choice::Map, "Map maker"},
@@ -199,6 +201,13 @@ void glyph(SDL_Renderer *r, Choice key, float x, float y, float side, Rgba c) {
         edge(2, 9, 22, 9);
         edge(7, 4, 12, 21);
         edge(17, 4, 12, 21);
+        break;
+    case Choice::OwnGames:
+        box(3, 5, 14, 14);
+        edge(7, 2, 21, 2);
+        edge(21, 2, 21, 16);
+        edge(6, 12, 14, 12);
+        edge(10, 8, 10, 16);
         break;
     case Choice::OwnMaps:
     case Choice::Map:
@@ -353,9 +362,10 @@ void App::menu() {
     const float x = std::max(22.f, W * .066f), bw = std::min(W * .475f, 426 * u);
     fade(ren_, x + bw * 1.65f, H, .47f);
     const float brand = H * .093f;
-    display_text(ren_, x - 3 * u, brand, "ELEMENTAL", bw + 6 * u, ivory, 64 * u);
+    const auto& active_game = games::active();
+    display_text(ren_, x - 3 * u, brand, active_game.enabled() ? active_game.game.name : "ELEMENTAL", bw + 6 * u, ivory, 64 * u);
     const float seal_y = brand + 82 * u, mid = x + bw * .5f;
-    constexpr auto letters = "M  O  B  A";
+    const auto letters = active_game.enabled() ? fit_text(active_game.version.id, bw - 48*u, 1.55f*u) : std::string("M  O  B  A");
     float ls = std::max(1.0f, 1.55f * u);
     const float gap = text_w(letters, ls) * .5f + 20 * u;
     line(ren_, x, seal_y, mid - gap, seal_y, with_alpha(gold, 160));
@@ -380,8 +390,9 @@ void App::menu() {
         back_ = Screen::Menu;
         switch (choice) {
         case Choice::Practice:
-            return start_practice(false);
+            return start_practice(false, false, games::active().enabled() ? games::active().version.preset : "");
         case Choice::Hollow:
+            if (games::active().enabled()) return open_games(games::Route::Practice);
             return start_practice(false, false, "hollow_altars");
         case Choice::Watch:
             return start_practice(true);
@@ -416,6 +427,8 @@ void App::menu() {
             status_.clear();
             go(Screen::CustomMaps);
             break;
+        case Choice::OwnGames:
+            return open_games();
         case Choice::Help:
             interactions_scroll_ = 0;
             go(Screen::Interactions);
@@ -448,7 +461,9 @@ void App::menu() {
     for (const auto &entry : list) {
         const bool first = &entry == &list.front();
         const float rh = (first ? 64 : 53) * u, cy = y + rh * .5f;
-        const bool hot = hover(ui_, x, y, bw, rh);
+        const bool split = entry.choice == Choice::Practice && !games::active().enabled();
+        const float side = split ? bw * .40f : 0.f;
+        const bool hot = hover(ui_, x, y, bw-side, rh);
         if (first) {
             fill_rect(ren_, x, y, bw, rh, hot ? hex(0xffe2a3) : hex(0xedc17e));
             rect(ren_, x + 4 * u, y + 4 * u, bw - 8 * u, rh - 8 * u, hex(0x75502e, 147));
@@ -462,11 +477,19 @@ void App::menu() {
         const auto ink = first ? hex(0x172b32) : hot ? ivory : hex(0xe4ebe9);
         glyph(ren_, entry.choice, x + 20 * u, cy - 12 * u, 24 * u, first ? ink : hot ? jade : gold);
         const float scale = std::clamp(u * (first ? 2.05f : 1.75f), 1.f, 3.1f);
-        const auto label = entry.choice == Choice::Server && server_ ? "Server running" : entry.label;
-        text_fit(ren_, x + 62 * u, cy - scale * 4, tr(label), bw - 108 * u, ink, scale);
-        line(ren_, x + bw - 32 * u, cy - 5 * u, x + bw - 26 * u, cy, first ? ink : quiet);
-        line(ren_, x + bw - 32 * u, cy + 5 * u, x + bw - 26 * u, cy, first ? ink : quiet);
-        if (control(ren_, ui_, x, y, bw, rh)) {
+        const auto label = entry.choice == Choice::Server && server_ ? "Server running" :
+                           entry.choice == Choice::Hollow && games::active().enabled() ? "OwnGames" : entry.label;
+        text_fit(ren_, x + 62 * u, cy - scale * 4, tr(label), bw - 108 * u - side, ink, scale);
+        if (split) {
+            const float xx = x+bw-side;
+            fill_rect(ren_,xx,y,side,rh,hover(ui_,xx,y,side,rh) ? hex(0x356a69) : hex(0x1d4449));
+            rect(ren_,xx,y,side,rh,jade);
+            text_fit(ren_,xx+14*u,cy-6*u,tr("OwnGames"),side-45*u,ivory,1.42f*u);
+            if (control(ren_,ui_,xx,y,side,rh)) return open_games(games::Route::Practice);
+        }
+        line(ren_, x + bw - 32 * u, cy - 5 * u, x + bw - 26 * u, cy, split ? jade : first ? ink : quiet);
+        line(ren_, x + bw - 32 * u, cy + 5 * u, x + bw - 26 * u, cy, split ? jade : first ? ink : quiet);
+        if (control(ren_, ui_, x, y, bw-side, rh)) {
             activate(entry.choice);
             return;
         }
@@ -492,7 +515,9 @@ void App::menu() {
     const float vs = std::max(1.f, 1.4f * u);
     const auto version = fit_text(trf("Game version: {}", set_.version) + "  ▾", ww, vs);
     text(ren_, vx + ww - text_w(version, vs), footer - 4 * u, version, over ? jade : ivory, vs);
-    if (control(ren_, ui_, vx, footer - 15 * u, ww, 64 * u))
-        home_versions();
+    if (control(ren_, ui_, vx, footer - 15 * u, ww, 64 * u)) {
+        if (games::active().enabled()) open_games();
+        else home_versions();
+    }
 }
 } // namespace em

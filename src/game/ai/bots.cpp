@@ -9,6 +9,7 @@
 
 #include "game/ai/bot_goal.hpp"
 #include "game/fx_script.hpp"
+#include "game/own_games.hpp"
 #include "game/match/layout.hpp"
 #include "game/mobs/monsters.hpp"  // [sec-roles]
 #include "game/mobs/rules.hpp"
@@ -25,6 +26,22 @@ constexpr std::string_view kMageBuild[] = {"Mercury Treads", "Staff of the Moon 
                                            "Lens of the Four Nations", "Spiritual Water Flask"};
 constexpr std::string_view kFighterBuild[] = {"Mercury Treads", "Dragon Bone Halberd", "Earth King's Bulwark", "Mountain Warden Plate",
                                               "Tidal Bracers"};
+constexpr std::string_view kTreelineMage[] = {"Spellseeker Shoes", "Wisp-Witch Hood", "Moonpetal Spellblade", "Hollow Staff", "Frostfang Scepter", "Wailing Veil"};
+constexpr std::string_view kTreelineFighter[] = {"Mercury Treads", "Hollow Reaver", "Cleaving Maul", "Ruinous Blade", "Visage of Spirits", "Hex Plate"};
+constexpr std::string_view kTreelineMarksman[] = {"Whirlwind Treads", "Ruinous Blade", "Phantom Reel", "Hollow Reaver", "Voltaic Shiv", "Mercury Sabre"};
+constexpr std::string_view kTreelineTank[] = {"Ironclad Treads", "Sunforged Aegis", "Visage of Spirits", "Wallbreaker Idol", "Frostbound Heart", "Hollow Reaver"};
+constexpr std::string_view kTreelineSupport[] = {"Lucid Sandals", "Solar Locket", "Censer of Dawn", "Moonpetal Spellblade", "Frostbound Heart", "Wailing Veil"};
+
+std::span<const std::string_view> treeline_build(const ChampionDef& c) {
+    switch (c.role) {
+        case Role::Mage: return kTreelineMage;
+        case Role::Marksman: return kTreelineMarksman;
+        case Role::Tank: return kTreelineTank;
+        case Role::Support: return kTreelineSupport;
+        default: return c.mage ? std::span(kTreelineMage) : std::span(kTreelineFighter);
+    }
+}
+
 // ([U-745] next_buy, the next item on the way to a target: core/items.hpp, shared with the auto-buy and the shop)
 // [U-752] a level that counters builds by the champion's data and the enemy team: its damage items by what its skills scale with
 // (elemental power or attack), the rest by its class, one defence against what the enemy team deals most (attack or elemental),
@@ -446,7 +463,9 @@ void World::step_bot(Unit& u) {
             const int top = int(std::max_element(count, count + 4) - count);
             static constexpr std::int16_t kVs[] = {14, 16, 13, 15};  // vs water, earth, fire, air
             const std::array<std::string_view, 6> own_build = can(kBotCounter) ? counter_build(*this, u, def) : std::array<std::string_view, 6>{};  // [U-752]
-            const auto build = can(kBotCounter) ? std::span<const std::string_view>(own_build)
+            const bool treeline = games::active().game.id == "treeline" && !mode_rules().shop_allow.empty();
+            const auto build = treeline ? treeline_build(def)
+                               : can(kBotCounter) ? std::span<const std::string_view>(own_build)
                                : def.mage    ? std::span<const std::string_view>(kMageBuild) : std::span<const std::string_view>(kFighterBuild);
             // [final-sim] what the build lists do not know: the scepter where it is sold (Dota-like: the ultimate changes), after two
             // finished items; one deployable to place in fights (Smite-like) while a bag place is free
@@ -475,7 +494,7 @@ void World::step_bot(Unit& u) {
                     const std::string_view up = kItems[std::size_t(ti)].quest_up;
                     if (std::ranges::any_of(u.items, [&](std::int16_t i) { return i == ti || (i >= 0 && !up.empty() && kItems[std::size_t(i)].name == up); })) {
                         ++done;
-                        if (done == 2 && count[top] >= 2 && !can(kBotCounter) && std::ranges::find(u.items, kVs[top]) == u.items.end() && u.gold >= kItems[std::size_t(kVs[top])].cost) {
+                        if (done == 2 && count[top] >= 2 && !can(kBotCounter) && item_available(kItems[std::size_t(kVs[top])], cfg.features, cfg.ruleset) && std::ranges::find(u.items, kVs[top]) == u.items.end() && u.gold >= kItems[std::size_t(kVs[top])].cost) {
                             want = kVs[top];
                             break;
                         }
@@ -489,7 +508,7 @@ void World::step_bot(Unit& u) {
                     want = std::int16_t(next_buy(u.items, u.gold, ti));
                     break;
                 }
-                if (want < 0) break;
+                if (want < 0 || !item_available(kItems[std::size_t(want)], cfg.features, cfg.ruleset)) break;
                 const std::int32_t before = u.gold;
                 send({.kind = CmdKind::Buy, .item = want});
                 if (u.gold == before) break;

@@ -141,7 +141,9 @@ void GameView::reset() {
     if (std::getenv("EM_STATS_OPEN")) expand_stats_ = true;  // [U-626] (a test: the stats panel open, as with C)
     last_fog_ = -1;
     corpses_.clear(), mob_seen_.clear(), corpse_snap_ = -1;  // [U-713]
-    cam_lock_ = std::getenv("EM_CAM_LOCK") != nullptr;  // LoL-like: free camera, starts on your champion; Y = lock (tests: EM_CAM_LOCK)
+    wasd_camera_ = set_.wasd;
+    look_x_ = look_y_ = 0;
+    cam_lock_ = wasd_camera_ || std::getenv("EM_CAM_LOCK") != nullptr;
     cam_started_ = false;
     auto_sent_ = false;
     selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;  // [U-586]
@@ -506,8 +508,12 @@ void GameView::hint(std::string h) {
 // [U-517] saved for real: an own champion's file gets the changes; a built-in champion gets its own tuned copy (a file in
 // custom_champions/, on from the next match). Q and the specials are shared by many champions: they stay a temporary test.
 std::string GameView::key_of_slot(int slot) const {
-    static constexpr const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "F", "G"};
-    return slot >= 0 && slot < int(std::size(kKeys)) ? kKeys[slot] : "?";
+    if (!slot) return "P";
+    if (slot < 1 || slot > 8) return "?";
+    if (set_.wasd && set_.movement.right_skill && slot == 1) return "M2";
+    const auto k = set_.keys[std::size_t(slot - 1)];
+    if (k == SDL_SCANCODE_LSHIFT || k == SDL_SCANCODE_RSHIFT) return "Shift";
+    return SDL_GetScancodeName(k);
 }
 
 void GameView::save_practice_sizes() {
@@ -776,7 +782,8 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
         }
         // [U-165] key bindings; a key matches by position (scancode) or, for letters, by what the layout
         // says it is — works with any layout / input method
-        const SDL_Scancode by_key = SDL_GetScancodeFromKey(e.key.key, nullptr);
+        if (set_.wasd && !net.spectator && std::ranges::find(set_.movement.key, sc) != set_.movement.key.end()) return;
+        const SDL_Scancode by_key = set_.wasd ? sc : SDL_GetScancodeFromKey(e.key.key, nullptr);
         for (int i = 0; i < kActions; ++i) {
             const SDL_Scancode k = set_.keys[std::size_t(i)];
             if (!(k == sc || (k == by_key && k >= SDL_SCANCODE_A && k <= SDL_SCANCODE_Z))) continue;
@@ -842,7 +849,7 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
     }
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {  // [U-164] left + right together = camera on me
         const SDL_MouseButtonFlags b = SDL_GetMouseState(nullptr, nullptr);
-        if (set_.both_buttons_center && (b & SDL_BUTTON_LMASK) && (b & SDL_BUTTON_RMASK)) both_down_ = true;
+        if (!set_.wasd && set_.both_buttons_center && (b & SDL_BUTTON_LMASK) && (b & SDL_BUTTON_RMASK)) both_down_ = true;
     }
 }
 
@@ -1379,7 +1386,12 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
             giant_used_ = giant_k_;
         }
     }
-    cam_follow_ = (cam_lock_ || space_held || both_held) && mine && !dir_.follow && !dir_.seq_play;  // [U-677] (the turning camera reads it)
+    if (set_.wasd != wasd_camera_) {
+        wasd_camera_ = set_.wasd;
+        if (wasd_camera_ && !net.spectator) cam_lock_ = true;
+    }
+    const bool scout = set_.wasd && !net.spectator && cam_mode() == 0 && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_MMASK);
+    cam_follow_ = ((cam_lock_ && !scout) || space_held || (both_held && !set_.wasd)) && mine && !dir_.follow && !dir_.seq_play;
     cam_edge_x_ = cam_edge_y_ = 0;
     if (cam_mode() == 1 && !cam_follow_ && !dir_.follow && !dir_.seq_play) {  // [U-677] the edges of the screen, for the turning camera ([U-706] and the director's orbit)
         SDL_Window* focus = SDL_GetMouseFocus();
@@ -1391,8 +1403,18 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     if (cam_follow_) {  // ([U-706] gliding after me as smoothly as the Options say; a jump across the map comes at once)
         const float k = std::hypot(mine->x - view_.cx, mine->y - view_.cy) > 2500.f ? 1.f : glide_k(set_.cam_tune[0].smooth);
-        view_.cx += (mine->x - view_.cx) * k;
-        view_.cy += (mine->y - view_.cy) * k;
+        float tx = 0, ty = 0;
+        if (set_.wasd && set_.movement.look_ahead && !space_held && !pad_active_ && !touch_walking_ && !menu_open && !show_shop_ &&
+            !net.spectator && cam_mode() == 0 && SDL_GetMouseFocus() && SDL_GetMouseFocus() == SDL_GetKeyboardFocus()) {
+            const auto offset = [](float t) { return std::copysign(std::clamp((std::abs(t) - .55f) / .45f, 0.f, 1.f), t); };
+            const float scale = (view_.flip ? -.01f : .01f) * float(set_.movement.look_ahead) / std::max(view_.zoom, .1f);
+            tx = offset(2.f * ui.mx / view_.sw - 1.f) * view_.sw * scale;
+            ty = offset(2.f * ui.my / view_.sh - 1.f) * view_.sh * scale / view_.gy;
+        }
+        const float glide = space_held || !set_.wasd ? 1.f : glide_k(14);
+        look_x_ += (tx - look_x_) * glide, look_y_ += (ty - look_y_) * glide;
+        view_.cx += (mine->x + look_x_ - view_.cx) * k;
+        view_.cy += (mine->y + look_y_ - view_.cy) * k;
     } else if (!dir_.follow && !dir_.seq_play && cam_mode() != 1) {  // ([U-706] the turning cameras pan in their own turned directions: camera_begin)
         const float pan = 1400.f * float(std::min(frame_ms_, 50.0)) / 1000.f / std::max(0.2f, view_.zoom * 1.6f);
         const bool* ks = SDL_GetKeyboardState(nullptr);
@@ -1402,7 +1424,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         // corner — the whole screen showed the void
         SDL_Window* focus = SDL_GetMouseFocus();
         const bool edge_ok = focus && focus == SDL_GetKeyboardFocus() && ui.mx >= 0 && ui.my >= 0 && ui.mx <= float(w) && ui.my <= float(h);
-        const bool apan = !set_.arrow_move && !cam3d_.on && cam_mode() == 0;  // [U-550] the arrows move the champion instead
+        const bool apan = !set_.wasd && !set_.arrow_move && !cam3d_.on && cam_mode() == 0;
         if ((edge_ok && ui.mx < 6) || (apan && ks[SDL_SCANCODE_LEFT])) view_.cx -= pan * sg;
         if ((edge_ok && ui.mx > float(w) - 6) || (apan && ks[SDL_SCANCODE_RIGHT])) view_.cx += pan * sg;
         if ((edge_ok && ui.my < 6) || (apan && ks[SDL_SCANCODE_UP])) view_.cy -= pan * sg / view_.gy;
@@ -1425,6 +1447,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     static constexpr float kScaleLoad[] = {1.f / 3.f, 0.5f, 0.75f, 1.f};
     const float rscale = set_.dev_mode ? 1.f : kScaleLoad[std::clamp(set_.render_quality, 0, 3)];
     const bool post_on = dir_.post && post_.ready() && !set_.dev_mode && (rscale < 1.f || set_.fx_bloom || set_.fx_grade || set_.fx_vignette || set_.fx_sharpen);
+    stick_dir_ = {};
     pad_frame(net, now_s);         // [U-771] the gamepad's sticks (walk, aim, the camera)
     touch_update(net, now_s);      // [U-771] the touch joystick, a skill aimed by a finger
     camera_input(net, now_s, ui);  // [U-550][U-552]
@@ -1518,10 +1541,11 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     }
 
-    touch_frame(net, now_s, ui);  // [U-771] the touch layer (over the panels; a tap on the ground may become a right click)
+    const bool touch_tap = touch_tap_;
+    touch_frame(net, now_s, ui);  // A ground tap can become a move order, never a mouse skill binding.
     flush_tips();  // [U-747] the hover info over everything drawn this frame
     if (smite_mouse(net, ui)) {}  // [U-690] (sec-smite) the option: left click autoattacks where I aim (client/smite_input.cpp)
-    else if (cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;  // [U-552] with the cross: a click strikes what I aim at
+    else if (!set_.wasd && cam_captured_ && !mouse_on_hud_ && pending_ < 0 && ui.clicked) ui.rclicked = true, ui.clicked = false;
     cam3d_was_ = cam3d_.on;
     // mouse orders (after the HUD had its chance to eat the click)
     if (mouse_on_hud_) ui.clicked = ui.rclicked = false;
@@ -1572,6 +1596,35 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         scan_arm_ = false, ui.clicked = false;
     }
     if (ui.rclicked && scan_arm_) scan_arm_ = false, ui.rclicked = false;
+    if (set_.wasd && !touch_tap && !menu_open && !net.spectator && !wants_text() && !mouse_on_hud_ && !show_shop_ && !show_score_ &&
+        !ping_wheel_ && !emote_wheel_ && pending_ < 0 && !attack_move_ && !scan_arm_ && !selecting_units_) {
+        if (ui.rclicked && set_.movement.right_skill && !key_held(Action::WaypointQueue)) {
+            ui.rclicked = false;
+            if (SDL_GetModState() & SDL_KMOD_ALT) self_cast(net, 1);
+            else on_action(Action::Q, bool(SDL_GetModState() & SDL_KMOD_CTRL), net);
+        } else if (set_.movement.left_attack && !(set_.smite_click_attack && allows(Mech::MouseAttack) && (cam_captured_ || set_.smite_flat_aim)) &&
+                   (ui.clicked || (ui.down && now_s >= attack_next_s_ &&
+                   net.cur.me.windup_left_ms <= 0 && net.cur.me.recover_left_ms <= 80))) {
+            const DrawUnit* t = unit_at(wx, wy, true, champs_only());
+            if (t && t->u.alive && t->u.team != net.my_team) {
+                if (dota_object(t->u)) {
+                    if (ui.clicked) net.send_cmd({.kind = CmdKind::Interact, .target = t->u.id});
+                } else {
+                    net.send_cmd({.kind = CmdKind::Attack, .target = t->u.id});
+                    selected_ = t->u.id;
+                    walking_keys_ = false;
+                    walk_next_ms_ = (now_s + .09) * 1000;
+                    attack_next_s_ = now_s + .15;
+                }
+                ui.clicked = false;
+            } else if (ui.clicked) {
+                if (const auto* pickup = pickup_at(net, wx, wy)) {
+                    net.send_cmd({.kind = CmdKind::PickUp, .target = pickup->id});
+                    ui.clicked = false;
+                }
+            }
+        }
+    }
     if (ui.clicked) {
         const SkillDef* pd = pending_ >= 0 ? skill_of(net, pending_) : nullptr;
         if (pd && source_first(*pd) && src_x_ < 0 && source_at(net, wx, wy, pd)) {  // [U-340] first click: the source

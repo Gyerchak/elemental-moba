@@ -177,7 +177,8 @@ void World::mode_setup() {
 }
 
 bool World::mode_start_items(Unit& u) {  // [U-699] shop.start: these instead of the era's trinket (the old 3v3 mode's sweeper)
-    if (!mode_on(MB::Economy) || mode_rules().shop_start.empty()) return false;
+    if (!mode_on(MB::Economy)) return false;
+    if (mode_rules().shop_start.empty()) return mode_rules()[MK::NoWards] != 0;
     for (std::size_t i = 0; i < kItems.size(); ++i)
         if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name))
             if (const int slot = bag_slot(u.items, d); slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);

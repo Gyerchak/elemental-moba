@@ -1,5 +1,6 @@
 // [U-95] See versions.hpp.
 #include "game/versions.hpp"
+#include "game/own_games.hpp"
 
 #include <algorithm>
 #include <array>
@@ -490,6 +491,13 @@ std::string version_id(const std::string& name) {
     auto mix = [&](std::string_view b) {
         for (const char c : b) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
     };
+    if (const auto& p = games::active(); p.enabled()) {
+        mix("OwnGames/");
+        mix(p.game.id);
+        mix("/");
+        mix(name);
+        mix(p.fingerprint);
+    }
     if (name == kOfficialVersion) {
         mix(kOfficialVersion);
     } else {
@@ -523,6 +531,7 @@ std::string next_server_version_name(const std::string& server_name, const std::
 // [U-374] a version's text files, to give to a player who does not have them
 std::vector<std::pair<std::string, std::string>> version_files(const std::string& name) {
     std::vector<std::pair<std::string, std::string>> out;
+    if (!games::valid_id(name) || name == "own_games" || games::active().enabled()) return out;
     std::error_code ec;
     const fs::path root = fs::path("versions") / name;
     for (const auto& e : fs::recursive_directory_iterator(root, ec))

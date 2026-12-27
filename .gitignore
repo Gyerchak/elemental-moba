@@ -26,3 +26,6 @@ resourcepacks/default/champions/aatrox/
 resourcepacks/default/models3d/aatrox*.glb
 art/fan_models/
 dev_share_private.txt
+
+# Local OwnGames and all nested versions, media, settings and recordings.
+/versions/own_games/

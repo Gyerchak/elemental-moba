@@ -416,6 +416,13 @@ void App::host(bool dedicated) {
     SDL_SetRenderClipRect(ren_, &clip);
     chrome::sheet(ren_, x - 10, top, width + 20, bottom - top);
     y = top + 26 - scroll;
+    const auto& selected_game = games::active();
+    const auto game_name = selected_game.enabled() ? selected_game.game.name + " / " + selected_game.version.name : std::string("Elemental MOBA");
+    if (button(ren_, ui_, x, y, width, 31, tr("OwnGames") + "   ·   " + game_name + "   ▾")) {
+        SDL_SetRenderClipRect(ren_, nullptr);
+        return open_games(dedicated ? games::Route::Server : games::Route::Host);
+    }
+    y += 52;
     text_field(ren_, ui_, 41, x, y, width - 290, host_name_, tr("Name in the server list"));
     text_field(ren_, ui_, 42, x + width - 272, y, 114, port_, tr("UDP port"));
     text_field(ren_, ui_, 43, x + width - 140, y, 140, tick_, tr("Tick rate (Hz)"));

@@ -176,7 +176,40 @@ Settings::Settings() {
 }
 
 void Settings::default_keys() {
+    wasd = false;
+    movement = {};
     for (int i = 0; i < kActions; ++i) keys[std::size_t(i)] = kInfo[i].key;
+    other_keys = keys;
+    other_keys[std::size_t(Action::W)] = SDL_SCANCODE_LSHIFT;
+    other_keys[std::size_t(Action::Stop)] = SDL_SCANCODE_P;
+    other_keys[std::size_t(Action::AttackMoveChamp)] = SDL_SCANCODE_O;
+    other_keys[std::size_t(Action::AttackMoveAny)] = SDL_SCANCODE_BACKSLASH;
+    other_keys[std::size_t(Action::WaypointQueue)] = SDL_SCANCODE_RALT;
+}
+
+void Settings::use_wasd(bool enable) {
+    if (wasd != enable) keys.swap(other_keys);
+    wasd = enable;
+}
+
+void Settings::bind_key(int index, SDL_Scancode sc) {
+    if (index < 0 || index >= kActions + 4 || sc <= SDL_SCANCODE_UNKNOWN || sc >= SDL_SCANCODE_COUNT || sc == SDL_SCANCODE_ESCAPE) return;
+    if (index >= kActions && !wasd) return;
+    auto& binding = index < kActions ? keys[std::size_t(index)] : movement.key[std::size_t(index - kActions)];
+    if (binding == sc) return;
+    if (wasd) {
+        // Keep all four directions reachable, including after a swap with a skill.
+        for (auto& dir : movement.key)
+            if (dir == sc) {
+                if (binding != SDL_SCANCODE_UNKNOWN) std::swap(dir, binding);
+                return;
+            }
+        if (index >= kActions)
+            for (int i = 0; i < kActions; ++i)
+                if (keys[std::size_t(i)] == sc && !(i >= int(Action::PracticeNoCooldowns) && i <= int(Action::WatchPanels)))
+                    keys[std::size_t(i)] = binding;
+    }
+    binding = sc;
 }
 
 void Settings::default_pad() {  // [U-771]
@@ -248,6 +281,8 @@ int Settings::skin_policy(SkinWho who, std::string_view nick, std::string_view c
 bool Settings::load(const std::string& path) {
     std::ifstream in(path);
     if (!in) return false;
+    bool directional = wasd;
+    use_wasd(false);
     bool lists_cleared = false;
     int file_version = 1;
     std::string line;
@@ -327,7 +362,23 @@ bool Settings::load(const std::string& path) {
         else if (k == "ui_scale") ui_scale = to_int(v, 0) == 0 ? 0 : std::clamp(to_int(v, 0), 75, 300);  // [U-771]
         else if (k == "pad_on") pad_on = b;
         else if (k == "touch_controls") touch_controls = std::clamp(to_int(v, 0), 0, 2);  // [U-771]
-        else if (k == "touch_move") touch_move = std::clamp(to_int(v, 0), 0, 1);
+        else if (k == "touch_move") touch_move = std::clamp(to_int(v, 0), 0, 2);
+        else if (k == "wasd") directional = b;
+        else if (k == "move_rotate") movement.rotate = b;
+        else if (k == "move_right_skill") movement.right_skill = b;
+        else if (k == "move_left_attack") movement.left_attack = b;
+        else if (k == "move_finish_swing") movement.finish_swing = b;
+        else if (k == "move_look_ahead") movement.look_ahead = std::clamp(to_int(v, 20), 0, 35);
+        else if (k == "move_pad_dead") movement.pad_dead = std::clamp(to_int(v, 22), 0, 60);
+        else if (k == "move_touch_dead") movement.touch_dead = std::clamp(to_int(v, 16), 0, 60);
+        else if (k == "move_aim_speed") movement.aim_speed = std::clamp(to_int(v, 100), 40, 200);
+        else if (k == "move_priority") movement.priority = std::clamp(to_int(v, 0), 0, 2);
+        else if (k == "move_eight_way") movement.eight_way = b;
+        else if (k == "move_dash") movement.dash_move = b;
+        else if (k.size() == 6 && k.starts_with("walk_") && k.back() >= '0' && k.back() <= '3') {
+            const auto sc = SDL_GetScancodeFromName(v.c_str());
+            if (sc != SDL_SCANCODE_UNKNOWN && sc != SDL_SCANCODE_ESCAPE) movement.key[std::size_t(k.back() - '0')] = sc;
+        }
         else if (k == "phone_layout") phone_layout = b;
         else if (k == "dev_mode") dev_mode = b;
         else if (k == "hitbox_opacity") hitbox_opacity = std::clamp(to_int(v, 10), 0, 100);
@@ -532,11 +583,11 @@ bool Settings::load(const std::string& path) {
         } else if (k.starts_with("pad_") && k != "pad_on") {  // [U-771] a gamepad chord per action
             for (int i = 0; i < kActions; ++i)
                 if (k.substr(4) == kInfo[i].id) pad[std::size_t(i)] = pad_chord_from_id(v, pad[std::size_t(i)]);
-        } else if (k.starts_with("key_")) {  // ([U-674] a key of an action that is gone, e.g. key_source_form, is skipped)
+        } else if (k.starts_with("key_") || k.starts_with("dir_")) {
             for (int i = 0; i < kActions; ++i)
                 if (k.substr(4) == kInfo[i].id) {
                     const SDL_Scancode sc = SDL_GetScancodeFromName(v.c_str());
-                    if (sc != SDL_SCANCODE_UNKNOWN) keys[std::size_t(i)] = sc;
+                    if (sc != SDL_SCANCODE_UNKNOWN) (k.starts_with("dir_") ? other_keys : keys)[std::size_t(i)] = sc;
                 }
         }
     }
@@ -562,6 +613,10 @@ bool Settings::load(const std::string& path) {
     }
     if (file_version < 5) fx_particles = 0;  // [U-557] the shiny particles are gone from everybody's game (Effects can bring them back)
     if (file_version < 4 && keys[std::size_t(Action::Shop)] == SDL_SCANCODE_O) keys[std::size_t(Action::Shop)] = SDL_SCANCODE_I;  // [U-291]
+    for (std::size_t i = 0; i < movement.key.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j)
+            if (movement.key[i] == movement.key[j]) movement.key = Movement{}.key;
+    use_wasd(directional);
     return true;
 }
 
@@ -619,7 +674,16 @@ void Settings::save(const std::string& path) const {
     for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';
-    for (int i = 0; i < kActions; ++i) out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName(keys[std::size_t(i)]) << '\n';
+    out << "wasd=" << wasd << "\nmove_rotate=" << movement.rotate << "\nmove_right_skill=" << movement.right_skill
+        << "\nmove_left_attack=" << movement.left_attack << "\nmove_finish_swing=" << movement.finish_swing
+        << "\nmove_look_ahead=" << movement.look_ahead << "\nmove_pad_dead=" << movement.pad_dead
+        << "\nmove_touch_dead=" << movement.touch_dead << "\nmove_aim_speed=" << movement.aim_speed
+        << "\nmove_priority=" << movement.priority << "\nmove_eight_way=" << movement.eight_way << "\nmove_dash=" << movement.dash_move << '\n';
+    for (std::size_t i = 0; i < movement.key.size(); ++i) out << "walk_" << i << '=' << SDL_GetScancodeName(movement.key[i]) << '\n';
+    for (std::size_t i = 0; i < kActions; ++i) {
+        out << "key_" << kInfo[i].id << '=' << SDL_GetScancodeName((wasd ? other_keys : keys)[i]) << '\n';
+        out << "dir_" << kInfo[i].id << '=' << SDL_GetScancodeName((wasd ? keys : other_keys)[i]) << '\n';
+    }
     out << "pad_on=" << pad_on << "\ntouch_controls=" << touch_controls << "\ntouch_move=" << touch_move << "\nphone_layout=" << phone_layout << '\n';  // [U-771]
     for (int i = 0; i < kActions; ++i) out << "pad_" << kInfo[i].id << '=' << pad_chord_id(pad[std::size_t(i)]) << '\n';
     for (int i = 0; i < kGestures; ++i) out << "gesture_" << kGestureIds[i] << '=' << do_id(gesture_do[std::size_t(i)]) << '\n';  // [U-704]

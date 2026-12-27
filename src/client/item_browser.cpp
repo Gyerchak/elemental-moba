@@ -13,6 +13,7 @@
 #include "core/stat_rules.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
+#include "game/own_games.hpp"
 #include "game/match/game_rules.hpp"
 
 namespace em {
@@ -543,13 +544,17 @@ std::vector<int> recommended_items(int role, std::uint16_t features, bool classi
 
 void ItemBrowser::step_queue(const Bag& b) {
     if (queued < 0) return;
+    if (queued >= int(kItems.size())) { queued = -1; return; }
     const int n = int(std::ranges::count(b, std::int16_t(queued)));
     if (n > queued_have_) queued = -1;  // bought: League empties the queue
     else queued_have_ = n;
 }
 
-int ItemBrowser::picked(Ui& ui, int item, float x, float y, float s) {
-    if (!hover(ui, x, y, s, s) || !(ui.clicked || ui.rclicked)) return 0;
+int ItemBrowser::picked(SDL_Renderer* r, Ui& ui, int item, float x, float y, float s, float width, bool in_pane) {
+    // Register every visible icon so directional focus can enter the grid and the recipe.
+    const float w = width > 0 ? width : s;
+    const bool left = control(r, ui, x, y, w, s);
+    if (!left && !(ui.rclicked && in_pane && hover(ui, x, y, w, s))) return 0;
     const std::uint64_t now = SDL_GetTicks();
     const bool buy = ui.rclicked || (click_item_ == item && now - click_ms_ < 400);  // League: a right-click or a double-click buys
     ui.clicked = ui.rclicked = false;
@@ -586,6 +591,10 @@ ItemBrowser::Act ItemBrowser::act_for(int item, int gold, std::string_view actio
         return a;
     }
     const ItemDef& d = kItems[std::size_t(item)];
+    if ((!classic && d.classic_only) || !item_available(d, features, 0)) {
+        a.label = tr("Item unavailable"), a.locked = true;
+        return a;
+    }
     const BuyPlan plan = plan_buy(*bag, item);
     const int price = dota_item_price(d, plan.price);
     const bool secret = d.secret && allows(Mech::SecretShop);
@@ -626,10 +635,18 @@ int ItemBrowser::act(int item, int gold, std::string_view action, const std::fun
 int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float h, std::string_view action,
                       const std::function<bool(int)>& can, int gold) {
     // [U-776] Keep the search, filters, item grid and recipe independent of one another.
-    constexpr Rgba ink{12, 22, 32, 251}, surface{22, 37, 48}, edge{59, 87, 101};
-    constexpr Rgba amber{240, 194, 122}, mint{101, 208, 182}, muted{162, 185, 197}, ivory{244, 239, 222};
+    const bool grove = games::active().enabled() && games::active().game.editions;
+    const auto ink = grove ? hex(0x100f1c, 253) : hex(0x0c1620, 251);
+    const auto surface = grove ? hex(0x242136) : hex(0x162530);
+    const auto edge = grove ? hex(0x655574) : hex(0x3b5765);
+    const auto amber = grove ? hex(0xe7c898) : hex(0xf0c27a);
+    const auto mint = grove ? hex(0x81ebce) : hex(0x65d0b6);
+    const auto muted = grove ? hex(0xbcb2d3) : hex(0xa2b9c5);
+    constexpr Rgba ivory{244, 239, 222};
+    const auto accent = grove ? hex(0xb49ae8) : mint;
     fill_rect(r, x, y, w, h, ink);
     rect(r, x, y, w, h, edge);
+    fill_rect(r, x+1, y+1, w-2, 2, accent);
     sell_slot = -1, undo = false, buy_parts = false, buy_now_ = -1;
     const bool match = bag != nullptr;
     const std::vector<Meta>& M = metas();
@@ -637,12 +654,14 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         const ItemDef& d = kItems[std::size_t(i)];
         return (classic || !d.classic_only) && item_available(d, features, 0);
     };
+    if (match && queued >= 0 && (queued >= int(kItems.size()) || !avail(queued))) queued = -1;
     const bool narrow = w < 820, single = w < 520;
+    int hovered = -1;
     if (focus_search) ui.focus = kSearchId, focus_search = false, filters_open_ = details_open_ = false;
     const float side = narrow ? 0.f : std::clamp(w * .185f, 160.f, 194.f);
     const float tip_w = single ? w-16 : std::clamp(w * .32f, narrow ? 230.f : 280.f, 352.f);
     const float gx = x+side+10, gw = w-side-20-(single ? 0.f : tip_w+10);
-    const float tx = x+w-tip_w-8, ty = y+42;
+    const float tx = x+w-tip_w-8, ty = y+42+(match && single ? 34 : 0);
     const float fx = narrow ? gx : x+8, fw = narrow ? gw : side-8;
     const auto scroll_bar = [&](float right, float top, float height, float total, float offset) {
         if (height <= 0 || total <= height) return;
@@ -671,21 +690,96 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         if (tab(tr("Filters"), filters_open_)) filters_open_ = !filters_open_, details_open_ = recommended_on = false;
         if (single && tab(tr("Details"), details_open_)) details_open_ = !details_open_, filters_open_ = false;
     } else if (!recommended.empty()) {
-        const float tw = (fw-4)/2;
-        if (button(r, ui, fx, y+8, tw, 24, tr("Recommended"), recommended_on)) recommended_on = true;
-        if (button(r, ui, fx+tw+4, y+8, tw, 24, tr("All items"), !recommended_on)) recommended_on = false;
+        const float tw = (gw-4)/2;
+        if (button(r, ui, gx, y+8, tw, 26, tr("Recommended"), recommended_on)) recommended_on = true;
+        if (button(r, ui, gx+tw+4, y+8, tw, 26, tr("All items"), !recommended_on)) recommended_on = false;
+        fill_rect(r, recommended_on ? gx : gx+tw+4, y+32, tw, 2, accent);
     }
     if (recommended_on) choosing_stats = false;
+    const float search_y = y + (narrow ? 52 : 20);
+    if (ui.focus == kSearchId && ((ui.clicked && !hover(ui, fx, search_y, fw, 28)) || (single && details_open_))) ui.focus = -1;
+    const bool searching = !single || !details_open_;
+    const bool clear_search = searching && !search.empty();
+    const bool enter = searching && text_field(r, ui, kSearchId, fx, search_y, fw-(clear_search ? 28 : 0), search, tr(match ? "Search (Ctrl+L)" : "Search"));
+    if (clear_search && button(r, ui, fx+fw-25, search_y, 25, 28, "X")) search.clear(), ui.focus = kSearchId;
+    const bool query_changed = ui.focus == kSearchId && !search.empty() && search != catalogue_.search;
+    if (query_changed) {
+        // A search started in recommendations should find items outside the suggested class.
+        if (recommended_on) role = tier = group_ = -1, cats = 0;
+        recommended_on = choosing_stats = filters_open_ = false;
+    }
     const bool show_detail = !single || details_open_;
     const bool show_filters = !narrow || filters_open_;
     const bool show_grid = !narrow || (!filters_open_ && !(single && details_open_));
-    const float search_y = y + (!narrow && recommended.empty() ? 20 : 52);
-    if (ui.focus == kSearchId && ((ui.clicked && !hover(ui, fx, search_y, fw, 28)) || (single && details_open_))) ui.focus = -1;
-    const bool enter = (!single || !details_open_) && text_field(r, ui, kSearchId, fx, search_y, fw, search, tr(match ? "Search (Ctrl+L)" : "Search"));
+    const auto reset_filters = [&] {
+        cats = 0;
+        role = tier = group_ = -1;
+        search.clear();
+        scroll = filter_scroll_ = 0;
+    };
 
     // At small widths filters occupy the grid while the recipe stays usable. Each list scrolls in its own bounds.
-    const float fy = search_y + 36, fh = std::max(1.f, y+h-fy-8);
-    const float filter_height = 22.f * (float(ItemCategory::Count)-1 + 4) + (narrow ? 8*26.f+12 : 4.f);
+    float fy = search_y + 36;
+    if (match && show_filters && h >= 300) {
+        auto& shelf = shelf_;
+        if (shelf.revision != item_revision || shelf.rules != rules_gen() || shelf.features != features || shelf.classic != classic) {
+            shelf = {};
+            shelf.revision = item_revision;
+            shelf.rules = rules_gen();
+            shelf.features = features;
+            shelf.classic = classic;
+            for (int i = 0; i < int(kItems.size()); ++i) {
+                const int g = shop_group(i, ruleset);
+                if ((g == kGConsumable || g == kGBoots) && avail(i))
+                    shelf.rows[std::size_t(g-kGConsumable)].push_back(i);
+            }
+            for (auto& items : shelf.rows)
+                std::ranges::stable_sort(items, {}, [](int i) { return kItems[std::size_t(i)].cost; });
+        }
+        const int rows = int(!shelf.rows[0].empty()) + int(!shelf.rows[1].empty());
+        if (rows > 0) {
+            const float shelf_h = 26 + 61.f*float(rows);
+            const bool expanded = pinned_ || hover(ui, fx, fy, fw, 24) ||
+                                  (shelf_open_ && hover(ui, fx, fy, fw, shelf_h));
+            shelf_open_ = expanded;
+            fill_rect(r, fx, fy, fw, expanded ? shelf_h : 24, surface);
+            text_fit(r, fx+6, fy+7, tr("Quick buy"), fw-78, amber, 1.1f);
+            if (button(r, ui, fx+fw-68, fy+1, 67, 21, tr(pinned_ ? "Unpin" : "Pin"), pinned_)) pinned_ = !pinned_;
+            fy += 26;
+            if (expanded) for (std::size_t row = 0; row < shelf.rows.size(); ++row) {
+                const auto& items = shelf.rows[row];
+                if (items.empty()) continue;
+                const int cols = std::max(1, int((fw-6)/37));
+                const int pages = (int(items.size())+cols-1)/cols;
+                auto& page = shelf.pages[row];
+                page = std::clamp(page, 0, pages-1);
+                text_fit(r, fx+6, fy+4, tr(row ? "Boots" : "Consumables"), fw-65, muted);
+                if (pages > 1) {
+                    if (button(r, ui, fx+fw-54, fy, 24, 17, "<")) page = (page+pages-1)%pages;
+                    if (button(r, ui, fx+fw-27, fy, 24, 17, ">")) page = (page+1)%pages;
+                }
+                for (int col = 0; col < cols && page*cols+col < int(items.size()); ++col) {
+                    const int i = items[std::size_t(page*cols+col)];
+                    const float px = fx+3+(float(col)+.5f)*(fw-6)/float(cols)-17, py = fy+20;
+                    const bool hot = hover(ui, px, py, 34, 34);
+                    draw_item_icon(r, i, px, py, 34);
+                    const int price = dota_item_price(kItems[std::size_t(i)], plan_buy(*bag, i).price);
+                    if (gold < price) fill_rect(r, px, py, 34, 34, {0, 0, 0, 96});
+                    if (hot || selected == i) rect(r, px-1, py-1, 36, 36, hot ? ivory : amber);
+                    if (hot) hovered = i;
+                    if (const int p = picked(r, ui, i, px, py, 34)) {
+                        selected = tree_root = i, bag_sel = -1, into_open_ = false;
+                        if (single) details_open_ = true, filters_open_ = false;
+                        if (p == 2) buy_now_ = i;
+                    }
+                }
+                fy += 61;
+            }
+            fy += 4;
+        }
+    }
+    const float fh = std::max(1.f, y+h-fy-8);
+    const float filter_height = 22.f * (float(ItemCategory::Count)-1 + 6) + (narrow ? 8*26.f+12 : 4.f);
     if (show_filters) {
         if (hover(ui, fx, fy, fw, fh)) filter_scroll_ -= ui.wheel*48;
         filter_scroll_ = std::clamp(filter_scroll_, 0.f, std::max(0.f, filter_height-fh));
@@ -731,17 +825,38 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             cy = controls(true, fx, cy, filter_w, 2)+4;
             cy = controls(false, fx, cy, filter_w, 2)+4;
         }
+        // Utility categories span classes. A second click returns to the complete catalogue.
+        const bool starters = ruleset != std::uint8_t(RuleSet::DotaLike);
+        if (!starters && group_ == kGStarter) group_ = -1;
+        const auto group_button = [&](int group, float x0, float width, const std::string& label) {
+            if (button(r, ui, x0, cy, width, 20, label, group_ == group && !recommended_on)) {
+                group_ = group_ == group && !recommended_on ? -1 : group;
+                role = tier = -1;
+                recommended_on = false;
+            }
+        };
+        const float half_w = (filter_w-4)/2;
+        if (starters) group_button(kGStarter, fx, half_w, tr("Starter"));
+        group_button(kGBoots, starters ? fx+half_w+4 : fx, starters ? half_w : filter_w, tr("Boots"));
+        cy += 22;
+        group_button(kGConsumable, fx, filter_w, tr("Consumables and trinkets"));
+        cy += 22;
         for (int c = 1; c < int(ItemCategory::Count); ++c) {
             const std::uint32_t bit = 1u << c;
-            if (button(r, ui, fx, cy, filter_w, 20, cat_icon(c)+tr(kCatNames[c]), (cats & bit) != 0)) cats ^= bit;
+            const bool checked = !recommended_on && (cats & bit) != 0;
+            const bool hot = hover(ui, fx, fy, fw, fh) && hover(ui, fx, cy, filter_w, 20);
+            fill_rect(r, fx, cy, filter_w, 20, checked ? mixc(surface, accent, 24) : hot ? mixc(surface, edge, 54) : surface);
+            if (checked) fill_rect(r, fx, cy, 3, 20, accent);
+            text_fit(r, fx+7, cy+5, cat_icon(c)+" "+tr(kCatNames[c]), filter_w-14, checked ? ivory : muted, 1.08f);
+            if (control(r, ui, fx, cy, filter_w, 20)) cats ^= bit, recommended_on = false;
             cy += 22;
         }
-        if (button(r, ui, fx, cy, filter_w, 20, tr("Clear filters"), false, cats != 0 || tier >= 0)) cats = 0, tier = -1;
+        if (button(r, ui, fx, cy, filter_w, 20, tr("Clear filters"), false, cats != 0 || tier >= 0 || group_ >= 0 || role >= 0 || !search.empty())) reset_filters(), recommended_on = false;
         cy += 26;
-        if (button(r, ui, fx, cy, filter_w, 20, tr("All tiers"), tier == -1)) tier = -1;
+        if (button(r, ui, fx, cy, filter_w, 20, tr("All tiers"), tier == -1 && group_ < 0 && !recommended_on)) tier = group_ = -1, recommended_on = false;
         for (int t = 0; t < 4; ++t) {
             const float tw = (filter_w+4)/2;
-            if (button(r, ui, fx + float(t%2)*tw, cy + float(t/2+1)*22, tw-4, 20, group_name(kGBasic+t, ruleset), tier == t)) tier = t;
+            if (button(r, ui, fx + float(t%2)*tw, cy + float(t/2+1)*22, tw-4, 20, group_name(kGBasic+t, ruleset), tier == t && !recommended_on)) tier = t, group_ = -1, recommended_on = false;
         }
         SDL_SetRenderClipRect(r, nullptr);
         scroll_bar(fx+fw, fy, fh, filter_height, filter_scroll_);
@@ -753,8 +868,12 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             gy += 24;
         }
     } else if (!narrow) {
-        controls(true, gx, y+8, w-side-20-gold_w, 8);
-        gy = controls(false, gx, ty, gw, gw < 476 ? 4 : 7)+4;
+        if (recommended.empty() && !match) {
+            controls(true, gx, y+8, w-side-20-gold_w, 8);
+        } else {
+            gy = controls(true, gx, gy, gw, gw < 580 ? 4 : 8);
+        }
+        gy = controls(false, gx, gy, gw, gw < 476 ? 4 : 7)+4;
     }
     const bool has_stash = match && std::ranges::any_of(stash, [](std::int16_t it) { return it >= 0; });
     const float strip_h = match ? 62.f + (has_stash ? 26.f : 0.f) : 8.f;
@@ -764,14 +883,16 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     auto& cache = catalogue_;
     auto& list = cache.order;
     if (cache.revision != item_revision || cache.rules != rules_gen() || cache.lang != loc::current() ||
-        cache.cats != cats || cache.role != role || cache.tier != tier || cache.sort != sort || cache.reverse != reverse ||
+        cache.cats != cats || cache.group != group_ || cache.role != role || cache.tier != tier || cache.sort != sort || cache.reverse != reverse ||
         cache.classic != classic || cache.features != features || cache.ruleset != ruleset || cache.stats != sort_stats ||
         cache.search != search || cache.recommended != recommended_on || cache.build != recommended_build ||
         (recommended_on && cache.picks != recommended)) {
+        scroll = 0;
         cache.revision = item_revision;
         cache.rules = rules_gen();
         cache.lang = loc::current();
         cache.cats = cats;
+        cache.group = group_;
         cache.role = role;
         cache.tier = tier;
         cache.sort = sort;
@@ -786,7 +907,17 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         if (recommended_on) cache.picks = recommended;
         list.clear();
         const std::string q = lower(search);
-        const auto found = [&](int i) { return q.empty() || search_text(i, ruleset).find(q) != std::string::npos; };
+        std::vector<std::string_view> terms;
+        for (auto pos = q.find_first_not_of(" "); pos != std::string::npos;) {
+            const auto end = q.find(' ', pos);
+            terms.emplace_back(std::string_view(q).substr(pos, end-pos));
+            pos = q.find_first_not_of(" ", end);
+        }
+        const auto found = [&](int i) {
+            if (terms.empty()) return true;
+            const auto& hay = search_text(i, ruleset);
+            return std::ranges::all_of(terms, [&](auto term) { return hay.contains(term); });
+        };
         if (recommended_on) {
             for (const int i : recommended)
                 if (i >= 0 && std::size_t(i) < kItems.size() && avail(i) && found(i)) list.push_back(i);
@@ -794,6 +925,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             for (int i = 0; i < int(kItems.size()); ++i) {
                 const ItemDef& d = kItems[std::size_t(i)];
                 if ((role >= 0 && !(M[std::size_t(i)].classes & (1u << role))) || !avail(i) || (tier >= 0 && int(M[std::size_t(i)].tier) != tier)) continue;
+                if (group_ >= 0 && shop_group(i, ruleset) != group_) continue;
                 bool all = true;  // [U-745] every stat filter that is on (League: combined)
                 for (int c = 1; c < int(ItemCategory::Count) && all; ++c)
                     if (cats & (1u << c)) all = in_category(d, ItemCategory(c));
@@ -809,28 +941,44 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             if (sort == 5) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
         }
         if (reverse && !recommended_on) std::ranges::reverse(list);
+        // Enter acts on the first visible result. In the default view, favour a named item
+        // over another item that merely mentions it somewhere in its description.
+        if (!terms.empty() && !recommended_on && sort == 0) {
+            const auto rank = [&](int i) {
+                const auto& d = kItems[std::size_t(i)];
+                const auto name = lower(d.name), translated = lower(tr(d.name));
+                if (name == q || translated == q) return 0;
+                if (name.starts_with(q) || translated.starts_with(q)) return 1;
+                return name.contains(q) || translated.contains(q) ? 2 : 3;
+            };
+            std::vector<std::uint8_t> ranks(kItems.size());
+            for (const int i : list) ranks[std::size_t(i)] = std::uint8_t(rank(i));
+            std::ranges::stable_sort(list, {}, [&](int i) { return ranks[std::size_t(i)]; });
+        }
     }
-    int hovered = -1;
+    if (query_changed && !list.empty()) selected = tree_root = list.front(), bag_sel = -1, into_open_ = false;
     if (show_grid) {
-        const int cols = std::max(1, int((gw-6) / 62));
+        const bool cards = match && recommended_on && gw >= 180;
+        const int cols = cards ? std::clamp(int((gw-6)/166), 1, 3) : std::max(1, int((gw-6) / 62));
         const float pitch = (gw-6)/float(cols);
-        const float row_h = !recommended_on && sort >= 4 ? 88 : 76;
-        struct Cell {
+        const float row_h = cards ? 64 : !recommended_on && sort >= 4 ? 88 : 76;
+        const float cell_w = cards ? pitch-12 : 52;
+        struct GridCell {
             int item;
             float x, y;
         };
-        std::vector<Cell> cells;
+        std::vector<GridCell> cells;
         std::vector<std::pair<int, float>> heads;  // [U-745] a group's title and where it starts
         float rows_h = 0;
         int col = 0;
         for (int cur = -1; const int i : list) {
-            if (grouped && shop_group(i, ruleset) != cur) {
+            if (grouped && search.empty() && shop_group(i, ruleset) != cur) {
                 if (col) rows_h += row_h, col = 0;
                 cur = shop_group(i, ruleset);
                 heads.push_back({cur, rows_h});
-                rows_h += 18;
+                rows_h += 24;
             }
-            cells.push_back({i, gx + (float(col)+.5f)*pitch - 26, rows_h+3});
+            cells.push_back({i, gx + (float(col)+.5f)*pitch - cell_w/2, rows_h+3});
             if (++col == cols) col = 0, rows_h += row_h;
         }
         if (col) rows_h += row_h;
@@ -844,18 +992,29 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             const float yy = gy - scroll + hy;
             if (yy + 18 < gy || yy > gy + gh) continue;
             const std::string gn = group_name(g, ruleset);
-            text(r, gx + 2, yy + 3, gn, amber);
-            line(r, gx + text_w(gn) + 10, yy + 9, gx + gw - 4, yy + 9, edge);
+            const float name_w = std::min(gw-24, text_w(gn, 1.12f));
+            fill_rect(r, gx+3, yy+5, 3, 11, accent);
+            text_fit(r, gx+12, yy+6, gn, name_w, amber, 1.12f);
+            line(r, gx+name_w+18, yy+11, gx+gw-8, yy+11, edge);
         }
-        if (cells.empty()) text_fit(r, gx+8, gy+12, tr("No matches"), gw-16, muted, 1.15f);
-        for (const Cell& c : cells) {
+        if (cells.empty()) {
+            text_fit(r, gx+8, gy+12, tr("No matches"), gw-16, muted, 1.15f);
+            if (!choosing_stats && button(r, ui, gx+8, gy+34, std::min(gw-16, 160.f), 24, tr("Clear filters")))
+                reset_filters(), recommended_on = false;
+        }
+        for (const GridCell& c : cells) {
             const int i = c.item;
             const float ix = c.x, iy = gy - scroll + c.y;
             if (iy + row_h < gy || iy > gy + gh) continue;
             const ItemDef& d = kItems[std::size_t(i)];
-            const bool hot = in_grid && hover(ui, ix, iy, 52, 52);
-            fill_rect(r, ix-3, iy-3, 58, row_h-3, hot ? Rgba{44, 71, 83} : selected == i ? Rgba{35, 69, 69} : surface);
+            const bool hot = in_grid && hover(ui, ix, iy, cell_w, 52);
+            fill_rect(r, ix-3, iy-3, cell_w+6, row_h-4, hot ? mixc(surface, edge, 55) : selected == i ? mixc(surface, accent, 20) : surface);
             draw_item_icon(r, i, ix, iy, 52);
+            if (cards) {
+                const auto name = wrap_lines(tr(d.name), cell_w-62);
+                for (std::size_t k = 0; k < name.size() && k < 2; ++k)
+                    text_fit(r, ix+60, iy+4+float(k)*13, name[k], cell_w-62, ivory);
+            }
             const auto caption = [&](float offset, const std::string& value, Rgba colour) {
                 const auto t = fit_text(value, 56);
                 text(r, ix + (52-text_w(t))/2, iy+offset, t, colour);
@@ -865,7 +1024,8 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 const int price = dota_item_price(d, plan.price);  // ([U-695] the Dota-like ward prices)
                 const bool locked = !lock_why(i, plan, buy_place(d, shop_at)).empty();
                 if (locked || price > gold) fill_rect(r, ix, iy, 52, 52, {0, 0, 0, std::uint8_t(locked ? 160 : 110)});
-                if (locked) draw_lock(r, ix+21, iy+55);
+                if (locked) draw_lock(r, cards ? ix+60 : ix+21, cards ? iy+35 : iy+55);
+                else if (cards) text_fit(r, ix+60, iy+35, stat_icon(StatIcon::Gold)+" "+std::to_string(price), cell_w-62, gold >= price ? amber : muted, 1.14f);
                 else caption(55, std::format("{}", price), gold >= price ? amber : muted);
                 if (std::ranges::find(*bag, std::int16_t(i)) != bag->end()) rect(r, ix - 1, iy - 1, 54, 54, {120, 255, 120});  // (I carry it)
                 if (queued == i) rect(r, ix - 3, iy - 3, 58, 58, {110, 170, 255});
@@ -875,10 +1035,10 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             }
             if (!recommended_on && sort == 4) caption(68, std::format("{:.0f}", stat_amount(d, sort_stats)), {170, 230, 255});  // [U-547]
             if (!recommended_on && sort == 5) caption(68, std::format("{:.0f} %", gold_efficiency(d, sort_stats)), {170, 230, 255});
-            if (selected == i || hot) rect(r, ix - 2, iy - 2, 56, 56, selected == i ? amber : ivory);
-            if (!in_grid) continue;
-            if (hover(ui, ix, iy, 52, 52)) hovered = i;
-            if (const int p = picked(ui, i, ix, iy, 52)) {  // [U-745] a click selects, a right-click / double-click buys (League)
+            if (selected == i || hot) rect(r, ix - 2, iy - 2, cell_w+4, 56, selected == i ? amber : ivory);
+            if (choosing_stats) continue;
+            if (hot) hovered = i;
+            if (const int p = picked(r, ui, i, ix, iy, 52, cell_w, in_grid)) {  // [U-745] a click selects, a right-click / double-click buys (League)
                 selected = tree_root = i, bag_sel = -1, into_open_ = false;
                 if (p == 2) buy_now_ = i;
             }
@@ -927,7 +1087,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     rect(r, px, ty2, 22, 22, {70, 70, 90});
                     if (it >= 0) {
                         draw_item_icon(r, it, px + 1, ty2 + 1, 20);
-                        if (picked(ui, it, px, ty2, 22)) selected = tree_root = it, bag_sel = -1;
+                        if (picked(r, ui, it, px, ty2, 22)) selected = tree_root = it, bag_sel = -1;
                     }
                     px += 26;
                 }
@@ -943,9 +1103,9 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 draw_item_icon(r, it, ix + 1, iy + 1, isz - 2);
                 const int pay = sell_gold ? sell_gold[s] : -1;
                 if (pay >= 0 && columns == kItemSlots) text_fit(r, ix, iy + isz + 3, std::format("{}", pay), isz, muted);
+                if (control(r, ui, ix, iy, isz, isz)) bag_sel = s, selected = tree_root = it, into_open_ = false;
                 if (!hover(ui, ix, iy, isz, isz)) continue;
                 hovered = it;
-                if (ui.clicked) bag_sel = s, selected = tree_root = it, ui.clicked = false;
                 if (ui.rclicked) {
                     ui.rclicked = false;
                     if (pay >= 0) sell_slot = s;
@@ -962,8 +1122,44 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     }
     // [U-745] The selected item, upgrades and recipe, with a fixed purchase button.
     if (show_detail) {
-        fill_rect(r, tx, ty, tip_w, h - 50, surface);
-        rect(r, tx, ty, tip_w, h - 50, edge);
+        const float detail_h = y+h-ty-8;
+        fill_rect(r, tx, ty, tip_w, detail_h, surface);
+        rect(r, tx, ty, tip_w, detail_h, edge);
+        fill_rect(r, tx, ty, tip_w, 2, accent);
+        if (grove) {
+            for (float dir : {-1.f, 1.f}) {
+                const float end = dir > 0 ? tx : tx+tip_w;
+                for (int k = 0; k < 3; ++k) {
+                    const float stem = end+dir*float(5+k*6);
+                    line(r, stem, ty+1, stem+dir*4, ty-3, amber);
+                    line(r, stem+dir*4, ty-3, stem+dir*8, ty+1, amber);
+                }
+            }
+        }
+        if (match && selected < 0 && !list.empty()) selected = tree_root = list.front();
+        if (match) {
+            const float qy = single ? y+41 : y+7, qw = single ? tip_w : tip_w-gold_w;
+            // Keep the tracked recipe accessible while inspecting a component or browsing elsewhere.
+            if (queued >= 0) {
+                const auto& d = kItems[std::size_t(queued)];
+                const int left = dota_item_price(d, plan_buy(*bag, queued).price);
+                const int full = std::max(1, dota_item_price(d, d.cost));
+                const float progress = std::clamp(1.f-(float(left)-float(gold))/float(full), 0.f, 1.f);
+                fill_rect(r, tx, qy, qw-29, 27, surface);
+                draw_item_icon(r, queued, tx+1, qy+1, 22);
+                text_fit(r, tx+28, qy+1, tr(d.name), qw-60, ivory);
+                text_fit(r, tx+28, qy+13, left > gold ? trf("{} gold short", left-gold) : tr("Item queued"), qw-60, muted);
+                fill_rect(r, tx, qy+24, (qw-29)*progress, 3, left > gold ? accent : amber);
+                if (control(r, ui, tx, qy, qw-29, 27)) selected = tree_root = queued, bag_sel = -1, into_open_ = false;
+                if (button(r, ui, tx+qw-25, qy, 25, 26, "X") || (ui.rclicked && hover(ui, tx, qy, qw, 27)))
+                    queued = -1, ui.rclicked = false;
+            } else if (selected >= 0 && selected < int(kItems.size()) && has_parts(kItems[std::size_t(selected)])) {
+                if (button(r, ui, tx, qy, qw-4, 26, tr("Queue item"), false, !act_for(selected, gold, action, can).locked))
+                    queued = selected, queued_have_ = int(std::ranges::count(*bag, std::int16_t(queued)));
+            } else {
+                text_fit(r, tx+3, qy+7, tr("Details"), qw-8, accent, 1.16f);
+            }
+        }
         const int sel = selected;  // (a click below picks the next one: this frame shows this one)
         if (sel < 0 || sel >= int(kItems.size())) {
             float line_y = ty+18;
@@ -993,9 +1189,8 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             const SDL_Rect clip_detail{int(tx), int(d_top), int(tip_w), int(dh)};
             SDL_SetRenderClipRect(r, &clip_detail);
             const auto pick_detail = [&](int id, float px, float py, float size) {
-                if (!in_detail || !hover(ui, px, py, size, size)) return 0;
-                hovered = id;
-                return picked(ui, id, px, py, size);
+                if (in_detail && hover(ui, px, py, size, size)) hovered = id;
+                return picked(r, ui, id, px, py, size, size, in_detail);
             };
             float ly = d_top-desc_scroll_+3;
             std::vector<int> into;  // builds into: up to 7, the 7th "+N" opens the rest (League)
@@ -1016,13 +1211,18 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     const int item = into[std::size_t(k)];
                     draw_item_icon(r, item, px, py, 30);
                     if (const int p = pick_detail(item, px, py, 30)) {
-                        selected = tree_root = item, into_open_ = false;
+                        selected = tree_root = item, into_open_ = false, bag_sel = -1;
                         if (p == 2) buy_now_ = item;
                     }
                 }
                 ly += 36*float((shown+int(many)+per_row-1)/per_row);
             }
             if (has_parts(kItems[std::size_t(root)])) {
+                const bool back = sel != root;
+                text_fit(r, tx+8, ly+4, tr("Recipe components"), tip_w-(back ? 91 : 16), accent);
+                if (back && button(r, ui, tx+tip_w-78, ly, 70, 18, tr("Back")))
+                    selected = root, into_open_ = false, bag_sel = -1;
+                ly += 24;
                 // [U-261][U-745] the recipe tree, every level (League): under each part the rest to pay, "owned" on a part I carry (its own parts
                 // greyed: they are in it); a click on a part shows it and keeps the tree, a right-click / double-click buys it
                 struct Node {
@@ -1060,24 +1260,27 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     if (n.parent < 0) continue;
                     const Node& p = nodes[std::size_t(n.parent)];
                     const float px = left0 + p.cx, py = ly + float(p.depth) * row + s + 12, cx = left0 + n.cx, cy2 = ly + float(n.depth) * row, mid = cy2 - 3;
-                    line(r, px, py, px, mid, edge);
-                    line(r, px, mid, cx, mid, edge);
-                    line(r, cx, mid, cx, cy2, edge);
+                    const auto path = n.owned ? mint : n.covered ? edge : mixc(edge, accent, 40);
+                    line(r, px, py, px, mid, path);
+                    line(r, px, mid, cx, mid, path);
+                    line(r, cx, mid, cx, cy2, path);
                 }
                 for (const Node& n : nodes) {
                     const float nx = left0 + n.cx - s / 2, ny = ly + float(n.depth) * row;
                     draw_item_icon(r, n.item, nx, ny, s);
-                    if (n.covered) fill_rect(r, nx, ny, s, s, {0, 0, 0, 150});
+                    const bool sold = avail(n.item);
+                    if (n.covered || !sold) fill_rect(r, nx, ny, s, s, {0, 0, 0, 150});
                     if (n.owned) rect(r, nx - 1, ny - 1, s + 2, s + 2, {120, 255, 120});
                     if (n.item == sel) rect(r, nx - 2, ny - 2, s + 4, s + 4, {255, 255, 255});
                     if (n.owned) text(r, nx, ny + s + 2, fit_text(tr("owned"), cw), {120, 255, 120});
+                    else if (!n.covered && !sold) draw_lock(r, nx+(s-10)/2, ny+s+2);
                     else if (!n.covered) {
                         const ItemDef& nd = kItems[std::size_t(n.item)];
                         const int pr = dota_item_price(nd, match ? plan_buy(*bag, n.item).price : nd.cost);
                         text_fit(r, nx, ny+s+2, std::format("{}", pr), cw-2, gold < 0 || gold >= pr ? amber : muted);
                     }
                     if (const int p = pick_detail(n.item, nx, ny, s)) {
-                        selected = n.item, into_open_ = false;  // (the tree stays)
+                        selected = n.item, into_open_ = false, bag_sel = -1;  // (the tree stays)
                         if (p == 2) buy_now_ = n.item;
                     }
                 }
@@ -1119,26 +1322,48 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             text_fit(r, tx+8, y+h-71, price != full ? std::format("{}: {}  ({} {})", tr("Price"), price, tr("full"), full)
                                                     : std::format("{}: {}", tr("Price"), full), tip_w-16, amber, 1.45f);
             if (!a.why.empty()) text_fit(r, tx+8, y+h-90, a.why, tip_w-16, a.locked ? Rgba{254, 161, 133} : muted);
-            if (!a.label.empty() && button(r, ui, tx+8, y+h-46, tip_w-16, 34, a.label, a.on, a.on)) buy_now_ = sel;
+            if (!a.label.empty()) {
+                const float bx = tx+8, by = y+h-46, bw = tip_w-16;
+                if (a.on && match) {
+                    const bool hot = hover(ui, bx, by, bw, 34);
+                    const auto tone = a.queue ? accent : a.parts ? mint : amber;
+                    fill_rect(r, bx, by, bw, 34, mixc(ink, tone, hot ? 100 : 87));
+                    rect(r, bx, by, bw, 34, tone);
+                    const float scale = std::clamp((bw-20)/std::max(1.f, text_w(a.label)), 1.f, 1.46f);
+                    const auto label = fit_text(a.label, bw-12, scale);
+                    text(r, bx+(bw-text_w(label, scale))/2, by+(34-9*scale)/2, label, ink, scale);
+                    if (control(r, ui, bx, by, bw, 34)) buy_now_ = sel;
+                } else if (button(r, ui, bx, by, bw, 34, a.label, a.on, a.on)) buy_now_ = sel;
+            }
         }
     }
     if (enter) {  // [U-745] Enter in the search: the first result is chosen and bought (League: buying from the search results)
         ui.focus = -1;
-        if (!list.empty()) selected = tree_root = list[0], buy_now_ = list[0];
+        if (!list.empty()) selected = tree_root = list[0], buy_now_ = list[0], bag_sel = -1, into_open_ = false;
     }
     const int result = buy_now_ >= 0 ? act(buy_now_, gold, action, can) : -1;
     if (hovered >= 0) {  // [U-745] the name on hover (League's tooltip), and why it cannot be bought
         const ItemDef& hd = kItems[std::size_t(hovered)];
-        const std::string t1 = tr(hd.name), t2 = match ? lock_why(hovered, plan_buy(*bag, hovered), buy_place(hd, shop_at)) : std::string();
-        const float bw = std::min(w-12, std::max(text_w(t1, 1.12f), text_w(t2))+24);
-        const float bh = t2.empty() ? 28.f : 46.f;
+        const auto price = dota_item_price(hd, match ? plan_buy(*bag, hovered).price : hd.cost);
+        const std::string t1 = tr(hd.name);
+        const std::string t2 = std::format("{} {}   ·   {}", stat_icon(StatIcon::Gold), price, group_name(shop_group(hovered, ruleset), ruleset));
+        const auto offer = match ? act_for(hovered, gold, action, can) : Act{};
+        const std::string reason = offer.locked ? offer.why : std::string();
+        const auto brief = item_lines(hd);
+        const auto n = std::min<std::size_t>(brief.size(), 3);
+        float width = std::max({text_w(t1, 1.12f), text_w(t2), text_w(reason)});
+        for (std::size_t k = 0; k < n; ++k) width = std::max(width, text_w(brief[k]));
+        const float bw = std::min({w-12, width+24, 326.f});
+        const float bh = 44.f+float(n)*15+(reason.empty() ? 0 : 17);
         const float bx = std::clamp(ui.mx+14, x+4, x+w-bw-4);
         const float by = ui.my+18+bh < y+h ? ui.my+18 : std::max(y+4, ui.my-bh-8);
         fill_rect(r, bx, by, bw, bh, ink);
         rect(r, bx, by, bw, bh, edge);
         fill_rect(r, bx, by, 3, bh, amber);
         text_fit(r, bx+10, by+7, t1, bw-19, amber, 1.12f);
-        if (!t2.empty()) text_fit(r, bx+10, by+25, t2, bw-19, {255, 164, 143});
+        text_fit(r, bx+10, by+24, t2, bw-19, accent);
+        for (std::size_t k = 0; k < n; ++k) text_fit(r, bx+10, by+39+float(k)*15, brief[k], bw-19, ivory);
+        if (!reason.empty()) text_fit(r, bx+10, by+bh-17, reason, bw-19, {255, 164, 143});
     }
     return result;
 }

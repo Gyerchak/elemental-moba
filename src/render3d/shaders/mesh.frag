@@ -56,8 +56,13 @@ vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     // transition on tiny figures so it does not flicker between their pixels.
     float edge = 1.0 - smoothstep(0.0, edgeWidth, facing);
     float grazing = (1.0 - smoothstep(0.20, 0.61, facing)) * smoothstep(0.04, 0.74, nl);
-    lit += albedo * key * 0.13 * grazing * (1.0 - cover);
-    return lit * mix(vec3(1.0), vec3(0.52, 0.60, 0.71), edge * (1.0 - 0.45 * max(nl, 0.0)));
+    // Let sky colour into the unlit planes. Keep the warm accent on the
+    // light-facing edge, with the strongest ink on the opposite silhouette.
+    float cool = (1.0 - smoothstep(-0.15, 0.43, nl)) * (0.50 + 0.50 * ao);
+    lit *= mix(vec3(1.0), vec3(0.83,0.93,1.10),cool);
+    float accent = grazing * (1.0 - cover) * (1.0 - ao * 0.62);
+    lit += (0.17 * albedo + vec3(0.035,0.025,0.015)) * key * accent;
+    return lit * mix(vec3(1.0), vec3(0.39,0.48,0.62), edge * (1.0 - 0.55 * max(nl, 0.0)));
 }
 
 void main() {

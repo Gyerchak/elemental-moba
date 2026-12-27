@@ -365,24 +365,38 @@ void App::options(bool in_game) {
             if (button(ren_, ui_, x + 206, y, 200, 26, tr("Gamepad"), controls_tab_ == 1)) controls_tab_ = 1, bind_wait_ = -1;
             if (button(ren_, ui_, x + 412, y, 200, 26, tr("Touch"), controls_tab_ == 2)) controls_tab_ = 2, bind_wait_ = pad_bind_wait_ = -1;
             y += 34;
+            auto& m = set_.movement;
+            if (controls_tab_ != 0) {
+                constexpr const char* priorities[] = {"Closest champion", "Lowest health", "Lowest health %"};
+                if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Target priority"), tr(priorities[m.priority])), false))
+                    m.priority = (m.priority + 1) % 3, changed = true;
+                y += 30;
+                slide(9280, tr("Aim sensitivity %"), m.aim_speed, 40, 200);
+                toggle(tr("Dash along the movement stick when not aiming"), m.dash_move);
+            }
             if (controls_tab_ == 2) {
                 constexpr const char* kTouch[] = {"auto (phones; a PC once a finger touches the match)", "on", "off"};
                 if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Touch controls in a match"), tr(kTouch[std::clamp(set_.touch_controls, 0, 2)])), set_.touch_controls == 1))
                     set_.touch_controls = (set_.touch_controls + 1) % 3, changed = true;
                 y += 30;
-                if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Move by"), set_.touch_move ? tr("tapping the ground") : tr("a joystick under the left thumb")), false))
-                    set_.touch_move = 1 - set_.touch_move, changed = true;
+                constexpr const char* move[] = {"a joystick under the left thumb", "tapping the ground", "a fixed joystick"};
+                if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Move by"), tr(move[set_.touch_move])), false))
+                    set_.touch_move = (set_.touch_move + 1) % 3, changed = true;
                 y += 34;
+                if (set_.touch_move != 1) slide(9281, tr("Movement dead zone %"), m.touch_dead, 0, 60);
                 for (const char* line : {"Skills: tap = at once (the nearest enemy champion in range, else ahead); drag from the button = aim, lift = cast,",
                                          "back onto the button = cancel. The big button: attack the nearest enemy (champions first).",
                                          "Items: tap one in the panel. HOME = recall, SHOP, SCORE: the panel's buttons. Menu: top left.",
                                          "Watching: one finger drags the camera, two fingers pinch to zoom."}) {
-                    text(ren_, x, y, tr(line), {160, 160, 180});
+                    text_fit(ren_, x, y, tr(line), 630, {160, 160, 180});
                     y += 14;
                 }
                 break;
             }
             if (controls_tab_ == 1) {
+                slide(9282, tr("Stick dead zone %"), m.pad_dead, 0, 60);
+                toggle(tr("Eight-way stick movement (WASD)"), m.eight_way);
+                if (m.eight_way) toggle(tr("Rotate movement 45 degrees clockwise"), m.rotate);
                 if (button(ren_, ui_, x, y, 220, 26, std::format("{}: {}", tr("Gamepad"), set_.pad_on ? tr("ON") : tr("OFF")), set_.pad_on))
                     set_.pad_on = !set_.pad_on, changed = true;
                 y += 32;
@@ -406,6 +420,25 @@ void App::options(bool in_game) {
                     y += 14;
                 }
                 break;
+            }
+            section(tr("Movement"));
+            for (int i = 0; i < 2; ++i)
+                if (button(ren_, ui_, x + float(i) * 324, y, 316, 29, i ? tr("WASD") : tr("Click to move"), set_.wasd == bool(i)))
+                    set_.use_wasd(i != 0), bind_wait_ = -1, changed = true;
+            y += 35;
+            if (set_.wasd) {
+                constexpr const char* directions[] = {"Up", "Left", "Down", "Right"};
+                for (int i = 0; i < 4; ++i) {
+                    const auto name = bind_wait_ == kActions + i ? "..." : SDL_GetScancodeName(m.key[std::size_t(i)]);
+                    if (button(ren_, ui_, x + float(i) * 162, y, 154, 26, std::format("{}   {}", tr(directions[i]), name), bind_wait_ == kActions + i))
+                        bind_wait_ = kActions + i;
+                }
+                y += 32;
+                toggle(tr("Left click to attack · hold to repeat"), m.left_attack);
+                toggle(tr("Right click casts the first skill"), m.right_skill);
+                toggle(tr("Finish attacks before moving"), m.finish_swing);
+                toggle(tr("Rotate movement 45 degrees clockwise"), m.rotate);
+                slide(9283, tr("Locked camera look-ahead %"), m.look_ahead, 0, 35);
             }
             text(ren_, x, y, bind_wait_ >= 0 ? tr("Press the new key (Esc = keep the old one)") : tr("Click an action, then press a key."),
                  {255, 220, 140}, 1.5f);

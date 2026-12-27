@@ -12,6 +12,7 @@
 #include <format>
 
 #include "net/server.hpp"
+#include "game/own_games.hpp"
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
@@ -117,6 +118,7 @@ void Server::receive(int pid, Reader& r) {
             break;
         }
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
+            if (games::active().enabled()) break;  // A different build must be chosen before joining.
             std::uint8_t m = r.get<std::uint8_t>();
             const std::uint8_t rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
             const std::uint16_t ft = r.get<std::uint16_t>();  // [U-478]
@@ -363,6 +365,8 @@ void Server::on_hello(int pid, Reader& r) {
     if (!cfg_.password.empty() && password != cfg_.password && !(cfg_.host_secret != 0 && h.secret == cfg_.host_secret)) return reject(p, "wrong password");  // [U-374]
     // [U-95] the client falls back to the server's version itself; we only refuse unknown ones
     (void)version;
+    if (games::active().enabled() && their_id != version_id(cfg_.version))
+        return reject(p, std::format("Choose {} / {} in OwnGames before joining.", games::active().game.name, cfg_.version));
     if (their_id != version_id(cfg_.version))  // [U-375][U-525] the content counts, not what a copy is called
         return reject(p, std::format("server runs version {}", cfg_.version));
     if (!(cfg_.allowed_platforms & h.platform))  // [U-213]

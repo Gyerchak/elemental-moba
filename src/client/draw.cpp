@@ -1,5 +1,6 @@
 // Drawing primitives. See draw.hpp.
 #include "client/draw.hpp"
+#include "game/own_games.hpp"
 
 #include <algorithm>
 #include <array>
@@ -218,11 +219,13 @@ int px_of(float scale) { return std::max(8, int(std::lround(11.25f * scale + 1.6
 TTF_Font* font_px(int px) {
     if (auto it = g_text.fonts.find(px); it != g_text.fonts.end()) return it->second;
     const auto size = float(std::abs(px));
-    const auto* path = px < 0 ? "resourcepacks/default/fonts/DejaVuSerif.ttf" : "resourcepacks/default/fonts/AdwaitaSans-Regular.ttf";
-    auto* f = TTF_OpenFont(path, size);
-    if (!f) f = TTF_OpenFont("resourcepacks/default/fonts/DejaVuSansMono.ttf", size);
+    const auto fonts = games::home() / "resourcepacks" / "default" / "fonts";
+    const auto path = fonts / (px < 0 ? "DejaVuSerif.ttf" : "AdwaitaSans-Regular.ttf");
+    const auto mono = (fonts / "DejaVuSansMono.ttf").string();
+    auto* f = TTF_OpenFont(path.string().c_str(), size);
+    if (!f) f = TTF_OpenFont(mono.c_str(), size);
     else if (px > 0) {
-        if (auto* symbols = TTF_OpenFont("resourcepacks/default/fonts/DejaVuSansMono.ttf", size)) {
+        if (auto* symbols = TTF_OpenFont(mono.c_str(), size)) {
             TTF_AddFallbackFont(f, symbols);
             g_text.fonts[10000 + px] = symbols;
         }

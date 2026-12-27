@@ -1,5 +1,6 @@
 // [U-510][U-511] See tool_shell.hpp.
 #include "client/tool_shell.hpp"
+#include "game/own_games.hpp"
 #include "client/presentation.hpp"
 
 #include <cstdlib>
@@ -33,6 +34,10 @@ namespace fs = std::filesystem;
 
 void go_to_game_folder() {
     std::error_code ec;
+    const auto here = fs::current_path(ec);
+    const auto parent = here.parent_path();
+    if (parent.filename() == "own_games" && parent.parent_path().filename() == "versions" && fs::is_regular_file(here / "game.cfg", ec))
+        fs::current_path(parent.parent_path().parent_path(), ec);
     auto is_root = [&](const fs::path& p) { return fs::is_directory(p / "resourcepacks", ec) && fs::is_directory(p / "lang", ec); };
     if (is_root(fs::current_path(ec))) return;
     const char* base = SDL_GetBasePath();
@@ -161,7 +166,9 @@ bool open_program(const char* name, std::string* error) {
         return false;
     }
     const std::string path = p.string();
-    const char* args[] = {path.c_str(), nullptr};
+    const auto& game = games::active();
+    const bool server = game.enabled() && std::string_view(name) == "em_server";
+    const char* args[] = {path.c_str(), server ? "--game" : nullptr, game.game.id.c_str(), "--version", game.version.id.c_str(), nullptr};
     SDL_Process* proc = SDL_CreateProcess(args, false);
     if (!proc) {
         if (error) *error = SDL_GetError();

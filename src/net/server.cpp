@@ -5,6 +5,7 @@
 #include "game/packs.hpp"           // [U-698]
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
+#include "game/own_games.hpp"
 #include "game/champions/custom.hpp"
 #include "net/dev_share.hpp"  // [U-735] the private files
 #include <filesystem>
@@ -265,6 +266,28 @@ void Server::voice_positions() {
 }
 
 bool Server::start(std::string* error, ChampionFiles enabled) {
+    if (cfg_.replay_file.empty() && cfg_.map != kTutorialMap && games::active().enabled()) {
+        const auto& build = games::active();
+        const auto& v = build.version;
+        if (cfg_.version != v.id || cfg_.own_game != build.game.id) {
+            if (error) *error = "Choose the game and its installed version together.";
+            return false;
+        }
+        load_custom_maps();
+        const int map = map_index(v.map), preset = mode_preset_index(v.preset);
+        if (map < 0 || preset < 0 || preset > 255) {
+            if (error) *error = "The selected game needs a different map or mode.";
+            return false;
+        }
+        cfg_.map = map;
+        cfg_.preset = std::uint8_t(preset);
+        cfg_.ruleset = std::uint8_t(v.systems);
+        cfg_.packs = v.packs;
+        cfg_.game_loadout = v.name;
+        cfg_.features = v.features < 0 ? default_features(map, cfg_.ruleset) : std::uint16_t(v.features);
+        cfg_.parts = v.parts;
+        cfg_.lobby_versions = false;
+    }
     if (!cfg_.replay_file.empty() && !load_replay(error)) return false;  // [X-19]
     if (cfg_.version != current_version()) {  // [U-95] own game version (the hosting client has usually applied it already)
         if (const std::string e = apply_version(cfg_.version); !e.empty()) {

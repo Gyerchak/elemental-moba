@@ -423,7 +423,7 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
         tr.start = {x, ground(x, z) + (k == FxKind::TowerShot ? 240.f : 40.f), z};
         float best = 400.f * 400.f;
         for (const FxHand& h : hands_)
-            if (h.team == f.team && (f.vchamp < 0 || f.vslot < 9 || h.champ < 0 || h.champ == f.vchamp))  // [U-684] an autoattack leaves its own champion's hand
+            if (h.team == f.team && (f.vchamp < 0 || h.champ == f.vchamp))  // Keep a known caster's bolt on that caster's hand.
                 if (const float d = (h.at.x - x) * (h.at.x - x) + (h.at.z - z) * (h.at.z - z); d < best) best = d, tr.hand = h.at, tr.from_hand = true;
     }
     if (v.particles && k != FxKind::Auto && k != FxKind::TowerShot) {  // [U-503] particles of its bending, on the real hitbox ([U-726] on each of its circles)
@@ -453,7 +453,25 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
         tr.nh = std::min<int>(tr.nh + 1, int(tr.hist.size()));
     }
     tr.x = bx, tr.z = bz, tr.r = rad, tr.col = col, tr.mark_ms = f.vmark_ms, tr.sub = f.sub;
-    for (int i = 1; i < std::min<int>(tr.nh, trail_n + 1); ++i) {  // the trail: shrinking, fading copies behind it
+    // At full detail join the sampled positions into one tapered stroke. Break
+    // at a teleport so a projectile never paints a line across the whole lane.
+    const int count = std::min<int>(tr.nh, trail_n + 1);
+    if (v.drawn && v.level >= 4 && quality_ > 0 && count >= 2 && k != FxKind::Auto && k != FxKind::TowerShot) {
+        std::array<FxPoint, 12> points{};
+        int n = 0;
+        const auto element = base_element(sub);
+        const bool flow = element == Element::Air || element == Element::Water;
+        const FxColor tip = fx_mix(col, kWhite, flow ? .34f : .12f);
+        for (int i = 0; i < std::min(count,int(points.size())); ++i) {
+            const auto& p = tr.hist[std::size_t(i)];
+            if (i && length(p - tr.hist[std::size_t(i-1)]) > std::max(200.f,rad*3)) break;
+            const float q = 1.f - float(i)/float(count-1);
+            const float lift = element == Element::Fire ? 10.f + 18.f*(1.f-q) : 5.f;
+            points[std::size_t(n++)] = {{p.x, ground(p.x,p.z)+lift, p.z},
+                std::min(70.f,rad)*(.08f+.56f*q), fx_fade(fx_mix(col,tip,q),q*(flow ? .48f : .37f))};
+        }
+        if (n >= 2) ribbon(std::span<const FxPoint>(points.data(),std::size_t(n)),FxBlend::Alpha);
+    } else for (int i = 1; i < count; ++i) {
         const float q = 1.f - float(i) / float(trail_n + 1);
         FxDecal d = fx_disc_decal(tr.hist[std::size_t(i)].x, tr.hist[std::size_t(i)].z, rad * (0.4f + 0.5f * q));
         d.fill = fx_fade(col, 110.f / 255.f * q);

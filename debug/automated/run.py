@@ -15,7 +15,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-QUICK = ("check_runtime", "check_bot_decisions", "check_combat", "check_hollow", "check_audio",
+QUICK = ("check_own_games", "check_runtime", "check_bot_decisions", "check_combat", "check_hollow", "check_audio",
          "check_custom_champions", "check_trios", "check_pacing")
 DEEP = ("check_loading", "determinism") + (("fuzz_templates",) if os.name == "posix" else ())
 WRAPPED = ("check_trios", "check_loading")

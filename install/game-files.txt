@@ -25,6 +25,7 @@ hands
 SERVER.txt
 SERVER-README.txt
 docs/match-controls.md
+docs/own-games.md
 debug/manual/moderation.py
 debug/manual/replay.html
 LICENSE

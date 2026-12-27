@@ -12,6 +12,7 @@
 
 #include "game/content.hpp"
 #include "game/versions.hpp"
+#include "game/own_games.hpp"
 #include "game/packs.hpp"  // [U-698] manifests, variants
 #include "game/match/game_rules.hpp"
 
@@ -94,13 +95,13 @@ const std::vector<std::string>& Resources::search_dirs() const {
     aliases_.clear();
     auto& d = found_dirs_;
     d.clear();
-    for (const std::string& p : order_) d.push_back((fs::path("resourcepacks") / p).string());
+    for (const std::string& p : order_) d.push_back(games::pack_dir(p).string());
     for (const std::string& p : lobby_)  // [U-698] the lobby's packs (the ones I have), after mine
-        if (std::ranges::find(order_, p) == order_.end()) d.push_back((fs::path("resourcepacks") / p).string());
+        if (std::ranges::find(order_, p) == order_.end()) d.push_back(games::pack_dir(p).string());
     if (const std::string v = version_pack_dir(); !v.empty()) d.push_back(v);
-    if (!version_linked_pack().empty()) d.push_back((fs::path("resourcepacks") / version_linked_pack()).string());
-    d.push_back((fs::path("resourcepacks") / std::string(cur_map().pack)).string());
-    d.push_back((fs::path("resourcepacks") / "default").string());
+    if (!version_linked_pack().empty()) d.push_back(games::pack_dir(version_linked_pack()).string());
+    d.push_back(games::pack_dir(cur_map().pack).string());
+    d.push_back(games::pack_dir("default").string());
     pack_key_.clear();
     for (const auto& dir : d) pack_key_.append(dir).push_back(';');
     return d;
@@ -224,10 +225,7 @@ std::vector<std::string> Resources::packs() const {
     refresh_packs_ = now + 1'000;
     auto& out = installed_;
     out.clear();
-    std::error_code ec;
-    for (fs::directory_iterator it("resourcepacks", ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-        if (!it->is_directory(ec)) continue;
-        std::string id = it->path().filename().string();
+    for (auto id : pack_folders()) {
         if (!id.starts_with("map_") && !id.starts_with("_")) out.push_back(std::move(id));  // [U-420]
     }
     std::ranges::sort(out);

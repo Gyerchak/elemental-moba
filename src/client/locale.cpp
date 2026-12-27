@@ -1,5 +1,6 @@
 // Languages. See locale.hpp.
 #include "client/locale.hpp"
+#include "game/own_games.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -28,7 +29,8 @@ void load(const std::string& code) {
     g_code = code.empty() ? "en" : code;
     g_table.clear();
     g_feed.clear(), g_server.clear(), g_rules.clear();  // also when reloading the same language
-    std::ifstream in(std::filesystem::path("lang") / (g_code + ".txt"));
+    const auto read = [](const std::filesystem::path& path) {
+    std::ifstream in(path);
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -40,6 +42,12 @@ void load(const std::string& code) {
         for (std::size_t p = key.find("\\="); p != std::string::npos; p = key.find("\\=", p)) key.erase(p, 1);
         g_table[key] = line.substr(eq + 1);
     }
+    };
+    const auto file = std::filesystem::path("lang") / (g_code + ".txt");
+    if (games::active().enabled()) read(games::home() / file);
+    read(file);
+    if (const auto& profile = games::active(); profile.enabled())
+        read(std::filesystem::path("versions") / profile.version.id / file);
 }
 
 const std::string& tr(std::string_view english) {
@@ -274,7 +282,8 @@ const std::string& tr_rule(std::string_view line) {
 std::vector<std::string> languages() {
     std::vector<std::string> out{"en"};
     std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator("lang", ec))
+    for (const auto& folder : {games::home() / "lang", std::filesystem::path("lang")})
+    for (const auto& e : std::filesystem::directory_iterator(folder, ec))
         if (e.path().extension() == ".txt") {
             const std::string c = e.path().stem().string();
             if (std::ranges::find(out, c) == out.end()) out.push_back(c);

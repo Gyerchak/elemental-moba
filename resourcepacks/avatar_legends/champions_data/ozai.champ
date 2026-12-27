@@ -124,6 +124,9 @@ r.sweet_pct = 0
 r.knock = 300
 r.cd_ms = 15000
 r.cost = 55
+r.vis.colour = ffc14a
+r.vis.glow = 62
+r.vis.particles = 3
 r.desc = Fire bursts from his fists and feet: after 0.45 s a star of fire 420 across explodes around him, burns the enemies in it and throws them back.
 
 # [T]
@@ -167,14 +170,18 @@ y.desc = Ultimate: a full Sozin's Comet for 8 s (his screen turns red): twice th
 y_ultimate = 1
 
 # [Combinations]
-combo1.meet = key W + skill Gust Push
+combo1.meet = key R + skill Air Blade
 combo1.who = ally
 combo1.level = strong
 combo1.label = Fire Whirl
 combo1.name = Fire Whirl
-combo1.desc = Combined ability: a gust through the Blaze Ring becomes a whirl of fire that goes on the gust's way
+combo1.desc = Send an allied Air Blade through Dominion Blast to launch a fire whirl along the blade's path. Enemies caught in it burn for 1.5 s.
 combo1.kind = Tornado
 combo1.sub = Fire
+combo1.vis.colour = ffad42
+combo1.vis.glow = 72
+combo1.vis.particles = 5
+combo1.vis.trail = 3
 combo1.dmg = 45
 combo1.dmg_rank = 22
 combo1.ep = 35

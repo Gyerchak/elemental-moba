@@ -1,5 +1,14 @@
 **@BUILD@**
 
+### What’s new
+
+- **[Collection → OwnGames](@SOURCE@/docs/own-games.md)** lets you create games with separate maps, rules, packs and versions. Pick a default or choose a version for practice, hosting or a dedicated server. Your private games stay on your machine.
+- **[Options → Controls](@SOURCE@/docs/playing.md#desktop-controls)** adds a WASD layout alongside click-to-move. You can tune joystick dead zones, targeting and aim sensitivity.
+- **Shop** adds a pinnable quick-buy shelf, recommendation cards, multiword search and a queue that shows the gold you still need.
+- **Battlefield** improves ground contrast, character shading and projectile trails. Four team combinations now use the available Air Blade skill.
+
+### Downloads
+
 All desktop downloads include the game, server and editors. Choose a package below or follow the [installation guide](@SOURCE@/docs/install.md).
 
 | Platform | Download and install |

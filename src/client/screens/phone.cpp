@@ -47,7 +47,9 @@ void App::phone_menu() {
         start_practice(false, true);
     if (big_button(x0 + half + gap, at(1), half, bh, tr("Practice")))
         start_practice(false);
-    if (big_button(x1, at(1), bw, bh, tr("Watch bots")))
+    if (big_button(x1, at(1), half, bh, tr("OwnGames")))
+        open_games();
+    if (big_button(x1 + half + gap, at(1), half, bh, tr("Watch bots")))
         start_practice(true);
     if (big_button(x0, at(2), bw, bh, tr("Match history")))
         back_ = Screen::Menu, history_loaded_ = false, go(Screen::Replays);

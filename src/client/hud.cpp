@@ -335,7 +335,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     const auto& me = net.cur.me;
     const int rank = std::max<int>(1, me.rank[i]);
     std::vector<std::string> L;
-    L.push_back(trf("{}  [{}]  {} {}{}", tr(d->name), kKeys[i], tr("rank"), me.rank[i], d->ultimate ? "   " + tr("ULTIMATE") : ""));
+    L.push_back(trf("{}  [{}]  {} {}{}", tr(d->name), key_of_slot(i), tr("rank"), me.rank[i], d->ultimate ? "   " + tr("ULTIMATE") : ""));
     L.push_back(tr(d->desc));
     // [U-291] its own passive, cast stages, rank rule
     if (!d->passive_desc.empty()) L.push_back(trf("{}: {}", tr("Passive"), tr(d->passive_desc)));
@@ -1060,7 +1060,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             ui.clicked = false;
             cast_key(net, i, true);
         }
-        text(r_, sx + 2, sy + 2, kKeys[i], {255, 220, 120});
+        text_fit(r_, sx + 2, sy + 2, key_of_slot(i), ss - 4, {255, 220, 120});
         for (int p = 0; p < std::min<int>(me.rank[i], 6) && i > 0; ++p) fill_rect(r_, sx + 3 + float(p) * (compact ? 5.f : 7.f), sy + ss - 4, compact ? 4.f : 5.f, 3, {255, 210, 90});
         // [U-297][U-301] a "+" for every rankable skill (Q … Y, the ultimate too); a blocked one is grey and only says why
         if (me.skill_points > 0 && i >= int(Slot::Q) && i <= int(Slot::Y)) {

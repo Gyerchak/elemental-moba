@@ -24,11 +24,19 @@ In **Options → Game → New practice and hosted games**, adjust **Minimum load
 
 On **Elemental World**, the outer lanes cross the frozen poles and the middle lane crosses a land bridge. Let your wave reach an enemy turret before you move in. Return to the gold ring at your fountain to shop. In the shop, **Ctrl+L** focuses the search field.
 
+Search with several words to narrow the results. **Quick buy** keeps boots and consumables close at hand. Pin the shelf to keep it open while you browse. Choose an item to see its recipe, queue it and track how much gold you still need.
+
 If a skill needs a source, click the water or rock first, then click where you want the attack to land. Check [element interactions](INTERACTIONS.md) for what happens when two attacks meet.
 
 ## Desktop controls
 
-These are the default keyboard and mouse controls. Change bindings in **Options → Controls**. Some game modes change how movement, targeting, shopping and recall work.
+In **Options → Controls → Keyboard**, choose **Click to move** or **WASD**. Each keeps its own bindings. Select a direction or action and press its new key. Press **Esc** to keep the current binding.
+
+With **WASD**, hold two directions to move diagonally. Left-click an enemy to attack or hold the button to repeat. The first four skills use **right click** (also **Q**), **Left Shift**, **E** and **R**. Press **P** to stop. Toggle **U** to lock the camera, hold **Space** to centre it or hold the middle mouse button and pan at the edge to scout. You can turn off mouse shortcuts, rotate movement by 45 degrees and adjust how far the locked camera looks ahead.
+
+Under **Gamepad** or **Touch**, tune the dead zone, aim sensitivity and targeting priority. Gamepads can use eight directions. Touch supports a fixed joystick, a joystick under the thumb or tapping the ground.
+
+The table below gives the default **Click to move** bindings. Some game modes change how movement, targeting, shopping and recall work.
 
 | Action | Input |
 | --- | --- |

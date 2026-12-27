@@ -275,6 +275,12 @@ private:
     double last_fog_ = -1;
     gfx::View view_;
     bool cam_lock_ = false;
+    bool wasd_camera_ = false, walking_keys_ = false;
+    int walk_x_ = 0, walk_y_ = 0;
+    double walk_next_ms_ = 0, attack_next_s_ = 0;
+    float look_x_ = 0, look_y_ = 0;
+    std::pair<float, float> stick_dir_{};
+    void keyboard_walk(NetClient& net, double now_s, bool enabled);
     bool cam_started_ = false;
     int notice_seen_ = 0;
     std::uint32_t selected_ = 0;   // left-clicked unit → info panel [U-161]

@@ -55,7 +55,7 @@ const std::vector<GameLoadout>& setup_presets(const std::vector<std::string>& sa
 
 void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     chrome::sheet(ren_, x - 6, y - 6, w + 12, h + 12, chrome::ink);
-    const bool can = i_own && !net_.queue_mode && !net_.spectator;  // (everyone else sees the steps)
+    const bool can = i_own && !net_.queue_mode && !net_.spectator && !games::active().enabled();
     const int map_now = std::max(0, map_index(cur_map().id));
     // one change: the other steps stay as the server has them ([U-742] the setup parts too)
     auto send = [&](int map, int rules, int game_mode, int feats, int preset, std::int64_t blocks, const std::string& version, const std::string& packs,
@@ -72,7 +72,8 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     const auto selected = net_.lobby_loadout.empty() ? tr(cur_map().name) : tr(net_.lobby_loadout);
     display_text(ren_, x + 8, y + 4, selected, w - back_w - 24, kValue, 23);
     if (button(ren_, ui_, x + w - back_w, y + 2, back_w, 32, tr("Champion select ▸"), true)) lobby_tab_ = 0;
-    const std::string help = can ? tr("Choose a preset or adjust the match settings.") : tr("The lobby owner chooses the match settings.");
+    const std::string help = games::active().enabled() ? tr("Choose another version in OwnGames before starting a lobby.") :
+                             can ? tr("Choose a preset or adjust the match settings.") : tr("The lobby owner chooses the match settings.");
     text_fit(ren_, x + 8, y + 38, !wide && !status_.empty() ? status_ : help, w - 16, kGrey, 1.08f);
     float top = y + 60;
 

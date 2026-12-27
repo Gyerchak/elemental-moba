@@ -20,10 +20,13 @@
 #include "client/net_client.hpp"
 #include "client/resources.hpp"
 #include "net/server.hpp"
+#include "game/own_games.hpp"
+#include <optional>
 
 namespace em {
 
 struct AppOptions {
+    games::Launch launch;
     // automated run (used to test without a human): practice, auto pick, screenshot, quit
     int autotest_s = 0;
     std::string shot;          // BMP path
@@ -58,12 +61,13 @@ public:
     explicit App(AppOptions o);
     ~App();
     int run();
+    const std::optional<games::Launch>& next_game() const { return next_game_; }
 
 private:
     enum class Screen {
         Menu, Options, Multiplayer, ServerEdit, HostMatch, HostServer, ServerRunning,
         ChampSelect, Loading, Game, PostGame,
-        Items, Setups, ChampionInfo, CustomChampions, CustomMaps, Interactions, Replays,
+        Items, Setups, ChampionInfo, CustomChampions, CustomMaps, OwnGames, Interactions, Replays,
         ServerReplays,  // [U-771]
     };
     // ---- app.cpp
@@ -97,6 +101,17 @@ private:
     void go(Screen s);
     // ---- screens/menu.cpp
     void menu();
+    void own_games();
+    void open_games(games::Route route = games::Route::Menu);
+    void open_build(const games::Launch& launch);
+    void refresh_games(std::string_view game, std::string_view version = {});
+    std::optional<games::Launch> next_game_;
+    std::vector<games::Game> games_;
+    games::Route games_route_ = games::Route::Menu;
+    int games_index_ = -1, games_version_ = 0, games_form_ = 0;
+    float games_scroll_ = 0;
+    std::string games_name_, games_note_;
+    games::Version games_edit_;
     void home_dialog(float width, float height);
     void home_versions();
     int home_group_ = 0;
@@ -330,6 +345,7 @@ private:
     Loadout pick_loadout_;
     std::string search_;
     int filter_role_ = -1, filter_element_ = -1;
+    int filter_edition_ = 0;
     bool filter_fav_ = false, filter_non_mage_ = false;
     int ban_pick_ = -1;
     std::string chat_text_;

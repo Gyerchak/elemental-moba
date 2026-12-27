@@ -24,6 +24,7 @@
 #include "client/tool_shell.hpp"
 #include "game/match/maps.hpp"
 #include "game/versions.hpp"
+#include "game/own_games.hpp"
 #include "game/world.hpp"
 #include "net/server.hpp"
 #include "net/server_config.hpp"
@@ -32,11 +33,24 @@ using namespace em;
 using namespace em::gfx;
 
 namespace {
+bool select_game(net::ServerConfig& c, std::string& error) {
+    const auto revision = c.version == kOfficialVersion ? std::string{} : c.version;
+    error = games::activate(c.own_game, revision);
+    if (!error.empty()) return false;
+    if (!c.own_game.empty()) c.version = games::active().version.id;
+    return true;
+}
+
+void save_choices(const net::ServerConfig& c, const std::string& language) {
+    net::save_server_cfg(c, language, (games::home() / net::kServerCfgFile).string());
+}
 
 std::stop_source g_stop;
 void on_signal(int) { g_stop.request_stop(); }
 
 int run_console(net::ServerConfig cfg) {
+    std::string why;
+    if (!select_game(cfg, why)) return std::println(stderr, "{}", why), 1;
     net::Server s(cfg);
     std::string err;
     if (!s.start(&err)) {
@@ -72,6 +86,19 @@ struct Panel {
     std::string status;
     float scroll = 0, settings_h = 0;  // ([U-737] how tall the settings were last frame: how far they scroll)
     std::vector<std::string> versions;
+    std::vector<games::Game> installed;
+    std::vector<std::string> standard;
+    void set_game(std::string id, std::string version = {}) {
+        cfg.own_game = std::move(id);
+        const auto it = std::ranges::find(installed, cfg.own_game, &games::Game::id);
+        versions = standard;
+        if (it != installed.end()) {
+            versions.clear();
+            for (const auto& v : it->versions) versions.push_back(v.id);
+            if (version.empty() || version == kOfficialVersion) version = it->default_version;
+        }
+        cfg.version = version.empty() ? std::string(kOfficialVersion) : version;
+    }
     LogBox chat;  // [U-737] the lobby chat as this server passes it on
 
     void load_text() {
@@ -105,8 +132,9 @@ struct Panel {
     }
     void start() {
         apply_text();
-        save_server_cfg(cfg, language);
+        save_choices(cfg, language);
         stop();
+        if (!select_game(cfg, status)) return;
         server = std::make_unique<net::Server>(cfg);
         std::string err;
         if (!server->start(&err)) {
@@ -126,7 +154,7 @@ void draw_chat(SDL_Renderer* r, Ui& ui, Panel& p, float x, float y, float w, flo
     if (button(r, ui, x + w - 240, y, 240, 22, p.cfg.chat_system ? tr("System messages: shown") : tr("System messages: muted"), p.cfg.chat_system)) {
         p.cfg.chat_system = !p.cfg.chat_system, p.chat.scroll = 0;
         p.apply_text();
-        save_server_cfg(p.cfg, p.language);
+        save_choices(p.cfg, p.language);
     }
     y += 28, h -= 28;
     fill_rect(r, x, y, w, h, {10, 10, 16, 220});
@@ -164,7 +192,7 @@ void draw_panel(tool::Window& win, Panel& p) {
         p.language = tool::next_language(p.language);
         loc::load(p.language);
         p.apply_text();
-        save_server_cfg(p.cfg, p.language);
+        save_choices(p.cfg, p.language);
     }
     if (button(r, ui, W - 340, 14, 180, 28, tr("Champion maker"))) {
         std::string err;
@@ -246,6 +274,14 @@ void draw_panel(tool::Window& win, Panel& p) {
     text_field(r, ui, 10, x, y, 420, p.cfg.password, tr("Password (empty = anyone can join)"));
     y += 38;
     head(tr("Game"));
+    {
+        const auto it = std::ranges::find(p.installed, p.cfg.own_game, &games::Game::id);
+        const auto name = it == p.installed.end() ? (p.cfg.own_game.empty() ? std::string("Elemental MOBA") : p.cfg.own_game) : it->name;
+        choice(tr("OwnGames"), name, [&] {
+            const auto next = it == p.installed.end() ? p.installed.begin() : std::next(it);
+            p.set_game(next == p.installed.end() ? "" : next->id);
+        });
+    }
     {
         auto vit = std::ranges::find(p.versions, p.cfg.version);
         choice(tr("Game version"), p.cfg.version, [&] {
@@ -343,6 +379,7 @@ int main(int argc, char** argv) {
     std::string language = tool::language_of_game();
     net::load_server_cfg(cfg, &language);
     bool console = false;
+    std::string game, revision;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&] { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -351,7 +388,8 @@ int main(int argc, char** argv) {
         else if (a == "--bind") cfg.bind_ip = next();      // [U-537]
         else if (a == "--public") cfg.public_ip = next();
         else if (a == "--map") cfg.map = std::max(0, map_index(next()));
-        else if (a == "--version") cfg.version = next();
+        else if (a == "--version") revision = next();
+        else if (a == "--game" || a == "--own-game") game = next();
         else if (a == "--tick") cfg.tick_hz = std::uint32_t(std::atoi(next().c_str()));
         else if (a == "--unranked") cfg.ranked = false;
         else if (a == "--language") language = next();
@@ -360,6 +398,8 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (!game.empty()) cfg.own_game = game, cfg.version = kOfficialVersion;
+    if (!revision.empty()) cfg.version = revision;
     loc::load(language);
     if (console) return run_console(cfg);
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -373,7 +413,9 @@ int main(int argc, char** argv) {
         else {
             Panel p;
             p.cfg = cfg, p.language = language;
-            p.versions = list_versions();
+            p.installed = games::list();
+            p.standard = list_versions();
+            p.set_game(cfg.own_game, cfg.version);
             p.load_text();
             while (win.begin()) {
                 draw_panel(win, p);
@@ -381,7 +423,7 @@ int main(int argc, char** argv) {
             }
             p.stop();
             p.apply_text();
-            save_server_cfg(p.cfg, p.language);
+            save_choices(p.cfg, p.language);
         }
     }
     SDL_Quit();

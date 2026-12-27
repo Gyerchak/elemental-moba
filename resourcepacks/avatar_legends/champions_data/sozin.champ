@@ -84,6 +84,9 @@ e.ep = 40
 e.sweet_pct = 0
 e.cd_ms = 16000
 e.cost = 30
+e.vis.colour = ff9440
+e.vis.glow = 52
+e.vis.particles = 3
 e.desc = He draws the heat in for 1.2 s: no damage reaches him, it is stored. Then he lets it out: a ring of fire 320 around the spot deals its damage + 60 % of what he stored.
 
 # [R]
@@ -130,14 +133,18 @@ y.cost = 50
 y.desc = Ultimate: his own comet burns for 10 s (his screen turns red): his firebending is as under Sozin's Comet at half its strength (50 % more power, 25 % bigger, cooldowns 10 % shorter, free fuel), he casts 20 % faster and runs 15 % faster.
 
 # [Combinations]
-combo1.meet = key W + skill Gust Push
+combo1.meet = key E + skill Air Blade
 combo1.who = ally
 combo1.level = strong
 combo1.label = Fire Whirl
 combo1.name = Fire Whirl
-combo1.desc = Combined ability: a gust through the Blaze Ring becomes a whirl of fire that goes on the gust's way
+combo1.desc = Send an allied Air Blade through Heat Redirect to launch a fire whirl along the blade's path. Enemies caught in it burn for 1.5 s.
 combo1.kind = Tornado
 combo1.sub = Fire
+combo1.vis.colour = ffad42
+combo1.vis.glow = 72
+combo1.vis.particles = 5
+combo1.vis.trail = 3
 combo1.dmg = 45
 combo1.dmg_rank = 22
 combo1.ep = 35
