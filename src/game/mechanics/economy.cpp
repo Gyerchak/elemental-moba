@@ -92,7 +92,12 @@ void World::level_up(Unit& u, Slot s) {
         const int next = d->ultimate || d->rank_limit ? unlock + a.rank * step : std::max(unlock, (u.level / step + 1) * step);
         return refuse(u, std::format("{}: next rank at level {}", d->name, next));
     }
+    const int old_stock = skill_charges(*d,a.rank);
     ++a.rank;
+    // A new charge slot is available immediately, even during recharge.
+    // Preserve the shorter inter-cast lock and the existing recharge clock.
+    if (old_stock && a.charges_used>=old_stock && skill_charges(*d,a.rank)>old_stock)
+        a.cd_end_ms = std::min(a.cd_end_ms,a.last_cast_ms+d->charge_gap_ms);
     --u.skill_points;
 }
 
@@ -489,6 +494,7 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];  // [sec-vision] a ward's own reach (a Farsight-like one: 4 000), a sweep at a point
     if (d.gift==RuneGift::Absorb) return 550;
+    if (a == ItemActive::Use && d.use_enemy_range > 0) return d.use_enemy_range;
     if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
     if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards))
         return classic510::extend(d.prange > 0 ? d.prange : kWardRange, d.group == ItemGroup::Special ? u.classic_state.extras.trinket_pct : 0);
@@ -511,9 +517,19 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.riding || !u.alive || !u.st.can_cast()) return refuse(u, "you can't use items now");  // ([U-614] not when dead)
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
+    const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    Unit* enemy = nullptr;
+    if (d.active == ItemActive::Use && d.use_enemy_range > 0) {
+        enemy = find(target);
+        // The click coordinates are only a walk-in destination. Recheck the
+        // actual unit at activation, before spending cooldown, charges or undo.
+        if (!enemy || enemy->kind != UnitKind::Champion || !hostile(u, *enemy) ||
+            !targetable(*enemy) || !visible_to(u.team, *enemy) ||
+            dist2(u.ux(), u.uy(), enemy->ux(), enemy->uy()) > std::int64_t(d.use_enemy_range) * d.use_enemy_range)
+            return refuse(u, "target a visible enemy champion in range");
+    }
     u.shop_log.clear(), u.bought_ms[std::size_t(slot)] = 0;  // [U-745] using an item ends the shop's undo (League) and its full sell-back (Dota)
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
-    const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (!league_inventory_item(d)) return;
     if ((slot==kBootsSlot || d.gift!=RuneGift::None) && inspiration::use(*this,u,slot,target)) return;
     if (u.inspiration_state.drink_ready>now_ms && (d.consumed || d.refill) && (d.use_heal>0 || d.use_mana>0)) return;
@@ -635,7 +651,18 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             break;
         case ItemActive::Use:  // [U-656][U-657] the data active (League items: Mech::ItemEffects, Smite potions: Mech::Consumables)
             if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
-            use_item_data(u, d, std::size_t(slot), target_x, target_y);
+            if (enemy) {
+                const int before = enemy->hp;
+                const int drain = int(std::int64_t(enemy->stats.health.total()) * std::clamp(d.use_drain_pct, 0, 100) / 10'000);
+                const int damage = std::max(d.use_damage / 100, drain);
+                const DmgTag keep = dmg_tag_;
+                dmg_tag_ = {DmgFrom::Item, 0, u.items[std::size_t(slot)]};
+                if (damage > 0) deal_damage(&u, *enemy, damage, SubElement::Physical, !d.use_magic, false);
+                dmg_tag_ = keep;
+                if (d.use_drain_pct > 0 && enemy->hp < before) heal(u, before - std::max(0, enemy->hp), &u);
+                if (enemy->alive && d.use_slow > 0) apply_cc(u.stats, u.id, *enemy, StatusKind::Slow, d.use_ms, d.use_slow, SubElement::Physical, item_rule(d));
+                if (u.alive && d.use_haste > 0) u.st.add(StatusKind::Haste, now_ms + d.use_ms, d.use_haste, u.id, item_rule(d));
+            } else use_item_data(u, d, std::size_t(slot), target_x, target_y);
             ++u.item_impact[std::size_t(slot)];
             break;
         case ItemActive::None: return;

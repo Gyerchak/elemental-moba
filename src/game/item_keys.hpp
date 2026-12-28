@@ -197,6 +197,9 @@ inline constexpr ItemKey kItemKeys[] = {
     ik::num(kIkUse, "use_damage", "Use: damage to enemies", &ItemDef::use_damage, 100, 0, 500),
     ik::num(kIkUse, "use_dmg_atk", "Use: damage, % of my attack", &ItemDef::use_dmg_atk, 100, 0, 300),
     ik::num(kIkUse, "use_radius", "Use: reaches allies and enemies within", &ItemDef::use_radius, 1, 0, 1'500),
+    ik::num(kIkUse, "use_enemy_range", "Use: target one enemy champion within range", &ItemDef::use_enemy_range, 1, 0, 1'500),
+    ik::num(kIkUse, "use_drain_pct", "Targeted: drain % of max health, damage as minimum", &ItemDef::use_drain_pct, 1, 0, 100),
+    ik::flag(kIkUse, "use_magic", "Targeted: magic damage", &ItemDef::use_magic),
     ik::num(kIkUse, "use_blink", "Use: blinks toward the cursor", &ItemDef::use_blink, 1, 0, 1'500),
     ik::flag(kIkUse, "use_cleanse", "Use: cleanses", &ItemDef::use_cleanse),
     // ---- the Dota-like passive: pv, pv2, pms, prange mean what the passive says

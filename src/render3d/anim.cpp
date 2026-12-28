@@ -1,5 +1,6 @@
 // [U-667] See anim.hpp.
 #include "render3d/anim.hpp"
+#include "render3d/motion_slots.hpp"
 
 #include <algorithm>
 #include <array>
@@ -64,11 +65,22 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
     const auto time_of = [&](int clip, double start, double at, float speed, bool loop) {
         return clip >= 0 && std::size_t(clip) < m.clips.size() ? clip_time(m.clips[std::size_t(clip)], start, at, speed, loop) : 0.f;
     };
-    pose_of(m, st.clip, time_of(st.clip, st.start, now, st.speed, st.loop), a);
+    const auto hidden = [&](int id, float time) {
+        if (id < 0 || std::size_t(id) >= m.clips.size()) return -1;
+        const auto& c = m.clips[std::size_t(id)];
+        return prop_hidden(time, c.hide_at, c.return_at) ? c.prop_joint : -1;
+    };
+    const float time = time_of(st.clip, st.start, now, st.speed, st.loop);
+    pose_of(m, st.clip, time, a);
+    const int hidden_joint = hidden(st.clip, time);
     if (st.from >= 0 && st.fade > 0 && now < st.fade_start + st.fade) {  // the cross-fade from the animation before
         // A cancelled one-shot must not keep advancing into its strike during fade-out.
         const double source = st.from_loop ? now : std::min(now, st.fade_start);
-        pose_of(m, st.from, time_of(st.from, st.from_start, source, st.from_speed, st.from_loop), b);
+        const float was = time_of(st.from, st.from_start, source, st.from_speed, st.from_loop);
+        pose_of(m, st.from, was, b);
+        // Never blend an off-stage location into a visible hand.
+        if (const int prop = hidden(st.from, was); prop >= 0 && std::size_t(prop) < a.size())
+            b[std::size_t(prop)] = a[std::size_t(prop)];
         // Hit-stop can sample just before the transition. A negative smoothstep
         // weight extrapolates the previous pose, including joint translations.
         float w = std::clamp(float((now - st.fade_start) / st.fade), 0.f, 1.f);
@@ -76,6 +88,8 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
         for (std::size_t j = 0; j < a.size(); ++j)
             a[j] = {lerp(b[j].t, a[j].t, w), slerp(b[j].r, a[j].r, w), lerp(b[j].s, a[j].s, w)};
     }
+    // The entire isolated attachment, including children, collapses to one point.
+    if (hidden_joint >= 0 && std::size_t(hidden_joint) < a.size()) a[std::size_t(hidden_joint)].s = {0, 0, 0};
     global.resize(m.joints.size());
     for (std::size_t j = 0; j < m.joints.size() && j < out.size(); ++j) {
         const Mat4 local = trs(a[j].t, a[j].r, a[j].s);

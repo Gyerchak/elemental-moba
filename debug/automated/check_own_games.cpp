@@ -11,6 +11,7 @@
 #include "game/loadout/rune_page.hpp"
 #include "game/match/setup_parts.hpp"
 #include "net/server.hpp"
+#include "client/loadout_view.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -20,6 +21,52 @@
 
 namespace {
 using namespace em;
+constexpr bool check_ability_curves() {
+    SkillDef s{};
+    s.cost = 100;
+    s.exact_cost[2] = 0;
+    s.dmg = 75;
+    s.dmg_rank = 40;
+    s.exact_dmg[2] = 165;
+    s.exact_cd[2] = 3750;
+    if (at_rank(s,Slot::Q,2).damage.per_rank != 40 || at_rank(s,Slot::Q,2).cost.base != 100) return false;
+    const auto third = at_rank(s,Slot::Q,3);
+    if (third.cost.base || third.damage.base != 165 || third.damage.per_rank || third.cooldown_ms.base != 3750) return false;
+    if (rank_amount(s.exact_dmg,75,40,2) != 115 || rank_amount(s.exact_dmg,75,40,7) != 315) return false;
+    s.casts = 2;
+    s.cost_first = true;
+    AbilityRt a{};
+    a.mc.casts_used = 1;
+    a.mc.window_end_ms = 3000;
+    if (!later_cast_free(s,a,3000) || next_cast_index(s,a,3001)) return false;
+    s.stages[1].cost = 25;
+    if (later_cast_free(s,a,3000) || at_rank(s,Slot::Q,1,next_cast_index(s,a,3000)).cost.base != 25) return false;
+    if (at_rank(s,Slot::Q,1,next_cast_index(s,a,3001)).cost.base != 100) return false;
+    s.charges = 3;
+    s.charges_rank = 1;
+    s.charge_ms = 35000;
+    s.charge_ms_rank = -5000;
+    if (skill_charges(s,3) != 5 || skill_recharge(s,3) != 25000 || skill_recharge(s,0) != 35000) return false;
+    s.hp_min_pct = 5;
+    s.hp_cost_max_pct = 10;
+    if (health_available(s,4999,100000) || !health_available(s,5000,100000)) return false;
+    if (health_payment(s,1,60000,100000,5000) != 10000 || health_payment(s,1,5000,100000,5000) != 4900) return false;
+    s.hp_cost_max_pct = 0;
+    s.hp_cost = 28;
+    s.hp_cost_rank = 18;
+    s.hp_cost_ad = 20;
+    return health_payment(s,5,50000,100000,15000) == 13000 && health_payment(s,1,90,100000,5000) == 0;
+}
+static_assert(check_ability_curves());
+static_assert([] {
+    SkillDef s{};
+    s.proc_heal_base = 35; s.proc_heal_growth = 60; s.proc_heal_ap = 20;
+    s.mana_pct_per_100_ap = 10;
+    return s.proc_healing(1,0) == 3500 && s.proc_healing(18,10000) == 11500 &&
+        s.proc_healing(100,0) == 9500 && s.mana_with_power(100000,5000) == 105000 &&
+        s.mana_with_power(INT32_MAX,INT32_MAX) == INT32_MAX;
+}());
+
 void check(bool good,const std::string& msg) { if (!good) throw std::runtime_error(msg); }
 void season_patches(const games::Game& game, const games::Version& parent) {
     namespace fs = std::filesystem;
@@ -93,6 +140,27 @@ void season_patches(const games::Game& game, const games::Version& parent) {
     }
 }
 void rune_pages() {
+    Loadout draft;
+    draft.keystone=1;
+    draft.runes[0]=2;
+    draft.aspects=3;
+    const auto standard=draft;
+    std::array<LeaguePage,3> pages{};
+    for (std::uint8_t era : {1,2,3}) {
+        select_match_page(draft,pages,era,Role::Mage);
+        check(draft.league==rune_page::preset(era,Role::Mage),"new draft page uses champion role");
+        if (era==1) draft.league.stones[0]=0;
+        else draft.league.shards[0]=era-1;
+        pages[era-1]=draft.league;
+    }
+    const auto edited=pages;
+    for (std::uint8_t era : {0,3,2,1,0,1,2,3,0}) {
+        select_match_page(draft,pages,era,Role::Tank);
+        Loadout expected;
+        if (era) expected.league=edited[era-1];
+        else expected=standard;
+        check(pages==edited && pick_for_server(draft)==expected,"draft pages survive host switch and stay isolated");
+    }
     check(games::valid_parts("q.choices off; runes.era modern",false),"mixed lobby options");
     check(!games::valid_parts("q.choices on",true) && !games::valid_parts("runes.era invalid",false),"locked and invalid page rules");
     const auto parts = lobby_parts_with("q.choices off; attack_distance unlimited",Part::RuneEra,"reforged");
@@ -200,10 +268,14 @@ void installed(std::string id) {
             const auto active=mode_loadout(lo,0,false);
             check(active.league.era==era && active.keystone==-1 && active.tree==-1 && !active.aspects,"version page isolation");
             check(active==match_loadout(active),"page stable on second validation");
-            if (!q_choices_enabled()) for (int i=0;i<int(champions().size());++i) {
-                const auto q=default_q(i);
-                if (q>=0) check(q_allowed(i,q),"default Q refused");
-            }
+        }
+        if (!q_choices_enabled()) for (int i=0;i<int(champions().size());++i) {
+            const auto q=default_q(i);
+            const auto& champ=champions()[i];
+            if (champ.league_kit && champ.q_own.kind==SkillKind::None) check(q==-1,"missing fixed Q inherited a shared spell");
+            if (q>=0) check(q_allowed(i,q),"default Q refused");
+            for (int j=0;j<int(q_options().size());++j)
+                check(q_allowed(i,j)==(q==j),"locked kit accepts a different Q");
         }
         std::cout<<id<<" / "<<version.id<<" ("<<version_id(version.id)<<") "<<cur_map().name<<" roster "<<count<<" old "<<games::active().old.size()<<" mode "<<version.preset<<" teams "<<world->modes.teams<<'\n';
     }

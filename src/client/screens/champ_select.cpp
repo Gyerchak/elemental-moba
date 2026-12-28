@@ -107,6 +107,7 @@ void App::apply_champion_defaults(int champ) {
     if (aspects_on()) asp = validated_aspects(champ, asp);
     pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
     pick_q_ = q_allowed(champ, p.q) ? p.q : default_q(champ);
+    pick_q_locked_ = !q_choices_enabled();
     auto first_special = [&](int other) {
         // [U-707] its own F / G first (an own champion got the first shared special: its own G never came into the practice test)
         for (const SkillDef* own : {&c.f_own, &c.g_own})
@@ -126,13 +127,8 @@ void App::use_setup(int setup) {
     const std::uint8_t asp = pick_loadout_.aspects;  // [U-680] [fin-aspects] (per champion: a setup never brings its own)
     pick_setup_ = setup >= 0 && setup < int(set_.setups.size()) ? setup : -1;
     match_setup_ = pick_setup_ >= 0 ? set_.setups[std::size_t(pick_setup_)] : SavedSetup{};
-    if (const auto era = rune_era()) {
-        auto& page = match_setup_.pages[era - 1];
-        const auto role = pick_champ_ >= 0 && pick_champ_ < int(champions().size()) ? champions()[pick_champ_].role : Role::Fighter;
-        if (page.era != era) page = rune_page::preset(era, role);
-        match_setup_.loadout = {};
-        match_setup_.loadout.league = rune_page::canonical(page, era);
-    }
+    const auto role = pick_champ_ >= 0 && pick_champ_ < int(champions().size()) ? champions()[pick_champ_].role : Role::Fighter;
+    select_match_page(match_setup_.loadout, match_setup_.pages, rune_era(), role);
     pick_loadout_ = match_setup_.loadout;
     pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
 }
@@ -147,8 +143,11 @@ void App::send_skin() {
 void App::pick_champion(int champ) {
     if (rule_value(RuleKey::RandomGod) > 0) return;  // [U-690] (sec-smite) random champions: the server draws them
     status_.clear();  // [U-636] (a line about the last pick, e.g. "your pick was reset", stayed after a new one)
-    if (champ != pick_champ_ && champ >= 0 && games::active().enabled())
-        audio_.play(res_.sound("champions/" + Resources::champion_id(champ) + "/select"), SoundCat::Ui, .48f);
+    if (champ != pick_champ_ && champ >= 0 && champ < int(champions().size()) && !net_.spectator) {
+        const auto& skin = set_.prefs(champions()[std::size_t(champ)].name).skin;
+        if (!audio_.champion(res_, champ, skin, "select") && games::active().enabled())
+            audio_.play(res_.sound("champions/" + Resources::champion_id(champ) + "/select"), SoundCat::Ui, .48f);
+    }
     pick_champ_ = champ;
     apply_champion_defaults(champ);
     send_pick();
@@ -156,11 +155,11 @@ void App::pick_champion(int champ) {
 
 void App::send_pick() {
     ++pick_sends_, pick_sent_at_ = now_s_;  // [U-636]
-    net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_, pick_pos_, pick_pos2_);
+    net_.send_pick(pick_team_, pick_champ_, pick_q_, pick_f_, pick_g_, ready_, pick_for_server(pick_loadout_), pick_pos_, pick_pos2_);
     if (pick_champ_ >= 0 && lesson_page_ < 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
         p.setup = pick_setup_;
-        if (q_choices_enabled()) p.q = pick_q_;
+        if (!pick_q_locked_ && q_choices_enabled()) p.q = pick_q_;
         // The compulsory pair belongs to this match. Preserve the champion's usual elemental specials.
         if (!mode_summoners_only()) p.f = pick_f_, p.g = pick_g_;
         if (aspects_on()) p.aspects = pick_loadout_.aspects;  // [U-680] [fin-aspects] (a game without aspects keeps the saved ones)
@@ -247,16 +246,21 @@ void App::champ_select() {
     const auto known = [&](int id) { return id >= 0 && id < int(roster.size()); };
     const auto& game = games::active();
     const bool grove = game.enabled() && game.game.editions;
-    if (game.enabled() && !net_.spectator) {
+    if (!net_.spectator && (game.enabled() || res_.champion_audio_enabled())) {
         for (const auto& seat : net_.lobby) {
             if (seat.id != net_.my_id) continue;
             const auto cue = [&](int current, int& heard, const char* event) {
-                if (known(current) && current != heard)
-                    audio_.play(res_.sound("champions/" + Resources::champion_id(current) + event), SoundCat::Voice, .9f);
+                if (known(current) && current != heard) {
+                    const auto& skin = set_.prefs(roster[std::size_t(current)].name).skin;
+                    if (!audio_.champion(res_, current, skin, event) && game.enabled()) {
+                        const char* legacy = std::string_view(event) == "lock" ? "/choose" : "/ban";
+                        audio_.play(res_.sound("champions/" + Resources::champion_id(current) + legacy), SoundCat::Champion, .9f);
+                    }
+                }
                 heard = current;
             };
-            cue(seat.ban, voiced_ban_, "/ban");
-            cue(seat.ready ? seat.champ : -1, voiced_pick_, "/choose");
+            cue(seat.ban, voiced_ban_, "ban");
+            cue(seat.ready ? seat.champ : -1, voiced_pick_, "lock");
             break;
         }
     }
@@ -266,9 +270,19 @@ void App::champ_select() {
     // The host can switch page format or fix Q while a character is already selected.
     if (!net_.spectator && !banning && known(pick_champ_)) {
         const auto desired = rune_era();
-        const int q = q_choices_enabled() ? pick_q_ : default_q(pick_champ_);
+        const auto& champ = roster[std::size_t(pick_champ_)];
+        const bool locked = !q_choices_enabled();
+        int q = locked ? default_q(pick_champ_) : pick_q_;
+        if (!locked && pick_q_locked_) {
+            const int saved = set_.prefs(champ.name).q;
+            q = q_allowed(pick_champ_, saved) ? saved : default_q(pick_champ_);
+        }
+        pick_q_locked_ = locked;
         if (desired != pick_loadout_.league.era || pick_q_ != q) {
-            if (desired != pick_loadout_.league.era) use_setup(pick_setup_);
+            if (desired != pick_loadout_.league.era) {
+                select_match_page(match_setup_.loadout, match_setup_.pages, desired, champ.role);
+                pick_loadout_ = match_setup_.loadout;
+            }
             pick_q_ = q;
             send_pick();
         }
@@ -569,7 +583,7 @@ void App::champ_select() {
     if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = (pick_team_ + 1) % nteams, send_pick();  // ([U-695] the next team)
     if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
                                                                                  button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
-        ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_loadout_);
+        ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_for_server(pick_loadout_));
     // [U-429] the travel companion (recall) — also in Options → Game; sent when the match starts
     if (grove) {
         chrome::rule(ren_, 18, H - 79, 246);

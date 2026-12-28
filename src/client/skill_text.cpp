@@ -334,6 +334,41 @@ std::string skill_effect_name(const SkillDef& s) {
     return normal;
 }
 
+// Rank zero denotes the out-of-match preview. The server supplies the live
+// resource cost, which can include a different price on a later cast.
+void skill_payment_lines(std::vector<std::string>& lines, const SkillDef& s, int rank) {
+    const int level = std::max(1,rank);
+    if (s.hp_cost || s.hp_cost_rank || s.hp_cost_max_pct || s.hp_cost_current_pct || s.hp_cost_ad) {
+        std::string price;
+        auto term = [&](const std::string& value) {
+            if (!price.empty()) price += " + ";
+            price += value;
+        };
+        if (s.hp_cost || s.hp_cost_rank) {
+            term(std::to_string(std::max(0,s.hp_cost + s.hp_cost_rank*(level-1))));
+            if (!rank && s.hp_cost_rank) price += std::format(" ({:+} {})",s.hp_cost_rank,tr("per rank"));
+        }
+        if (s.hp_cost_max_pct) term(std::format("{}% {}",s.hp_cost_max_pct,tr("max HP")));
+        if (s.hp_cost_current_pct) term(std::format("{}% {}",s.hp_cost_current_pct,tr("current HP")));
+        if (s.hp_cost_ad) term(std::format("{}% {}",s.hp_cost_ad,tr("attack damage")));
+        lines.push_back(std::format("{} HP   {}",tr("Cost"),price));
+        if (s.hp_min_pct) lines.push_back(std::format("HP ≥ {}% {}",s.hp_min_pct,tr("max HP")));
+    }
+    for (std::size_t n=1; n<s.stages.size() && int(n)<s.casts; ++n)
+        if (s.stages[n].cost>=0) lines.push_back(std::format("{} {}   {} {}",tr("cast"),n+1,tr("Cost"),s.stages[n].cost));
+    if (s.charges && (s.charge_ms_rank || s.charges_rank))
+        lines.push_back(std::format("{} {}   {} {} ms",tr("Charges"),skill_charges(s,level),tr("Recharge"),skill_recharge(s,level)));
+}
+
+static std::string rank_values(const SkillDef& s, const SkillDef::Ranks& entries, int base, int per) {
+    std::string values;
+    for (int i=1; i<=int(entries.size()) && (!s.rank_limit || i<=s.rank_limit); ++i) {
+        if (i>1) values += "/";
+        values += std::to_string(rank_amount(entries,base,per,i));
+    }
+    return values;
+}
+
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
     const auto kind = s.summoner ? tr("summoner spell") : tr(kind_name(s.kind));
@@ -352,16 +387,22 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
         else L.push_back(std::format("{} {} {} {}, +1 {} {} {}", tr("Max rank"), s.rank_cap ? s.rank_cap : 2, tr("before level"), step, tr("every"), step, tr("levels")));
     }
     const auto ratios = scaling_text(s);
-    if (s.dmg || s.dmg_rank || !ratios.empty()) {
+    if (s.dmg || s.dmg_rank || has_curve(s.exact_dmg) || !ratios.empty()) {
         std::string f = std::format("{} = {}", skill_effect_name(s), s.dmg);
-        if (s.dmg_rank) f += std::format(" + {} × ({} − 1)", s.dmg_rank, tr("rank"));
+        if (has_curve(s.exact_dmg)) f = std::format("{} = {}",skill_effect_name(s),rank_values(s,s.exact_dmg,s.dmg,s.dmg_rank));
+        else if (s.dmg_rank) f += std::format(" + {} × ({} − 1)", s.dmg_rank, tr("rank"));
         if (!ratios.empty()) f += " " + ratios;
         if (sky_enabled()) f += std::format("   × {}", tr("sky power %"));
         L.push_back(std::move(f));
     }
-    L.push_back(std::format("{} {} ms{}   {} {} ms", tr("Cooldown"), s.cd_ms, s.cd_rank ? std::format(" ({:+} {})", s.cd_rank, tr("per rank")) : "",
+    const auto cooldown = has_curve(s.exact_cd) ? rank_values(s,s.exact_cd,s.cd_ms,s.cd_rank) : std::to_string(s.cd_ms);
+    L.push_back(std::format("{} {} ms{}   {} {} ms", tr("Cooldown"), cooldown,
+                            s.cd_rank && !has_curve(s.exact_cd) ? std::format(" ({:+} {})", s.cd_rank, tr("per rank")) : "",
                             tr("cast time"), s.cast_ms));
-    if (s.cost) L.push_back(std::format("{} {}", tr("Cost"), s.cost));
+    if (s.cost || s.cost_rank || has_curve(s.exact_cost))
+        L.push_back(std::format("{} {}",tr("Cost"),has_curve(s.exact_cost) || (s.rank_limit && s.rank_limit<=6 && s.cost_rank)
+                                ? rank_values(s,s.exact_cost,s.cost,s.cost_rank) : std::to_string(s.cost)));
+    skill_payment_lines(L,s,0);
     std::string geo;
     if (s.range) geo += std::format("{} {}  ", tr("range"), s.range);
     if (s.width) geo += std::format("{} {}  ", tr("width"), s.width);

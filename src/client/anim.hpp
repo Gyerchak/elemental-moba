@@ -26,8 +26,12 @@ enum class AnimSlot : std::uint8_t {
 
 // [U-486][U-667] ANIMATION KEYS — what a model may play (a 3D model's clips by these names). A model needs only "idle"; a missing key
 // falls back step by step (world3d.cpp clip_for) until one exists.
-//   idle idle2 walk run dash | attack attack2 attack3 crit | cast cast_<slot> cast_<slot><stage 1-3>  (slot: p q w e r t y)
-//   death recall channel | emote_<laugh|taunt|dance|joke|wave|cheer> | stunned frozen airborne flying swim silenced
+//   idle walk run dash dash_<qwer> | attack crit attack_empowered[_<qwer>] | cast cast_<slot>[stage] (slot: p q w e r t y f g)
+//   spawn respawn death recall[_start|_loop|_end] channel | emote_<laugh|taunt|dance|joke|wave|cheer>[_start|_end]
+//   idle, death, attack, crit and each emote accept contiguous variants 2..9. Cast numbers always mean stages.
+//   run_haste run_fast run_slow run_homeguard[_start|_end] channel_start run_in idle_in
+//   attack[variant]_to_<idle|run> cast_<qwer>[stage]_to_<idle|run> (confirmed releases only)
+//   stunned frozen airborne flying swim silenced
 //   blinded bloodbent burning slowed | form_<any key> = the same while transformed (e.g. form_walk, form_cast_w2)
 
 inline constexpr std::string_view kEmoteNames[] = {"laugh", "taunt", "dance", "joke", "wave", "cheer"};

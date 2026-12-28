@@ -228,9 +228,50 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::Cleanse) L.push_back(tr("Active: removes every crowd control, then none can land for 2 s.") + cd);
     if (d.active == ItemActive::Sprint && allows(StatKey::MoveSpeed)) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
     if (d.consumed) L.push_back(tr("Used up when used."));
-    if (d.aura) L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
-    if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
-        L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
+    if (d.aura && allows(Mech::Auras) && std::ranges::any_of(d.more, [](const auto& m) { return m.value && m.key != StatKey::Count && allows(m.key); }))
+        L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
+    if (d.active == ItemActive::Stasis && allows(Mech::Stasis))
+        L.push_back(tr("Active: enter stasis for 2.5 s.") + cd);
+    // Catalogue rows reset inherited descriptions. Use the same base values as
+    // World::use_item_data and World::sweep when the author supplied no text.
+    if (d.info.empty() && d.active == ItemActive::Use && d.use_enemy_range > 0) {
+        L.push_back(trf("Target an enemy champion within {}.", d.use_enemy_range) + cd);
+        const auto type = tr(d.use_magic ? "magic damage" : "physical damage");
+        if (d.use_drain_pct > 0) {
+            L.push_back(trf("Deal {}% of target max health as {} (minimum {:g}).", d.use_drain_pct, type, d.use_damage / 100.0));
+            L.push_back(tr("Heal for health lost by the target."));
+        } else if (d.use_damage) L.push_back(trf("Deal {:g} {}.", d.use_damage / 100.0, type));
+        if (d.use_slow) L.push_back(trf("Slow the target by {}% for {:g} s.", d.use_slow, d.use_ms / 1000.0));
+        if (d.use_haste) L.push_back(trf("Gain {}% movement speed for {:g} s.", d.use_haste, d.use_ms / 1000.0));
+    } else if (league_combat() && d.info.empty() && d.active == ItemActive::Use) {
+        L.push_back((d.use_radius ? trf("Active within {} units.", d.use_radius) : tr("Active on self.")) + cd);
+        if (d.use_heal) L.push_back(trf("Restore {:g} health.", d.use_heal / 100.0));
+        if (d.use_mana) L.push_back(trf("Restore {:g} resource.", d.use_mana / 100.0));
+        if (d.use_shield) L.push_back(trf("Shield for {:g}.", d.use_shield / 100.0));
+        if (d.use_haste) L.push_back(trf("+{}% movement speed.", d.use_haste));
+        if (d.use_cleanse) L.push_back(tr("Cleanse harmful effects."));
+        if (d.use_blink) L.push_back(trf("Blink up to {} units.", d.use_blink));
+        for (const auto& m : d.use_stats) {
+            if (!m.value || m.key == StatKey::Count || !allows(m.key)) continue;
+            std::string name(kStatKeyNames[int(m.key)]);
+            std::ranges::replace(name, '_', ' ');
+            L.push_back(std::format("{}{:+g}{} {}", stat_icon(m.key), m.value / 100.0,
+                                    m.pct || stat_is_pct(m.key) ? "%" : "", tr(combat_stat_name(m.key, name))));
+        }
+        if (d.use_radius && d.use_damage) L.push_back(trf("Deal {:g} physical damage.", d.use_damage / 100.0));
+        if (d.use_radius && d.use_dmg_atk) L.push_back(trf("Physical damage equal to {:g}% of attack damage.", d.use_dmg_atk / 100.0));
+        if (d.use_radius && d.use_slow) L.push_back(trf("Slow enemies by {}%.", d.use_slow));
+        if (d.use_ms) L.push_back(trf("Duration {:g} s.", d.use_ms / 1000.0));
+        if (d.refill) L.push_back(tr("Refills in the shop."));
+    }
+    if (league_combat() && d.info.empty() && d.active == ItemActive::Sweep && d.sweep_ms && allows(Mech::Wards)) {
+        const auto radius = d.sweep_r18 > 0 && d.sweep_r18 != d.sweep_r ? std::format("{}–{}", d.sweep_r, d.sweep_r18) : std::to_string(d.sweep_r);
+        L.push_back(trf(d.sweep_point ? "True sight at target for {:g} s. Radius {}." : "True sight around you for {:g} s. Radius {}.",
+                        d.sweep_ms / 1000.0, radius) + cd);
+        if (d.sweep_point && d.prange) L.push_back(trf("Range {}", d.prange));
+        if (d.recharge_ms) L.push_back(trf("Charge every {:g} s.", d.recharge_ms / 1000.0));
+    }
+    if (league_combat() && d.consumed && d.active != ItemActive::None) L.push_back(tr("Consumed on use."));
     if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech))))
         if (auto info = combat_description(d.info); !info.empty()) L.push_back(info + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
     if (allows(Mech::OnAttack)) {  // [U-694] League section: which of its autoattack effects fire as the attack leaves, which need it to land

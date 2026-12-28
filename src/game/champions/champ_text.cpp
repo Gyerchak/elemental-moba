@@ -84,6 +84,19 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     t("kind", word(kKinds, std::size_t(d.kind))), t("sub", word(kSubs, std::size_t(d.sub))), t("passive", word(kPassives, std::size_t(d.passive)));
     n("ultimate", d.ultimate), n("unlock_level", d.unlock_level), n("rank_step", d.rank_step), n("rank_cap", d.rank_cap);
     n("rank_limit", d.rank_limit);
+    for (std::size_t i=0; i<d.exact_cost.size(); ++i) {
+        if (d.exact_cost[i] >= 0) o.push_back({std::format("cost_rank{}",i+1), whole(d.exact_cost[i])});
+        if (d.exact_dmg[i] >= 0) o.push_back({std::format("dmg_rank{}",i+1), whole(d.exact_dmg[i])});
+        if (d.exact_cd[i] >= 0) o.push_back({std::format("cd_rank{}",i+1), whole(d.exact_cd[i])});
+    }
+    if (d.charge_ms_rank) n("charge_ms_rank", d.charge_ms_rank);
+    if (d.charges_rank) n("charges_rank", d.charges_rank);
+    if (d.hp_cost) n("hp_cost", d.hp_cost);
+    if (d.hp_cost_rank) n("hp_cost_rank", d.hp_cost_rank);
+    if (d.hp_cost_max_pct) n("hp_cost_max_pct", d.hp_cost_max_pct);
+    if (d.hp_cost_current_pct) n("hp_cost_current_pct", d.hp_cost_current_pct);
+    if (d.hp_cost_ad) n("hp_cost_ad", d.hp_cost_ad);
+    if (d.hp_min_pct) n("hp_min_pct", d.hp_min_pct);
     // ---- numbers
     n("dmg", d.dmg), n("dmg_rank", d.dmg_rank), n("ep", d.ep), n("ad", d.ad), n("bonus_ad", d.bonus_ad), n("ap", d.ap);
     t("dmg_type", word(kDmgTypes, d.dmg_type)), n("true_pct", d.true_pct), n("pct_current_hp", d.pct_current_hp), n("pct_max_hp", d.pct_max_hp);
@@ -168,6 +181,7 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
         sn("range", s.range), sn("width", s.width), sn("radius", s.radius), sn("dmg_pct", s.dmg_pct), sn("sweet_pct", s.sweet_pct), sn("inner", s.inner), sn("sweet_size", s.sweet_size);
         if (s.cc != StatusKind::Count) o.push_back({pre + "cc", status(s.cc)});
         sn("cc_ms", s.cc_ms);
+        if (s.cost >= 0) sn("cost", s.cost);
         look(o, pre + "vis.", d.stage_vis[i], d.stage_vis_set[i]);
     }
     if (d.part_key) t("key", std::string(1, kKeyLetters[std::size_t(d.part_key - 1)]));
@@ -180,6 +194,13 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     n("proc_pct_max_hp_rank", d.proc_pct_max_hp_rank);
     n("proc_dot", d.proc_dot), n("proc_dot_rank", d.proc_dot_rank);
     n("proc_dot_bonus_ad_bp", d.proc_dot_bonus_ad_bp), n("proc_dot_ap_bp", d.proc_dot_ap_bp);
+    if (d.proc_heal_base) n("proc_heal_base", d.proc_heal_base);
+    if (d.proc_heal_growth) n("proc_heal_growth", d.proc_heal_growth);
+    if (d.proc_heal_ap) n("proc_heal_ap", d.proc_heal_ap);
+    if (d.mana_pct_per_100_ap) n("mana_pct_per_100_ap", d.mana_pct_per_100_ap);
+    if (d.fixed_recast_gap_ms) n("fixed_recast_gap_ms", d.fixed_recast_gap_ms);
+    if (d.parts_on_recast) n("parts_on_recast", d.parts_on_recast);
+    if (d.part_targets) n("part_targets", d.part_targets);
     n("proc_heal_max_hp", d.proc_heal_max_hp), n("proc_heal_ally", d.proc_heal_ally), n("proc_shield_ally", d.proc_shield_ally), n("proc_hp_pct", d.proc_hp_pct);
     n("proc_shield", d.proc_shield), t("proc_cc", status(d.proc_cc)), n("proc_cc_ms", d.proc_cc_ms), n("proc_every", d.proc_every), n("proc_counts", d.proc_counts);
     n("proc_window_ms", d.proc_window_ms), n("proc_same_target", d.proc_same_target), n("proc_ready_range", d.proc_ready_range), n("attack_bolts", d.attack_bolts);

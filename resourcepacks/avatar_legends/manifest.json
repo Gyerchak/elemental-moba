@@ -4,7 +4,7 @@
  "name": "Avatar Legends",
  "description": "Fan champions of the Avatar series with their real names (batch 1: Aang, Korra, Toph, Zuko, Katara, Azula, Iroh, Sokka, Suki, Bumi, Ty Lee, Mai; batch 2, The Legend of Korra: Asami Sato, Mako, Bolin, Lin Beifong, Suyin Beifong, Kuvira, Tenzin, Jinora, Opal, Zaheer, Noatak with an Amon skin, Tarrlok; batch 3, the past Avatars and the Red Lotus: Roku, Kyoshi, Yangchen, Kuruk, Wan, Szeto, Unavaatu with an Unalaq skin, Ghazan, Ming-Hua, P'Li, Pakku, Jeong Jeong; batch 4, Seven Havens and the new faces: Pavi, Nisha, Karthik, Jae, Agam, Daemin, Zi, Geet, Ruhi, Tagah, Iroh II, Sozin; batch 5, the Water Tribe chiefs, the twins, the air family and Republic City: Hakoda, Piandao, June, Yakone, Tonraq, Eska, Desna, Gyatso, Ikki, Bumi II, the Equalist Chi Blocker, Huan; batch 6, spirits, beasts, the mecha and the twins: Appa, Naga, Nyla, the Dragon, the Badgermole, La, Tui with a Yue skin, Hei Bai, the Mecha Tank, Wei, Wing; batch 7, the Fire Lord: Ozai with a Phoenix King skin): their kits, pictures, 3D models and sounds. Its champions play while it is one of the lobby's packs.",
  "kind": "champions",
- "generated": "2026-12-26",
+ "generated": "2026-12-28",
  "assets": [
   {
    "id": "CREDITS",
@@ -19,6 +19,13 @@
    "path": "CREDITS-batch3.txt",
    "size": 8032,
    "hash": "e6cd12183cf4acad"
+  },
+  {
+   "id": "champion_audio",
+   "kind": "other",
+   "path": "champion_audio.tsv",
+   "size": 131136,
+   "hash": "e79e24d76dc182ee"
   },
   {
    "id": "champions/aang/base/icon",
@@ -5941,6 +5948,1560 @@
    "path": "models3d/zuko_lod.glb",
    "size": 1301108,
    "hash": "399e83650c0b9d95"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/assist_1.ogg",
+   "size": 10884,
+   "hash": "6beccdfa03b096ab"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/attack_1.ogg",
+   "size": 7858,
+   "hash": "2c93933c61b12e66"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/attack_2.ogg",
+   "size": 8533,
+   "hash": "203aa13bbad94c44"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_e_1.ogg",
+   "size": 9834,
+   "hash": "25ab5e2db69693ff"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_r_1.ogg",
+   "size": 8776,
+   "hash": "3b56fec2362636fe"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_t_1.ogg",
+   "size": 10051,
+   "hash": "d322a3005f384017"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_w_1.ogg",
+   "size": 7442,
+   "hash": "c943fb433c10faf4"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_1.ogg",
+   "size": 10596,
+   "hash": "f8586325f4b39d74"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_asami_sato",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_asami_sato.ogg",
+   "size": 10689,
+   "hash": "6594285450491ec2"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_ikki",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_ikki.ogg",
+   "size": 10106,
+   "hash": "329098210fbf764d"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_korra",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_korra.ogg",
+   "size": 14394,
+   "hash": "fa09a27605a7bd4c"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_ming_hua",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_ming_hua.ogg",
+   "size": 11153,
+   "hash": "771d7bc8bd2b8a82"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_nisha",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_nisha.ogg",
+   "size": 12994,
+   "hash": "f4b766a3ee408420"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_suki",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_suki.ogg",
+   "size": 10612,
+   "hash": "3a0f71d0a4cb053a"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_toph_beifong",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_toph_beifong.ogg",
+   "size": 10789,
+   "hash": "afb7cefafb4b8091"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/cast_y_ty_lee",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/cast_y_ty_lee.ogg",
+   "size": 12941,
+   "hash": "3d8c023c321c71a4"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/defeat_1.ogg",
+   "size": 11059,
+   "hash": "116b58e922e9c0b6"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/first_move_1.ogg",
+   "size": 12792,
+   "hash": "abaf2bdd187734e4"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/kill_1.ogg",
+   "size": 10716,
+   "hash": "be7d00cd1a960201"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/kill_2.ogg",
+   "size": 9630,
+   "hash": "19858e43bf39a688"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/level_up_1.ogg",
+   "size": 10737,
+   "hash": "098ad407522b0818"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/lock_1.ogg",
+   "size": 11918,
+   "hash": "b51ae265d694ba8c"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/lock_assassin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/lock_assassin.ogg",
+   "size": 12757,
+   "hash": "0a5285ccf0f49fb3"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/lock_fighter",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/lock_fighter.ogg",
+   "size": 11333,
+   "hash": "57fafb79822e58dd"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/lock_marksman",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/lock_marksman.ogg",
+   "size": 11973,
+   "hash": "81ad7cdc51ddd974"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/long_move_1.ogg",
+   "size": 12746,
+   "hash": "6dc048430be6b802"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/low_health_1.ogg",
+   "size": 10467,
+   "hash": "7190460a517e5d36"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/move_1.ogg",
+   "size": 9411,
+   "hash": "5f3b08c7d2ceb01e"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/move_2.ogg",
+   "size": 10342,
+   "hash": "856db24830d5432e"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/recall_1.ogg",
+   "size": 9773,
+   "hash": "a6bf8ee21c6ec763"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/respawn_1.ogg",
+   "size": 11878,
+   "hash": "b131e78daabafcca"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/respawn_2.ogg",
+   "size": 8729,
+   "hash": "7afa6cb5151515eb"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/taunt_1.ogg",
+   "size": 15461,
+   "hash": "b7e124c57d1d075b"
+  },
+  {
+   "id": "sounds/champion_speech/af_bella/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_bella/victory_1.ogg",
+   "size": 11359,
+   "hash": "4b1629baad22b674"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/assist_1.ogg",
+   "size": 12499,
+   "hash": "beab5b24a875b4e2"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/attack_1.ogg",
+   "size": 8821,
+   "hash": "9544f99eebf7255e"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/attack_2.ogg",
+   "size": 8876,
+   "hash": "a6b76f328463864e"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_e_1.ogg",
+   "size": 10077,
+   "hash": "f53b0ed2f56d5046"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_r_1.ogg",
+   "size": 9903,
+   "hash": "863c8ac5faf885d7"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_t_1.ogg",
+   "size": 9721,
+   "hash": "3dd64ab7861c9360"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_w_1.ogg",
+   "size": 9921,
+   "hash": "cbd7059e4038da36"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_1.ogg",
+   "size": 12481,
+   "hash": "4246b2bdb5db06e4"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_agam",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_agam.ogg",
+   "size": 11164,
+   "hash": "5b0996159f4a919e"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_jinora",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_jinora.ogg",
+   "size": 11101,
+   "hash": "fdb43e953d7413a5"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_katara",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_katara.ogg",
+   "size": 11988,
+   "hash": "c8fff1d6e64be16a"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_kyoshi",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_kyoshi.ogg",
+   "size": 12475,
+   "hash": "6004bf2ad086e29b"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_opal",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_opal.ogg",
+   "size": 11540,
+   "hash": "79e1cf4374e99ec7"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_pavi",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_pavi.ogg",
+   "size": 12186,
+   "hash": "0d240757abd70aa5"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_suyin_beifong",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_suyin_beifong.ogg",
+   "size": 12806,
+   "hash": "400f7ec924de2e8d"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/cast_y_yangchen",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/cast_y_yangchen.ogg",
+   "size": 11034,
+   "hash": "353ed052753d2fbe"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/defeat_1.ogg",
+   "size": 11722,
+   "hash": "e0dd40b705d1cb13"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/first_move_1.ogg",
+   "size": 12982,
+   "hash": "752e1571539304e7"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/kill_1.ogg",
+   "size": 10566,
+   "hash": "ed00ba55d8eeb7da"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/kill_2.ogg",
+   "size": 11030,
+   "hash": "0dd03e282b5d2fa2"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/level_up_1.ogg",
+   "size": 13028,
+   "hash": "5da8c363072d4d75"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/lock_1.ogg",
+   "size": 13072,
+   "hash": "751ff5ca1dbea316"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/lock_fighter",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/lock_fighter.ogg",
+   "size": 14448,
+   "hash": "77e2b146016e2ebd"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/lock_support",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/lock_support.ogg",
+   "size": 15525,
+   "hash": "1f8cabcdec960384"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/long_move_1.ogg",
+   "size": 17661,
+   "hash": "03a4e26a9f4466f2"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/low_health_1.ogg",
+   "size": 10872,
+   "hash": "352eb2ba53c1d917"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/move_1.ogg",
+   "size": 12743,
+   "hash": "a9927a9961fdb338"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/move_2.ogg",
+   "size": 11913,
+   "hash": "a23b5f42351aac35"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/recall_1.ogg",
+   "size": 9921,
+   "hash": "0e856496840a96d4"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/respawn_1.ogg",
+   "size": 11664,
+   "hash": "1505c93a26c0157a"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/respawn_2.ogg",
+   "size": 10044,
+   "hash": "5c928fea10807fd0"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/taunt_1.ogg",
+   "size": 11554,
+   "hash": "1fba424558e4cd28"
+  },
+  {
+   "id": "sounds/champion_speech/af_heart/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_heart/victory_1.ogg",
+   "size": 10433,
+   "hash": "34bd92b59f380eb1"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/assist_1.ogg",
+   "size": 12308,
+   "hash": "5eceeeaf8a1b7154"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/attack_1.ogg",
+   "size": 8014,
+   "hash": "74affb1f8483b13d"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/attack_2.ogg",
+   "size": 7808,
+   "hash": "4525cb6c15fa91eb"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_e_1.ogg",
+   "size": 9199,
+   "hash": "b42ded6a563e7058"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_r_1.ogg",
+   "size": 11571,
+   "hash": "ddb19ad33cfb1668"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_t_1.ogg",
+   "size": 10304,
+   "hash": "ab959866b485ae87"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_w_1.ogg",
+   "size": 8273,
+   "hash": "071b8c071899af74"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_1.ogg",
+   "size": 10964,
+   "hash": "8a9d481c20380f34"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_azula",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_azula.ogg",
+   "size": 16311,
+   "hash": "3725a4c010c32f32"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_eska",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_eska.ogg",
+   "size": 11392,
+   "hash": "9399e531072d6e81"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_june",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_june.ogg",
+   "size": 12663,
+   "hash": "2eb0aae25789133b"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_kuvira",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_kuvira.ogg",
+   "size": 15238,
+   "hash": "cb1c537fb9141d83"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_lin_beifong",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_lin_beifong.ogg",
+   "size": 13046,
+   "hash": "ad193a28e084b299"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_mai",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_mai.ogg",
+   "size": 11681,
+   "hash": "236cc1a26a6754e2"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_pli",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_pli.ogg",
+   "size": 15354,
+   "hash": "6b17f71a03d46e94"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/cast_y_zi",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/cast_y_zi.ogg",
+   "size": 15042,
+   "hash": "c4929ce5e919c622"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/defeat_1.ogg",
+   "size": 12643,
+   "hash": "f4c166a870e59e91"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/first_move_1.ogg",
+   "size": 14070,
+   "hash": "5b3a89e0de3fc94f"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/kill_1.ogg",
+   "size": 13260,
+   "hash": "1fd12ed6ba1dd00a"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/kill_2.ogg",
+   "size": 9927,
+   "hash": "d9f20bcc0b69e6b1"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/level_up_1.ogg",
+   "size": 12506,
+   "hash": "e496faeb3ab280fc"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_1.ogg",
+   "size": 14560,
+   "hash": "d69ef558f8936045"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_assassin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_assassin.ogg",
+   "size": 17502,
+   "hash": "c14d54619171a071"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_fighter",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_fighter.ogg",
+   "size": 14558,
+   "hash": "f79fb8b731ce831d"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_mage",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_mage.ogg",
+   "size": 15393,
+   "hash": "0d86e648ddf53d1e"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_marksman",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_marksman.ogg",
+   "size": 16594,
+   "hash": "33375c586912be73"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/lock_tank",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/lock_tank.ogg",
+   "size": 14919,
+   "hash": "77ecc2ffe4ef22cc"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/long_move_1.ogg",
+   "size": 19217,
+   "hash": "54968766c869c0aa"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/low_health_1.ogg",
+   "size": 10794,
+   "hash": "e411ff7c62b249e8"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/move_1.ogg",
+   "size": 14007,
+   "hash": "feeec8171588622a"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/move_2.ogg",
+   "size": 12213,
+   "hash": "401ab62787992437"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/recall_1.ogg",
+   "size": 12651,
+   "hash": "26c665f5834db40a"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/respawn_1.ogg",
+   "size": 12240,
+   "hash": "8aa1038d1e7ec4e6"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/respawn_2.ogg",
+   "size": 10015,
+   "hash": "7ce4207662a168e6"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/taunt_1.ogg",
+   "size": 14255,
+   "hash": "9e3adce148723d73"
+  },
+  {
+   "id": "sounds/champion_speech/af_nicole/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/af_nicole/victory_1.ogg",
+   "size": 13685,
+   "hash": "e8165f881c33a016"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/assist_1.ogg",
+   "size": 10828,
+   "hash": "9bf807f812a88db7"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/attack_1.ogg",
+   "size": 8697,
+   "hash": "bae133798f9945b6"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/attack_2.ogg",
+   "size": 7991,
+   "hash": "4c227772a9e657a0"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_e_1.ogg",
+   "size": 8131,
+   "hash": "c7ad024d41d974cf"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_r_1.ogg",
+   "size": 8701,
+   "hash": "12c83133de97fa87"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_t_1.ogg",
+   "size": 10335,
+   "hash": "d15610644028024a"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_w_1.ogg",
+   "size": 8884,
+   "hash": "c48c9c2f403dbb27"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_1.ogg",
+   "size": 10478,
+   "hash": "c56a77747093360d"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_bumi_ii",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_bumi_ii.ogg",
+   "size": 13118,
+   "hash": "a291f535808e0326"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_equalist_chi_blocker",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_equalist_chi_blocker.ogg",
+   "size": 11201,
+   "hash": "d00e2ec64230f6e5"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_hakoda",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_hakoda.ogg",
+   "size": 13834,
+   "hash": "9400c48cb68c2e5c"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_iroh_ii",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_iroh_ii.ogg",
+   "size": 13088,
+   "hash": "f1cd250d3f273088"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_kuruk",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_kuruk.ogg",
+   "size": 15837,
+   "hash": "bdf3c795e9f2a1ae"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_mako",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_mako.ogg",
+   "size": 11127,
+   "hash": "f31ccafc6ba2a221"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_pakku",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_pakku.ogg",
+   "size": 13566,
+   "hash": "8b5bf4596973ef86"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_sozin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_sozin.ogg",
+   "size": 11679,
+   "hash": "5e4f134c0387e43e"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_tagah",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_tagah.ogg",
+   "size": 10937,
+   "hash": "8bbbd61726bed527"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_tarrlok",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_tarrlok.ogg",
+   "size": 11775,
+   "hash": "688c8821481dd1e8"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_wing",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_wing.ogg",
+   "size": 12528,
+   "hash": "73200f052f1939af"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/cast_y_zuko",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/cast_y_zuko.ogg",
+   "size": 12928,
+   "hash": "66a19625737079c4"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/defeat_1.ogg",
+   "size": 10789,
+   "hash": "c45655b871b29c78"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/first_move_1.ogg",
+   "size": 12957,
+   "hash": "e51fadea4696d7fa"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/kill_1.ogg",
+   "size": 14914,
+   "hash": "d0a2ff454482915b"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/kill_2.ogg",
+   "size": 9862,
+   "hash": "0283b703d83c7415"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/level_up_1.ogg",
+   "size": 12276,
+   "hash": "289e8a473638c81b"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/lock_1.ogg",
+   "size": 12273,
+   "hash": "1555d763718bfe79"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/lock_assassin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/lock_assassin.ogg",
+   "size": 13551,
+   "hash": "1882724fa6d8f915"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/lock_fighter",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/lock_fighter.ogg",
+   "size": 11359,
+   "hash": "d1af40d6f42a284d"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/lock_mage",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/lock_mage.ogg",
+   "size": 14558,
+   "hash": "70cb11c2b67cb399"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/lock_tank",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/lock_tank.ogg",
+   "size": 12725,
+   "hash": "86c2995de9589ca1"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/long_move_1.ogg",
+   "size": 15500,
+   "hash": "65c51bb279bd932f"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/low_health_1.ogg",
+   "size": 14057,
+   "hash": "97da97cc165b6259"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/move_1.ogg",
+   "size": 10092,
+   "hash": "b94aa0a360e3c377"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/move_2.ogg",
+   "size": 11558,
+   "hash": "b603ebed35cea98c"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/recall_1.ogg",
+   "size": 10394,
+   "hash": "2113aeed9ae1366f"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/respawn_1.ogg",
+   "size": 13386,
+   "hash": "443adb3131d75974"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/respawn_2.ogg",
+   "size": 9956,
+   "hash": "c3bec36e021e8bd4"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/taunt_1.ogg",
+   "size": 13608,
+   "hash": "9f3fcb1c3099e056"
+  },
+  {
+   "id": "sounds/champion_speech/am_adam/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_adam/victory_1.ogg",
+   "size": 13032,
+   "hash": "9d18fc32ed218d73"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/assist_1.ogg",
+   "size": 8364,
+   "hash": "77527e1cc5623438"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/attack_1.ogg",
+   "size": 8756,
+   "hash": "05cb3a7b59185c7c"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/attack_2.ogg",
+   "size": 8629,
+   "hash": "ea7377ab1e6db8d5"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_e_1.ogg",
+   "size": 7880,
+   "hash": "119a34fe7a5635f3"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_r_1.ogg",
+   "size": 10060,
+   "hash": "a6c90afa5ee77668"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_t_1.ogg",
+   "size": 9565,
+   "hash": "ef0c5656282d2e84"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_w_1.ogg",
+   "size": 8060,
+   "hash": "868e5357cdf4c870"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_1.ogg",
+   "size": 10544,
+   "hash": "9a2d2385e1683535"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_bumi",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_bumi.ogg",
+   "size": 11976,
+   "hash": "dfaec4ad765467a4"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_ghazan",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_ghazan.ogg",
+   "size": 10980,
+   "hash": "8b854776e5547691"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_jeong_jeong",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_jeong_jeong.ogg",
+   "size": 13861,
+   "hash": "9b3c9850437c6642"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_karthik",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_karthik.ogg",
+   "size": 10899,
+   "hash": "454192a8419e9401"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_noatak",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_noatak.ogg",
+   "size": 10644,
+   "hash": "7076dfcad828cf9f"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_ozai",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_ozai.ogg",
+   "size": 13285,
+   "hash": "e60028edbf114407"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_roku",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_roku.ogg",
+   "size": 12534,
+   "hash": "c1a0a03cd62bd3c4"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_tonraq",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_tonraq.ogg",
+   "size": 10717,
+   "hash": "e933b0bb00755ef6"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_unavaatu",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_unavaatu.ogg",
+   "size": 12374,
+   "hash": "4591e97ebbe93205"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/cast_y_yakone",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/cast_y_yakone.ogg",
+   "size": 11945,
+   "hash": "f397e2f6ac3458c2"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/defeat_1.ogg",
+   "size": 13256,
+   "hash": "b608c3978d3d31fb"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/first_move_1.ogg",
+   "size": 12171,
+   "hash": "85d47c64b1a8129e"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/kill_1.ogg",
+   "size": 9057,
+   "hash": "1233ec17b203c090"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/kill_2.ogg",
+   "size": 12180,
+   "hash": "57cdb1d9740c81fd"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/level_up_1.ogg",
+   "size": 11005,
+   "hash": "f6329f82ec93ec19"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/lock_1.ogg",
+   "size": 11483,
+   "hash": "f848165ef661c095"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/lock_assassin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/lock_assassin.ogg",
+   "size": 12515,
+   "hash": "3fe8bac2cff2bd71"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/lock_mage",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/lock_mage.ogg",
+   "size": 12702,
+   "hash": "9aead64a6f43415d"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/lock_tank",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/lock_tank.ogg",
+   "size": 13666,
+   "hash": "6dfc676e70181855"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/long_move_1.ogg",
+   "size": 16513,
+   "hash": "41ce11fe6e13ee21"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/low_health_1.ogg",
+   "size": 11503,
+   "hash": "19e2bcb09429607b"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/move_1.ogg",
+   "size": 9943,
+   "hash": "37b5230fc8f7b2c6"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/move_2.ogg",
+   "size": 10138,
+   "hash": "d88d000572ec4251"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/recall_1.ogg",
+   "size": 9750,
+   "hash": "d58edb19d4eb5267"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/respawn_1.ogg",
+   "size": 11029,
+   "hash": "373c90943edb1196"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/respawn_2.ogg",
+   "size": 11148,
+   "hash": "7b8a24bf6d14854b"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/taunt_1.ogg",
+   "size": 12515,
+   "hash": "a0738afa1938a1d5"
+  },
+  {
+   "id": "sounds/champion_speech/am_fenrir/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_fenrir/victory_1.ogg",
+   "size": 12383,
+   "hash": "bd330560ae69e3b8"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/assist_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/assist_1.ogg",
+   "size": 11023,
+   "hash": "28e2b8f5270805d4"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/attack_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/attack_1.ogg",
+   "size": 9497,
+   "hash": "d414448e7b2a040e"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/attack_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/attack_2.ogg",
+   "size": 10878,
+   "hash": "56138cbb77e71e13"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_e_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_e_1.ogg",
+   "size": 9435,
+   "hash": "f112d7e9d7668dfd"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_r_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_r_1.ogg",
+   "size": 10651,
+   "hash": "b1ec978f73107ff7"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_t_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_t_1.ogg",
+   "size": 9267,
+   "hash": "6c083e5c90322923"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_w_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_w_1.ogg",
+   "size": 9330,
+   "hash": "04e24bda265ba744"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_1.ogg",
+   "size": 12130,
+   "hash": "f30a511f53c6bcef"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_aang",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_aang.ogg",
+   "size": 16225,
+   "hash": "c9233a0dd1b82f7e"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_bolin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_bolin.ogg",
+   "size": 15322,
+   "hash": "e05a2de68cbaab5e"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_daemin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_daemin.ogg",
+   "size": 11614,
+   "hash": "4678d656b413a258"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_desna",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_desna.ogg",
+   "size": 14508,
+   "hash": "cb6b375af43a3448"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_gyatso",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_gyatso.ogg",
+   "size": 12654,
+   "hash": "4694bada27ab1530"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_huan",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_huan.ogg",
+   "size": 13481,
+   "hash": "7b0b21c63c5a885b"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_iroh",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_iroh.ogg",
+   "size": 12007,
+   "hash": "f2a6542f401d6075"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_jae",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_jae.ogg",
+   "size": 13873,
+   "hash": "3e890b75f1c53a67"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_piandao",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_piandao.ogg",
+   "size": 12858,
+   "hash": "0d851402b4c6516f"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_sokka",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_sokka.ogg",
+   "size": 15406,
+   "hash": "53cb4b6b5204ae4d"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_szeto",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_szeto.ogg",
+   "size": 12387,
+   "hash": "15f1250cdfd0e87f"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_tenzin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_tenzin.ogg",
+   "size": 13375,
+   "hash": "9771edee310d743f"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_wan",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_wan.ogg",
+   "size": 16152,
+   "hash": "e5df078c73685901"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_wei",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_wei.ogg",
+   "size": 13898,
+   "hash": "642f82942e1534d9"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/cast_y_zaheer",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/cast_y_zaheer.ogg",
+   "size": 14132,
+   "hash": "551eea5083b195fc"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/defeat_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/defeat_1.ogg",
+   "size": 14280,
+   "hash": "27eca8dc3b508473"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/first_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/first_move_1.ogg",
+   "size": 13717,
+   "hash": "989e9bbc0e09562f"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/kill_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/kill_1.ogg",
+   "size": 10990,
+   "hash": "27c770087e926ee2"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/kill_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/kill_2.ogg",
+   "size": 11153,
+   "hash": "2699bb281a6b5e97"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/level_up_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/level_up_1.ogg",
+   "size": 12130,
+   "hash": "7bc195b7ee3f5220"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_1.ogg",
+   "size": 12973,
+   "hash": "be77a1937dbe6444"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_assassin",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_assassin.ogg",
+   "size": 15054,
+   "hash": "9d729911b9de542a"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_fighter",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_fighter.ogg",
+   "size": 15108,
+   "hash": "1bce9b15da26d67e"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_mage",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_mage.ogg",
+   "size": 12670,
+   "hash": "2b64751c85dea909"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_marksman",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_marksman.ogg",
+   "size": 14689,
+   "hash": "49b9bfb6ca227810"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_support",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_support.ogg",
+   "size": 14087,
+   "hash": "4f5e5736826f0962"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/lock_tank",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/lock_tank.ogg",
+   "size": 12803,
+   "hash": "408a1b9b296ce164"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/long_move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/long_move_1.ogg",
+   "size": 15291,
+   "hash": "3ad59b2fdbe970f0"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/low_health_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/low_health_1.ogg",
+   "size": 11034,
+   "hash": "9a767b0f6d5608d9"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/move_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/move_1.ogg",
+   "size": 11774,
+   "hash": "556ccf0ffaa9b88f"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/move_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/move_2.ogg",
+   "size": 10037,
+   "hash": "3df50e76df3ddc97"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/recall_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/recall_1.ogg",
+   "size": 12509,
+   "hash": "e1ad1a17ae87bc97"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/respawn_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/respawn_1.ogg",
+   "size": 14657,
+   "hash": "fa0c9f8f7770ed42"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/respawn_2",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/respawn_2.ogg",
+   "size": 10220,
+   "hash": "c312881bab22fa3c"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/taunt_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/taunt_1.ogg",
+   "size": 14073,
+   "hash": "a2869859740985a8"
+  },
+  {
+   "id": "sounds/champion_speech/am_michael/victory_1",
+   "kind": "sound",
+   "path": "sounds/champion_speech/am_michael/victory_1.ogg",
+   "size": 10052,
+   "hash": "ea5230a27e6e3783"
   },
   {
    "id": "sounds/champions/aang/cast_e",

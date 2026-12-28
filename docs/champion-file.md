@@ -156,6 +156,18 @@ Any existing skill works too: `w = Fire Whip`.
   Shown in magenta: in the preview before the cast and on the skill after it.
 - **Growth per rank** [U-470] — `dmg_rank cd_rank cc_ms_rank cc_val_rank dur_ms_rank range_rank width_rank radius_rank
   knock_rank cost_rank`. The tooltip (hold Alt) shows each as base + growth × (rank − 1).
+- **Exact ranks** [U-824] — `q.dmg_rank3 = 165` sets the base at rank 3 before stat multipliers.
+  `cost_rank1` through `cost_rank6`, `dmg_rank1` through `dmg_rank6` and `cd_rank1` through `cd_rank6` override individual values.
+  A zero is explicit. Omitted entries and −1 use the linear curve. Cooldowns use milliseconds.
+- **Payments** — `stage2.cost` overrides the usual resource price for that cast, even with `cost_first = 1`.
+  Health costs use `hp_cost` in HP, `hp_cost_rank` in HP per rank and `hp_cost_current_pct`, `hp_cost_max_pct` and
+  `hp_cost_ad` in whole percentages. The terms add together and cannot kill the caster.
+  `hp_min_pct` requires at least that percentage of maximum health before casting.
+- **Stock** — `charges_rank` increases capacity up to nine. `charge_ms_rank` changes the time to refill a charge at each rank.
+  A zero base recharge still uses the configured event. A positive `fixed_recast_gap_ms` keeps the recast window tied to
+  the first cast and controls the gap between casts.
+- **Follow-up targets** — `part1.part_targets = 3` chooses up to three distinct visible enemies by distance from the caster
+  after the parent dash. Use a targeted enemy Bolt with positive range and the caster as the origin.
 - **Multicast** — `casts recast_ms`, each cast its own shape: `stage1.kind / range / width / radius / dmg_pct /
   sweet_pct / geo / inner / sweet_zone / sweet_size` (stage1 … stage3; a 4th cast and later ones are the skill itself), and
   [U-719] its own crowd control `stage1.cc / cc_ms` (empty = the skill's).

@@ -56,6 +56,8 @@ struct Clip {
     float duration = 0;       // seconds
     std::vector<Channel> channels;
     Vec3 preview_lo{}, preview_hi{};  // optional bounds for a looping lobby take only
+    int prop_joint = -1;          // optional detached projectile, hidden until it returns to the hand
+    float hide_at = 0, return_at = 0;
     float travel_m = -1;     // metres covered by the complete clip, 0 for hovering, negative to measure
 };
 
@@ -71,6 +73,8 @@ struct ModelData {
     std::vector<Clip> clips;
     Vec3 lo, hi;                   // the rest pose's box (metres)
     float floor_offset = 0;        // rig origin correction, metres along the up axis
+    float channel_blend = .15f;    // only the channel entry-to-loop handoff
+    std::uint8_t keep_motion = 0;  // bit 1..4 keeps locomotion on an instantaneous self buff
     bool stance_clips = false;     // locomotion or strikes keyed to the last completed basic skill
     [[nodiscard]] bool skinned() const { return !joints.empty(); }
     [[nodiscard]] int clip(std::string_view name) const {

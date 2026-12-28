@@ -26,6 +26,7 @@ bool Audio::init() {
 
 void Audio::set_volumes(const Settings &s) {
     std::scoped_lock lk(mu_);
+    vol_[std::size_t(SoundCat::Champion)] = float(s.vol_champion * s.vol_voice) / 10000.f;
     master_ = float(s.vol_master) / 100.f;
     vol_[std::size_t(SoundCat::Effects)] = float(s.vol_effects) / 100.f;
     vol_[std::size_t(SoundCat::Music)] = float(s.vol_music) / 100.f;
@@ -35,6 +36,10 @@ void Audio::set_volumes(const Settings &s) {
 }
 
 void Audio::play(const Sound *s, SoundCat cat, float gain, float pan) {
+    play_clip(s, cat, gain, pan, {});
+}
+
+void Audio::play_clip(const Sound *s, SoundCat cat, float gain, float pan, std::shared_ptr<const Sound> keep) {
     if (!s || !stream_ || s->samples.empty() || gain <= 0.001f)
         return;
     pan = std::clamp(pan, -1.f, 1.f);
@@ -49,9 +54,9 @@ void Audio::play(const Sound *s, SoundCat cat, float gain, float pan) {
             return;
         }
     }
-    if (cat == SoundCat::Voice) {
+    if (cat == SoundCat::Voice || cat == SoundCat::Champion) {
         for (auto &v : voices_)
-            if (v.cat == SoundCat::Voice && !v.fading_out)
+            if (v.cat == cat && !v.fading_out)
                 v.fading_out = true, v.delta = -1.f / 2205;
     }
     if (voices_.size() >= 48) {
@@ -67,6 +72,44 @@ void Audio::play(const Sound *s, SoundCat cat, float gain, float pan) {
         voices_.erase(weakest);
     }
     voices_.push_back({s, 0, gl, gr, cat});
+    voices_.back().keep = std::move(keep);
+}
+
+Audio::Cue Audio::champion(Resources& resources, int id, std::string_view skin, std::string_view event,
+                          float dx, float dy, float range, bool speech, bool effects) {
+    Cue result;
+    if (id < 0 || !stream_ || (range > 0 && dx*dx + dy*dy > range*range) || !resources.champion_audio_enabled()) return result;
+    const auto now = SDL_GetTicks();
+    const bool priority = event == "lock" || event == "ban" || event == "death" ||
+                          event == "victory" || event == "defeat" || event == "respawn";
+    const bool movement = event == "move" || event == "long_move" || event == "first_move";
+    const bool frequent = event == "attack" || event.starts_with("attack_") || movement || event == "hurt" || event.starts_with("hit_");
+    const auto gain = range > 0 ? 1.f - .85f * std::hypot(dx, dy) / range : 1.f;
+    const auto pan = range > 0 ? dx / std::max(400.f, range * .6f) : 0.f;
+    if (effects) {
+        const auto take = resources.champion_sound(id, skin, event, "sfx", master_ > 0 && vol_[std::size_t(SoundCat::Effects)] > 0);
+        result.effect = take.mapped;
+        if (take.clip) play_clip(take.clip.get(), SoundCat::Effects, gain, pan, take.clip);
+    }
+    // A throttled or muted line still owns the event. Otherwise a legacy
+    // recording of the same words could play through the effects bus.
+    const bool allowed = priority || (now >= next_phrase_ && (!frequent || now >= next_chatter_));
+    const bool audible = speech && allowed && master_ > 0 && vol_[std::size_t(SoundCat::Champion)] > 0;
+    const auto take = resources.champion_sound(id, skin, event, "voice", audible);
+    result.voice = take.mapped;
+    if (take.clip) {
+        play_clip(take.clip.get(), SoundCat::Champion, gain * .9f, pan, take.clip);
+        next_phrase_ = now + std::max<std::uint64_t>(800, take.clip->frames() * 1000 / 44'100 + 180);
+        if (frequent) next_chatter_ = now + (movement ? 8500 : 3500);
+    }
+    return result;
+}
+
+void Audio::reset_champion_audio() {
+    std::scoped_lock lk(mu_);
+    champion_match = {};
+    next_phrase_ = next_chatter_ = 0;
+    std::erase_if(voices_, [](const Voice& v) { return v.cat == SoundCat::Champion; });
 }
 
 void Audio::play_music(const Sound *s, bool repeat) {
@@ -137,7 +180,7 @@ void Audio::mix(float *out, int frames) {
         const float weight = std::max(v.gl, v.gr) * vol_[std::size_t(v.cat)];
         if (v.cat == SoundCat::Effects)
             busy += weight;
-        if (v.cat == SoundCat::Voice && weight > .001f)
+        if ((v.cat == SoundCat::Voice || v.cat == SoundCat::Champion) && weight > .001f)
             speech = true;
     }
     const float target = speech ? .39f : 1.f - .47f * std::clamp((busy - 1.f) / 5.f, 0.f, 1.f);

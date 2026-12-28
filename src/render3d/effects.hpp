@@ -200,7 +200,8 @@ public:
     // soft at the box's edge), so no effect hides the unit under it; rocks and spikes in front of a body stand lower
     void set_units(std::span<const FxUnit> units);
     // one effect the server sent, as the Options want it ([U-538] the size of its look already applied to radius / width / length)
-    void add(const net::NetFx& f, const FxView& v, const FxOwn& own = {}, const net::NetFxPoly* poly = nullptr);
+    void add(const net::NetFx& f, const FxView& v, const FxOwn& own = {}, const net::NetFxPoly* poly = nullptr,
+             const net::NetFx* hitbox = nullptr);
     void marked(float x, float z, float r, SubElement sub, bool weak_point = false);
     void storm(float x, float z, float r);                       // [U-562] a stormy place: a dark shadow and slanting rain
     void hit(Vec3 at, float size, FxColor col, float age, std::uint32_t seed);  // [U-633] a unit is hit (its middle, its size)
@@ -322,12 +323,14 @@ private:
     void look_drawn(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_soft(const net::NetFx& f, Track& tr, FxColor col, float age, Vec3 lift);
     void look_plant(const net::NetFx& f, Track& tr, float age, Vec3 lift);  // [U-709] Wood in both looks: vines, shoots, leaves
-    void look_levels(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, const FxOwn& own, Track& tr, FxColor col, float age);
+    void look_levels(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxScript& actual, const Shape& footprint,
+                     const FxView& v, const FxOwn& own, Track& tr, FxColor col, float age);
     void sky_bolt(const net::NetFx& f, float age);
     void skill_object(const net::NetFx& f, FxColor col, float age);
-    void fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col);  // (s: its hitbox now)
+    void fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr,
+                 const Shape& s, const FxScript& actual, const Shape& footprint, FxColor col);
     void edge(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, FxColor col);  // [U-720] the exact edge, tinted inside, + the zones
-    void zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured);  // [U-720] the hole and the sweet spot on the hitbox
+    void zones(const FxScript& sc, const FxView& v, bool pictured);  // [U-720] the hole and the sweet spot on the hitbox
     void glow_on(const FxScript& sc, FxColor fill, FxBlend blend);                         // [U-720] a light on the hitbox, not past its edge
     void end_tracks();
     [[nodiscard]] SDL_GPUGraphicsPipeline* pipeline(int kind, FxBlend b, int samples);

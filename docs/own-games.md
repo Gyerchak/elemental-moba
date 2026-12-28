@@ -52,9 +52,25 @@ The optional `fx/landmarks.txt` file lists static cliff models. Each line contai
 
 ### Champion editions
 
-Give each edition or skin its own file stem. For a single-image model, a sibling `.albedo.png` supplies the full base colour and keeps vertex alpha. A `.detail.png` multiplies the model's existing colours. The loader tries full colour first, then detail, then the embedded image. Keep the same UV layout as the model.
+Give each edition or skin its own file stem. For single-image models the search order is `.override.png` on the original UVs, the matched `.paint.png` and `.paint.uv` pair, `.albedo.png` on UV0, `.packed.png` on UV1, `.detail.png` on UV0, and the embedded image. Full colour retains vertex alpha. Detail maps modulate existing RGB.
+
+A fitted atlas uses one mesh with a single primitive. Its text file starts with `EMUV1 vertex_count position_tag width height`, then one pair of unsigned coordinates between 0 and 65535 per original vertex. Compute the tag over the untransformed XYZ float bit patterns in vertex order with the function in [paint_uv.hpp](../src/render3d/paint_uv.hpp). A stale tag, invalid coordinate, wrong count or mismatched PNG size discards the pair. One image is uploaded. Rig, triangles, weights and clip data remain unchanged.
+
+The same packs support [champion speech and sound variants](champion-audio.md) and [skill effects with separate collision outlines](skill-effects.md).
 
 Use `.clips.txt` to bind a named take from a matching `.takes` library. Each line contains a slot followed by its source name. For example, `stance_q_walk Source / Run1` selects that take after the last completed Q. A stance can define idle, walk, attack, attack2 and attack_empowered. Other optional slots include airborne, recall, emote_laugh, emote_taunt, emote_dance, emote_joke, emote_wave and emote_cheer. The loader checks the rig and keeps the embedded clip if a binding fails.
+
+#### Timing and optional clips
+
+Each `.clips.txt` can contain up to 128 assignments. Use contiguous variants such as `attack2` and `attack3` for alternate strikes. A number after a cast, such as `cast_q2`, denotes an actual stage. The optional `_to_run` and `_to_idle` endings can play after a confirmed cast or strike. An interruption discards them. The client also recognizes `run_homeguard`, `run_fast`, `run_slow`, `run_haste`, `channel_start`, `recall_end`, `spawn` and `respawn`. See [the slot parser](../src/render3d/motion_slots.hpp) for accepted keys.
+
+A `.gait.txt` can limit imported local offsets per named take. Use `local_delta 0.20 Source / Respawn` to cap each non-root joint’s translation delta to 20% of its rest offset with a small minimum for zero-length bones. For rigs with several roots, `root_delta 0.03 Source / Respawn` caps the named take’s root displacement to 3% of model height. All other takes keep their original limits. Use `keep_motion 1 cast_q` when an instant Q is a stat change that should preserve walking and attacks. These settings leave the original clip intact.
+
+For a separate prop that travels off-stage, use `prop_window 0.267 1.267 attack Weapon`. The two times are seconds in the clip. This hides the named non-root joint and its descendants between release and return. Use it only for a separate attachment with no body vertices sharing those weights. On an attack, contact is aligned to the first time. A timed cast plays up to that first time during its windup. Custom replacements should set times for their own clip.
+
+A line such as `channel_blend_ms 250` sets the fade from channel start to the repeating action. Valid values are 50 to 400 milliseconds. Timing of spell effects and cooldowns stays with the simulation. The renderer ignores this setting for recalls and other actions.
+
+The optional action hints in protocol 47 include the most recent completed action, move-speed state and channel type. Use the same build at both ends for these cues. An older protocol 47 recording cannot supply them. A snapshot can identify only one most recent action. Visible dash and empowered strike poses can also carry their own source slot. Ambiguous sources use a generic motion. Replay pauses and speed changes use simulation time for champion actions.
 
 ### Audio
 

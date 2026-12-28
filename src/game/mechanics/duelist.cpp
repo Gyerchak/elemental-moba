@@ -17,7 +17,7 @@ int bracket(const Unit& u) {
 int World::duel_recharge(const Unit& u, std::size_t slot, const SkillDef& d) const {
     if (u.duelist_era() == 813 && slot == std::size_t(Slot::E))
         return std::max(1000, d.charge_ms - 2000 * std::max(0, duel_rank(u, Slot::E) - 1));
-    return d.charge_ms;
+    return skill_recharge(d,slot<u.ab.size() ? u.ab[slot].rank : 1);
 }
 
 void World::duel_stats(Unit& u, Stats& s) const {

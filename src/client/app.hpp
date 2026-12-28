@@ -351,6 +351,7 @@ private:
     std::vector<ServerInfo> infos_;
     // ---- champion select
     int pick_team_ = 0, pick_champ_ = -1, pick_q_ = -1, pick_f_ = -1, pick_g_ = -1, pick_setup_ = -1;
+    bool pick_q_locked_ = false;
     std::string practice_with_;  // [U-707] the champion maker's "Test in practice": its file (that champion is picked in the lobby)
     std::string pending_practice_name_;  // resolve once, against the new lobby roster
     [[nodiscard]] int practice_champ() const;

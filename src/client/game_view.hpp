@@ -27,6 +27,7 @@
 #include "client/net_client.hpp"
 #include "client/own_emotes.hpp"
 #include "client/anim.hpp"
+#include "client/motion_events.hpp"
 #include "game/attack_pose.hpp"
 #include "client/audio.hpp"
 #include "client/resources.hpp"
@@ -362,8 +363,9 @@ private:
     struct AnimMem {
         std::uint64_t seen_status = 0;  // [U-525] ([U-612] 48 kinds)
         std::uint16_t walk = 0;
-        double moved = -10, died = -10, cast_from = -10;
-        bool was_alive = true, was_casting = false, was_form = false;  // ([U-639] was_form: transformed last frame)
+        MotionEvents motion;
+        double moved = -10, died = -10;
+        bool was_alive = true, was_form = false;  // ([U-639] was_form: transformed last frame)
         double air_from = -10, air_dur = 0.5;  // [U-508] thrown up: since when, for how long
         bool in_air = false;
         AttackPose attack;
@@ -374,6 +376,7 @@ private:
         gfx::Rgba hit_col{};        // … in the colour of what hit it
         float death_speed = 1;      // [U-713] its death clip plays this fast (a minion's quick, an epic monster's slow)
     };
+    MotionClock motion_clock_;
     std::unordered_map<std::uint32_t, AnimMem> anim_mem_;
     struct AnimKey { std::string name; double t; bool hold, walking; };
     [[nodiscard]] AnimKey anim_key(const net::NetUnit& u, AnimSlot anim, const AnimMem& am, double now_s) const;  // [U-486][U-667] world_draw.cpp
@@ -424,9 +427,10 @@ private:
     std::vector<MixShown> mix_shown_;
     void draw_popups(float W, float H, float rs, float rs_y);  // [U-723] every word of skills over the world, off the fight (world3d.cpp)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
-    struct Windup { Shape s, sweet; gfx::Rgba col; float q; net::NetFx f; float dx, dy; int frames; Poly poly{}, sweet_poly{}; };
+    struct Windup { Shape s, sweet{}; gfx::Rgba col; float q; std::string picture; float dx, dy; int frames; Poly poly{}, sweet_poly{}; };
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
-    [[nodiscard]] std::string skill_sheet(const net::NetFx& f) const;  // [U-639] the own picture's file (pack-relative; "" = none)
+    [[nodiscard]] std::string skill_picture(int champion, std::string_view sheet) const;
+    [[nodiscard]] SkillDef::Visual effect_picture_look(const net::NetFx& f) const;
     [[nodiscard]] net::NetFx look_script_of(const net::NetFx& f, const net::NetFxPoly* poly) const;  // [U-538] [U-726] an effect as its look is drawn
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
@@ -553,6 +557,8 @@ private:
     struct Unit3D {
         r3d::AnimState st;
         bool attacking = false;
+        unsigned idle_cycle = 0, swing = 0;
+        MotionExit exit;
         float yaw = 0;
         int mdl = -1;                   // [final-look] the model drawn (for the strike-timing log)
         bool turned = false;
@@ -567,9 +573,7 @@ private:
         double blink_at = -10;
         std::int64_t last_sim_ms = -1;
         float blink_x = 0, blink_z = 0, arrival_x = 0, arrival_z = 0;
-        std::uint8_t surface_slot = 0;
-        double surface_start = -1;
-        bool surface_casting = false;
+        CastSurface surface;
     };
     std::map<std::pair<int, int>, float> stride3d_;  // [U-675] (model, clip) → metres one cycle of that clip covers (0 = unknown)
     std::uint64_t frame3d_ = 0;
@@ -591,7 +595,7 @@ private:
     std::vector<r3d::JointRows> rows3d_;
     // [U-667] unit du as its 3D model (given to the renderer): k = what it does, lift / tilt (thrown up), tint (its statuses), mounted
     // (on its companion), size (× metres → units with kUnitsPerMetre), fall (a destroyed building sinking), skin (skin3d). Returns its box on the screen.
-    SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
+    SDL_FRect unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, float lift, float tilt, gfx::Rgba tint, bool mounted, float size,
                      float fall, const std::string& skin, double now_s);
     void skill_cues3d(Unit3D& b, const net::NetUnit& u, const DrawUnit& du, double now_s, std::int64_t sim_ms);
     void unit_ground3d(NetClient& net);  // the units' soft shadows and hitboxes on the ground layer

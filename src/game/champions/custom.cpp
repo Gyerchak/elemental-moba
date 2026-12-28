@@ -795,6 +795,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 } else if (g == "range") ok = num(st.range, 0, out.league_kit ? 25'000 : 5'000);
                 else if (g == "width") ok = num(st.width, 0, 3'000);
                 else if (g == "radius") ok = num(st.radius, 0, out.league_kit ? 25'000 : 2'000);
+                else if (g == "cost") ok = num(st.cost, -1, 10'000);
                 else if (g == "dmg_pct") ok = num(st.dmg_pct, 0, 1'000);
                 else if (g == "sweet_pct") ok = num(st.sweet_pct, -1, 300);
                 else if (g == "geo" || g == "sweet_zone") {  // [U-461][U-462]
@@ -832,6 +833,20 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "radius_rank") ok = num(sk.radius_rank, -2'000, 2'000);
             else if (f == "knock_rank") ok = num(sk.knock_rank, -2'000, 2'000);
             else if (f == "cost_rank") ok = num(sk.cost_rank, -10'000, 10'000);
+            else if (f.size()==10 && f.starts_with("cost_rank") && f.back()>='1' && f.back()<='6')
+                ok = num(sk.exact_cost[f.back()-'1'], -1, 10'000);
+            else if (f.size()==9 && f.starts_with("dmg_rank") && f.back()>='1' && f.back()<='6')
+                ok = num(sk.exact_dmg[f.back()-'1'], -1, 100'000);
+            else if (f.size()==8 && f.starts_with("cd_rank") && f.back()>='1' && f.back()<='6')
+                ok = num(sk.exact_cd[f.back()-'1'], -1, 600'000);
+            else if (f=="charge_ms_rank") ok = num(sk.charge_ms_rank, -600'000, 600'000);
+            else if (f=="charges_rank") ok = num(sk.charges_rank, 0, 8);
+            else if (f=="hp_cost") ok = num(sk.hp_cost, 0, 10'000);
+            else if (f=="hp_cost_rank") ok = num(sk.hp_cost_rank, -10'000, 10'000);
+            else if (f=="hp_cost_max_pct") ok = num(sk.hp_cost_max_pct, 0, 100);
+            else if (f=="hp_cost_current_pct") ok = num(sk.hp_cost_current_pct, 0, 100);
+            else if (f=="hp_cost_ad") ok = num(sk.hp_cost_ad, 0, 1000);
+            else if (f=="hp_min_pct") ok = num(sk.hp_min_pct, 0, 100);
             // [U-468] while learned: e.learned.omnivamp = 1600, e.learned_rank.omnivamp = 200 (names: kStatKeyNames)
             else if (f.starts_with("learned.") || f.starts_with("learned_rank.")) {
                 const bool per = f.starts_with("learned_rank.");
@@ -1391,7 +1406,7 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "charge_gap_ms") ok = num(sk.charge_gap_ms, 0, 10'000);
             else if (f == "cost_first") ok = num(sk.cost_first, 0, 1);  // [U-746]
             // [U-416] passive procs with their own cooldown
-            else if (f == "proc") ok = num(sk.proc, 0, kProcOnCast);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash; [avl-b6] 10: momentum)
+            else if (f == "proc") ok = num(sk.proc, 0, kProcOnMobKill);  // ([U-594] 5 / 6: takedowns, kills; [U-694] 7: on-attack; [avl-b4] [U-719] 8: an ally's cc; [avl-b5] 9: my dash; [avl-b6] 10: momentum)
             else if (f == "attack_bolts") ok = num(sk.attack_bolts, 0, 6);  // [U-694]
             else if (f == "on_attack_pct") ok = num(sk.on_attack_pct, 0, 100);
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
@@ -1403,6 +1418,13 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "proc_dot_bonus_ad_bp") ok = num(sk.proc_dot_bonus_ad_bp, 0, 100'000);
             else if (f == "proc_dot_ap_bp") ok = num(sk.proc_dot_ap_bp, 0, 100'000);
             else if (f == "proc_heal_pct") ok = num(sk.proc_heal_pct, 0, 1'000);
+            else if (f == "proc_heal_base") ok = num(sk.proc_heal_base, 0, 10000);
+            else if (f == "proc_heal_growth") ok = num(sk.proc_heal_growth, 0, 10000);
+            else if (f == "proc_heal_ap") ok = num(sk.proc_heal_ap, 0, 1000);
+            else if (f == "mana_pct_per_100_ap") ok = num(sk.mana_pct_per_100_ap, 0, 100);
+            else if (f == "fixed_recast_gap_ms") ok = num(sk.fixed_recast_gap_ms, 0, 60000);
+            else if (f == "parts_on_recast") ok = num(sk.parts_on_recast, 0, 1);
+            else if (f == "part_targets") ok = num(sk.part_targets, 0, 8);
             else if (f == "proc_heal_max_hp") ok = num(sk.proc_heal_max_hp, 0, 10'000);
             else if (f == "proc_heal_ally") ok = num(sk.proc_heal_ally, 0, 10'000);  // [U-719]
             else if (f == "proc_hp_pct") ok = num(sk.proc_hp_pct, 1, 100);
@@ -1562,6 +1584,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         SkillDef& pt = out.parts[i];
         if (pt.kind == SkillKind::None) continue;
         if (pt.part_key == 0) return std::format("part{}: write the key whose cast sets it off (part{}.key = W)", i + 1, i + 1);
+        if (pt.part_targets && (pt.kind != SkillKind::Bolt || !pt.targeted || pt.ally || pt.part_from != 0 || pt.range <= 0))
+            return std::format("part{}: part_targets requires a targeted enemy Bolt from the caster with positive range", i + 1);
         if (pt.part_from == 2 && ((pt.kind != SkillKind::Bolt && pt.kind != SkillKind::Wave) || pt.tick_ms <= 0))
             return std::format("part{}: a volley needs a Bolt or Wave and a positive tick_ms", i + 1);
         if (const SkillDef* same = find_skill(pt.name); pt.name.empty() || same) pt.name = keep(std::format("{} part {}", name, i + 1));

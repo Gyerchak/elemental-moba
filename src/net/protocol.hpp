@@ -417,7 +417,17 @@ struct NetPath {
 
 // Unit as the client sees it. Positions in game units.
 inline constexpr std::uint8_t kCastMulti = 0x80;  // [U-763] NetUnit::cast_stage: the skill being cast has more casts (its stage's clip and look)
+// Only while not casting with Channel active. A non-home channel replaces
+// the last action until the channel stops. Older readers ignore both clear flags.
+inline constexpr std::uint8_t kOtherChannel = 0x20;
+static_assert(!(kOtherChannel & kCastMulti));
 inline constexpr std::uint8_t kLastAction = 0x40; // Only while not casting. Low bits give the last completed Q, W, E or R.
+static_assert(!(kOtherChannel & kLastAction));
+// Two instant orders can share a simulation tick. The active order breaks
+// that tie, while a never-cast slot (-1) must not produce an action.
+constexpr bool newer_action(std::int64_t at, std::int64_t last, bool active_slot) {
+    return at >= 0 && (at > last || (at == last && active_slot));
+}
 struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
@@ -451,12 +461,63 @@ struct NetUnit {
     // index (as `body`) and size % (as `size_pct`)
     std::uint8_t move_body, attack_span;  // AttackFrame::span (formerly pad_move)
     std::uint16_t move_pct;
-    // [U-726] the cast being cast now (0: none): the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
+    // [U-726] while casting: the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
     // clients draw is the hitbox it becomes, with every rank, item, aspect, stat and empowered-cast change
-    std::int16_t cast_range, cast_width, cast_radius;
-    std::uint16_t cast_ms;
+    std::int16_t cast_range, cast_width, cast_radius; // while !casting only: cast_range may identify a motion source
+    std::uint16_t cast_ms; // while !casting only: optional movement and completion cues below
 };
 static_assert(sizeof(NetUnit) == 112);  // the attack timing uses existing bytes, including in snapshot deltas
+
+// Last action drives stance, but it need not be the skill that started a
+// grapple or empowered a strike. Only send an exact Q..R match for visible
+// champions. Older snapshots and veiled units have zero, meaning generic.
+constexpr bool has_motion_source(const NetUnit& u) {
+    if (!u.alive || u.casting) return false;
+    if (u.attack_span) return !(u.attack_phase & 128) && (u.anim_flags & 8);
+    return u.anim_flags & 2;
+}
+
+constexpr std::int16_t motion_source(const NetUnit& u, const auto& skills, const SkillDef* dash, const SkillDef* empower) {
+    if (!has_motion_source(u)) return 0;
+    const auto* source = u.attack_span ? empower : dash;
+    if (!source) return 0;
+    std::int16_t slot = 0;
+    for (int i = int(Slot::Q); i <= int(Slot::R); ++i) {
+        if (skills[i] != source) continue;
+        if (slot) return 0;  // Ambiguous shared definition.
+        slot = std::int16_t(i);
+    }
+    return slot;
+}
+
+constexpr char motion_skill(const NetUnit& u) {
+    return has_motion_source(u) && u.cast_range >= int(Slot::Q) && u.cast_range <= int(Slot::R)
+        ? "pqwer"[u.cast_range] : 0;
+}
+
+// Instant abilities complete within one tick. Only when casting is clear,
+// reuse the otherwise zero windup duration for a short-lived cue. Existing
+// readers only use cast_ms during a cast. The slot is already in kLastAction.
+inline constexpr std::uint16_t kHomeguard = 0x0200, kFastRun = 0x0400, kCastFinished = 0x0800;
+struct InstantCast {
+    static constexpr int window_ms = 450;
+    static constexpr int age_mask = 0x01ff;
+    static_assert(window_ms <= age_mask);
+    std::uint8_t slot{}, stage{}; // Q..R, stage 0 for single-cast
+    int age_ms{};
+
+    static constexpr std::uint16_t pack(std::int64_t age, int stage) {
+        if (age < 0 || age >= window_ms || stage < 0 || stage > 7) return 0;
+        return std::uint16_t(0x8000 | (stage << 12) | int(age));
+    }
+    static constexpr InstantCast read(const NetUnit& u) {
+        const int slot = u.cast_stage & ~kLastAction;
+        const int age = u.cast_ms & age_mask;
+        if (!u.alive || u.casting || !(u.cast_stage & kLastAction) || !(u.cast_ms & 0x8000) ||
+            slot < int(Slot::Q) || slot > int(Slot::R) || age >= window_ms) return {};
+        return {std::uint8_t(slot), std::uint8_t((u.cast_ms >> 12) & 7), age};
+    }
+};
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette
 // (obscured); to its own team: camouflaged, an enemy champion near (300 outside the radius) / inside the radius, exposed (seen by the
 // enemies though hidden); a ward disabled / still arming (seen by everybody)
@@ -502,7 +563,7 @@ struct NetFx {
     std::int16_t inner, sfrom;                  // [U-510] sfrom: where a custom sweet band starts, %
     std::uint8_t life, pad4;                    // life 0 … 255 of the skill; pad4 = heat level [U-523]
     std::int16_t vchamp;                        // [U-510] whose skill (−1 none): its picture and sound come from that champion's slot
-    std::uint8_t vslot, pad3;                   // pad3 = heat of the sweet spot [U-523]
+    std::uint8_t vslot, pad3;                   // vslot 26..29 = alternate Q..R. pad3 = heat of the sweet spot [U-523]
     std::uint8_t vstage;                        // [U-763] the cast of a multicast (1 … 3, 0 = none): its own look; (the struct's old tail padding)
     std::uint8_t keyq;                          // [U-726] the phase of its keys 0 … 255 (FxScript::q): the look script's clock (was pad5)
 };
@@ -585,6 +646,20 @@ struct NetHit {  // [X-103]
     std::int16_t pad;
     std::int64_t ms;
 };
+
+// Protocol 47 used only values 0..4 for damage number styles. Keep every
+// custom style unchanged. With default numbers, slots 1..8 use the spare
+// bits and older clients continue to render the default number.
+constexpr std::int16_t hit_detail(std::uint8_t flags, std::uint8_t popup, std::uint8_t ability) {
+    const auto tag = !popup && ability >= 1 && ability <= 8 ? ability : 0;
+    return std::int16_t(flags | (popup << 8) | (tag << 11));
+}
+constexpr int hit_ability(std::int16_t pad) {
+    const auto tag = std::uint16_t(pad) >> 11;
+    return tag <= 8 && !(pad & 0x0700) ? tag : 0;
+}
+static_assert(hit_ability(hit_detail(8,0,4)) == 4 && hit_detail(64,3,2) == 832 &&
+              hit_ability(hit_detail(2,1,1)) == 0 && hit_ability(hit_detail(2,0,9)) == 0);
 
 struct NetScore {
     std::uint32_t id;

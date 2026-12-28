@@ -1,5 +1,6 @@
 // Resource packs. See resources.hpp.
 #include "client/resources.hpp"
+#include "client/champion_audio.hpp"
 #include "client/locale.hpp"
 #include "game/match/maps.hpp"
 
@@ -9,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <unordered_set>
 
 #include "game/content.hpp"
 #include "game/versions.hpp"
@@ -115,6 +117,7 @@ static std::vector<std::string> import_skins(const std::vector<std::string>& pac
 void Resources::init(SDL_Renderer* r, std::string packs) {
     r_ = r;
     order_ = split_packs(packs);
+    bank_.reset();
     refresh_packs_ = 0;
     imported_.clear();
     found_dirs_.clear();
@@ -498,7 +501,11 @@ const Sound* Resources::pack_sound(const std::string& stem) {
 const Sound* Resources::load_sound(const std::string& path) {
     if (path.empty()) return nullptr;
     if (auto it = sounds_.find(path); it != sounds_.end()) return it->second.get();
-    if (path.ends_with(".ogg")) return sounds_.emplace(path, load_vorbis(path)).first->second.get();
+    return sounds_.emplace(path, decode_sound(path)).first->second.get();
+}
+
+std::unique_ptr<Sound> Resources::decode_sound(const std::string& path) {
+    if (path.ends_with(".ogg")) return load_vorbis(path);
     std::unique_ptr<Sound> snd;
     SDL_AudioSpec spec{};
     Uint8* buf = nullptr;
@@ -520,9 +527,120 @@ const Sound* Resources::load_sound(const std::string& path) {
         }
         SDL_free(buf);
     }
-    const Sound* p = snd.get();
-    sounds_[path] = std::move(snd);
-    return p;
+    return snd;
+}
+
+namespace {
+using namespace champion_audio;
+
+// Canonicalize on use, never while indexing thousands of takes. Do not let a
+// pack redirect either its index or an individual recording outside its root.
+fs::path local_file(const fs::path& root, View relative, std::uintmax_t limit) {
+    std::error_code ec;
+    const auto file = fs::canonical(root / relative, ec);
+    if (ec) return {};
+    const auto rel = file.lexically_relative(root);
+    if (rel.empty() || *rel.begin() == ".." || !fs::is_regular_file(file, ec) ||
+        fs::file_size(file, ec) > limit || ec) return {};
+    return file;
+}
+
+std::string cue_key(View id, View skin, View event, View channel) {
+    return std::string(id).append("\t").append(skin.empty() ? "-" : skin).append("\t").append(event).append("\t").append(channel);
+}
+} // namespace
+
+struct Resources::ChampionBank {
+    struct Take { std::size_t root; std::string relative; };
+    struct Group { std::vector<Take> takes; Rotation rotation; };
+    std::string order;
+    std::vector<fs::path> roots;
+    std::vector<std::unordered_map<std::string, Group>> packs;
+    std::unordered_map<std::string, std::shared_ptr<const Sound>> clips;
+    std::size_t bytes = 0;
+    std::unordered_set<std::string> lazy;
+
+    void index(const std::string& dir) {
+        std::error_code ec;
+        const auto pack = fs::canonical(dir, ec);
+        if (ec) return;
+        const auto file = local_file(pack, "champion_audio.tsv", 32 * 1024 * 1024);
+        if (file.empty()) return;
+        std::ifstream input(file);
+        if (!input) return;
+        const auto base = roots.size();
+        roots.push_back(pack / "sounds");
+        const auto game = fs::current_path(ec);
+        const auto rel = pack.lexically_relative(game);
+        const bool local = !ec && !rel.empty() && *rel.begin() != ".." && games::active().enabled();
+        roots.push_back(game / "library/audio");
+        auto& table = packs.emplace_back();
+        std::string line;
+        for (int n = 0; n < 100'000 && std::getline(input, line); ++n) {
+            const auto row = parse(line);
+            if (!row) continue;
+            const bool library = row.path.starts_with("library/audio/");
+            if (library && !local) continue;
+            if (!library) lazy.emplace(row.path);
+            table[cue_key(row.champion, row.skin, row.event, row.channel)].takes.push_back(
+                {base + library, std::string(row.path.substr(library ? 14 : 7))});
+        }
+        if (table.empty()) packs.pop_back();
+    }
+
+    std::shared_ptr<const Sound> resolve(Group& group) {
+        // Remove failed candidates to avoid retrying broken packs each frame.
+        while (!group.takes.empty()) {
+            const auto index = group.rotation.next(group.takes.size());
+            const auto& take = group.takes[index];
+            const auto& root = roots[take.root];
+            const auto key = (root / take.relative).string();
+            if (auto it = clips.find(key); it != clips.end()) {
+                return it->second;
+            }
+            const auto path = local_file(root, take.relative, 8 * 1024 * 1024);
+            if (!path.empty()) {
+                auto sound = decode_sound(path.string());
+                if (sound && sound->frames() && sound->frames() <= 30 * 44'100) {
+                    const auto cost = sound->samples.capacity() * sizeof(std::int16_t);
+                    // Active mixer voices keep their clips alive across cache turnover.
+                    if (bytes + cost > 64 * 1024 * 1024 || clips.size() >= 512) clips.clear(), bytes = 0;
+                    bytes += cost;
+                    return clips.emplace(key, std::move(sound)).first->second;
+                }
+            }
+            group.takes.erase(group.takes.begin() + std::ptrdiff_t(index));
+            group.rotation.cursor = index;
+        }
+        return {};
+    }
+};
+
+bool Resources::champion_audio_enabled() {
+    const auto& dirs = search_dirs();
+    if (!bank_ || bank_->order != pack_key_) {
+        bank_ = std::make_shared<ChampionBank>();
+        bank_->order = pack_key_;
+        for (const auto& dir : dirs) bank_->index(dir);
+    }
+    return !bank_->packs.empty();
+}
+
+Resources::ChampionTake Resources::champion_sound(int champion, View skin, View event, View channel, bool audible) {
+    if (!champion_audio_enabled()) return {};
+    const auto id = champion_id(champion);
+    for (auto& table : bank_->packs) {
+        ChampionTake take;
+        take.mapped = lookup(skin, event, [&](View look, View key) {
+            auto it = table.find(cue_key(id, look, key, channel));
+            if (it == table.end() || it->second.takes.empty()) return false;
+            if (!audible) return true;
+            take.clip = bank_->resolve(it->second);
+            return bool(take.clip);
+        });
+        if (take.mapped) return take;
+    }
+    return {};
 }
 
 // [U-414] a WAV received over the network (another player's own emote)
@@ -557,7 +675,9 @@ const Sound* Resources::sound_from_wav(std::uint32_t key, const std::vector<std:
 
 int Resources::preload_sounds(const std::vector<std::string>& champions) {  // [U-721]
     std::vector<std::string> rel{"music/match", "music/victory", "music/defeat"};
+    const bool indexed = champion_audio_enabled();
     const auto take = [&](const std::string& r) {
+        if (indexed && bank_->lazy.contains(r)) return;
         if (!r.starts_with("sounds/") || !(r.ends_with(".wav") || r.ends_with(".ogg"))) return;
         if (r.starts_with("sounds/champions/") && std::ranges::find(champions, r.substr(17, r.find('/', 17) - 17)) == champions.end()) return;
         rel.push_back(r.substr(0, r.size() - 4));

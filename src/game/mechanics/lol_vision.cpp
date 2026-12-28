@@ -78,6 +78,10 @@ bool World::ally_cast(Unit& u, const SkillDef& d, std::uint32_t target) {
         const std::int32_t val = d.ally_cc == StatusKind::Shield ? lol_given_shield(&u, sorcery::support(*this, u, *t, d, d.ally_cc_val * 100), t) : lol_buff(&u, d.ally_cc_val);
         if (d.ally_cc != StatusKind::Shield) sorcery::support(*this, u, *t, d, 0);
         t->st.add(d.ally_cc, now_ms + d.ally_cc_ms, val, u.id, status_rule(d));  // ([U-739])
+        // An ally-only haste cast returns before the usual self-buff path.
+        if (t!=&u && d.ally_cc==StatusKind::Haste && d.self_cc==StatusKind::Haste && d.self_cc_ms>0 &&
+            d.kind!=SkillKind::Dash && d.kind!=SkillKind::Blink)
+            apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, d.self_cc_val, d.sub, status_rule(d));
     }
     return d.kind != SkillKind::Dash && d.kind != SkillKind::Blink;
 }

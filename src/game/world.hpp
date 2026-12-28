@@ -209,10 +209,15 @@ struct AbilityRt {
     std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
 };
 // [U-746] cost_first: this cast is a later charge (the stock is not full) or a multicast's recast → it costs nothing
-[[nodiscard]] inline bool later_cast_free(const SkillDef& d, const AbilityRt& a, std::int64_t now_ms) {
+[[nodiscard]] constexpr unsigned next_cast_index(const SkillDef& d,const AbilityRt& a,std::int64_t now_ms) {
+    return d.casts>1 && a.mc.casts_used<d.casts && now_ms<=a.mc.window_end_ms ? a.mc.casts_used : 0;
+}
+[[nodiscard]] constexpr bool later_cast_free(const SkillDef& d, const AbilityRt& a, std::int64_t now_ms) {
     if (!d.cost_first) return false;
     if (d.charges > 0) return a.charges_used > 0;
-    return d.casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d.casts && now_ms <= a.mc.window_end_ms;
+    const auto index = next_cast_index(d,a,now_ms);
+    // An explicit recast price supersedes the free-recast default.
+    return index && (index >= d.stages.size() || d.stages[index].cost < 0);
 }
 
 // [X-94] Collision layers. Every check uses the whole body border, not the centre [U-130].
@@ -1169,7 +1174,8 @@ struct HitEvent {
     std::int64_t ms = 0;
     std::uint8_t is_auto = 0, sub = 0;
     std::uint8_t flags = 0;  // kHitSweet, kHitPhysical, kHitDot [U-222][U-223][U-254]
-    std::uint8_t popup = 0;  // [U-734] the look of its number (SkillDef popup; NetHit pad's high byte)
+    std::uint8_t popup = 0;  // [U-734] the look of its number
+    std::uint8_t ability = 0; // verified Q..G source, zero when there is no distinct cast
 };
 inline constexpr std::uint8_t kHitSweet = 1, kHitPhysical = 2, kHitDot = 4, kHitCrit = 8, kHitFountain = 16;  // [U-463] ([U-710] a fountain's hit)
 inline constexpr std::uint8_t kHitMix = 32;  // [U-716] a combined ability's hit (a skill in a combination, or its unique outcome): its own number look (16 is the fountain's)

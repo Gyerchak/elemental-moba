@@ -187,6 +187,30 @@ void fit_axes(FxDecal& d, float dx, float dz) {
     d.pic_half_len = (f1 - f0) / 2, d.pic_half_wide = (s1 - s0) / 2, d.pic_off = (f0 + f1) / 2, d.pic_side_off = (s0 + s1) / 2;
     d.q = {dx, dz, 0, 0};
 }
+FxDecal script_decal(const FxScript& script, double tick) {
+    return geo_is_poly(script.geo) ? fx_decal(script_poly(script)) : fx_decal(script_shape_at(script, tick));
+}
+
+constexpr int effect_frame(int life, float age, const FxOwn& own) {
+    const int frames = std::max(1, own.frames);
+    if (own.mode == 1) return std::min(int(life * frames / 255), frames - 1);
+    return int(age * float(own.fps));
+}
+static_assert(effect_frame(0, 0.f, {-1, 8, 24, 0}) == 0);
+static_assert(effect_frame(255, 0.f, {-1, 8, 24, 1}) == 7);
+
+FxDecal picture_decal(const FxScript& sc, double tick, int life, float age, const FxOwn& own) {
+    const auto ps = picture_script(sc, own.mode);
+    auto d = script_decal(ps, tick);
+    // Keep the nominal hole clear in the artwork. The hitbox may have a
+    // scalloped outer edge from its circles, drawn separately from the strip.
+    if (ps.geo == Geo::Ring && ps.inner > 0 && ps.radius > ps.inner)
+        d = fx_ring_decal(float(ps.x), float(ps.y), float(ps.radius), float(ps.inner));
+    fx_fit_picture(d, own.picture, float(ps.dir.x), float(ps.dir.y), effect_frame(life, age, own), own.frames);
+    d.fill = kWhite;
+    return d;
+}
+
 void mark_hitbox(FxDecal& d, float dx, float dz) {
     if (d.shape != FxDecalShape::Polygon || !d.n) return;
     fit_axes(d, dx, dz);
@@ -208,7 +232,8 @@ void fx_fit_picture(FxDecal& d, int picture, float dx, float dz, int frame, int 
 void Effects::set_hands(std::span<const FxHand> hands) { hands_.assign(hands.begin(), hands.end()); }
 
 // ---------------------------------------------------------------- one effect
-void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly) {
+void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const net::NetFxPoly* poly, const net::NetFx* hitbox) {
+    const net::NetFx& hit = hitbox ? *hitbox : f;
     const FxKind k = FxKind(f.kind);
     if (k == FxKind::Steam) return;  // (a cloud of steam is drawn as a cloud, not as a skill)
     struct Fading {  // [U-682] this skill's primitives fade over the units' bodies
@@ -218,11 +243,11 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     } fading{fading_};
     auto [it, fresh] = tracks_.try_emplace(f.id);
     Track& tr = it->second;
-    if (fresh || tr.seen < now_ - 1.0) tr = Track{}, tr.born = now_, fresh = true;  // (seen again after a long time: a new one)
+    if (fresh || tr.seen < now_ - 1.0) tr = Track{}, tr.born = now_;  // (seen again after a long time: a new one)
     tr.seen = now_;
     if (f.armed && tr.armed < 0) tr.armed = now_;
-    // [U-726] a blast's look plays from its hit (the sim's window starts there), not from its telegraph: its timing follows the cast's delay
-    const float age = float(now_ - (k == FxKind::Burst && tr.armed >= 0 ? tr.armed : tr.born));
+    // Delayed effects begin their active animation when their telegraph arms.
+    const float age = float(now_ - (tr.armed >= 0 ? tr.armed : tr.born));
     const SubElement sub = SubElement(f.sub);
     const FxColor col = fx_colour(f);
     const float x = float(f.x), z = float(f.y);
@@ -233,32 +258,36 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     } tinting{*this};
     if (v.level >= 4 && !v.dev) tint_ = fx_hue(f);
     group(Vec3{x, ground(x, z) + 30, z});
+    const FxScript actual = net::fx_script(hit, poly);
+    const FxScript sc = net::fx_script(f, poly);
     // [U-614] the coreA objects have their own looks; [U-562][U-638] map hazards from the sky and the volcanoes
     if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) {
-        if (k == FxKind::Barrier && v.level >= 4 && !v.dev) {  // [U-720] a wall's footprint (its band stands on it, a line seen from above)
-            const FxScript bs = net::fx_script(f, poly);
-            edge(f, bs, script_shape_at(bs, v.tick), v, col);
+        if (!v.dev) {
+            skill_object(f, col, age);
+            if (k != FxKind::Dropped && own.picture >= 0)
+                decal(picture_decal(sc, v.tick, f.life, age, own));
         }
-        return skill_object(f, col, age);
-    }
-    if (k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) return sky_bolt(f, age);
-    if (k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lava) return skill_object(f, col, age);
-    // the hitbox, exactly the server's: its shape script (game/fx_script.hpp) at the server's tick of this frame ([U-131] [U-726])
-    const FxScript sc = net::fx_script(f, poly);
-    const Shape s = script_shape_at(sc, v.tick);
-    if (k == FxKind::Burst && !f.armed) {  // a telegraph: the exact edge only (+ where the sweet spot will be [U-461])
-        FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
-        d.edge = fx_fade(col, 230.f / 255.f), d.edge_px = 2;
-        if (!v.dev && v.level > 0) mark_hitbox(d, float(f.dx), float(f.dy));
-        decal(d);
-        if (FxDecal e = sweet_decal(sc, std::uint32_t(v.tick)); e.n) {
-            if (!v.dev && v.level > 0) e.look = FxDecalLook::Sweet;
-            e.edge = {255, 196, 114, 220}, e.edge_px = 1.5f;
-            decal(e);
-        }
+        if (k == FxKind::Barrier && (v.level >= 4 || v.dev || v.hitbox_line))
+            edge(hit, actual, script_shape_at(actual, v.tick), v, col);
         return;
     }
-    if (!v.dev) fx_look(f, sc, v, tr, s, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
+    if (!v.dev && k == FxKind::Burst && f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lightning) return sky_bolt(f, age);
+    if (!v.dev && k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lava) return skill_object(f, col, age);
+    const Shape footprint = script_shape_at(actual, v.tick);
+    if (!f.armed && (k == FxKind::Burst || k == FxKind::Field)) {
+        FxDecal d = geo_is_poly(actual.geo) ? fx_decal(script_poly(actual)) : fx_decal(footprint);
+        d.edge = fx_fade(v.dev || v.hitbox_line ? fx_mix(col, kWhite, .55f) : col, .9f), d.edge_px = 2;
+        if (!v.dev && v.level > 0) {
+            mark_hitbox(d, float(hit.dx), float(hit.dy));
+            const float pulse = .5f + .5f * std::sin(age * 9.f);
+            d.fill = fx_fade(col, .10f + .08f * pulse);
+        }
+        decal(d);
+        zones(actual, v, true);
+        return;
+    }
+    const Shape s = script_shape_at(sc, v.tick);
+    if (!v.dev) fx_look(f, sc, v, tr, s, actual, footprint, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
     if (f.vpad && k == FxKind::Field && !v.dev) twist(f);  // [U-561]
     const bool best = !surfaces_ && v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
     if (best) {
@@ -300,43 +329,44 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
             disc_cap_ = 0;
             clip_pieces_ = nullptr, clip_poly_ = nullptr, clip_swap_ = false;
         }
-        edge(f, sc, s, v, col);
+        edge(hit, actual, footprint, v, col);
         return;
     }
-    look_levels(f, sc, s, v, own, tr, col, age);
+    look_levels(f, sc, s, actual, footprint, v, own, tr, col, age);
 }
 
-void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxView& v, const FxOwn& own, Track& tr, FxColor col, float age) {
+void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& s, const FxScript& actual,
+                          const Shape& footprint, const FxView& v, const FxOwn& own, Track& tr, FxColor col, float age) {
     const FxKind k = FxKind(f.kind);
     const float x = float(f.x), z = float(f.y);
     const bool polygon = geo_is_poly(Geo(f.geo));
-    const Poly pl = script_poly(sc);
-    const auto shape_decal = [&] { return polygon ? fx_decal(pl) : fx_decal(s); };
+
     // [final-look] [U-682] the fill under a skill: lighter than before, and a pale colour (air, steam, ice, light) lighter still, so a unit or another skill
     // under it stays readable (the edge and the hotter core keep the skill itself clear)
     const float pale = std::clamp((float(col.r) * 0.3f + float(col.g) * 0.59f + float(col.b) * 0.11f - 150.f) / 90.f, 0.f, 1.f);
     const std::uint8_t a = std::uint8_t(float(f.vfill ? std::min<int>(f.vfill, 110) : k == FxKind::Field ? 55 : k == FxKind::Tornado ? 50 : k == FxKind::Heal ? 60 : 100) * (1.f - 0.45f * pale));
     const bool pictured = own.picture >= 0 && !v.dev;
     const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), dx = float(f.dx) / dl, dz = float(f.dy) / dl;
-    if (pictured) {  // [U-510][U-639] the skill's own picture: always the size of the hitbox, along its direction, laid over its exact shape
-        const float life = float(f.life) / 255.f;
-        const int frame = own.mode == 1 ? std::min(int(life * float(own.frames)), own.frames - 1) : int((now_ - tr.born) * double(own.fps));
-        const FxScript ps = picture_script(sc, own.mode);  // [U-726] a growing one (vis.mode 2): the script "appears" on its shape
-        FxDecal d = polygon ? fx_decal(script_poly(ps)) : fx_decal(script_shape_at(ps, v.tick));
-        fx_fit_picture(d, own.picture, dx, dz, frame, own.frames);
-        d.fill = kWhite;
-        decal(d);
+    if (pictured) {
+        decal(picture_decal(sc, v.tick, f.life, age, own));
         tr.picture = own.picture;
     }
-    FxDecal body = shape_decal();
-    body.fill = pictured ? FxColor{0, 0, 0, 0} : fx_fade(col, float(a) / 255.f);
+    FxDecal body = geo_is_poly(actual.geo) ? fx_decal(script_poly(actual)) : fx_decal(footprint);
+    const bool posed_look = sc.x != actual.x || sc.y != actual.y || sc.radius != actual.radius || sc.inner != actual.inner ||
+                           sc.width != actual.width || sc.length != actual.length || sc.dir.x != actual.dir.x || sc.dir.y != actual.dir.y;
+    if (!pictured && !v.dev && posed_look) {
+        FxDecal visual = polygon ? fx_decal(script_poly(sc)) : fx_decal(s);
+        visual.fill = fx_fade(col, float(a) / 255.f);
+        decal(visual);
+    }
+    if (!pictured && !posed_look) body.fill = fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
     if (surfaces_ && pictured && !v.hitbox_line) body.edge = fx_fade(col, .5f), body.edge_px = 1;
-    if (!v.dev && v.level > 0) mark_hitbox(body, dx, dz);
+    if (v.hitbox_line) body.edge = fx_mix(col, kWhite, .72f), body.edge_px = 2;
+    if (!v.dev && v.level > 0) mark_hitbox(body, float(actual.dir.x), float(actual.dir.y));
     if (v.dev) body.fill = fx_fade(col, float(std::max<int>(a, 120)) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
-    if (!(k == FxKind::Auto && v.level >= 1 && !v.dev)) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
+    if (k != FxKind::Auto || v.level < 1 || v.dev || v.hitbox_line) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
-    if (surfaces_ && pictured) return zones(f, sc, v, true);
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
         const HeatLevel* heat = fx_heat(f);
         const FxColor core = heat ? fx_hex(heat->core) : fx_mix(col, kWhite, 0.45f);
@@ -351,10 +381,11 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             glow_on(sc, fx_fade(core, heat ? 110.f / 255.f : 60.f / 255.f), FxBlend::Add);  // [U-720] on the hitbox (was a disc round its bounds)
         }
     }
-    zones(f, sc, v, pictured);
+    zones(actual, v, pictured);
+    if (v.dev) return;
     if (f.feeds) label({x, ground(x, z) + 20, z}, std::format("x{}", f.feeds + 1), kWhite);
     if (k == FxKind::Lantern) sprite({.at = {x, ground(x, z) + 140, z}, .size = 12, .col = {255, 220, 120, 255}, .shape = FxShape::Disc});
-    if (pictured) return;
+    if (pictured && k != FxKind::Bolt && k != FxKind::Boulder) return;
     if (k == FxKind::Boulder) {  // [U-399][U-406] the boulder is pulled out of the ground (0.4 s), with broken earth round it
         const float up = std::min(1.f, age / 0.4f), h = -20.f + 60.f * up;
         if (up < 1.f) {
@@ -399,20 +430,21 @@ void Effects::edge(const net::NetFx& f, const FxScript& sc, const Shape& s, cons
     FxDecal d = geo_is_poly(Geo(f.geo)) ? fx_decal(script_poly(sc)) : fx_decal(s);
     const FxColor ecol = tinted(col);  // (its own hue; the line itself is drawn as it is)
     tint_ = {};
-    d.fill = fx_fade(ecol, 26.f / 255.f);
-    d.edge = v.hitbox_line ? fx_mix(ecol, kWhite, 0.7f) : fx_fade(fx_mix(ecol, kWhite, 0.45f), 0.6f), d.edge_px = v.hitbox_line ? 1.5f : 1.2f;
-    mark_hitbox(d, float(f.dx), float(f.dy));
+    d.fill = fx_fade(ecol, v.dev ? .40f : 26.f / 255.f);
+    d.edge = v.dev ? fx_fade(kWhite, .85f) : v.hitbox_line ? fx_mix(ecol, kWhite, .7f) : fx_fade(fx_mix(ecol, kWhite, .45f), .6f);
+    d.edge_px = v.dev || v.hitbox_line ? 1.5f : 1.2f;
+    if (!v.dev) mark_hitbox(d, float(f.dx), float(f.dy));
     decal(d);
-    zones(f, sc, v, false);
+    zones(sc, v, false);
 }
 
 // [U-720] the zones of a skill drawn on its real hitbox, on every level (the best look had none): the hole of a ring [U-462] and the sweet
 // spot [U-461] ([U-726] a Tip one: the whole shape while the flight is in its last part), magenta like the sweet hit's number
-void Effects::zones(const net::NetFx& f, const FxScript& sc, const FxView& v, bool pictured) {
+void Effects::zones(const FxScript& sc, const FxView& v, bool pictured) {
     const FxTint hue = tint_;  // (the sweet spot's magenta is the same on every skill)
     tint_ = {};
-    if (Geo(f.geo) == Geo::Ring && f.inner > 0) {  // the hole
-        FxDecal h = fx_ring_decal(float(f.x), float(f.y), float(f.inner) + 1.5f, float(f.inner) - 1.5f);
+    if (sc.geo == Geo::Ring && sc.inner > 0) {  // the hole
+        FxDecal h = fx_ring_decal(float(sc.x), float(sc.y), float(sc.inner) + 1.5f, std::max(0.f, float(sc.inner) - 1.5f));
         h.fill = {0, 0, 0, 120};
         decal(h);
     }
@@ -445,7 +477,8 @@ void Effects::glow_on(const FxScript& sc, FxColor fill, FxBlend blend) {
 
 // [U-459] the programmable skill look on every level: its particles, the glow under it, a trail behind it, flashes where it starts and
 // ends, a mark it leaves; the effect's last place is kept for those
-void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s, FxColor col) {
+void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, Track& tr, const Shape& s,
+                      const FxScript& actual, const Shape& footprint, FxColor col) {
     const FxKind k = FxKind(f.kind);
     const SubElement sub = SubElement(f.sub);
     const float x = float(f.x), z = float(f.y);
@@ -483,9 +516,9 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
     }
     const std::uint8_t trail_n = f.vtrail ? f.vtrail : k == FxKind::Bolt || k == FxKind::Boulder ? 5 : 0;
     tr.flash = f.vflash ? f.vflash : k == FxKind::Burst || k == FxKind::Bolt ? 1 : 0;
-    // [U-639] a swing from the caster (line / cone): its flash and mark lie on its shape
-    const bool swing = from_caster(k, Geo(f.geo)) && f.length > 0;
-    if (swing || fresh) tr.shape = fx_decal(s);
+    // Track the current footprint so a projectile's end flash stays at its last position.
+    if (tr.flash || f.vmark_ms)
+        tr.shape = geo_is_poly(actual.geo) ? fx_decal(script_poly(actual)) : fx_decal(footprint);
     if (fresh && tr.flash) marks_.push_back({tr.shape, now_, 0.25, true, col});
     if (fresh && v.particles) burst(base_element(sub), sub, {bx, ground(bx, bz), bz}, rad, col, 0.6f);
     if (fresh || std::hypot(x - tr.hist[0].x, z - tr.hist[0].z) > 6) {  // a new trail point every few units of travel
@@ -519,7 +552,7 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
         decal(d);
     }
     if (f.vglow) {  // its own glow round the edge
-        FxDecal d = fx_decal(s);
+        FxDecal d = geo_is_poly(sc.geo) ? fx_decal(script_poly(sc)) : fx_decal(s);
         d.edge = fx_fade(fx_mix(col, kWhite, 0.3f), float(f.vglow) / 2.f / 255.f), d.edge_px = 3.f + float(f.vglow) / 30.f;
         decal(d);
     }
@@ -1803,7 +1836,8 @@ void Effects::windup(const Shape& s, const Shape* sweet, FxColor col, float q, i
     FxDecal d = poly ? fx_decal(*poly) : fx_decal(s);
     if (picture >= 0) {
         FxDecal p = d;
-        fx_fit_picture(p, picture, dx, dz, frames - 1, frames);  // (its whole look: the last frame)
+        const int frame = std::clamp(int(q * float(frames)), 0, std::max(0, frames - 1));
+        fx_fit_picture(p, picture, dx, dz, frame, frames);
         p.fill = fx_fade(kWhite, (40 + 110 * q) / 255.f);
         decal(p);
     } else {

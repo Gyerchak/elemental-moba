@@ -159,6 +159,8 @@ void GameView::reset() {
     snd_recall_ = snd_welcome_ = snd_end_ = false;
     last_contact_audio_ = -1;
     next_attack_audio_.clear();
+    audio_.reset_champion_audio();
+    fx_seen_.clear(), alive_seen_.clear(), emote_seen_.clear();
     last_landscape_ms_ = last_step_ms_ = -1000;
     last_stride_ = -1;
     step_take_ = 0;
@@ -965,8 +967,13 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             net.send_cmd({.kind = CmdKind::DropItem, .slot = slot, .target = ally, .x = std::int32_t(wx), .y = std::int32_t(wy)});
             return;
         }
-        const DrawUnit* t = unit_at(wx, wy, true, false);  // [U-657] a unit under the cursor: the target of a targeted item
-        net.send_cmd({.kind = CmdKind::UseItem, .slot = slot, .item = cast_flags(-1), .target = t ? t->u.id : 0u, .x = std::int32_t(wx), .y = std::int32_t(wy)});  // [U-654]
+        const auto& d = kItems[std::size_t(net.cur.me.items[slot])];
+        const bool champion = d.active == ItemActive::Use && d.use_enemy_range > 0;
+        const DrawUnit* t = unit_at(wx, wy, true, champion);
+        if (champion && !t) return hint(tr("Target an enemy champion."));
+        // Walk towards the selected unit, even if the click hit its silhouette.
+        net.send_cmd({.kind = CmdKind::UseItem, .slot = slot, .item = cast_flags(-1), .target = t ? t->u.id : 0u,
+                      .x = champion ? t->u.x : std::int32_t(wx), .y = champion ? t->u.y : std::int32_t(wy)});
         return;
     }
     switch (a) {
@@ -2709,6 +2716,7 @@ CursorLook GameView::cursor_look(const NetClient& net) const {
 // off (part_key); an evolution (14 … 25) H I J K, S T U V (the 2nd) or W X Y Z (the 3rd), else the key it evolved (q w e r)
 static std::string own_sound_letters(const ChampionDef& cd, int vslot) {
     static constexpr std::string_view kSkill = "pwertyqfg", kBySlot = "pqwertyfg";  // (by vslot, by Slot)
+    if (vslot >= 26 && vslot < 30) return std::string(1, "qwer"[vslot - 26]);
     if (vslot < 9) return std::string(1, kSkill[std::size_t(vslot)]);
     if (vslot >= 10 && vslot < 10 + int(cd.parts.size())) {
         std::string s(1, "LMNO"[vslot - 10]);
@@ -2778,17 +2786,77 @@ void GameView::play_sounds(NetClient& net) {
         const float dx = (x - lx) * (view_.flip ? -1.f : 1.f), dy = y - ly;
         audio_.play_at(res_.sound(name), dx, dy, range);
     };
+    const bool enabled = res_.champion_audio_enabled();
+    auto& cues = audio_.champion_match;
+    const auto now = net.cur.now_ms;
+    if (now < cues.snapshot) {
+        audio_.reset_champion_audio();
+        fx_seen_.clear();
+        alive_seen_.clear();
+    }
+    const auto visible = [](const DrawUnit& d) {
+        return UnitKind(d.u.kind) == UnitKind::Champion && d.u.champ >= 0 &&
+               std::size_t(d.u.champ) < champions().size() && !(d.u.vis & (net::kVisShimmer | net::kVisObscured));
+    };
+    // NetFx identifies a champion and team, not the unit. Do not guess its
+    // skin, speaker or hit attribution if two actors could own the effect.
+    const auto actor = [&](int id, int team) -> const DrawUnit* {
+        const DrawUnit* owner = nullptr;
+        for (const auto& d : draw_) {
+            if (d.u.champ != id || d.u.team != team || !visible(d)) continue;
+            if (owner) return nullptr;
+            owner = &d;
+        }
+        return owner;
+    };
+    const auto cue = [&](const DrawUnit* d, std::string_view event, float x, float y, bool speech = true, bool effects = true) {
+        if (!enabled || !d || !visible(*d)) return Audio::Cue{};
+        return audio_.champion(res_, d->u.champ, skin3d(net, d->u), event, (x-lx)*(view_.flip ? -1.f : 1.f),
+                               y-ly, float(kHearLoud), speech && d == me && !net.spectator, effects);
+    };
+    const auto personal = [&](std::string_view event) {
+        if (!enabled || !me || net.spectator) return Audio::Cue{};
+        return cue(me, event, lx, ly);
+    };
+    const auto cast_at = [&](const DrawUnit* d, std::string_view letters, int stage, float x, float y) -> Audio::Cue {
+        if (!enabled || !d || letters.empty() || std::hypot(x-lx, y-ly) > float(kHearLoud)) return {};
+        auto& gate = cues.gates[(std::uint64_t(d->u.id) << 8) | std::uint8_t(letters.back())];
+        if (!gate.accept(now, stage, 250)) return {true,true};  // suppress repeated FX for this release
+        Audio::Cue played;
+        for (char letter : letters) {
+            std::string key = std::string("cast_") + letter;
+            if (stage > 0 && stage <= 7) key += char('0' + stage);
+            const auto part = cue(d, key, x, y, !played.voice, !played.effect);
+            played.voice |= part.voice;
+            played.effect |= part.effect;
+            if (played.voice && played.effect) break;
+        }
+        return played;
+    };
     // One release per swing, even when it fires multiple pellets. A short
     // voice take fills occasional gaps where the pack has no weapon sound.
-    auto attack_at = [&](int champion, float x, float y) {
+    auto attack_at = [&](int champion, float x, float y, const DrawUnit* owner) {
+        bool spoken = false;
+        if (enabled && owner && std::hypot(x-lx, y-ly) <= float(kHearLoud)) {
+            auto& gate = cues.gates[(std::uint64_t(owner->u.id) << 8) | 'a'];
+            if (!gate.accept(now, 0, 80)) return gate.handled;
+            // Weapon release has no reliable defender ID. Defer the local
+            // attack line until the server confirms the target of the hit.
+            const auto mapped = cue(owner, "attack", x, y, false);
+            gate.handled = bool(mapped);
+            if (mapped.effect) return true;
+            spoken = mapped.voice;
+        }
         const auto prefix = "champions/" + Resources::champion_id(champion) + "/";
         const auto weapon = prefix + "attack";
         const bool voice = !res_.sound(weapon);
+        if (voice && spoken) return false; // keep the generic weapon sound on the effects bus
         const auto clip = voice ? prefix + "attack_voice" : weapon;
         if (!res_.sound(clip)) return false;
         auto& next = next_attack_audio_[champion];
         if (net.cur.arrived < next) return !voice;
-        at(clip, x, y, float(kHearLoud));
+        if (voice) audio_.play_at(res_.sound(clip), (x-lx)*(view_.flip ? -1.f : 1.f), y-ly, float(kHearLoud), SoundCat::Champion);
+        else at(clip, x, y, float(kHearLoud));
         next = net.cur.arrived + (voice ? 3.5 : .08);
         return true;
     };
@@ -2797,8 +2865,8 @@ void GameView::play_sounds(NetClient& net) {
         fx_seen_[f.id] = true;
         const FxKind k = FxKind(f.kind);
         // A non-champion projectile may carry a default zero champion.
-        if (k == FxKind::Auto && f.vslot == 9 && set_.fx_own_pictures && f.vchamp >= 0 &&
-            std::size_t(f.vchamp) < champions().size() && attack_at(f.vchamp, float(f.x), float(f.y))) continue;
+        if (k == FxKind::Auto && f.vslot == 9 && (set_.fx_own_pictures || enabled) && f.vchamp >= 0 &&
+            std::size_t(f.vchamp) < champions().size() && attack_at(f.vchamp, float(f.x), float(f.y), enabled ? actor(f.vchamp, f.team) : nullptr)) continue;
         static constexpr const char* kShape[] = {"bolt", "wave", "burst", "field", "cone", "tornado", "lantern", "auto", "towershot",
                                                  "boulder", "heal", "steam"};
         // lightning has its own sounds (fx/<shape>_Lightning) [U-295]
@@ -2809,11 +2877,19 @@ void GameView::play_sounds(NetClient& net) {
         // first, else its skill's (own_sound_letters)
         const Sound* own = nullptr;
         std::string own_name;
-        if (k != FxKind::Auto && k != FxKind::TowerShot && set_.fx_own_pictures && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
-            for (const char letter : own_sound_letters(champions()[std::size_t(f.vchamp)], f.vslot)) {
+        if (k != FxKind::Auto && k != FxKind::TowerShot && (set_.fx_own_pictures || enabled) && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size()) {
+            auto letters = own_sound_letters(champions()[std::size_t(f.vchamp)], f.vslot);
+            // A delayed part is a separate effect. It must not repeat a parent utterance.
+            if (enabled && f.vslot >= 10 && f.vslot < 14 && letters.size()>1) letters.resize(1);
+            const auto mapped = enabled ? cast_at(actor(f.vchamp, f.team),letters,f.vstage,float(f.x),float(f.y)) : Audio::Cue{};
+            if (mapped.effect) continue;
+            // Keep the generic shape sound even when a voice takes the place of
+            // an older spoken recording stored under the legacy cast name.
+            if (set_.fx_own_pictures && !mapped.voice) for (const char letter : letters) {
                 own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + letter;
                 if ((own = res_.sound(own_name))) break;
             }
+        }
         static const bool log = std::getenv("EM_SOUND_LOG") != nullptr;  // [U-755] (a test: what each new skill effect plays, on stderr)
         if (log && f.vchamp >= 0 && std::size_t(f.vchamp) < champions().size())
             std::fprintf(stderr, "EM_SOUND_LOG: fx %u of %s, skill slot %u -> %s\n", unsigned(f.id), std::string(champions()[std::size_t(f.vchamp)].name).c_str(), unsigned(f.vslot),
@@ -2822,16 +2898,118 @@ void GameView::play_sounds(NetClient& net) {
         else if (res_.sound(name)) at(name, float(f.x), float(f.y), float(kHearLoud));
         else if (k != FxKind::Steam && k != FxKind::Dropped) at(k == FxKind::TowerShot ? "mobs/turret_attack" : k == FxKind::Auto ? "auto_ranged" : "cast_" + el, float(f.x), float(f.y), float(kHearLoud));
     }
+    // Buffs, dashes and direct casts may never produce a projectile. Use the
+    // completion stamp once, after giving the matching staged FX first choice.
+    if (enabled && cues.snapshot != now && net.have_snapshot) {
+        cues.snapshot = now;
+        for (const auto& d : draw_) {
+            const auto& u = d.u;
+            if (!visible(d) || !u.alive || u.casting || !(u.cast_stage & net::kLastAction)) continue;
+            auto action = net::InstantCast::read(u);
+            if (!action.slot && (u.cast_ms & net::kCastFinished)) {
+                action.slot = std::uint8_t(u.cast_stage & ~net::kLastAction);
+                action.age_ms = u.cast_ms & net::InstantCast::age_mask;
+            }
+            if (!action.slot || action.slot > int(Slot::R)) continue;
+            auto [it, fresh] = cues.instant.try_emplace(u.id, -1);
+            const auto stamp = now - action.age_ms;
+            if (stamp <= it->second) continue;
+            it->second = stamp;
+            if (fresh && action.age_ms > 160) continue;
+            cast_at(&d, std::string_view("pqwer").substr(action.slot, 1), action.stage, d.x, d.y);
+        }
+        if (me && !net.spectator) {
+            // kLastAction only carries Q–R. For local T/Y buffs without FX
+            // use the transition from ready to a newly started full cooldown.
+            const auto& hud = net.cur.me;
+            for (int i = int(Slot::T); i <= int(Slot::Y); ++i) {
+                auto& edge = cues.extra_slots[i - int(Slot::T)];
+                const bool active = hud.unit == me->u.id && me->u.alive && hud.rank[i] && !hud.no_cd;
+                if (edge.observe(active, hud.cd_left_ms[i], hud.cd_total_ms[i], hud.recast[i]))
+                    cast_at(me, i == int(Slot::T) ? "t" : "y", 0, lx, ly);
+            }
+            if (cues.walk < 0 && now < 3000 && me->u.alive) personal("spawn");
+            for (const auto& score : net.cur.scores) {
+                if (score.id != net.my_unit) continue;
+                if (cues.kills < 0) cues.announced = net.announces.size();
+                if (cues.kills >= 0 && score.kills > cues.kills) cues.pending_kill = now;
+                // The score and public announcement can arrive in either order.
+                if (cues.pending_kill >= 0) {
+                    std::string key;
+                    for (std::size_t n = net.announces.size(); n > cues.announced; --n) {
+                        const auto& a = net.announces[n-1];
+                        if (net.cur.arrived - a.born > .6) break;
+                        const auto kind = AnnounceKind(a.a.kind);
+                        if (a.a.a != net.my_unit || (kind != AnnounceKind::Kill && kind != AnnounceKind::FirstBlood &&
+                                                     kind != AnnounceKind::Shutdown)) continue;
+                        key = kind == AnnounceKind::FirstBlood ? "first_blood" : "kill";
+                        const auto victim = net.roster.find(a.a.b);
+                        if (kind != AnnounceKind::FirstBlood && victim != net.roster.end() && victim->second.champ >= 0 &&
+                            std::size_t(victim->second.champ) < champions().size())
+                            key += "_" + Resources::champion_id(victim->second.champ);
+                        break;
+                    }
+                    if (!key.empty() || now - cues.pending_kill >= 300) {
+                        personal(key.empty() ? std::string_view("kill") : std::string_view(key));
+                        cues.pending_kill = -1;
+                        cues.announced = net.announces.size();
+                    }
+                } else if (cues.assists >= 0 && score.assists > cues.assists) personal("assist");
+                cues.kills = score.kills;
+                cues.assists = score.assists;
+                break;
+            }
+            // A first meeting belongs only to a fully visible, live player,
+            // never a ghost, a decoy, a spectator record or a hidden enemy.
+            if (me->u.alive && visible(*me)) {
+                const DrawUnit* nearest = nullptr;
+                float distance = 900.f;
+                for (const auto& enemy : draw_) {
+                    if (!visible(enemy) || !enemy.u.alive || enemy.u.team == me->u.team ||
+                        !net.roster.contains(enemy.u.id) || cues.encounters.contains(enemy.u.id)) continue;
+                    const float gap = std::hypot(enemy.x-lx,enemy.y-ly);
+                    if (gap < distance) nearest = &enemy, distance = gap;
+                }
+                if (nearest) {
+                    cues.encounters.insert(nearest->u.id);
+                    personal("first_encounter_" + Resources::champion_id(nearest->u.champ));
+                }
+            }
+            const bool form = (me->u.anim_flags & 1) != 0;
+            if (me->u.alive && cues.walk >= 0 && !cues.form && form) personal("transform");
+            cues.form = form;
+            if (me->u.alive && me->u.hp_max > 0) {
+                const auto hp = 100LL * me->u.hp / me->u.hp_max;
+                if (hp >= 40) cues.low = false;
+                if (!cues.low && hp <= 25) {
+                    if (cues.walk >= 0) personal("low_health");
+                    cues.low = true;
+                }
+            }
+            if (me->u.alive && cues.walk >= 0 && me->u.walk != cues.walk) {
+                if (cues.last_step < 0 || now - cues.last_step > 350) cues.walk_start = now;
+                cues.last_step = now;
+                if (cues.gates[0].accept(now, 0, 9000)) {
+                    personal(!cues.moved ? "first_move" : now - cues.walk_start >= 9000 ? "long_move" : "move");
+                    cues.moved = true;
+                }
+            }
+            cues.walk = me->u.walk;
+        }
+    }
     // [U-259] my own events: level up, buying / selling, gold, refused orders
     const auto& mine_s = net.cur.me;
     if (net.have_snapshot) {
         const DrawUnit* mine = me_unit();
         const int lvl = mine ? int(mine->u.level) : 0;
-        if (snd_level_ > 0 && lvl > snd_level_) audio_.play(res_.sound("ui/level_up"), SoundCat::Ui);
+        if (snd_level_ > 0 && lvl > snd_level_ && !personal("level_up").effect) audio_.play(res_.sound("ui/level_up"), SoundCat::Ui);
         snd_level_ = lvl;
         int items = 0;
         for (int i = 0; i < kItemSlots; ++i) items += mine_s.items[i] >= 0 ? mine_s.items[i] + 1 : 0;
-        if (snd_items_ >= 0 && items != snd_items_) audio_.play(res_.sound(mine_s.gold < snd_gold_ ? "ui/buy" : "ui/sell"), SoundCat::Ui);
+        if (snd_items_ >= 0 && items != snd_items_) {
+            const bool bought = mine_s.gold < snd_gold_;
+            if (!personal(bought ? "buy" : "sell").effect) audio_.play(res_.sound(bought ? "ui/buy" : "ui/sell"), SoundCat::Ui);
+        }
         snd_items_ = items;
         snd_gold_ = mine_s.gold;
         if (net.notice_seq != snd_notice_) {
@@ -2839,7 +3017,9 @@ void GameView::play_sounds(NetClient& net) {
             snd_notice_ = net.notice_seq;
         }
         const bool recalling = mine_s.channel_left_ms > 0;
-        if (recalling && !snd_recall_) audio_.play(res_.sound("world/recall"), SoundCat::Effects, 0.8f);
+        if (recalling && !snd_recall_ &&
+            !(me && !me->u.casting && me->u.cast_stage != net::kOtherChannel && personal("recall").effect))
+            audio_.play(res_.sound("world/recall"), SoundCat::Effects, 0.8f);
         snd_recall_ = recalling;
         if (!snd_welcome_) {  // [U-263] the announcer greets at the start …
             snd_welcome_ = true;
@@ -2850,9 +3030,13 @@ void GameView::play_sounds(NetClient& net) {
             const auto outcome = net.winner == net.my_team || net.spectator ? "victory" : "defeat";
             if (const auto* coda = res_.music(outcome)) audio_.play_music(coda, false);
             play_voice(outcome);
+            personal(outcome);
         }
     }
-    if (fx_seen_.size() > 4'000) fx_seen_.clear();
+    if (fx_seen_.size() > 4'000) {
+        fx_seen_.clear();
+        for (const auto& f : net.cur.fx) fx_seen_[f.id] = true;
+    }
     // A snapshot can span many frames on a fast screen. Start its sounds once.
     if (last_contact_audio_ != net.cur.arrived) {
         last_contact_audio_ = net.cur.arrived;
@@ -2861,37 +3045,60 @@ void GameView::play_sounds(NetClient& net) {
             const auto& hit = event.h;
             const bool boosted = set_.hit_sound && hit.is_auto && hit.src == net.my_unit && hit.amount > 0;
             std::string source;
-            if (set_.fx_own_pictures && hit.is_auto && hit.amount > 0) {
+            const DrawUnit* attacker = nullptr;
+            bool mapped = false;
+            if ((enabled || (set_.fx_own_pictures && hit.is_auto)) && hit.amount > 0) {
                 for (const auto& d : draw_) {
-                    if (d.u.id != hit.src || UnitKind(d.u.kind) != UnitKind::Champion ||
-                        d.u.champ < 0 || std::size_t(d.u.champ) >= champions().size()) continue;
+                    if (d.u.id != hit.src || !visible(d)) continue;
+                    attacker = &d;
+                    if (!hit.is_auto) break;
                     source = "champions/" + Resources::champion_id(d.u.champ) + "/";
                     const auto& def = champions()[std::size_t(d.u.champ)];
                     // Instant attacks have no projectile to trigger their swing.
-                    if (def.range != Range::Ranged || !def.auto_projectile) attack_at(d.u.champ, d.x, d.y);
+                    if (def.range != Range::Ranged || !def.auto_projectile) attack_at(d.u.champ, d.x, d.y, &d);
                     break;
                 }
             }
             std::string impact = hit.is_auto ? "hit_auto" : "hit_" + std::string(element_name(base_element(SubElement(hit.sub))));
             for (const DrawUnit& d : draw_) {
                 if (d.u.id == hit.dst) {
+                    if (enabled && hit.amount > 0 && me == &d && d.u.alive &&
+                        cues.gates[1].accept(now, 0, 900)) personal("hurt");
                     if (!source.empty()) {
+                        if (enabled && attacker == me && me && me->u.alive && !net.spectator &&
+                            !(d.u.vis & (net::kVisShimmer | net::kVisObscured)) && cues.gates[2].accept(now,0,180)) {
+                            std::string line = "attack";
+                            if (visible(d) && d.u.team != me->u.team && net.roster.contains(d.u.id))
+                                line += "_" + Resources::champion_id(d.u.champ);
+                            cue(me,line,lx,ly,true,false);
+                        }
                         const auto kind = UnitKind(d.u.kind);
                         const auto material = kind == UnitKind::Minion && MinionType(d.u.mtype) == MinionType::Siege ? "hit_wood"
                             : kind == UnitKind::Minion && MinionType(d.u.mtype) == MinionType::Super ? "hit_metal"
                             : kind == UnitKind::Turret || kind == UnitKind::Nexus || kind == UnitKind::Inhibitor ? "hit_stone" : "hit_flesh";
+                        const char* event_key = (hit.pad & kHitCrit) ? "hit_crit" : kind == UnitKind::Turret ? "hit_tower" : material;
+                        mapped = cue(attacker, event_key, d.x, d.y).effect;
                         if (kind == UnitKind::Turret && res_.sound(source + "hit_tower")) impact = source + "hit_tower";
                         else if (res_.sound(source + material)) impact = source + material;
                         else if (res_.sound(source + "hit_auto")) impact = source + "hit_auto";
+                    } else if (enabled && attacker && !(hit.pad & (kHitDot | kHitMix)) &&
+                               !(d.u.vis & (net::kVisShimmer | net::kVisObscured))) {
+                        // A consumed bolt is absent from the FX snapshot. Match the
+                        // actual damage source, never the nearest unrelated circle.
+                        const int key = net::hit_ability(hit.pad);
+                        if (key >= int(Slot::Q) && key <= int(Slot::G)) {
+                            const bool champion = UnitKind(d.u.kind) == UnitKind::Champion;
+                            mapped = cue(attacker,std::string("hit_") + "pqwertyfg"[key],d.x,d.y,champion).effect;
+                        }
                     }
-                    at(impact, d.x, d.y, float(kHearLoud));
+                    if (!mapped) at(impact, d.x, d.y, float(kHearLoud));
                 }
                 if (!hit.is_auto || d.u.id != hit.src) continue;
                 const auto kind = UnitKind(d.u.kind);
                 if (kind == UnitKind::Minion || kind == UnitKind::Monster || kind == UnitKind::Boss)
                     at("mobs/" + model_id(d.u) + "_attack", d.x, d.y, float(kHearLoud) * (kind == UnitKind::Minion ? .45f : 1.f));
             }
-            if (boosted) audio_.play(res_.sound(impact), SoundCat::Effects, float(set_.hit_sound_vol)/100.f);
+            if (boosted && !mapped) audio_.play(res_.sound(impact), SoundCat::Effects, float(set_.hit_sound_vol)/100.f);
         }
     }
     for (const DrawUnit& d : draw_) {  // deaths
@@ -2902,13 +3109,16 @@ void GameView::play_sounds(NetClient& net) {
             // [U-541] a monster's own death; [U-709] a champion's own (sounds/champions/<id>/death.wav: the champion maker writes it)
             const std::string own = !champ ? "mobs/" + model_id(d.u) + "_death"
                                     : set_.fx_own_pictures && d.u.champ >= 0 ? "champions/" + Resources::champion_id(d.u.champ) + "/death" : std::string();
-            at(!own.empty() && res_.sound(own) ? own : structure ? "world/structure_down" : champ ? "death_champion" : "death", d.x, d.y, structure ? 99'999.f : float(kHearLoud));
+            const auto death = champ ? cue(&d,"death",d.x,d.y) : Audio::Cue{};
+            if (!death.effect)
+                at(!death.voice && !own.empty() && res_.sound(own) ? own : structure ? "world/structure_down" : champ ? "death_champion" : "death", d.x, d.y, structure ? 99'999.f : float(kHearLoud));
             if (!champ) {  // its own burst
                 const std::uint32_t c = mob_colour(model_id(d.u));
                 const Rgba col = c ? hex(c) : team_colour(d.u.team);
                 burst3d(Element::None, SubElement::Physical, d.x, d.y, structure ? 220.f : d.u.kind == std::uint8_t(UnitKind::Boss) ? 180.f : 40.f, col, structure || d.u.kind == std::uint8_t(UnitKind::Boss) ? 3.f : 1.f);
             }
         }
+        if (!fresh && !it->second && d.u.alive && d.u.id == net.my_unit) personal("respawn");
         it->second = d.u.alive != 0;
     }
 }

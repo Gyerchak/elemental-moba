@@ -364,6 +364,7 @@ void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell 
 // [U-667] one effect as the server sends it (the snapshot; em_view3d --fx-record writes the same records for the 3D effects)
 NetFx net_fx(const World& W, const Effect& e) {
     NetFx n{};
+    n.vchamp = -1;  // environmental effects have no champion or passive
     const FxScript sc = W.script_of(e);  // [U-726] its shape script (game/fx_script.hpp)
     n.id = e.id;
     n.seed = e.seed;
@@ -380,7 +381,7 @@ NetFx net_fx(const World& W, const Effect& e) {
     n.dy = std::int16_t(std::clamp(e.dir.y, -32'767, 32'767));
     n.feeds = std::uint8_t(e.feeds);
     n.combo = std::uint8_t(e.mix_fx);  // [U-640] the generic effect of its last meeting (MixFx)
-    n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
+    n.armed = (e.kind != FxKind::Burst && e.kind != FxKind::Dropped && e.kind != FxKind::Field) || W.now_ms >= e.arm_ms;  // [U-614] a thing still in the air: not landed
     n.ally = e.ally;
     n.geo = e.geo, n.szone = e.sweet_zone, n.ssize = e.sweet_size, n.inner = std::int16_t(e.inner);  // [U-461][U-462]
     n.spct = std::uint8_t(std::clamp<int>(e.sweet >= 0 ? e.sweet : e.def ? e.def->sweet_pct : 0, 0, 255));
@@ -393,8 +394,14 @@ NetFx net_fx(const World& W, const Effect& e) {
         n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
         n.vpad = std::uint8_t(std::int8_t(std::clamp(e.def->twist / 3, -120, 120)));  // [U-561] the ground turns: degrees a second / 3
         n.life = std::uint8_t(sc.life * 255 / 1'000);  // [U-726] how far its life is (its flight, a falling thing's landing, its time)
+        // Keep telegraph timing on the hitbox clock. The active picture's first
+        // frame belongs to the arming instant, even for stationary delayed fields.
+        if ((e.kind == FxKind::Burst || e.kind == FxKind::Field) && e.arm_ms > e.born_ms && e.end_ms > e.arm_ms) {
+            const auto duration = e.end_ms - e.arm_ms;
+            const auto active = std::clamp<std::int64_t>(W.now_ms-e.arm_ms,0,duration);
+            n.life = std::uint8_t(255 * active / duration);
+        }
         n.keyq = std::uint8_t(sc.q * 255 / 1'000);    // [U-726] the phase of its keys: the look script runs on the hitbox's clock
-        n.vchamp = -1;
         if (const Unit* ow = W.find(e.owner); ow && ow->kind == UnitKind::Champion && ow->champ >= 0) {
             const ChampionDef& cd = champions()[std::size_t(ow->champ)];
             const SkillDef* const list[] = {&cd.p, &cd.w, &cd.e, &cd.r, &cd.t, &cd.y, &cd.q_own, &cd.f_own, &cd.g_own};
@@ -404,6 +411,9 @@ NetFx net_fx(const World& W, const Effect& e) {
                 if (&cd.parts[q] == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(10 + q);
             for (std::uint8_t q = 0; q < cd.evolved.size() + cd.evolved_more.size(); ++q)  // [U-734] an evolution: vslot 14 … 17, then 18 … 25
                 if ((q < 4 ? &cd.evolved[q] : &cd.evolved_more[q - 4u]) == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(14 + q);
+            // Preserve a projectile's source even after the caster changes back.
+            for (std::uint8_t q = 0; q < cd.form.size(); ++q)
+                if (&cd.form[q] == e.def) n.vchamp = std::int16_t(ow->champ), n.vslot = std::uint8_t(26 + q);
         }
     }
     if (!e.def && e.kind == FxKind::Burst && W.now_ms < e.arm_ms)  // [U-638] a map hazard on its way (an eruption's rock): how far, 0 … 255
@@ -457,10 +467,19 @@ void Server::send_snapshot(Player& p) {
     const bool fresh = !cache;
     if (fresh) cache = &snap_cache_.emplace_back(SnapCache{W.tick, team, p.spectator, {}, {}});
     std::vector<NetUnit>& us = cache->units;
-    std::vector<std::uint32_t> dashers;  // [U-486] units dragged by their own dash right now
-    if (fresh)
+    struct Dasher { std::uint32_t owner; const SkillDef* source; };
+    std::vector<Dasher> dashers;  // [U-486] units dragged by their own dash right now
+    if (fresh) {
         for (const Effect& e : W.fx)
-            if (!e.dead && e.dash) dashers.push_back(e.owner);
+            if (!e.dead && e.dash) dashers.push_back({e.owner, e.def});
+        // A self-grapple switches from projectile to pull on contact. Its
+        // travel belongs to the caster only, never the displaced target.
+        for (const Tether& t : W.tethers) {
+            if (!t.to_anchor || !t.def || (t.def->grapple != 1 && t.def->grapple != 3) || t.until_ms <= W.now_ms) continue;
+            const auto* actor = W.find(t.src);
+            if (actor && actor->pulled) dashers.push_back({t.src, t.def});
+        }
+    }
     for (const Unit& u : fresh ? std::span<const Unit>(W.units) : std::span<const Unit>()) {
         const bool flying_body = !u.alive && W.kicked(u.id) && (u.team == team || W.vis(team).at_units(u.ux(), u.uy()));  // [U-614] a kicked body is seen flying
         if (!u.alive && u.kind != UnitKind::Champion && !u.is_structure() && u.kind != UnitKind::Inhibitor && !flying_body) continue;
@@ -527,10 +546,29 @@ void Server::send_snapshot(Player& p) {
         if (!u.casting && u.alive && u.kind == UnitKind::Champion && !ghost) {
             std::int64_t last = -1;
             for (std::size_t i = std::size_t(Slot::Q); i <= std::size_t(Slot::R); ++i) {
-                if (u.ab[i].last_cast_ms <= last) continue;
-                last = u.ab[i].last_cast_ms;
+                const auto at = u.ab[i].last_cast_ms;
+                if (!newer_action(at, last, i == u.cast.slot)) continue;
+                last = at;
                 n.cast_stage = std::uint8_t(kLastAction | i);
             }
+            // Only a home recall has a negative teleport target. Keep the
+            // old recall representation so older recordings still play.
+            if (u.st.has(StatusKind::Channel) && (u.order.kind != OrderKind::Recall || u.tp_x >= 0))
+                n.cast_stage = kOtherChannel;
+            if (last >= 0 && W.now_ms - last < InstantCast::window_ms && !u.st.has(StatusKind::Channel) &&
+                !u.cast.combo && n.cast_stage == (kLastAction | u.cast.slot) &&
+                u.cast.slot < u.skill.size() && u.skill[u.cast.slot]) {
+                // cast_stage was recorded before the final recast reset its counter.
+                const int stage = u.skill[u.cast.slot]->casts > 1 ? int(u.cast_stage) + 1 : 0;
+                if (W.cast_time(u, Slot(u.cast.slot)) == 0)
+                    n.cast_ms = InstantCast::pack(W.now_ms - last, stage);
+                else n.cast_ms = std::uint16_t(kCastFinished | (W.now_ms - last));
+            }
+            // Only signal a boosted gait to viewers already seeing the unit.
+            if (W.homeguard_pct(u) > 0) n.cast_ms |= kHomeguard;
+            const auto base = u.stats.move_speed.base;
+            if (base > 0 && std::int64_t(W.move_speed_sub(u)) * W.cfg.tick_hz * 100 >= std::int64_t(base) * kSub * 120 / 100)
+                n.cast_ms |= kFastRun;
         }
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = std::uint8_t(std::min<int>(mc.casts_used, 127));
@@ -552,7 +590,8 @@ void Server::send_snapshot(Player& p) {
             n.cast_range = std::int16_t(std::clamp<std::int64_t>(r.range, 0, 32'000)), n.cast_width = std::int16_t(std::clamp<std::int64_t>(r.width, 0, 32'000));
             n.cast_radius = std::int16_t(std::clamp<std::int64_t>(r.radius, 0, 32'000)), n.cast_ms = std::uint16_t(std::clamp<std::int64_t>(W.cast_time(u, Slot(u.cast.slot)), 0, 60'000));
         }
-        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (std::ranges::find(dashers, u.id) != dashers.end() ? 2 : 0) |
+        const auto dash = std::ranges::find(dashers, u.id, &Dasher::owner);
+        n.anim_flags = std::uint8_t((u.transform_until > W.now_ms || u.form_on ? 1 : 0) | (dash != dashers.end() ? 2 : 0) |
                                     (u.st.has(StatusKind::Haste) ? 4 : 0) | (u.emp_hits && u.emp_until > W.now_ms ? u.emp_def && u.emp_def->drop_ms > 0 ? 32 : 8 : 0) |
                                     (u.duelist_era() && (u.duel.sweep_until > W.now_ms ||
                                      (u.windup_end_ms > W.now_ms && (u.duelist_era() < 813 ? u.duel.hits == 2 : u.proc_ready_ms <= W.now_ms))) ? 8 : 0) |
@@ -560,6 +599,9 @@ void Server::send_snapshot(Player& p) {
                                     // 32 = they are held things (thrown up by the hits)
                                     | (u.magic_until > W.now_ms ? 64 : 0)  // [U-396] 64 = a magic stance is on (its skills / autos are magic)
                                     | (u.project_until > W.now_ms ? 128 : 0));  // [avl-b2] [U-719] E1 128 = a projected spirit (its body sits elsewhere)
+        if (!u.casting && u.alive && u.kind == UnitKind::Champion && !ghost)
+            n.cast_range = motion_source(n, u.skill, dash != dashers.end() ? dash->source : nullptr,
+                                         u.emp_hits && u.emp_until > W.now_ms ? u.emp_def : nullptr);
         if (u.kind == UnitKind::Minion && u.order.kind == OrderKind::Attack) n.target = u.order.target;  // [U-232]
         {  // [sec-vision] [U-688] what this team may know of its hiding, its ward, its sweeper
             // (the foes: every team but mine, not "the other one of two")
@@ -682,7 +724,12 @@ void Server::send_snapshot(Player& p) {
     for (const HitEvent& h : W.hits) {
         if (h.ms <= p.hits_sent_ms && !((h.flags & kHitKill) && W.now_ms - h.ms <= 250)) continue;
         if (h.src != p.unit && h.dst != p.unit && !W.hit_seen(team, h)) continue;
-        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, std::int16_t(h.flags | h.popup << 8), h.ms});  // ([U-734] the high byte: its look)
+        std::uint8_t source_slot = 0;
+        if (h.ability && !h.is_auto && !(h.flags & (kHitDot | kHitMix))) {
+            const auto* source = W.find(h.src);
+            if (source && (source->team == team || W.visible_to(team,*source))) source_slot = h.ability;
+        }
+        hs.push_back({h.src, h.dst, h.amount, h.is_auto, h.sub, hit_detail(h.flags,h.popup,source_slot), h.ms});
     }
     p.hits_sent_ms = W.now_ms;
     w.put<std::uint16_t>(std::uint16_t(std::min<std::size_t>(hs.size(), 400)));
@@ -941,10 +988,11 @@ void Server::send_snapshot(Player& p) {
         }
         {  // [U-433]
             const SkillDef* cd = me->skill[std::size_t(i)];
-            m.charges[i] = cd && cd->charges ? std::uint8_t(cd->charges - a.charges_used) : 255;
+            const int stock = cd ? skill_charges(*cd,a.rank) : 0;
+            m.charges[i] = stock ? std::uint8_t(std::max(0,stock-a.charges_used)) : 255;
             m.charge_total_ms[i] = cd ? W.duel_recharge(*me, std::size_t(i), *cd) : 0;
             m.charge_left_ms[i] = cd && cd->charges && a.charges_used > 0 ? std::int32_t(std::max<std::int64_t>(0, a.charge_next_ms - W.now_ms)) : 0;
-            if (cd && cd->charges && cd->charge_ms == 0 && a.charges_used >= cd->charges) m.cd_left_ms[i] = 0, m.charge_left_ms[i] = 0;  // [U-614] it waits for charge_on, not for time
+            if (cd && cd->charges && cd->charge_ms == 0 && a.charges_used >= stock) m.cd_left_ms[i] = 0, m.charge_left_ms[i] = 0;  // [U-614] it waits for charge_on, not for time
         }
         if (me->skill[std::size_t(i)]) {
             const ResolvedAbility ra = W.resolved(*me, Slot(i));

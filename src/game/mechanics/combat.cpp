@@ -578,7 +578,9 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     }
     if (hund > 0)  // (a hit fully eaten by a shield shows no number)
         hits.push_back({src ? src->id : 0, dst.id, std::max(1, hund / 100), now_ms, std::uint8_t(is_auto), std::uint8_t(sub),
-                    std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0)), hit_popup_});
+                    std::uint8_t(hit_flags_ | (physical ? kHitPhysical : 0) | (tag.from == DmgFrom::Burn ? kHitDot : 0)), hit_popup_,
+                    std::uint8_t(!is_auto && src && src->kind == UnitKind::Champion && tag.from == DmgFrom::Skill &&
+                                 tag.slot < src->skill.size() ? tag.slot : 0)});
     if (dst.hp <= 0 && dst.st.has(StatusKind::Undying)) dst.hp = 1;  // [U-614] it cannot fall below 1 HP while it lasts
     if (dst.hp <= 0 && !(src && src->kind == UnitKind::Nexus) && kit_rise(dst)) return;  // [sec-roles] [U-614] an alive revive (kit.cpp)
     if (dst.hp <= 0 && lol_bailout(dst)) return;                      // [U-614] saved for a moment (League section)
@@ -1039,7 +1041,8 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (!cond_refuses(u, *p, false).empty()) return;     // [avl-b5] [U-719] its refuse rows stop it while they hold (Desna: only with Eska near)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
-    } else if (p->proc != trigger || (trigger == kProcOnCast && p->proc_every > 1 && !count_hit(u, nullptr, 0))) {
+    } else if (p->proc != trigger || ((trigger == kProcOnCast || trigger == kProcOnMobKill) &&
+                                      p->proc_every > 1 && !count_hit(u, nullptr, 0))) {
         return;
     }
     if (trigger == 4 && std::int64_t(u.hp) * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
@@ -1061,7 +1064,8 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         apply_cc(u.stats, u.id, *target, p->proc_cc, p->proc_cc_ms, p->cc_val, p->sub);
         lol_brittle(u, *target, p->brittle_pct, p->proc_cc_ms);
     }
-    const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
+    const std::int64_t h = p->proc_healing(u.level, u.stats.ability_power) +
+                           dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
     if (p->proc_heal_ally > 0 || p->proc_shield_ally > 0) {  // [U-719] … and the ally champion nearest to me ([avl-b4] proc 8: the ally it cleansed)
         Unit* best = trigger == 8 ? target : nullptr;
@@ -1218,6 +1222,10 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     dead.alive = false;
     dead.hp = 0;
     dead.casting = false;
+    if (mob && killer && killer->kind == UnitKind::Champion && killer->team != dead.team) {
+        const auto* passive = killer->skill[std::size_t(Slot::P)];
+        if (passive && passive->proc == kProcOnMobKill) passive_proc(*killer, nullptr, kProcOnMobKill);
+    }
     if (mob) {  // [U-738] its killing hit says so (the client plays the death on it); a death without a hit this tick gets one of 0 HP
         auto h = hits.rbegin();  // (the newest first: only this tick's)
         while (h != hits.rend() && h->ms == now_ms && h->dst != dead.id) ++h;

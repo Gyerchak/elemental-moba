@@ -153,7 +153,15 @@ void GameView::touch_event(const SDL_Event& e, NetClient& net) {
 // [U-771] an item tapped in the panel: on the nearest enemy (champions first) when one is near, at a point ahead of me
 void GameView::touch_item(NetClient& net, int slot) {
     const DrawUnit* me = me_unit();
-    if (!me) return;
+    if (!me || slot < 0 || slot >= kItemSlots || !held_item_visible(net.cur.me.items[slot])) return;
+    const auto& d = kItems[std::size_t(net.cur.me.items[slot])];
+    if (d.active == ItemActive::Use && d.use_enemy_range > 0) {
+        const auto* target = nearest_enemy(net, me->x, me->y, float(d.use_enemy_range), 0, 0, true);
+        if (!target) return hint(tr("No enemy champion in range."));
+        net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(slot), .item = cast_flags(-1),
+                      .target = target->u.id, .x = target->u.x, .y = target->u.y});
+        return;
+    }
     const DrawUnit* t = nearest_enemy(net, me->x, me->y, 700.f, 0, 0);
     float fx = float(me->u.fx) / float(kOne), fy = float(me->u.fy) / float(kOne);
     if (std::hypot(fx, fy) < 0.1f) fx = 1, fy = 0;

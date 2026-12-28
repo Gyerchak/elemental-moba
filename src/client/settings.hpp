@@ -357,7 +357,7 @@ struct Settings {
     // 0 = the server-native look, 1 = the skin the player sent, 2 = my own selected skin of that champion
     [[nodiscard]] int skin_policy(SkinWho who, std::string_view nick, std::string_view champ) const;
     // ---- sound [U-201]
-    int vol_master = 80, vol_music = 40, vol_effects = 80, vol_ui = 60, vol_ambient = 50, vol_voice = 80;
+    int vol_master = 80, vol_music = 40, vol_effects = 80, vol_ui = 60, vol_ambient = 50, vol_voice = 80, vol_champion = 100;
     // ---- lists
     std::vector<Friend> friends;           // [U-182] per server
     std::vector<SavedLogin> logins;        // [U-103]

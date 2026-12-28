@@ -15,6 +15,7 @@
 #include "game/match/pipeline.hpp"
 #include "game/packs.hpp"
 #include "game/world.hpp"
+#include "game/versions.hpp"
 #include "game/skills/summoners.hpp"
 
 using namespace em;
@@ -232,6 +233,71 @@ void check_relic() {
     b.x += 1'000 * kSub;
     at(701'500);
     assert(!b.st.has(StatusKind::Haste));
+    set_server_rules("");
+}
+
+void check_targeted_items() {
+    set_server_rules("combat.profile league\nstats.system league\n");
+    const std::string name = "Targeted item probe";
+    const auto index = int(item_store().size());
+    const auto field = [&](const char* key, const char* value) { assert(apply_item_line(name,key,value).empty()); };
+    field("league_id","65000");
+    field("active","Use");
+    field("active_cd_ms","90000");
+    field("use_enemy_range","550");
+    field("use_magic","1");
+    field("use_damage","100");
+    field("use_ms","3000");
+    field("use_slow","25");
+    field("use_haste","25");
+    assert(item_index(name)==index);
+    {
+        World world(config("crescent_hollow","hollow_altars",true));
+        const auto a=world.add_champion(Team::FireNation,0,default_q(0),-1,-1,false,0,"Caster");
+        const auto b=world.add_champion(Team::EarthNation,1,default_q(1),-1,-1,false,1,"Victim");
+        const auto c=world.add_champion(Team::EarthNation,0,default_q(0),-1,-1,false,2,"Bystander");
+        auto& user=*world.find(a);
+        auto& foe=*world.find(b);
+        auto& other=*world.find(c);
+        world.now_ms=45'000;
+        user.items[0]=std::int16_t(index);
+        assert(world.item_range(user,0)==550);
+        foe.stats.health={};
+        foe.stats.health.base=foe.hp=200'000;
+        foe.stats.defence={};
+        foe.stats.elemental_defence={};
+        foe.stats.elemental_defence.base=10'000;
+        user.stats.magic_pen=user.stats.magic_pen_pct=0;
+        const auto use=[&](auto id){world.use_item(user,0,user.ux(),user.uy(),id);};
+        use(0);
+        use(a);
+        use(b); // a nearby cursor cannot bring a distant target into range
+        assert(!user.item_cd_ms[0] && foe.hp==200'000);
+        foe.y=other.y=user.y;
+        foe.x=other.x=user.x+100*kSub;
+        const auto other_hp=other.hp;
+        world.step_vision();
+        foe.vanish_until=world.now_ms+1;
+        use(b);
+        foe.vanish_until=0;
+        foe.untargetable_until=world.now_ms+1;
+        use(b);
+        foe.untargetable_until=0;
+        assert(!user.item_cd_ms[0] && foe.hp==200'000);
+        use(b);
+        assert(user.item_cd_ms[0]==world.now_ms+90'000 && foe.hp==195'000 && other.hp==other_hp);
+        assert(user.st.has(StatusKind::Haste) && foe.st.has(StatusKind::Slow));
+        use(b);
+        assert(foe.hp==195'000);
+        field("use_magic","0");
+        field("use_drain_pct","10");
+        user.hp=10'000;
+        world.now_ms=user.item_cd_ms[0];
+        use(b);
+        assert(foe.hp==175'000 && user.hp==30'000 && other.hp==other_hp);
+    }
+    item_store().pop_back();
+    ++item_revision;
     set_server_rules("");
 }
 
@@ -724,6 +790,7 @@ int main() {
     check_swamp("old_altars");
     check_relic();
     check_combat_profile();
+    check_targeted_items();
     check_camp_mirror();
     check_corner_exit();
     check_individual_focus();

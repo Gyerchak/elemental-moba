@@ -63,6 +63,12 @@ public:
     SDL_Texture* texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes);  // network skins
     const Sound* sound_from_wav(std::uint32_t key, const std::vector<std::uint8_t>& bytes);     // [U-414] network emotes
     [[nodiscard]] std::vector<std::uint8_t> skin_upload(int champ, const std::string& skin) const;  // [U-200]
+    bool champion_audio_enabled();
+    struct ChampionTake {
+        bool mapped = false;
+        std::shared_ptr<const Sound> clip;
+    };
+    ChampionTake champion_sound(int champion, std::string_view skin, std::string_view event, std::string_view channel, bool audible);
     const Sound* sound(const std::string& name);  // sounds/<name> (WAV first within each pack)
     const Sound* music(const std::string& name);  // music/<name>
     // [U-721] a match's sounds read behind the loading screen: preload_sounds lists every sound of the packs and the match music
@@ -87,6 +93,9 @@ private:
     SDL_Texture* load_texture(const std::string& path);
     const Sound* pack_sound(const std::string& stem);
     static std::unique_ptr<Sound> load_vorbis(const std::string& path);
+    struct ChampionBank;
+    std::shared_ptr<ChampionBank> bank_;
+    static std::unique_ptr<Sound> decode_sound(const std::string& path);
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
     std::vector<std::string> imported_;  // local skin caches for this game

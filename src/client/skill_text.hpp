@@ -12,6 +12,7 @@ namespace em {
 
 std::string combat_description(std::string_view source);
 std::string skill_description(const SkillDef& s);
+void skill_payment_lines(std::vector<std::string>& lines, const SkillDef& s, int rank);
 std::string skill_effect_name(const SkillDef& s);
 std::vector<std::string> skill_lines(const SkillDef& s);      // all fields that are not default, + the damage formula
 std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if … then …" row in words ("" = none)

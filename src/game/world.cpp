@@ -612,11 +612,13 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         b.width_pct += grow, b.radius_pct += grow;
         if (d->kind == SkillKind::Cone || d->geo == Geo::Line || d->geo == Geo::Arc || d->geo == Geo::Cone) b.size_pct += grow;
     }
-    ResolvedAbility res = resolve(to_ability(*d, s), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
+    const auto& runtime = u.ab[std::size_t(s)];
+    ResolvedAbility res = resolve(at_rank(*d, s, int(rank), next_cast_index(*d,runtime,now_ms)), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
                                                .power_pct = b.power_pct, .size_pct = b.size_pct + extra,
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
+    if (later_cast_free(*d,runtime,now_ms)) res.cost=0;
     // [U-339][U-752] A shared water Q on an Avatar without a primary bar already pays
     // from carried water or a source in finish_cast. Keep custom keys and mode costs intact.
     if (s == Slot::Q && u.water_max > 0 && u.stats.resource == ResourceKind::None && u.res_max == 0 &&
@@ -845,9 +847,12 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
         const SkillKind k = d->casts > 1 && d->stages[stage].kind != SkillKind::None ? d->stages[stage].kind : d->kind;
         if (const std::uint8_t mk = movement_kind(*d, k); mk && grounded(u, mk)) return no("grounded: no movement skills here");
     }
+    if (recast && d->fixed_recast_gap_ms > 0 && now_ms < a.last_cast_ms + d->fixed_recast_gap_ms && !u.no_cooldowns)
+        return no("cooldown");
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
     if (const std::string_view w = cond_refuses(u, *d, recast); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
+    if (!health_available(*d,u.hp,u.stats.health.total())) return no("not enough health");
     const std::int64_t cost = later_cast_free(*d, a, now_ms) ? 0  // [U-746] a later charge / recast of a cost_first skill
                               : water_free && u.stats.resource == ResourceKind::Water ? resolved(u, s).cost * (100 - water_source_pct(u, sx, sy))
                                                                                        : resolved(u, s).cost * 100;  // [U-513] from mud: half ([U-638] rain: most)
@@ -1116,6 +1121,10 @@ void World::recompute_stats(Unit& u) {
         u.res_max = std::int32_t(std::max<std::int64_t>(0, u.res_max * (10'000 + ar) / 10'000));
         u.res_regen = std::int32_t(std::max<std::int64_t>(0, u.res_regen * (10'000 + ar) / 10'000));
         u.water_max = std::int32_t(std::max<std::int64_t>(0, u.water_max * (10'000 + ar) / 10'000));
+    }
+    if (const auto* p = u.skill[std::size_t(Slot::P)]; p && p->mana_pct_per_100_ap && s.resource == ResourceKind::Mana) {
+        if (!u.st.has(StatusKind::Break)) u.res_max = p->mana_with_power(u.res_max, s.ability_power);
+        u.res = std::min(u.res, u.res_max);
     }
     u.water = std::min(u.water, u.water_max);
     const std::int32_t new_max = s.health.total();

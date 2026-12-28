@@ -532,6 +532,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "vol_effects") vol_effects = std::clamp(to_int(v, 80), 0, 100);
         else if (k == "vol_ui") vol_ui = std::clamp(to_int(v, 60), 0, 100);
         else if (k == "vol_ambient") vol_ambient = std::clamp(to_int(v, 50), 0, 100);
+        else if (k == "vol_champion") vol_champion = std::clamp(to_int(v, 100), 0, 100);
         else if (k == "vol_voice") vol_voice = std::clamp(to_int(v, 80), 0, 100);
         else if (k == "friend") {  // [U-182] server|name (an old line without a server: a friend on every server)
             const auto p = split(v, '|');
@@ -780,7 +781,7 @@ void Settings::save(const std::string& path) const {
         << "\nskin_see_groups=" << int(skin_see_groups) << "\nskin_force_groups=" << int(skin_force_groups) << '\n';
     for (const auto& n : skin_nicks) out << "skin_nick=" << n << '\n';
     out << "# ---- sound (0-100)\nvol_master=" << vol_master << "\nvol_music=" << vol_music << "\nvol_effects=" << vol_effects
-        << "\nvol_ui=" << vol_ui << "\nvol_ambient=" << vol_ambient << "\nvol_voice=" << vol_voice << '\n';
+        << "\nvol_ui=" << vol_ui << "\nvol_ambient=" << vol_ambient << "\nvol_voice=" << vol_voice << "\nvol_champion=" << vol_champion << '\n';
     out << "# ---- friends, servers, setups, champions, builds, custom champions\n";
     for (const auto& f : friends) out << "friend=" << f.server << '|' << f.name << '\n';     // [U-182]
     for (const auto& l : logins) out << "login=" << l.server << '|' << l.name << '|' << l.key << '\n';  // [U-103] (a key, never a password)

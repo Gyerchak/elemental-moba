@@ -128,6 +128,7 @@ enum class PassiveId : std::uint8_t {
 };
 
 inline constexpr std::uint8_t kProcOnCast = 11;
+inline constexpr std::uint8_t kProcOnMobKill = 12;  // enemy minion or monster, including bosses
 inline constexpr std::uint8_t kCdResetOnCast = 7;
 
 struct SkillDef {
@@ -233,6 +234,7 @@ struct SkillDef {
         // [U-719] (E4, the Avatar Legends pack) this cast's own crowd control (Count = the skill's own) and its time (0 = the skill's)
         StatusKind cc = StatusKind::Count;
         std::int32_t cc_ms = 0;
+        std::int32_t cost = -1; // independent of shape and crowd-control overrides
     };
     std::array<CastStage, 3> stages{};
     // [U-456] a chain / tether: a hit unit that is STILL within tether_radius of the hit point after tether_ms is pulled
@@ -245,6 +247,12 @@ struct SkillDef {
     // [U-470] every number can grow per rank (added for each rank above 1), like dmg_rank / cd_rank
     std::int32_t cc_ms_rank = 0, cc_val_rank = 0, dur_ms_rank = 0, range_rank = 0, width_rank = 0, radius_rank = 0, knock_rank = 0,
                  cost_rank = 0;
+    // Explicit base values are sparse. A missing entry retains the linear formula.
+    using Ranks = std::array<std::int32_t, 6>;
+    Ranks exact_cost{-1,-1,-1,-1,-1,-1}, exact_dmg{-1,-1,-1,-1,-1,-1}, exact_cd{-1,-1,-1,-1,-1,-1};
+    std::int32_t charge_ms_rank = 0, charges_rank = 0;
+    std::int32_t hp_cost = 0, hp_cost_rank = 0, hp_cost_max_pct = 0, hp_cost_current_pct = 0;
+    std::int32_t hp_cost_ad = 0, hp_min_pct = 0;
     bool arcane = false;     // [U-464] non-elemental MAGIC (arcane power); physical sub = martial; else elemental
     bool aa_reset = false;   // [U-465] using it resets the autoattack timer (rare)
     std::int16_t ap = 0;     // [U-475] damage + this % of ability power (LoL)
@@ -860,6 +868,21 @@ struct SkillDef {
     // is exactly the hitbox. .champ look.key1 … look.key6, look.key_count, look.script (a named script: kNamedScripts)
     std::array<HitKey, 6> look_keys{};
     std::uint8_t look_nkeys = 0;
+
+    // Opt-in passive coefficients. Resource, AP and healing use hundredths at runtime.
+    std::int16_t proc_heal_base = 0, proc_heal_growth = 0, proc_heal_ap = 0, mana_pct_per_100_ap = 0;
+    std::int32_t fixed_recast_gap_ms = 0;  // nonzero also anchors the window to the first cast
+    bool parts_on_recast = false;
+    std::uint8_t part_targets = 0;  // targeted bolt part: up to N distinct nearby enemies
+    [[nodiscard]] constexpr std::int64_t proc_healing(int level, std::int32_t ap) const {
+        return proc_heal_base * 100 + proc_heal_growth * 100 * (std::clamp(level, 1, 18) - 1) / 17 +
+               std::int64_t(std::max(0, ap)) * proc_heal_ap / 100;
+    }
+    [[nodiscard]] constexpr std::int32_t mana_with_power(std::int32_t mana, std::int32_t ap) const {
+        const auto factor = std::int64_t(std::max(0, ap)) * mana_pct_per_100_ap;
+        const auto bonus = std::int64_t(mana) * (factor / 1'000'000) + std::int64_t(mana) * (factor % 1'000'000) / 1'000'000;
+        return std::int32_t(std::clamp<std::int64_t>(mana + bonus, 0, INT32_MAX));
+    }
 };
 inline constexpr std::string_view kPopupNames[] = {"Usual", "Small", "Big", "Quiet", "None"};  // [U-734] SkillDef popup
 // [U-763] the bits of SkillDef::stage_vis_set, one per look key (vis.colour, vis.fill … vis.mode)
@@ -1139,6 +1162,33 @@ struct AutoAttackDef {
     std::uint8_t windup_pct = 0;
 };
 
+constexpr bool has_curve(const SkillDef::Ranks& entries) {
+    for (auto v : entries) if (v >= 0) return true;
+    return false;
+}
+constexpr int rank_amount(const SkillDef::Ranks& entries, int base, int per, int rank) {
+    if (rank > 0 && rank <= int(entries.size()) && entries[rank - 1] >= 0) return entries[rank - 1];
+    return int(std::clamp<std::int64_t>(base + std::int64_t(per) * std::max(0,rank - 1),0,2'000'000'000));
+}
+constexpr int skill_charges(const SkillDef& d,int rank) {
+    return d.charges ? std::clamp(int(d.charges) + std::max(0,rank-1)*d.charges_rank,1,9) : 0;
+}
+constexpr int skill_recharge(const SkillDef& d,int rank) {
+    if (!d.charge_ms) return 0;
+    return int(std::clamp<std::int64_t>(d.charge_ms + std::int64_t(std::max(0,rank-1))*d.charge_ms_rank,1,600'000));
+}
+// HP, maximum HP, AD and the result are expressed in hundredths. A health
+// payment is not damage and cannot kill the payer.
+constexpr int health_payment(const SkillDef& d,int rank,int hp,int maximum,int ad,int mode_pct = 100) {
+    const auto flat = std::max(0LL, d.hp_cost + 1LL*d.hp_cost_rank*std::max(0,rank-1));
+    const auto total = flat*100 + (1LL*d.hp_cost_max_pct*maximum + 1LL*d.hp_cost_current_pct*hp +
+                                1LL*d.hp_cost_ad*std::max(0,ad))/100;
+    return int(std::clamp<std::int64_t>(total * mode_pct / 100,0,std::max(0,hp-100)));
+}
+constexpr bool health_available(const SkillDef& d,int hp,int maximum) {
+    return !d.hp_min_pct || 100LL*hp >= 1LL*maximum*d.hp_min_pct;
+}
+
 // Bridge to the core numbers → resolve() does ranks, levels, items, sky [U-110..U-114][U-123].
 [[nodiscard]] constexpr AbilityDef to_ability(const SkillDef& s, Slot slot) {
     const Delivery d = s.targeted ? Delivery::PointClick
@@ -1161,6 +1211,25 @@ struct AutoAttackDef {
         .light_ms = {.base = s.light_ms},
         .changes_water_state = s.sub == SubElement::Ice || s.sub == SubElement::Steam,  // [U-28]
     };
+}
+
+// Apply the selected base before AP, AD, haste and match multipliers.
+constexpr AbilityDef at_rank(const SkillDef& d, Slot slot, int rank, unsigned stage = 0) {
+    AbilityDef a = to_ability(d,slot);
+    auto choose = [rank](Scaling& number,const SkillDef::Ranks& curve) {
+        if (rank > 0 && rank <= int(curve.size()) && curve[rank-1] >= 0) {
+            number.base = curve[rank-1];
+            number.per_rank = 0;
+        }
+    };
+    choose(a.damage,d.exact_dmg);
+    choose(a.cooldown_ms,d.exact_cd);
+    choose(a.cost,d.exact_cost);
+    if (d.casts > 0 && stage < unsigned(d.casts) && stage < d.stages.size() && d.stages[stage].cost >= 0) {
+        a.cost.base=d.stages[stage].cost;
+        a.cost.per_rank=0;
+    }
+    return a;
 }
 
 // ---- [U-680] [fin-aspects] ASPECTS (game/loadout/aspects.hpp): a champion offers kAspectOptions of them in its loadout, the

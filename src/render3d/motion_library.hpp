@@ -9,9 +9,11 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <sstream>
 #include <vector>
 
 #include "render3d/anim.hpp"
+#include "render3d/motion_slots.hpp"
 
 namespace em {
 
@@ -74,6 +76,7 @@ private:
     struct Entry {
         std::string name;
         std::uint32_t offset{}, size{};
+        float local_delta = 0.f, root_delta = 0.f;
     };
     std::string path_, selected_;
     std::vector<std::string> names_;
@@ -104,6 +107,24 @@ private:
         entries_.resize(count);
         for (auto& e : entries_)
             if (!string(f, e.name) || !read(f, e.offset) || !read(f, e.size) || e.size > 16u * 1024 * 1024) return false;
+        // Per-take guard for imported, exaggerated limb translations.
+        // Each override affects only the named take, either its roots or its children.
+        auto file = sidecar();
+        std::ifstream limits(file.replace_extension(".gait.txt"));
+        std::string line;
+        for (int i = 0; i < 16 && std::getline(limits, line); ++i) {
+            if (line.size() > 320 || !(line.starts_with("local_delta ") || line.starts_with("root_delta "))) continue;
+            std::istringstream row(line);
+            std::string key, source;
+            float ratio = 0;
+            if (!(row >> key >> ratio) || !std::isfinite(ratio) || ratio <= 0.f || ratio > 2.f) continue;
+            std::getline(row >> std::ws, source);
+            if (source.ends_with('\r')) source.pop_back();
+            for (auto& take : entries_) if (take.name == source) {
+                if (key == "root_delta") take.root_delta = ratio;
+                else take.local_delta = ratio;
+            }
+        }
         std::streamoff end = f.tellg();
         for (const auto& e : entries_) {
             if (e.offset != end) return false;
@@ -152,7 +173,8 @@ private:
                 if (c.path == r3d::Channel::Path::T) {
                     const auto delta = r3d::Vec3{v[0], v[1], v[2]} - bind.t;
                     const float distance = r3d::length(delta);
-                    const float limit = height * (bind.parent < 0 ? .67f : 2.3f);
+                    const float limit = r3d::take_translation_limit(bind.parent < 0, height, r3d::length(bind.t),
+                                                                     entry.local_delta, entry.root_delta);
                     if (distance > limit) {
                         const auto t = distance > height * 6 ? bind.t : bind.t + delta * (limit / distance);
                         v[0] = t.x, v[1] = t.y, v[2] = t.z;

@@ -389,12 +389,21 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     constexpr const char* kGeoNames[] = {"", "circle", "ring", "line", "rectangle", "cone", "arc"};
     if (plus) {  // what the next rank gives
         L.push_back(trf("Next rank ({} → {}):", me.rank[i], me.rank[i] + 1));
-        if (d->dmg_rank) L.push_back(trf("  damage +{}", d->dmg_rank));
-        if (d->cd_rank) L.push_back(trf("  cooldown {:+.1f} s", d->cd_rank / 1000.0));
-        bool any = d->dmg_rank || d->cd_rank;
+        const auto delta = [&](const SkillDef::Ranks& values,int base,int per) {
+            if (!has_curve(values)) return per;
+            return rank_amount(values,base,per,me.rank[i]+1) - rank_amount(values,base,per,me.rank[i]);
+        };
+        const int damage = delta(d->exact_dmg,d->dmg,d->dmg_rank);
+        const int cooldown = delta(d->exact_cd,d->cd_ms,d->cd_rank);
+        const int cost = delta(d->exact_cost,d->cost,d->cost_rank);
+        if (damage) L.push_back(trf("  damage {:+}",damage));
+        if (cooldown) L.push_back(trf("  cooldown {:+.1f} s", cooldown / 1000.0));
+        bool any = damage || cooldown;
         for (auto [name, per, ms] : {std::tuple{"crowd control", d->cc_ms_rank, true}, {"crowd control strength", d->cc_val_rank, false},
                                      {"duration", d->dur_ms_rank, true}, {"range", d->range_rank, false}, {"width", d->width_rank, false},
-                                     {"radius", d->radius_rank, false}, {"knock back", d->knock_rank, false}, {"cost", d->cost_rank, false}})
+                                     {"radius", d->radius_rank, false}, {"knock back", d->knock_rank, false}, {"cost", cost, false},
+                                     {"HP", int(d->hp_cost_rank), false}, {"Charges", int(d->charges_rank), false},
+                                     {"Recharge", int(d->charge_ms_rank), true}})
             if (per) {  // [U-470]
                 L.push_back(ms ? trf("  {} {:+.2f} s", tr(name), per / 1000.0) : trf("  {} {:+}", tr(name), per));
                 any = true;
@@ -416,6 +425,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         }
         L.push_back(trf("Cooldown {} s   Cast time {}", sec1(me.cd_total_ms[i]), me.s_cast_ms[i] > 0 ? trf("{} ms", me.s_cast_ms[i]) : "instant"));
         if (me.s_cost[i] > 0 && cd) L.push_back(trf("Cost {} {}", me.s_cost[i], res_name(cd->resource)));
+        skill_payment_lines(L,*d,rank);
         std::string geo;
         if (me.s_range[i]) geo += trf("range {}  ", me.s_range[i]);
         if (me.s_width[i]) geo += trf("width {}  ", me.s_width[i]);
@@ -573,7 +583,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
         if (d->proc_every > 1) {
             const std::string window = d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string();
-            L.push_back(d->proc == kProcOnCast ? trf("Works on every {}. cast{}", d->proc_every, window) : trf("Works on every {}. hit{}", d->proc_every, window));
+            if (d->proc == kProcOnMobKill) L.push_back(trf("Works after {} minion or monster kills{}", d->proc_every, window));
+            else L.push_back(d->proc == kProcOnCast ? trf("Works on every {}. cast{}", d->proc_every, window) : trf("Works on every {}. hit{}", d->proc_every, window));
         }
         if (d->empower_hits)
             L.push_back(stat_icon(StatKey::Attack) + trf("Empowers the next {} autoattacks: +{}% +{} damage{}", d->empower_hits, d->empower_pct, d->empower_dmg,
@@ -766,9 +777,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     } else {  // Alt: how every number is built
         const double ep = me.ep_raw / 100.0, atk = me.attack_raw / 100.0, bon = me.bonus_attack_raw / 100.0;
         const auto visible = [](StatKey stat, std::string_view key) { return allows(stat) && list_has(GK::TooltipStats, key); };
-        if (d->dmg || d->dmg_rank || !scaling_text(*d).empty()) {
+        if (d->dmg || d->dmg_rank || has_curve(d->exact_dmg) || !scaling_text(*d).empty()) {
             std::string f = std::format("{} = {}", effect_name, d->dmg);
-            if (d->dmg_rank) f += trf(" + {}×(rank−1) [{}]", d->dmg_rank, d->dmg_rank * (rank - 1));
+            if (has_curve(d->exact_dmg)) f = std::format("{} = {}",effect_name,rank_amount(d->exact_dmg,d->dmg,d->dmg_rank,rank));
+            else if (d->dmg_rank) f += trf(" + {}×(rank−1) [{}]", d->dmg_rank, d->dmg_rank * (rank - 1));
             // [U-626] each ratio with its stat's icon
             if (d->ep && visible(StatKey::ElementalPower, "elemental_power")) f += std::format(" + {}% {} [{:.0f}]", d->ep, stat_icon(StatKey::ElementalPower), ep * d->ep / 100);
             if (d->ad && visible(StatKey::Attack, "attack")) f += std::format(" + {}% {} [{:.0f}]", d->ad, stat_icon(StatKey::Attack), atk * d->ad / 100);
@@ -780,7 +792,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (sky_enabled()) L.push_back(trf("   × sky power {:.1f}%{} = {}", me.power_pct / 10.0, d->sub == SubElement::Ice || d->sub == SubElement::Steam ? " × 80% (state change)" : "", me.s_dmg[i]));
         }
         if (!d->summoner && (allows(StatKey::Haste) || allows(StatKey::ElementalHaste) || allows(StatKey::NonElementalHaste)))
-            L.push_back(trf("Cooldown = {} ms{} ÷ (1 + haste) = {} ms", d->cd_ms, d->cd_rank ? trf(" + {}×(rank−1)", d->cd_rank) : "", me.cd_total_ms[i]));
+            L.push_back(trf("Cooldown = {} ms{} ÷ (1 + haste) = {} ms", rank_amount(d->exact_cd,d->cd_ms,d->cd_rank,rank), "", me.cd_total_ms[i]));
         else L.push_back(std::format("{} {} ms", tr("Cooldown"), me.cd_total_ms[i]));
         if (d->cast_ms && allows(StatKey::CastSpeed)) L.push_back(trf("Cast time = {} ms ÷ (1 + cast speed {}) = {} ms", d->cast_ms, me.cast_speed / 100, me.s_cast_ms[i]));
         else if (d->cast_ms) L.push_back(trf("{} {} ms", tr("Cast time"), me.s_cast_ms[i]));
@@ -1706,11 +1718,19 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
         }
     } else {
         std::string summary;
-        if (allows(StatKey::Attack)) summary += stat_icon(StatKey::Attack) + std::to_string(u.atk) + "  ";
-        summary += stat_icon(StatIcon::AttackRange) + std::to_string(u.range);
-        if (allows(StatKey::Defence)) summary += "  " + stat_icon(StatKey::Defence) + std::to_string(u.def);
-        if (allows(StatKey::ElementalDefence)) summary += "  " + stat_icon(StatKey::ElementalDefence) + std::to_string(u.edef);
-        L.push_back(std::move(summary));
+        const auto stat = [&](auto icon, int value) {
+            if (!summary.empty()) summary += "  ";
+            summary += stat_icon(icon) + std::to_string(value);
+        };
+        // A non-shooting Nexus still carries base attack and range in the snapshot.
+        const bool attacks = k != UnitKind::Inhibitor && (k != UnitKind::Nexus || rule_value(RuleKey::NexusShoots));
+        if (attacks) {
+            if (allows(StatKey::Attack)) stat(StatKey::Attack, u.atk);
+            stat(StatIcon::AttackRange, u.range);
+        }
+        if (allows(StatKey::Defence)) stat(StatKey::Defence, u.def);
+        if (allows(StatKey::ElementalDefence)) stat(StatKey::ElementalDefence, u.edef);
+        if (!summary.empty()) L.push_back(std::move(summary));
     }
     float lw = w;
     for (const auto& l : L) lw = std::max(lw, text_w(l) + 12);

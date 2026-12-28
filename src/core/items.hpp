@@ -180,6 +180,10 @@ struct ItemDef {
     std::array<More, 3> use_stats{};
     std::int32_t use_ms = 0, use_heal = 0, use_shield = 0, use_haste = 0, use_radius = 0, use_slow = 0, use_damage = 0, use_dmg_atk = 0, use_blink = 0, use_mana = 0;
     bool use_cleanse = false;
+    // Positive range selects a single visible enemy champion instead of an area.
+    // Drain uses the greater of use_damage and this percentage of target max HP.
+    std::int32_t use_enemy_range = 0, use_drain_pct = 0;
+    bool use_magic = false;
     // [U-656] League passives (mechanics/lol.cpp, Mech::ItemEffects): a skill arms the next autoattack (blade_*: flat + % of attack
     // + % of elemental power, own cooldown, magic or physical, slow %); on-hit slow % / % of the target's CURRENT health; skills
     // slow %; a shield when health drops under low_hp_pct % (flat + % of max health); damage returned to attackers % (+ grievous %);

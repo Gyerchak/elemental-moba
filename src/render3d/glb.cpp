@@ -15,7 +15,9 @@
 #include "core/json.hpp"
 #include "render3d/model.hpp"
 #include "render3d/model_detail.hpp"
+#include "render3d/paint_uv.hpp"
 #include "render3d/motion_library.hpp"
+#include "render3d/motion_slots.hpp"
 
 namespace em::r3d {
 
@@ -248,6 +250,37 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
     // A complete painted base colour replaces the vertex RGB. A detail
     // atlas only modulates it. Never bake the old body tint into a new skin.
     bool albedo = false;
+    // A fitted atlas can separate formerly stacked materials on a second UV set.
+    // A player's .override.png always wins and uses the original UVs.
+    std::vector<float> packed_uv;
+    const auto painted_coordinates = [&](const std::string& filename) -> paint::Chart {
+        const auto* ms = d.list("meshes");
+        const auto* ps = ms && ms->size() == 1 && ms->at(0) ? ms->at(0)->get("primitives") : nullptr;
+        const auto* attr = ps && ps->size() == 1 && ps->at(0) ? ps->at(0)->get("attributes") : nullptr;
+        if (!attr || !attr->get("POSITION")) return {};
+        std::ifstream in(filename, std::ios::binary | std::ios::ate);
+        const auto len = in.tellg();
+        if (!in || len < 20 || len > 16 * 1024 * 1024) return {};
+        std::string body(std::size_t(len), '\0');
+        if (!in.seekg(0).read(body.data(),len)) return {};
+        int components{};
+        auto pos = d.floats(int(num(attr,"POSITION")), &components);
+        if (components != 3) return {};
+        return paint::parse(body,pos);
+    };
+    const auto packed_coordinates = [&]() -> std::vector<float> {
+        const auto* ms = d.list("meshes");
+        const auto* ps = ms && ms->size() == 1 && ms->at(0) ? ms->at(0)->get("primitives") : nullptr;
+        const auto* at = ps && ps->size() == 1 && ps->at(0) ? ps->at(0)->get("attributes") : nullptr;
+        if (!at || !at->get("POSITION") || !at->get("TEXCOORD_1")) return {};
+        const auto* accs = d.list("accessors");
+        const auto* pos = accs ? accs->at(std::size_t(num(at, "POSITION"))) : nullptr;
+        int components = 0;
+        auto uv = d.floats(int(num(at, "TEXCOORD_1")), &components);
+        if (!pos || components != 2 || uv.size() / 2 != std::size_t(num(pos, "count")) ||
+            !std::ranges::all_of(uv, [](float x) { return x >= 0.f && x <= 1.f; })) return {};
+        return uv;
+    };
     const auto rgba = [](SDL_Surface* raw) -> SDL_Surface* {
         if (!raw || (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB))
             return raw;
@@ -261,14 +294,31 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             // Optional sibling atlases for single-image models. Retain the embedded fallback.
             SDL_Surface* s = nullptr;
             if (imgs->size() == 1 && path.ends_with(".glb")) {
-                for (const bool full : {true, false}) {
-                    const auto sibling = path.substr(0, path.size() - 4) + (full ? ".albedo.png" : ".detail.png");
+                for (const std::string_view suffix : {".override.png", ".paint.png", ".albedo.png", ".packed.png", ".detail.png"}) {
+                    const auto sibling = path.substr(0, path.size() - 4).append(suffix);
                     if (!SDL_GetPathInfo(sibling.c_str(), nullptr)) continue;
+                    paint::Chart chart;
+                    if (suffix == ".paint.png") {
+                        chart = painted_coordinates(path.substr(0,path.size()-4)+".paint.uv");
+                        if (chart.uv.empty()) continue;
+                    }
+                    if (suffix == ".packed.png") {
+                        packed_uv = packed_coordinates();
+                        if (packed_uv.empty()) continue;
+                    }
                     s = rgba(SDL_LoadPNG(sibling.c_str()));
+                    if (s && !chart.uv.empty()) {
+                        if (s->w != chart.width || s->h != chart.height) {
+                            SDL_DestroySurface(s);
+                            s = nullptr;
+                            SDL_SetError("paint atlas and UV dimensions differ");
+                        } else packed_uv = std::move(chart.uv);
+                    }
                     if (s) {
-                        albedo = full;
+                        albedo = suffix != ".detail.png";
                         break;
                     }
+                    packed_uv.clear();
                     SDL_Log("render3d: %s: %s (trying next image)", sibling.c_str(), SDL_GetError());
                 }
             }
@@ -312,7 +362,8 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             int cc = 0;
             const std::vector<float> pos = d.floats(acc("POSITION"));
             const std::vector<float> nrm = acc("NORMAL") >= 0 ? d.floats(acc("NORMAL")) : std::vector<float>{};
-            const std::vector<float> uv = acc("TEXCOORD_0") >= 0 ? d.floats(acc("TEXCOORD_0")) : std::vector<float>{};
+            const auto original_uv = packed_uv.empty() && acc("TEXCOORD_0") >= 0 ? d.floats(acc("TEXCOORD_0")) : std::vector<float>{};
+            const auto& uv = packed_uv.empty() ? original_uv : packed_uv;
             const std::vector<float> col = acc("COLOR_0") >= 0 ? d.floats(acc("COLOR_0"), &cc) : std::vector<float>{};
             const std::vector<float> team = acc("_TEAM") >= 0 ? d.floats(acc("_TEAM")) : std::vector<float>{};
             const std::vector<float> glow = acc("_GLOW") >= 0 ? d.floats(acc("_GLOW")) : std::vector<float>{};
@@ -452,6 +503,33 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             std::string slot, source;
             float value{};
             if (!(row >> slot >> value) || !std::isfinite(value)) continue;
+            if (slot == "channel_blend_ms" && value >= 50 && value <= 400) {
+                m->channel_blend = value * .001f;
+                continue;
+            }
+            if (slot == "prop_window") {
+                float end = 0;
+                std::string action, joint;
+                if (!(row >> end >> action >> joint) || !std::isfinite(end) || value <= 0 || value >= end) continue;
+                const int index = m->clip(action);
+                const auto it = std::ranges::find(m->joints, joint, &Joint::name);
+                if (index < 0 || it == m->joints.end() || it->parent < 0) continue;
+                auto& pose = m->clips[std::size_t(index)];
+                if (end > pose.duration + .001f) continue;
+                pose.prop_joint = int(it - m->joints.begin());
+                pose.hide_at = value;
+                pose.return_at = end;
+                continue;
+            }
+            if (slot == "keep_motion" && value == 1.f) {
+                std::getline(row >> std::ws, source);
+                if (source.ends_with('\r')) source.pop_back();
+                if (source.size() == 6 && source.starts_with("cast_")) {
+                    const auto i = std::string_view("qwer").find(source[5]);
+                    if (i != std::string_view::npos) m->keep_motion |= std::uint8_t(2u << i);
+                }
+                continue;
+            }
             if (slot == "ground" && std::abs(value) <= 2.f) {
                 m->floor_offset = value;
                 continue;
@@ -479,20 +557,13 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
         // A ruleset can change the action for a skill while keeping the same
         // walking rig. The library checks every joint name before binding.
         std::ifstream motions(stem + ".clips.txt");
-        for (int n = 0; n < 64 && std::getline(motions, line); ++n) {
+        for (int n = 0; n < 128 && std::getline(motions, line); ++n) {
             if (line.empty() || line[0] == '#' || line.size() > 320) continue;
             std::istringstream row(line);
             std::string slot, source;
             if (!(row >> slot) || slot.size() > 32) continue;
             const auto key = std::string_view(slot).substr(slot.starts_with("form_") ? 5 : 0);
-            const auto action = key.size() > 9 ? key.substr(9) : std::string_view{};
-            const bool stance = key.starts_with("stance_") && !action.empty() && key[8] == '_' &&
-                std::string_view("qwer").find(key[7]) != std::string_view::npos &&
-                (action == "idle" || action == "walk" || action == "attack" || action == "attack2" || action == "attack_empowered");
-            const bool emote = key == "emote_laugh" || key == "emote_taunt" || key == "emote_dance" ||
-                               key == "emote_joke" || key == "emote_wave" || key == "emote_cheer";
-            if (!stance && !emote && key != "airborne" && !key.starts_with("cast_") && key != "dash" && key != "attack" && key != "attack2" &&
-                key != "crit" && key != "attack_empowered" && key != "recall") continue;
+            if (slot != "form_enter" && slot != "form_exit" && !motion_slot(key)) continue;
             std::getline(row >> std::ws, source);
             if (source.ends_with('\r')) source.pop_back();
             Clip replacement;
@@ -500,9 +571,12 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
                 SDL_Log("render3d: %s: invalid motion %s for %s, keeping embedded clip", path.c_str(), source.c_str(), slot.c_str());
                 continue;
             }
-            if (stance) m->stance_clips = true;
+            if (stance_slot(key)) m->stance_clips = true;
             replacement.name = slot;
-            if (const int index = m->clip(slot); index >= 0) m->clips[std::size_t(index)] = std::move(replacement);
+            if (const int index = m->clip(slot); index >= 0) {
+                replacement.travel_m = m->clips[std::size_t(index)].travel_m;
+                m->clips[std::size_t(index)] = std::move(replacement);
+            }
             else m->clips.push_back(std::move(replacement));
         }
     }
