@@ -87,6 +87,8 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     // ---- numbers
     n("dmg", d.dmg), n("dmg_rank", d.dmg_rank), n("ep", d.ep), n("ad", d.ad), n("bonus_ad", d.bonus_ad), n("ap", d.ap);
     t("dmg_type", word(kDmgTypes, d.dmg_type)), n("true_pct", d.true_pct), n("pct_current_hp", d.pct_current_hp), n("pct_max_hp", d.pct_max_hp);
+    n("pct_max_hp_rank", d.pct_max_hp_rank), n("pct_max_hp_mob_cap", d.pct_max_hp_mob_cap);
+    n("flip_ms", d.flip_ms), n("ground_root_ms", d.ground_root_ms), n("ground_root_ms_rank", d.ground_root_ms_rank);
     n("pct_missing_hp", d.pct_missing_hp), n("range", d.range), n("width", d.width), n("speed", d.speed), n("radius", d.radius), n("cast_ms", d.cast_ms);
     n("cd_ms", d.cd_ms), n("cd_rank", d.cd_rank), n("cost", d.cost), n("cost_first", d.cost_first), n("dur_ms", d.dur_ms), n("delay_ms", d.delay_ms);
     n("tick_ms", d.tick_ms);
@@ -152,6 +154,8 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     // ---- cooldowns
     n("cd_reset_if", d.cd_reset_if), n("cd_reset_pct", d.cd_reset_pct), n("cd_reset_ms", d.cd_reset_ms), n("cd_reset_slots", d.cd_reset_slots);
     n("duelist_era", d.duelist_era);
+    if (d.terrain_blade) n("terrain_blade", 1);
+    if (d.empower_skill) n("empower_skill", 1);
     n("cd_reset_floor_ms", d.cd_reset_floor_ms), n("cd_reset_window_ms", d.cd_reset_window_ms), n("lock_ms", d.lock_ms), n("lock_slots", d.lock_slots), t("lvl_at", list(d.lvl_at)), t("lvl_cd_ms", list(d.lvl_cd_ms));
     t("lvl_revive_hp", list(d.lvl_revive_hp));
     // ---- cast stages, parts
@@ -173,6 +177,9 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     t("popup", word(kPopupNames, d.popup)), n("light", d.light), n("light_ms", d.light_ms), n("heat", d.heat), n("sweet_heat", d.sweet_heat);
     // ---- autoattacks and passives that go off
     n("proc", d.proc), n("proc_cd_ms", d.proc_cd_ms), n("proc_dmg", d.proc_dmg), n("proc_pct_max_hp", d.proc_pct_max_hp), n("proc_heal_pct", d.proc_heal_pct);
+    n("proc_pct_max_hp_rank", d.proc_pct_max_hp_rank);
+    n("proc_dot", d.proc_dot), n("proc_dot_rank", d.proc_dot_rank);
+    n("proc_dot_bonus_ad_bp", d.proc_dot_bonus_ad_bp), n("proc_dot_ap_bp", d.proc_dot_ap_bp);
     n("proc_heal_max_hp", d.proc_heal_max_hp), n("proc_heal_ally", d.proc_heal_ally), n("proc_shield_ally", d.proc_shield_ally), n("proc_hp_pct", d.proc_hp_pct);
     n("proc_shield", d.proc_shield), t("proc_cc", status(d.proc_cc)), n("proc_cc_ms", d.proc_cc_ms), n("proc_every", d.proc_every), n("proc_counts", d.proc_counts);
     n("proc_window_ms", d.proc_window_ms), n("proc_same_target", d.proc_same_target), n("proc_ready_range", d.proc_ready_range), n("attack_bolts", d.attack_bolts);
@@ -201,7 +208,7 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     // ---- projectiles: steered and drawn, splitting, bouncing, returning, things on the ground
     n("control", d.control), n("steer_turn", d.steer_turn), n("draw_speed", d.draw_speed), n("draw_cap", d.draw_cap), n("draw_ms", d.draw_ms), n("pop_recast", d.pop_recast);
     n("split", d.split), n("split_deg", d.split_deg), n("split_pct", d.split_pct), n("split_range", d.split_range), n("bounce", d.bounce), n("bounce_range", d.bounce_range);
-    n("returns", d.returns), n("return_pct", d.return_pct), n("turn_pull", d.turn_pull), t("turn_cc", status(d.turn_cc)), n("turn_cc_ms", d.turn_cc_ms);
+    n("returns", d.returns), n("return_true", d.return_true), n("return_pct", d.return_pct), n("turn_pull", d.turn_pull), t("turn_cc", status(d.turn_cc)), n("turn_cc_ms", d.turn_cc_ms);
     n("drop_ms", d.drop_ms), n("drop_refund_ms", d.drop_refund_ms), n("drop_radius", d.drop_radius), n("drop_solid", d.drop_solid), n("drop_pick", d.drop_pick), n("collects", d.collects);
     n("drop_fly_ms", d.drop_fly_ms), n("drop_ahead", d.drop_ahead), t("drop_buff", status(d.drop_buff)), n("drop_buff_ms", d.drop_buff_ms), n("drop_buff_val", d.drop_buff_val);
     n("drop_heal_pct", d.drop_heal_pct), n("recall_drops", d.recall_drops), n("grant_ms", d.grant_ms), n("pickup_ms", d.pickup_ms), n("pickup_at", d.pickup_at), n("pickup_max", d.pickup_max);
@@ -260,6 +267,7 @@ std::vector<ChampLine> champion_fields(const ChampionDef& c) {
     const auto t = [&](std::string key, std::string v) { o.push_back({std::move(key), std::move(v)}); };
     const auto n = [&](std::string key, std::int64_t v) { o.push_back({std::move(key), whole(v)}); };
     const auto p = [&](std::string key, std::int64_t v) { o.push_back({std::move(key), points(v)}); };
+    if (c.league_kit) t("kit.rules", "league");
     t("name", std::string(c.name));
     t("element", word(kElements, std::size_t(c.element))), t("sub", word(kSubs, std::size_t(c.sub))), t("role", word(kRoles, std::size_t(c.role)));
     t("groups", bits(kChampGroupNames, c.groups)), n("mage", c.mage), n("avatar", c.avatar), n("dark", c.dark), n("unique_group", c.unique_group);

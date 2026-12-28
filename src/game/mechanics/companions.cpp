@@ -7,6 +7,7 @@
 #include <format>
 
 #include "game/world.hpp"
+#include "game/loadout/ward_runes.hpp"
 
 namespace em {
 
@@ -149,9 +150,11 @@ void World::step_pets(Unit& u) {
 
 // a summon: vanishes with its time or its master; attacks what the master attacks, else the nearest enemy near the master
 void World::step_summon(Unit& s) {
-    const Unit* m = find(s.master);
+    Unit* m = find(s.master);
     // ([sec-vision] [U-688] wards and League-like traps stay when their master dies)
     if (!m || (!m->alive && !s.ward && !(s.summon_def && s.summon_def->trap_hits)) || now_ms >= s.expire_ms) {
+        if (m && s.alive && s.ward && now_ms>=s.expire_ms && m->loadout.league.era==2)
+            ward_runes::expired(*this,*m,s);
         s.alive = false, s.hp = 0, s.respawn_ms = now_ms;  // (gone at once, no reward)
         return;
     }

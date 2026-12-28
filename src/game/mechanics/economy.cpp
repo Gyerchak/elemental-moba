@@ -4,6 +4,11 @@
 #include "game/match/layout.hpp"
 #include "game/match/dota_rules.hpp"
 #include "game/world.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/classic_hooks.hpp"
+#include "game/loadout/reforged.hpp"
+#include "game/loadout/inspiration.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/versions.hpp"
 
 namespace em {
@@ -14,6 +19,7 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     xp = xp * sky_boost(el, sky).xp_pct / 100;  // [U-122] full moon / comet benders level faster
     xp = xp * (100 + champions()[std::size_t(u.champ)].xp_pct) / 100;  // [U-614] its own XP rule
     xp = xp * (10'000 + u.xp_more) / 10'000;  // [sec-roles] [U-687] a Ridge Guard's finished trial
+    if (u.loadout.league.era == 1) xp += xp * u.classic_state.extras.xp_pct / 10'000;
     xp = mode_xp(u, xp);  // [U-691] [sec-modes] the mode's XP %, its level cap, bouts
     if (xp <= 0) return 0;
     u.xp += xp;
@@ -73,12 +79,12 @@ std::int64_t World::kept_xp(const Unit& u, std::int64_t shared, std::int64_t sol
 }
 
 void World::level_up(Unit& u, Slot s) {
-    if (s == Slot::P || s == Slot::F || s == Slot::G) return refuse(u, "P and the specials need no points");  // specials come ready [U-71]
+    if (s < Slot::Q || s > Slot::Y) return refuse(u, "P and the specials need no points");  // specials come ready [U-71]
     if (u.skill_points <= 0) return refuse(u, "no skill points (1 per level)");
     AbilityRt& a = u.ab[std::size_t(s)];
     // [U-291] every skill's own rule (ultimates: 6 / 12 / 18 …; others: 2 before 6, 3 before 12 …)
     const SkillDef* d = u.skill[std::size_t(s)];
-    if (!d || d->kind == SkillKind::None) return refuse(u, "no skill here");
+    if (!d || !skill_rankable(*d)) return refuse(u, "no skill here");
     if (d->rank_limit && a.rank >= d->rank_limit) return refuse(u, "Max rank");
     if (a.rank >= skill_max_rank(*d, u.level)) {
         const int step = d->rank_step ? d->rank_step : 6;
@@ -102,6 +108,25 @@ static_assert(kItemSecCore == kSecCore && kItemSecLeague == kSecLeague && kItemS
 
 bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true sight is something of its own: it stays)
     if (d.masterwork && !allows(Mech::Forging)) return false;  // [U-614] only forged (stasis items: ItemDef::mech)
+    if (league_combat()) {
+        // Check every grant, including timed effects and stacks. An active never authorizes foreign stats.
+        if (d.section != kItemSecLeague || d.scepter || d.shard || d.courier || d.dropped || d.evolution) return false;
+        if (d.passive != ItemPassive::None || d.elemental_lethality || d.elemental_penetration || d.secret || d.aegis) return false;
+        const auto legal = [](const ItemDef::More& m) { return m.key == StatKey::Count || allows(m.key); };
+        if (!std::ranges::all_of(d.more, legal) || !std::ranges::all_of(d.use_stats, legal) ||
+            (d.stack_key != StatKey::Count && !allows(d.stack_key))) return false;
+        Stats bonus;
+        add_item(bonus, d);
+        // Haste is a single stat backed by both cooldown fields. Reject direct legacy grants.
+        if (d.elemental_haste || d.non_elemental_haste) return false;
+        const auto& permitted = allowed();
+        for (int i = 0; i < int(StatKey::Count); ++i) {
+            const auto key = StatKey(i);
+            if (key == StatKey::ElementalHaste || key == StatKey::NonElementalHaste) continue;
+            if (!permitted.stat(key) && stat_value(bonus, key) != stat_value(Stats{}, key)) return false;
+        }
+        return true;
+    }
     if (d.active != ItemActive::None || d.scepter || d.true_sight) return true;
     Stats z;
     add_item(z, d);
@@ -119,7 +144,11 @@ bool item_allowed(const ItemDef& d) {  // [U-591] (an active, a scepter or true 
     return !gives;
 }
 
-bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
+namespace {
+bool available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset, int depth, bool held) {
+    if (d.gift!=RuneGift::None) return held;  // earned, never sold in the shop
+    const bool strict = league_combat();
+    if (strict && (depth >= 8 || d.section != kItemSecLeague || (d.masterwork && !held))) return false;
     if (d.classic_only && !classic_rules(ruleset)) return false;
     if (d.evolution) return false;  // [U-657] only reached by evolving
     if (d.dropped) return false;    // [sec-dota] only dropped (the Colossus, the Lotus Ponds)
@@ -135,13 +164,55 @@ bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t rules
         if (!allows(Mech::SmiteLegacy) || era < d.era_min || era > d.era_max) return false;
     }
     if (!lol_item_era_ok(d)) return false;  // [sec-roles] [U-693] an item of another era
-    if (!mode_item_allowed(d)) return false;  // [U-691] [sec-modes] the mode's item set
+    const bool starter = strict && held && mode_on(MB::Economy) && name_listed(mode_rules().shop_start, d.name) &&
+                         !name_listed(mode_rules().shop_deny, d.name);
+    if (!starter && !mode_item_allowed(d)) return false;
     if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return false;  // [U-614] its mechanic is not allowed here
     if (d.eras && !(d.eras & era_bit(current_ward_era()))) return false;  // [sec-vision] [U-693] a ward item of another League era
     if (d.start_with && d.consumed) return false;                          // [sec-vision] a gift at the start only (Explorer's ward)
     features &= allowed_features();     // [U-591]
     if ((d.feature & features) != d.feature) return false;
-    return d.mod.empty() || mod_enabled(d.mod);
+    if (!d.mod.empty() && !mod_enabled(d.mod)) return false;
+    if (strict) {
+        // A missing, cyclic or out-of-catalogue component invalidates the entire purchase, even with full gold.
+        for (const auto part : d.from) {
+            if (part.empty()) continue;
+            const int index = item_index(part);
+            if (index < 0 || !available(kItems[std::size_t(index)], features, ruleset, depth + 1, false)) return false;
+        }
+    }
+    return true;
+}
+}  // namespace
+
+bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset) {
+    return available(d, features, ruleset, 0, false);
+}
+
+bool league_inventory_item(const ItemDef& d) {
+    return !league_combat() || available(d, allowed_features(), std::uint8_t(RuleSet::LeagueLike), 0, true);
+}
+
+bool league_inventory_item(int index) {
+    if (index < 0 || std::size_t(index) >= kItems.size()) return false;
+    if (!league_combat()) return true;
+    // The full check visits component recipes. Never call back into equipment or look up a temporary ItemDef.
+    struct Cache {
+        const MapDef* map = nullptr;
+        std::uint64_t revision = 0;
+        unsigned gen = 0;
+        std::vector<std::int8_t> permitted;
+    };
+    thread_local Cache cache;
+    if (cache.revision != item_revision || cache.gen != rules_gen() || cache.map != &cur_map() || cache.permitted.size() != kItems.size()) {
+        cache.map = &cur_map();
+        cache.revision = item_revision;
+        cache.gen = rules_gen();
+        cache.permitted.assign(kItems.size(), -1);
+    }
+    auto& ok = cache.permitted[std::size_t(index)];
+    if (ok < 0) ok = league_inventory_item(kItems[std::size_t(index)]);
+    return ok != 0;
 }
 
 // [U-245][U-508][U-321] the carry limits of a new item: one of it, one of its group, one mythic ("" = fine; `used`: bag places that go as
@@ -246,6 +317,7 @@ void World::buy(Unit& u, int item) {
     if (d.carry_max)  // [sec-vision] [U-688] at most this many carried (control wards: 2)
         for (std::size_t s = 0; s < u.items.size(); ++s)
             if (u.items[s] == item && u.item_charges[s] + std::max<int>(1, d.charges) > d.carry_max) return refuse(u, std::format("you may carry only {} of these", d.carry_max));
+    if (d.group==ItemGroup::Boots && inspiration::boots_locked(u)) return refuse(u,"Wait for Magical Footwear.");
     if (const char* why = lol_buy_refuses(u, d)) return refuse(u, why);  // [sec-roles] [U-687] positions, jungle items, support items
     if (d.courier) {  // [sec-dota] [U-693] the old team courier: bought once for the team, no item in the bag
         if (std::ranges::any_of(couriers, [&](const Courier& c) { const Unit* o = find(c.owner); return o && o->team == u.team; }))
@@ -260,7 +332,7 @@ void World::buy(Unit& u, int item) {
     // [U-261] parts I carry are used up; I pay only the rest
     BuyPlan plan = plan_buy(u.items, item);
     plan.price = dota_item_price(d, lol_price(u, d, plan.price));  // [sec-roles] a cheaper ward after the Lotus Keeper's trial ([U-695] Dota-like ward prices)
-    if (u.gold < plan.price) return refuse(u, "not enough gold");
+    if (u.gold+inspiration::credit(u.loadout.league,now_ms) < plan.price) return refuse(u, "not enough gold");
     // [sec-roles] [U-687] a finished Lotus Keeper carries a second ward item in the role quest slot
     const bool second = u.items[kRoleSlot] < 0 && lol_role_slot_takes(u, d) && std::ranges::count(u.items, std::int16_t(item)) == 1;
     if (const std::string why = carry_limit(u, item, plan.used, second); !why.empty()) return refuse(u, why);  // [final-sim] (one place: buying, picking up)
@@ -270,12 +342,14 @@ void World::buy(Unit& u, int item) {
         for (std::size_t s = 0; s < u.items.size(); ++s)
             if (plan.used[s]) put_in_bag(u, int(s), -1, 0);
         u.gold -= plan.price;
+        inspiration::bought(*this,u,d);
         take_ward_stock(u, d, true);
         recompute_stats(u);
         return;
     }
     if (!has_parts(d) && stack_charges(u, item)) {  // [U-657] more charges of an item I carry: no new slot
         u.gold -= plan.price;
+        inspiration::bought(*this,u,d);
         take_ward_stock(u, d, true);
         return;
     }
@@ -290,6 +364,7 @@ void World::buy(Unit& u, int item) {
     put_in_bag(u, free_slot, std::int16_t(item), d.charges);  // [U-657] with its charges
     u.bought_ms[std::size_t(free_slot)] = now_ms;             // [U-745] (the Dota-like full sell-back)
     u.gold -= plan.price;
+    inspiration::bought(*this,u,d);
     take_ward_stock(u, d, true);
     lol_bought(u, free_slot);  // [sec-roles] [U-687] tier 3 boots for a Heart Bender, an enchantment
     recompute_stats(u);  // (it adds the new max HP to the current HP, like LoL)
@@ -342,6 +417,8 @@ std::int32_t World::sell_value(const Unit& u, int slot, std::string_view* why) c
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return no({});
     if (!(shop_places(u) & kShopAtSells)) return no("stand inside the shop ring to sell");  // [X-100][U-617] ([sec-dota] any shop of the map)
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (d.gift==RuneGift::Biscuit) return 5*u.item_charges[slot];
+    if (d.gift!=RuneGift::None) return no("this item cannot be sold");
     // [U-784] A mode-only starter such as the Crescent Lamp has no replacement in the shop.
     if (d.mode_only && mode_on(MB::Economy) && name_listed(mode_rules().shop_start, d.name) && !mode_item_allowed(d)) return no("this item cannot be sold");
     if (d.unsellable && (allows(Mech::SupportQuest) || allows(Mech::JunglePets))) return no("this item cannot be sold");  // [sec-roles] [U-687]
@@ -363,6 +440,8 @@ void World::sell(Unit& u, int slot) {
         return;
     }
     u.gold += gold;
+    if (kItems[u.items[slot]].gift==RuneGift::Biscuit && rune_page::has(u.loadout.league,8345))
+        u.inspiration_state.eaten+=u.item_charges[slot];
     put_in_bag(u, slot, -1, 0);
     recompute_stats(u);
 }
@@ -374,7 +453,9 @@ void World::shop_step(Unit& u, const std::function<void()>& act) {
     const std::int32_t gold = u.gold;
     const bool here = shop_places(u) & kShopAtSells;
     if (!u.shop_log.empty() && !shop_log_ok(u)) u.shop_log.clear();  // ([U-745] a stale history goes before the new step)
+    const auto eaten=u.inspiration_state.eaten;
     act();
+    if (eaten!=u.inspiration_state.eaten) { u.shop_log.clear(); return; }
     if (!here || (before == u.items && charges == u.item_charges)) return;  // ([U-745] more charges of a carried potion: a step too)
     u.shop_log.push_back({before, u.items, charges, u.item_charges, gold - u.gold});
     if (u.shop_log.size() > 50) u.shop_log.erase(u.shop_log.begin());
@@ -407,13 +488,16 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     const ItemActive a = kItems[std::size_t(u.items[std::size_t(slot)])].active;
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];  // [sec-vision] a ward's own reach (a Farsight-like one: 4 000), a sweep at a point
+    if (d.gift==RuneGift::Absorb) return 550;
     if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
-    if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards)) return d.prange > 0 ? d.prange : kWardRange;
+    if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards))
+        return classic510::extend(d.prange > 0 ? d.prange : kWardRange, d.group == ItemGroup::Special ? u.classic_state.extras.trinket_pct : 0);
     return 0;
 }
 
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y, std::uint32_t target) {
-    if (slot < 0 || slot >= kItemSlots || slot == kBootsSlot) return;  // [U-322] boots never have an active
+    if (slot < 0 || slot >= kItemSlots) return;
+    if (slot==kBootsSlot && (u.loadout.league.era!=2 || !rune_page::has(u.loadout.league,8124))) return;
     struct Used {  // [U-740] the item was used (its cooldown, charges or the item itself changed): last_item_ms
         Unit& u;
         std::size_t s;
@@ -430,13 +514,16 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     u.shop_log.clear(), u.bought_ms[std::size_t(slot)] = 0;  // [U-745] using an item ends the shop's undo (League) and its full sell-back (Dota)
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (!league_inventory_item(d)) return;
+    if ((slot==kBootsSlot || d.gift!=RuneGift::None) && inspiration::use(*this,u,slot,target)) return;
+    if (u.inspiration_state.drink_ready>now_ms && (d.consumed || d.refill) && (d.use_heal>0 || d.use_mana>0)) return;
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
     if (d.active == ItemActive::Gate) return lol_use_gate(u, slot, target_x, target_y);  // [cmp-lol] [U-687] (lol_roles.cpp)
     if (d.active == ItemActive::Deploy) {  // [fin-sections] [U-614] a Smite-like deployable (smite.cpp)
         if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
         place_deployable(u, d, target_x, target_y);
         ++u.item_impact[std::size_t(slot)];
-        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        u.item_cd_ms[std::size_t(slot)] = now_ms + reforged::item_ms(u,classic510::shortcut(d.active_cd_ms, u.classic_state.extras.item_cdr));
         if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
         return;
     }
@@ -445,7 +532,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (d.active == ItemActive::Sweep) {  // [sec-vision] [U-688] a sweeper / an elixir of sight (lol_vision.cpp)
         if (!sweep(u, d, target_x, target_y)) return;
         ++u.item_impact[std::size_t(slot)];
-        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        u.item_cd_ms[std::size_t(slot)] = now_ms + reforged::item_ms(u,classic510::shortcut(d.active_cd_ms, u.classic_state.extras.item_cdr));
         if ((d.recharge_ms > 0 || d.refill) && d.charges) --u.item_charges[std::size_t(slot)];
         else if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
         return;
@@ -458,7 +545,7 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
         } else if (!dota_use_item(u, slot, d, target_x, target_y, target)) return;
         ++u.item_impact[std::size_t(slot)];  // [U-209] times used
         if (u.items[std::size_t(slot)] != was) return;  // (used up for good / given away)
-        u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+        u.item_cd_ms[std::size_t(slot)] = now_ms + reforged::item_ms(u,classic510::shortcut(d.active_cd_ms, u.classic_state.extras.item_cdr));
         if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);
         return;
     }
@@ -554,7 +641,9 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
         case ItemActive::None: return;
         default: return;  // ([U-657] the Dota-like ones above)
     }
-    u.item_cd_ms[std::size_t(slot)] = now_ms + d.active_cd_ms;
+    u.item_cd_ms[std::size_t(slot)] = now_ms + reforged::item_ms(u,classic510::shortcut(d.active_cd_ms, u.classic_state.extras.item_cdr));
+    if (u.loadout.league.era==2 && (d.league_id==3157 || d.league_id==3026 || d.league_id==3193 || d.name=="Hourglass of Ages" || d.name=="Masterforged Hourglass of Ages") &&
+        rune_page::has(u.loadout.league,8313)) u.item_cd_ms[slot]=now_ms+(u.item_cd_ms[slot]-now_ms)*85/100;
     if ((d.recharge_ms > 0 || d.refill) && d.charges) --u.item_charges[std::size_t(slot)];  // [sec-vision] a trinket / refilling: a charge used, it comes back (trinket_step)
     else if (d.consumed && (!d.charges || --u.item_charges[std::size_t(slot)] == 0)) put_in_bag(u, slot, -1, 0), recompute_stats(u);  // [U-614] used up (wards, dust; [U-657] the last charge)
 }
@@ -601,6 +690,7 @@ void World::item_stack_stats(Stats& s, const Unit& u) const {
 
 // every tick (living champions): a potion's heal / mana spread over its time, the stacks that come with time (stack_on 3)
 void World::items_step(Unit& u) {
+    if (u.loadout.league.era>=2) inspiration::tick(*this,u);
     // [U-745] the shop's undo ends when I leave the shop or my bag changed some other way (League)
     if (!u.shop_log.empty() && !shop_log_ok(u)) u.shop_log.clear();
     const auto spread = [&](std::int32_t& left, std::int64_t until) {  // this tick's part of what is still to come until then
@@ -631,6 +721,8 @@ void World::items_step(Unit& u) {
 
 // died: a potion's heal / mana ends, the stacks of stack_reset items are lost
 void World::items_on_death(Unit& dead) {
+    inspiration::interrupted(dead,now_ms);
+    dead.inspiration_state.predator_until=0;
     dead.pot_left = dead.pot_res_left = 0;
     dead.bought_ms.fill(0);  // [U-745] (the Dota-like full sell-back ends with a death)
     for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
@@ -643,20 +735,25 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
     const DmgTag keep = dmg_tag_;
     dmg_tag_ = {DmgFrom::Item, 0, u.items[slot]};
     if (d.use_blink > 0) item_blink(u, tx, ty, d.use_blink);
-    const std::int32_t ms = d.use_ms > 0 ? d.use_ms : 2'500;
+    const bool drink = d.use_ms > 0 && (d.consumed || d.refill) && !d.use_radius;
+    const int alchemist = drink ? u.classic_state.extras.potion_pct : 0;
+    const std::int32_t ms = d.use_ms > 0 ? classic510::extend(d.use_ms, alchemist) : 2'500;
+    const bool tonic=drink && (d.use_heal>0 || d.use_mana>0) && rune_page::has(u.loadout.league,8352);
+    if (tonic) inspiration::drink(*this,u,d.use_heal,d.use_mana,ms);
+    if (u.loadout.league.era == 1 && d.league_id == 2003) classic510::consume(*this, u);
     for (Unit& o : units) {
         if (!o.alive) continue;
         if (o.team == u.team) {  // me and the allied champions around
             if (o.kind != UnitKind::Champion || !(&o == &u || (d.use_radius > 0 && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2))) continue;
-            if (d.use_heal > 0) {
-                if (d.use_ms > 0) o.pot_left += std::int32_t(lol_given_heal(&u, o, d.use_heal)), o.pot_until = now_ms + d.use_ms;  // spread over use_ms (items_step)
+            if (!tonic && d.use_heal > 0) {
+                if (d.use_ms > 0) o.pot_left += std::int32_t(lol_given_heal(&u, o, classic510::extend(d.use_heal, alchemist))), o.pot_until = now_ms + ms;  // spread over use_ms (items_step)
                 else heal(o, d.use_heal, &u);
             }
-            if (d.use_mana > 0) {  // [U-657]
-                if (d.use_ms > 0) o.pot_res_left += d.use_mana, o.pot_res_until = now_ms + d.use_ms;
+            if (!tonic && d.use_mana > 0) {  // [U-657]
+                if (d.use_ms > 0) o.pot_res_left += classic510::extend(d.use_mana, alchemist), o.pot_res_until = now_ms + ms;
                 else o.res = std::min(o.res_max, o.res + d.use_mana);
             }
-            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield), u.id, item_rule(d));  // ([U-739])
+            if (d.use_shield > 0) o.st.add(StatusKind::Shield, now_ms + ms, lol_given_shield(&u, d.use_shield, &o), u.id, item_rule(d));  // ([U-739])
             if (d.use_haste > 0) o.st.add(StatusKind::Haste, now_ms + ms, lol_buff(&u, d.use_haste), u.id, item_rule(d));
             if (d.use_cleanse) dota_dispel(o, true, true);
             for (const ItemDef::More& m : d.use_stats)  // (the same drink again renews it, it does not stack)
@@ -677,6 +774,7 @@ void World::item_blink(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t r
     for (std::int64_t s = std::min<std::int64_t>(dd, range); s >= 0; s -= 16) {
         const std::int32_t nx = std::int32_t(u.ux() + (tx - u.ux()) * s / dd) * kSub, ny = std::int32_t(u.uy() + (ty - u.uy()) * s / dd) * kSub;
         if (nx >= 0 && ny >= 0 && nx / kSub < kMapUnits && ny / kSub < kMapUnits && body_violations(u, nx, ny) == 0) {
+            if (s > 0) domination::mobility(*this, u);
             u.x = nx, u.y = ny, u.order = {}, u.path.clear();
             return;
         }

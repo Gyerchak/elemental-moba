@@ -563,6 +563,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
         }
         const auto& u = du.u;
         const UnitKind kind = UnitKind(u.kind);
+        // A pickup has its own stationary plinth and looping glow. It has no
+        // combat animation, health bar, corpse or target ring.
+        if (ground_altars_ && kind == UnitKind::Minion && u.name_id < std::size(net::kMobNames) &&
+            std::string_view(net::kMobNames[u.name_id]) == kObjUnitNames[std::size_t(ModeObjKind::Wisp)]) {
+            const int relic = model3d("wisp_bloom");
+            if (relic >= 0 && r3d_->model(relic)) {
+                if (u.alive) stand3d(relic, Ph::Lump, {}, du.x, du.y, 0, 0, 1, 100.f / kUnitsPerMetre, {255,255,255,255}, "idle", now_s);
+                continue;
+            }
+        }
         const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;  // ([U-660] draw_building)
         // [U-258] animation memory for the model sprite (before the "dead" check: the death animation plays 2 s)
         AnimMem& am = anim_mem_[u.id];
@@ -1129,7 +1139,7 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
         stand3d(model3d("smite_ritual_site"), Ph::Crystal, {2.f, 1.f, 2.f}, x, y, 0, 0, 0, 1.6f, light, "idle", now_s);
     } else if (p.kind == 9) {  // a base teleporter
         stand3d(model3d("smite_teleporter"), Ph::Crystal, {1.5f, 2.f, 1.5f}, x, y, 0, 0, 0, 1.6f, light, "idle", now_s);
-    } else if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size()) && kItems[std::size_t(p.what)].name == "Rune-Fire Charge") {  // the flame seer's bomb
+    } else if (p.kind == 0 && held_item_visible(p.what) && kItems[std::size_t(p.what)].name == "Rune-Fire Charge") {  // the flame seer's bomb
         stand3d(model3d("rune_fire_charge"), Ph::Crystal, {0.6f, 0.6f, 0.6f}, x, y, 10 + bob * 0.5f, 0, 0, 1.4f, light);
         if (const WorldPt t = world_pt(x, y, 60 + bob); t.ok && near_k > 0) text(r_, t.x - text_w(tr("Rune-Fire Charge")) / 2, t.y - 16, tr("Rune-Fire Charge"), {255, 170, 90, std::uint8_t(255 * near_k)});
     } else if (p.kind == 0 || p.kind == 1) {  // an item on the ground: the pouch (a neutral item: the chest), its icon floating over it
@@ -1138,10 +1148,11 @@ void GameView::draw_pickup(NetClient& net, std::size_t i, double now_s, Rgba lig
         const WorldPt t = world_pt(x, y, 62 + bob * 0.5f);
         if (!t.ok) return;
         const float sz = std::clamp(30 * t.s, 14.f, 64.f), ix = t.x - sz / 2, iy = t.y - sz;
-        if (p.kind == 0 && p.what >= 0 && p.what < std::int16_t(kItems.size())) {
+        if (p.kind == 0 && held_item_visible(p.what)) {
             draw_item_icon(r_, p.what, ix, iy, sz);
         } else if (p.kind == 1 && p.what >= 0 && std::size_t(p.what) < neutral_items().size()) {
             const auto& neutral = neutral_items()[std::size_t(p.what)];
+            if (!(allowed_features() & kFeatNeutralItems) || !item_allowed(neutral.item)) return;
             if (SDL_Texture* tex = res_.item_icon(neutral.item.name)) {
                 const SDL_FRect dst{ix, iy, sz, sz};
                 SDL_RenderTexture(r_, tex, nullptr, &dst);

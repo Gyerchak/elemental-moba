@@ -1108,9 +1108,8 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             const std::time_t now_t = std::time(nullptr);
             std::strftime(day, sizeof day, "%Y-%m-%d", std::localtime(&now_t));
             const std::string name = next_server_version_name(server_name_seen, day);  // a snapshot: "Server v2 2026-11-06"
-            if (store_version_files(name, version_got)) {
+            if (store_version_files(name, version_got) && version_id(name) == server_version_id) {
                 std::ofstream(std::filesystem::path("versions") / name / "source.info") << "server=" << server_name_seen << "\nid=" << server_version_id << "\ndate=" << day << "\n";
-                std::ofstream(std::filesystem::path("versions") / name / "version.txt", std::ios::app);
                 downloaded_version = name;
             } else {
                 reject_reason = "the version could not be downloaded", state = State::Rejected;

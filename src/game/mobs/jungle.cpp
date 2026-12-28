@@ -134,7 +134,7 @@ void World::spawn_jungle(bool legacy_epics) {
                 std::ranges::find(leaders, s.cell, &MonsterSpot::cell) == leaders.end()) leaders.push_back(&s);
     }
     for (int side = 0; side < 2 && own; ++side) {
-        auto P = [&](CellPt c) { return side == 0 ? c : mirror(c); };
+        auto P = [&](CellPt c) { return side == 0 ? c : opposite_camp(c); };
         for (std::size_t i = 0; i < cur_map().camps.size(); ++i) {  // [U-82] jungle spirits and animals
             const CellPt c = P(cur_map().camps[i]);
             const auto leader = std::ranges::find(leaders, cur_map().camps[i], &MonsterSpot::cell);
@@ -156,7 +156,7 @@ void World::spawn_jungle(bool legacy_epics) {
     }
     for (int side = 0; side < 2 && own; ++side)  // [U-366] buff camps
         for (std::size_t i = 0; i < cur_map().buff_camps.size(); ++i) {
-            const CellPt c = side == 0 ? cur_map().buff_camps[i] : mirror(cur_map().buff_camps[i]);
+            const CellPt c = side == 0 ? cur_map().buff_camps[i] : opposite_camp(cur_map().buff_camps[i]);
             spawn_unit(make_monster(i == 0 ? "Platypus Bear" : "Knowledge Seeker", cell_mid(c.first), cell_mid(c.second)));
         }
     for (CellPt c : cur_map().dark_spirits)  // [U-401] dark spirits at both portals
@@ -176,7 +176,10 @@ void World::spawn_jungle(bool legacy_epics) {
     for (const MonsterSpot& s : cur_map().spots) {  // [U-518] an own map's monsters
         if (std::ranges::find(leaders, &s) != leaders.end()) continue;
         spawn_unit(make_monster(s.monster, cell_mid(s.cell.first), cell_mid(s.cell.second)));
-        if (s.mirrored) spawn_unit(make_monster(s.monster, cell_mid(mirror(s.cell).first), cell_mid(mirror(s.cell).second)));
+        if (s.mirrored) {
+            const auto c = opposite_camp(s.cell);
+            spawn_unit(make_monster(s.monster, cell_mid(c.first), cell_mid(c.second)));
+        }
     }
     // ([tune-3v3] a mode's first spawn of the camps: match.camps_first_ms; the epic monsters keep their own)
     const std::int64_t camps_first = mode_on(MB::Match) ? mode_rules()[MK::CampsFirstMs] : 0;

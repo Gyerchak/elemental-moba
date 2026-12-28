@@ -8,7 +8,11 @@
 #include <string_view>
 #include <vector>
 
+namespace em::games { struct Version; }
+
 namespace em::loc {
+
+[[nodiscard]] std::string version_label(const games::Version& v);
 
 void load(const std::string& code);                    // "en", "pl", …
 [[nodiscard]] const std::string& tr(std::string_view english);

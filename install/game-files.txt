@@ -26,6 +26,9 @@ SERVER.txt
 SERVER-README.txt
 docs/match-controls.md
 docs/own-games.md
+docs/season-patches.md
+docs/rune-pages.md
+docs/skin-import.md
 debug/manual/moderation.py
 debug/manual/replay.html
 LICENSE
@@ -33,6 +36,7 @@ LICENSE-ASSETS.txt
 NOTICE.md
 README.md
 # The desktop model builder uses these scripts with Python and Blender installed separately.
+tools/import_skins.py
 tools/art/model_from_file.py
 tools/art/make_models.py
 tools/art/art_models.py

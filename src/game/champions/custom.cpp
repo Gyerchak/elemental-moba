@@ -380,6 +380,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             out.resource = ResourceKind(e);
         } else if (k == "range") {
             out.range = v == "Ranged" ? Range::Ranged : Range::Melee;
+        } else if (k == "kit.rules") {
+            if (v != "league" && v != "standard") return std::format("line {}: unknown kit rules '{}'", n, v);
+            out.league_kit = v == "league";
         } else if (k == "mage") {
             out.mage = v == "1" || v == "yes";
         } else if (k == "avatar" || k == "dark") {  // [U-640] an Avatar (one per team) — own skills combine; dark = a Dark Avatar (avatar too)
@@ -747,10 +750,10 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "ep") ok = num(sk.ep, 0, 1'000);
             else if (f == "ad") ok = num(sk.ad, 0, 1'000);
             else if (f == "bonus_ad") ok = num(sk.bonus_ad, 0, 1'000);
-            else if (f == "range") ok = num(sk.range, 0, 5'000);
+            else if (f == "range") ok = num(sk.range, 0, out.league_kit ? 25'000 : 5'000);
             else if (f == "width") ok = num(sk.width, 0, 3'000);
             else if (f == "speed") ok = num(sk.speed, 0, 10'000);
-            else if (f == "radius") ok = num(sk.radius, 0, 2'000);
+            else if (f == "radius") ok = num(sk.radius, 0, out.league_kit ? 25'000 : 2'000);
             else if (f == "cast_ms") ok = num(sk.cast_ms, 0, 10'000);
             else if (f == "cd_ms") ok = num(sk.cd_ms, 0, 600'000);
             else if (f == "cd_rank") ok = num(sk.cd_rank, -100'000, 100'000);
@@ -768,6 +771,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "sweet_pct") ok = num(sk.sweet_pct, 0, 300);
             else if (f == "pct_current_hp") ok = num(sk.pct_current_hp, 0, 10'000);
             else if (f == "pct_max_hp") ok = num(sk.pct_max_hp, 0, 10'000);
+            else if (f == "pct_max_hp_rank") ok = num(sk.pct_max_hp_rank, 0, 10'000);
+            else if (f == "pct_max_hp_mob_cap") ok = num(sk.pct_max_hp_mob_cap, 0, 100'000);
+            else if (f == "flip_ms") ok = num(sk.flip_ms, 0, 10'000);
+            else if (f == "ground_root_ms") ok = num(sk.ground_root_ms, 0, 20'000);
+            else if (f == "ground_root_ms_rank") ok = num(sk.ground_root_ms_rank, 0, 20'000);
             else if (f == "pct_missing_hp") ok = num(sk.pct_missing_hp, 0, 10'000);
             else if (f == "wall_thick") ok = num(sk.wall_thick, 0, 3);
             else if (f == "wall_level") ok = num(sk.wall_level, 0, 2);
@@ -784,9 +792,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                     const int e = enum_of(kKinds, v);
                     if (e < 0) return std::format("line {}: unknown skill kind '{}'", n, v);
                     st.kind = SkillKind(e);
-                } else if (g == "range") ok = num(st.range, 0, 5'000);
+                } else if (g == "range") ok = num(st.range, 0, out.league_kit ? 25'000 : 5'000);
                 else if (g == "width") ok = num(st.width, 0, 3'000);
-                else if (g == "radius") ok = num(st.radius, 0, 2'000);
+                else if (g == "radius") ok = num(st.radius, 0, out.league_kit ? 25'000 : 2'000);
                 else if (g == "dmg_pct") ok = num(st.dmg_pct, 0, 1'000);
                 else if (g == "sweet_pct") ok = num(st.sweet_pct, -1, 300);
                 else if (g == "geo" || g == "sweet_zone") {  // [U-461][U-462]
@@ -1266,6 +1274,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "bounce") ok = num(sk.bounce, 0, 10);
             else if (f == "bounce_range") ok = num(sk.bounce_range, 100, 3'000);
             else if (f == "returns") ok = num(sk.returns, 0, 1);
+            else if (f == "terrain_blade") ok = num(sk.terrain_blade, 0, 1);
+            else if (f == "empower_skill") ok = num(sk.empower_skill, 0, 1);
+            else if (f == "return_true") ok = num(sk.return_true, 0, 1);
             else if (f == "recall_drops") ok = num(sk.recall_drops, 0, 1);
             else if (f == "summon_ai") ok = num(sk.summon_ai, 0, 3);
             else if (f == "summon_reach") ok = num(sk.summon_reach, 0, 3'000);
@@ -1386,6 +1397,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "proc_cd_ms") ok = num(sk.proc_cd_ms, 0, 600'000);
             else if (f == "proc_dmg") ok = num(sk.proc_dmg, 0, 100'000);
             else if (f == "proc_pct_max_hp") ok = num(sk.proc_pct_max_hp, 0, 10'000);
+            else if (f == "proc_pct_max_hp_rank") ok = num(sk.proc_pct_max_hp_rank, 0, 10'000);
+            else if (f == "proc_dot") ok = num(sk.proc_dot, 0, 100'000);
+            else if (f == "proc_dot_rank") ok = num(sk.proc_dot_rank, 0, 100'000);
+            else if (f == "proc_dot_bonus_ad_bp") ok = num(sk.proc_dot_bonus_ad_bp, 0, 100'000);
+            else if (f == "proc_dot_ap_bp") ok = num(sk.proc_dot_ap_bp, 0, 100'000);
             else if (f == "proc_heal_pct") ok = num(sk.proc_heal_pct, 0, 1'000);
             else if (f == "proc_heal_max_hp") ok = num(sk.proc_heal_max_hp, 0, 10'000);
             else if (f == "proc_heal_ally") ok = num(sk.proc_heal_ally, 0, 10'000);  // [U-719]
@@ -1570,11 +1586,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             // ([U-614] a form skill replaces one; [fin-kits] an evolved one too; [U-734] a part goes with its key's skill)
             targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") || std::string_view(slot).starts_with("part") ? 0 : sk->targeted;
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
-            if (!out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
+            if (!out.league_kit && !out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",
                                    slot, sk->name, slot, slot, slot);
         }
-        if (targeted > kMaxTargetedPerKit) return std::format("at most {} click-targeted skills per kit", kMaxTargetedPerKit);
+        if (!out.league_kit && targeted > kMaxTargetedPerKit) return std::format("at most {} click-targeted skills per kit", kMaxTargetedPerKit);
     }
     if (patch) return {};  // [U-680] [fin-aspects] (an aspect's lines: the rest is about the file)
     // [U-680] [fin-aspects] aspects: one that came with the base is dropped when this file replaced its skill (w = …) or it no

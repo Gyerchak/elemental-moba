@@ -1,4 +1,5 @@
 // In-match view. See game_view.hpp.
+#include "game/match/pipeline.hpp"
 #include "client/player_label.hpp"
 #include "client/votes.hpp"
 #include "client/game_view.hpp"
@@ -28,6 +29,8 @@
 #include "game/mechanics/element_rules.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/match/layout.hpp"
+#include "game/loadout/inspiration.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 
@@ -148,7 +151,8 @@ void GameView::reset() {
     cam_lock_ = wasd_camera_ || std::getenv("EM_CAM_LOCK") != nullptr;
     cam_started_ = false;
     auto_sent_ = false;
-    selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;  // [U-586]
+    selected_ = 0, selected_last_ = {}, loadout_shown_ = 0;
+    spell_swap_slot_=-1;  // [U-586]
     selecting_units_ = false, groups_ = {};
     // a new match: sounds, banners and animation memory start over
     snd_level_ = 0, snd_items_ = -1, snd_notice_ = -1;
@@ -174,6 +178,7 @@ void GameView::reset() {
     preload_started_ = false;
     first_paint_ = false;
     r3d_ground_ = false, ground_retry_at_ = 0, terrain_dirty_ = true, light_sent_ = {-2, -2}, cells3d_.clear(), walls3d_.clear(), u3d_.clear();  // [U-667] this map's pack, ground, models
+    skin3d_.clear();
     sent_companion_ = -1;
     my_emotes_ = load_own_emotes();  // [U-414]
     map_raw_.assign(std::size_t(kGridSize) * kGridSize, 0xffffffffu);  // [U-420] the minimap of THIS map (and its pack's colours): painted again
@@ -198,6 +203,7 @@ Rgba team_colour_for(int team, bool colourblind) {
 Rgba GameView::team_colour(int team) const { return team_colour_for(team, set_.colourblind); }
 
 std::string team_display_name(int team) {
+    if (league_combat() && (team == 0 || team == 1)) return trf("Team {}", team + 1);
     return team == 0 ? tr("Fire Nation") : team == 1 ? tr("Earth Nation") : trf("Team {}", team);
 }
 
@@ -389,7 +395,9 @@ void GameView::run_test_casts(NetClient& net, double now_s) {  // [U-639] see te
         test_ready_ = true;
         for (int l = 0; l < 17; ++l) net.send_cmd({.kind = CmdKind::CheatLevel});
         for (int round = 0; round < 6; ++round)
-            for (int sl = 1; sl < kSkillSlots; ++sl) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
+            for (int sl = int(Slot::Q); sl <= int(Slot::Y); ++sl)
+                if (const auto* d = skill_of(net, sl); d && skill_rankable(*d) && net.cur.me.rank[sl] + round < skill_max_rank(*d, 18))
+                    net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
         net.send_cmd({.kind = CmdKind::CheatNoCooldowns});
     }
     for (TestCast& c : test_casts_)
@@ -561,16 +569,17 @@ void GameView::save_practice_sizes() {
 }
 
 void GameView::cast_key(NetClient& net, int slot, bool from_click) {
-    size_slot_ = slot;  // [U-517]
     const SkillDef* d = skill_of(net, slot);
-    if (!d) return;
+    if (!d || d->kind == SkillKind::None) return;
+    size_slot_ = slot;  // [U-517]
     if (pending_ == slot && src_x_ >= 0 && (set_.quick(slot) || force_quick_)) {  // [U-450] quick cast: 2nd press = throw at the cursor
         cast_at_cursor(net, slot);
         pending_ = -1;
         return;
     }
     src_x_ = src_y_ = -1;
-    if (d->kind == SkillKind::Passive) return hint(trf("{} is a passive (always on)", tr(d->name)));
+    if (d->kind == SkillKind::Passive && (slot < int(Slot::Q) || slot > int(Slot::Y) || !skill_rankable(*d) || net.cur.me.rank[slot]))
+        return hint(trf("{} is a passive (always on)", tr(d->name)));
     const auto& me = net.cur.me;
     if (net.have_snapshot && me.rank[slot] == 0) {
         if (!me.skill_points) return hint(tr("no skill points (one per level)"));
@@ -597,7 +606,7 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
         return hint(trf("{} on cooldown ({:.1f} s)", tr(d->name), me.cd_left_ms[slot] / 1000.0));
     if (net.have_snapshot && me.s_cost[slot] > 0 && me.res < me.s_cost[slot] * 100 && !(me.res_max > 0 && me.res == me.res_max))
         return hint(trf("not enough resource for {}", tr(d->name)));
-    if (d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
+    if (sky_enabled() && d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
         return hint("bloodbending only works at full moon");
     const bool self = (d->kind == SkillKind::Shield && !d->ally) || d->kind == SkillKind::Haste || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
                       d->kind == SkillKind::SelfFreeze || d->kind == SkillKind::WindSense ||
@@ -909,6 +918,22 @@ bool GameView::champs_only() const {  // [U-162] X held (or switched on)
 }
 
 void GameView::on_action(Action a, bool ctrl, NetClient& net) {
+    if (spell_swap_slot_>=0) {
+        const auto slot=std::uint8_t(spell_swap_slot_);
+        spell_swap_slot_=-1;
+        if (a>=Action::Item1 && a<=Action::Item9) {
+            net.send_cmd({.kind=CmdKind::Cast,.slot=slot,.item=std::int16_t(inspiration::swap_order+1+int(a)-int(Action::Item1))});
+            return;
+        }
+    }
+    if (ctrl && (a==Action::F || a==Action::G)) {
+        const auto mine=net.roster.find(net.my_unit);
+        if (mine!=net.roster.end() && rune_page::has(mine->second.loadout.league,8360)) {
+            spell_swap_slot_=int(a)+1;
+            hint(tr("Spellbook · 1 Flash  2 Ignite  3 Heal  4 Exhaust  5 Barrier  6 Cleanse  7 Ghost  8 Teleport  9 Smite"));
+            return;
+        }
+    }
     const float wx = view_.wx(ui_ ? ui_->mx : 0), wy = view_.wy(ui_ ? ui_->my : 0);
     if (a <= Action::G) {
         const int sl = int(a) + 1;  // Q = slot 1
@@ -917,7 +942,9 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             const SkillDef* sd = skill_of(net, sl);
             const DrawUnit* mine = me_unit();
             // [U-452] nothing to level here → Ctrl + skill = a QUICK cast of it (a hold shortcut, whatever the setting)
-            const bool can_level = net.have_snapshot && net.cur.me.skill_points > 0 && sd && mine && net.cur.me.rank[sl] < skill_max_rank(*sd, mine->u.level);
+            if (!sd || sd->kind == SkillKind::None) return;
+            const bool can_level = sl < int(Slot::F) && net.have_snapshot && net.cur.me.skill_points > 0 && skill_rankable(*sd) && mine &&
+                                   net.cur.me.rank[sl] < skill_max_rank(*sd, mine->u.level);
             if (can_level) net.send_cmd({.kind = CmdKind::LevelUp, .slot = std::uint8_t(sl)});
             else if (sd && net.cur.me.rank[sl] > 0) force_quick_ = true, cast_key(net, sl), force_quick_ = false;
             else if (net.have_snapshot && net.cur.me.skill_points <= 0) hint(tr("no skill points (one per level)"));
@@ -929,6 +956,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
     }
     if (a >= Action::Item1 && a <= Action::Item9) {  // keys 1…9 = slots 0…8 (the boots slot has no key) [U-322]
         const std::uint8_t slot = std::uint8_t(int(a) - int(Action::Item1));
+        if (!held_item_visible(net.cur.me.items[slot])) return;
         if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-657] Alt + item key: drop it at the cursor (Dota-like)
             // [U-692] Explicit ally target for a handoff. Empty ground still drops the whole stack.
             const auto item = net.cur.me.items[slot];
@@ -969,7 +997,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
             break;
         case Action::Shop: show_shop_ = !show_shop_; break;
-        case Action::TalentTree: talents_open_ = !talents_open_; break;  // [U-732]
+        case Action::TalentTree: talents_open_ = talents_on(net) && !talents_open_; break;  // [U-732]
         case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
         case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
         case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;
@@ -1400,7 +1428,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     {  // [avl-b2] [U-719] E7 a size bonus of mine (a giant form) pulls the classic / turning camera back, gliding; the player's zoom stays under it
         float want = 1.f;
-        if (mine && mine->u.alive && !net.spectator)
+        if (mine && mine->u.alive && !net.spectator && allows(StatKey::ModelSize))
             for (int i = 0; i < net.cur.me.nstatus && i < int(std::size(net.cur.me.status)); ++i)
                 if (net.cur.me.status[i].kind == kModWireBase + std::uint8_t(ModKind::Bigger)) want = std::clamp(1.f + float(net.cur.me.status[i].value) / 100.f * 0.75f, 1.f, 3.f);
         giant_k_ += (want - giant_k_) * glide_k(8);
@@ -1510,7 +1538,7 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         PostParams pp;
         pp.grade = set_.fx_grade || set_.fx_vignette || set_.fx_sharpen;
         if (set_.fx_grade) {
-            const float night = psky.is_day ? 0.f : 1.f;  // warm day, cool night
+            const float night = !sky_enabled() || psky.is_day ? 0.f : 1.f;  // warm day, cool night
             pp.tint[0] = 1.03f - 0.11f * night, pp.tint[1] = 1.0f - 0.05f * night, pp.tint[2] = 0.97f + 0.09f * night;
             pp.contrast = 1.05f, pp.saturation = 1.10f;
         }
@@ -1738,7 +1766,7 @@ void GameView::draw_indicator(NetClient& net) {
                 const auto it = net.roster.find(net.my_unit);
                 if (it == net.roster.end()) return false;
                 const ChampionDef& c = champions()[std::size_t(std::max<int>(0, it->second.champ))];
-                return c.element == Element::Water || c.avatar;
+                return !league_combat() && (c.element == Element::Water || c.avatar);
             }();
             for (const auto& f : fx_draw_) {  // [U-453] every visible skill's hitbox: mine / allies' blue, enemies' red
                 const Shape fs = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, Dir{f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
@@ -1845,7 +1873,7 @@ void GameView::draw_indicator(NetClient& net) {
             s = fx_shape_now(FxKind::Cone, ux, uy, 0, std::int32_t(width), std::int32_t(range), dir, flow, 1);
             // [U-451] fire cones leave burning ground (and burn trees): show that second part too
             const bool burns = d->burns_ground >= 0 ? d->burns_ground > 0 : base_element(d->sub) == Element::Fire || d->sub == SubElement::Lava;
-            if (burns) {
+            if (burns && !league_combat()) {
                 if (d->geo == Geo::Auto) fill_shape(r_, view_, s, {255, 120, 40, 50});
                 label(float(ux) + float(dir.x) / kOne * range * 0.7f, float(uy) + float(dir.y) / kOne * range * 0.7f,
                       d->cc == StatusKind::Burn ? tr("burning ground + burn") : tr("burning ground"), {255, 170, 90, 255});
@@ -1856,8 +1884,8 @@ void GameView::draw_indicator(NetClient& net) {
             s = fx_shape_now(cs.kind, range > 0 ? px : ux, range > 0 ? py : uy,
                              d->kind == SkillKind::Pillar || d->kind == SkillKind::MoveWater ? std::int32_t(std::max(radius, 48.f)) : cs.radius, 0, 0, dir, flow, 1);
             if (d->kind == SkillKind::Pillar) label(float(px), float(py), tr("pillar: enemies thrown up (allies never)"), {230, 210, 160, 255});
-            if (d->kind == SkillKind::MoveWater) label(float(px), float(py), tr("the water lands here (a source)"), {140, 210, 255, 255});
-            if (d->kind == SkillKind::Field && d->sub == SubElement::Lava) label(float(px), float(py), tr("lava pool"), {255, 150, 80, 255});
+            if (!league_combat() && d->kind == SkillKind::MoveWater) label(float(px), float(py), tr("the water lands here (a source)"), {140, 210, 255, 255});
+            if (!league_combat() && d->kind == SkillKind::Field && d->sub == SubElement::Lava) label(float(px), float(py), tr("lava pool"), {255, 150, 80, 255});
             break;
         case SkillKind::Boulder: {
             // [U-450][U-451] where the stone is lifted (beside me / at the cursor) and how far it can be thrown from there
@@ -1987,26 +2015,30 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     sky_mods_ = env_modifiers(my_el, sky);
     // top-right: time, sky, score [U-30..U-35][U-107][U-122..U-126][U-206]
     const float bx0 = W - 480;
-    fill_rect(r_, bx0, 0, 480, 65, hex(0x0b1a25, 238));
-    fill_rect(r_, bx0, 64, 480, 1, hex(0x486878));
+    const bool show_sky = sky_enabled();
+    const float top_h = show_sky ? 65.f : 46.f;
+    fill_rect(r_, bx0, 0, 480, top_h, hex(0x0b1a25, 238));
+    fill_rect(r_, bx0, top_h - 1, 480, 1, hex(0x486878));
     const bool two_teams = !cur.has_mode || cur.mode.teams <= 2;
     const auto clock = mmss(now_ms);
     text(r_, bx0+10, 7, clock, hex(0xf6edd8), 1.65f);
     if (two_teams) {
         const float bar = bx0 + 26 + text_w(clock, 1.65f);
         fill_rect(r_, bar, 4, 1, 17, hex(0x57747f));
-        const auto fire = std::format("{}  {}", tr("Fire"), cur.kills[0]);
+        const auto fire = std::format("{}  {}", league_combat() ? team_display_name(0) : tr("Fire"), cur.kills[0]);
         text_fit(r_, bar+14, 7, fire, 120, mixc(team_colour(0), hex(0xffedcd), 48), 1.5f);
         const float sep = bar + 26 + std::min(120.f, text_w(fire, 1.5f));
         fill_circle(r_, sep, 13, 1.6f, hex(0xdac6a0));
-        text_fit(r_, sep+13, 7, std::format("{}  {}", cur.kills[1], tr("Earth")), W-sep-112,
+        text_fit(r_, sep+13, 7, std::format("{}  {}", cur.kills[1], league_combat() ? team_display_name(1) : tr("Earth")), W-sep-112,
                  mixc(team_colour(1), hex(0xdafff4), 48), 1.5f);
     }
-    const NextEvent nx = next_sky_event(net.start_ms + now_ms);
-    const auto outlook = std::format("{} {:02}:{:02}   ·   {} {}%{}", sky.is_day ? tr("day") : tr("night"), sky.minute_of_day / 60,
-                                    sky.minute_of_day % 60, tr("sight"), vision_range_pct(sky),
-                                    nx.name.empty() ? std::string() : std::format("   ·   {} {} {}", tr("next"), nx.name, mmss(nx.in_ms)));
-    text_fit(r_, bx0+10, 28, outlook, 460, hex(0xb9cfd2), 1.06f);
+    if (show_sky) {
+        const NextEvent nx = next_sky_event(net.start_ms + now_ms);
+        const auto outlook = std::format("{} {:02}:{:02}   ·   {} {}%{}", sky.is_day ? tr("day") : tr("night"), sky.minute_of_day / 60,
+                                        sky.minute_of_day % 60, tr("sight"), vision_range_pct(sky),
+                                        nx.name.empty() ? std::string() : std::format("   ·   {} {} {}", tr("next"), nx.name, mmss(nx.in_ms)));
+        text_fit(r_, bx0+10, 28, outlook, 460, hex(0xb9cfd2), 1.06f);
+    }
     {
         // Reserve separate spans for sky effects and performance counters.
         float cx = bx0 + 10;
@@ -2017,7 +2049,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             stats = std::format("{:.0f} ms   {} {:.2f} ms   {:.0f} fps   {}", net.ping_ms, tr("server"), cur.server_tick_cs / 100.0,
                                 frame_ms_ > 0 ? 1000.0 / frame_ms_ : 0.0, stats);
         const float right = std::min(206.f, text_w(stats,.95f));
-        text_fit(r_, W-10-right, 47, stats, right, hex(0xb7c9cd), .95f);
+        text_fit(r_, W-10-right, top_h - 18, stats, right, hex(0xb7c9cd), .95f);
         float wanted = 0;
         for (const auto& m : sky_mods_) wanted += text_w(m.name)+14;
         const float ratio = std::min(1.f,(450-right)/std::max(1.f,wanted));
@@ -2109,7 +2141,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         std::string extra;
         static const char* kBuff[] = {"", "Ember (autos burn + slow)", "Wan Shi Tong's Wisdom (regen +50 %, cooldowns -10 %)"};
         if (me.jbuff > 0 && me.jbuff < 3 && me.jbuff_ms > 0) extra += std::format("{} {}:{:02}   ", tr(kBuff[me.jbuff]), me.jbuff_ms / 60'000, me.jbuff_ms / 1000 % 60);
-        if (me.water_max > 0) extra += std::format("{} {}/{}", tr("water"), me.water / 100, me.water_max / 100);
+        if (!league_combat() && me.water_max > 0) extra += std::format("{} {}/{}", tr("water"), me.water / 100, me.water_max / 100);
         if (me.position < 5) {  // [sec-roles] [U-687] League: my position and its trial, the jungle's offerings, the support quest
             const int p = me.position;
             if (!extra.empty()) extra += "   ";
@@ -2308,9 +2340,11 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 if (champ) shop_.role = int(champ->role);
             }
             shop_.recommended.clear();
-            shop_.recommended_build = st && !st->build.empty();
+            if (st)
+                for (const BuildStep& b : st->build)
+                    if (shop_.available(b.item)) shop_.recommended.push_back(b.item);
+            shop_.recommended_build = !shop_.recommended.empty();
             if (shop_.recommended_build) {
-                for (const BuildStep& b : st->build) shop_.recommended.push_back(b.item);
                 shop_.recommended_why = trf("Your build: {}", st->name);
             } else if (champ) {
                 shop_.recommended = recommended_items(int(champ->role), net.features, shop_.classic, net.ruleset);
@@ -2320,7 +2354,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         // [U-745] the sim's own answers: where I may shop, what selling pays, the undo, my stash, charges, level, the role quest slot
         shop_.shop_at = me.shop_at, shop_.sell_gold = me.sell_gold, shop_.undo_n = me.undo_n, shop_.undo_gold = me.undo_gold;
         shop_.stash = me.stash, shop_.charges = me.item_charges, shop_.level = me.level, shop_.role_slot = me.role_slot;
-        const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, {}, nullptr, me.gold);
+        const auto owner=net.roster.find(net.my_unit);
+        const int credit=owner==net.roster.end() ? 0 : inspiration::credit(owner->second.loadout.league,net.cur.now_ms);
+        const int bought = shop_.draw(r_, ui, shop_x_, shop_y_, sw, sh, {}, nullptr, me.gold+credit);
         shop_.bag = nullptr;
         if (bought >= 0) net.send_cmd({.kind = shop_.buy_parts ? CmdKind::BuyParts : CmdKind::Buy, .item = std::int16_t(bought)});  // [U-745]
         if (shop_.sell_slot >= 0) net.send_cmd({.kind = CmdKind::Sell, .slot = std::uint8_t(shop_.sell_slot)});  // [U-619]
@@ -2412,7 +2448,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         // ([U-695] a team after the second: "Team N")
         const int wi = team_index(Team(net.winner));
         const std::string big = net.spectator ? (wi == 0 ? tr("FIRE NATION") : wi == 1 ? tr("EARTH NATION") : trf("TEAM {}", wi + 1)) : won ? tr("VICTORY") : tr("DEFEAT");
-        const std::string line = std::format("{} {}. {}", wi == 0 ? tr("Fire Nation") : wi == 1 ? tr("Earth Nation") : trf("Team {}", wi + 1), tr("wins"), tr("Esc = back to menu"));
+        const std::string line = std::format("{} {}. {}", wi < 2 ? team_display_name(wi) : trf("Team {}", wi + 1), tr("wins"), tr("Esc = back to menu"));
         const float scale = band / 28.f;
         text_fit(r_,x+25,at+.2f*band,big,width-50,accent,scale);
         text_fit(r_,x+26,at+.665f*band,line,width-52,hex(0xe4eeed),std::max(1.25f,scale*.43f));

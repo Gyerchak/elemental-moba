@@ -9,11 +9,13 @@
 #include <limits>
 
 #include "game/content.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/loadout/aspects.hpp"  // [U-699] bot_classic_loadout
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/rules.hpp"
 #include "game/skills/summoners.hpp"
 #include "game/world.hpp"
+#include "game/loadout/classic_hooks.hpp"
 
 namespace em {
 
@@ -42,7 +44,8 @@ MB obj_block(ModeObjKind k) {
 }  // namespace
 
 bool mode_item_allowed(const ItemDef& d) {  // [sec-modes] shop.deny / shop.allow: item names, comma separated
-    if (!mode_on(MB::Economy)) return !d.mode_only;  // ([U-699] a mode's own item: only where its mode lists it)
+    if (league_combat() && d.section != kItemSecLeague) return false;
+    if (!mode_on(MB::Economy) && !(league_combat() && !mode_rules().shop_allow.empty())) return !d.mode_only;  // ([U-699] a mode's own item: only where its mode lists it)
     const ModeRules& m = mode_rules();
     if (d.mode_only && !name_listed(m.shop_extra, d.name)) return false;
     if (m[MK::NoWards] && !d.mode_only && (d.ward || d.active == ItemActive::Ward || d.active == ItemActive::SentryWard || d.active == ItemActive::Sweep ||
@@ -55,7 +58,10 @@ bool mode_item_allowed(const ItemDef& d) {  // [sec-modes] shop.deny / shop.allo
 // [leftovers] the parts this match uses are the game key loadout.parts (pick.loadout is its alias): match_loadout clears the others; a bot
 // that is left with none of them gets the old pages of its class (where those parts are on)
 Loadout mode_loadout(Loadout l, int champ, bool bot) {
+    if (const auto era = rune_era(); era && (bot || l.league.era != era) && champ >= 0 && champ < int(champions().size()))
+        l.league = rune_page::preset(era, champions()[std::size_t(champ)].role);
     l = match_loadout(l);
+    if (l.league.era) return l;
     using LP = LoadoutPart;
     const bool all_on = std::ranges::all_of(std::array{LP::Keystone, LP::Tree, LP::Shards, LP::Runes, LP::Quints, LP::Masteries}, loadout_part_on);
     if (all_on) return l;
@@ -82,7 +88,12 @@ std::uint32_t World::mode_unit(ModeObj& o, Team team) {
     m.attack_range = 0, m.as100 = 0, m.sight = 0, m.bounty = 0, m.auto_attack = false;
     m.collide = o.kind == ModeObjKind::Pillar || o.kind == ModeObjKind::Point || o.kind == ModeObjKind::Forge || o.kind == ModeObjKind::Cannon ? kCollDefault : 0;
     m.respawn_ms = kForever;  // (a hidden one is not alive: never removed)
-    place_on_walkable(m);
+    // Walkable pads and floor objectives have no blocking body. Their painted
+    // centre must not follow a temporary occupant or a neighbouring wall.
+    if (m.collide || (o.kind != ModeObjKind::Altar && o.kind != ModeObjKind::Wisp) ||
+        !Grid::in_bounds(o.x / kCellUnits, o.y / kCellUnits) ||
+        grid.at(o.x / kCellUnits, o.y / kCellUnits).walk() != Walk::Walk)
+        place_on_walkable(m);
     m.home_x = m.x, m.home_y = m.y;
     o.x = m.ux(), o.y = m.uy();
     return o.unit = spawn_unit(std::move(m)).id;
@@ -180,7 +191,7 @@ bool World::mode_start_items(Unit& u) {  // [U-699] shop.start: these instead of
     if (!mode_on(MB::Economy)) return false;
     if (mode_rules().shop_start.empty()) return mode_rules()[MK::NoWards] != 0;
     for (std::size_t i = 0; i < kItems.size(); ++i)
-        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name))
+        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name) && league_inventory_item(d))
             if (const int slot = bag_slot(u.items, d); slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);
     return true;
 }
@@ -573,7 +584,7 @@ void World::step_quests() {
             modes.team[std::size_t(loser)].score = std::max(0, modes.team[std::size_t(loser)].score - m[MK::QuestDamage]);
             for (Unit& u : units)
                 if (champ_alive(u) && team_index(u.team) == winner) {
-                    u.mark_until = m[MK::QuestMarkMs] > 0 ? now_ms + m[MK::QuestMarkMs] : -1;
+                    u.mark_until = m[MK::QuestMarkMs] > 0 ? now_ms + classic510::extend(m[MK::QuestMarkMs], u.classic_state.extras.buff_pct) : -1;
                     recompute_stats(u);
                 }
             add_feed(std::format("{} kept their Spirit Pledge: Mark of Resolve (+{} % damage)", winner == 0 ? "The Fire Nation" : "The Earth Nation", m[MK::QuestMarkPct]));
@@ -643,21 +654,28 @@ void World::step_pads() {
                     add_glow(o.x, o.y, m[MK::HealBeamRadius], 120, 1'200);
                 }
                 if (!p->alive) {
-                    if (now_ms >= o.ready_at && !o.beam_at) p->alive = true, p->hp = p->stats.health.total();
-                    break;
+                    if (now_ms < o.ready_at || o.beam_at) break;
+                    p->alive = true, p->hp = p->stats.health.total();
+                    if (!wisp) break;
                 }
                 for (Unit& c : units) {
                     if (!champ_alive(c) || d2(c, o.x, o.y) > std::int64_t(kPickupReach + 60) * (kPickupReach + 60)) continue;
                     if (wisp) {
-                        heal_missing(c, m[MK::WispMissingPct], 0, m[MK::WispFlat] + m[MK::WispFlatLevel] * (c.level - 1), &c);
-                        // [tune-3v3] the ghost relic: flat mana by level; the speed fades over its time (five steps: the graded hastes
-                        // live side by side, the strongest counts)
-                        if (const std::int64_t mana = (m[MK::WispMana] + std::int64_t(m[MK::WispManaLevel]) * (c.level - 1)) * 100;
-                            mana > 0 && c.res_max > 0 && c.stats.resource == ResourceKind::Mana)
-                            c.res = std::int32_t(std::min<std::int64_t>(c.res_max, c.res + mana));
-                        const int steps = m[MK::WispSpeedFade] ? 5 : 1;
-                        for (int i = 0; i < steps; ++i)
-                            c.st.add(StatusKind::Haste, now_ms + m[MK::WispSpeedMs] * (i + 1) / steps, std::int16_t(m[MK::WispSpeedPct] * (steps - i) / steps), c.id);
+                        const int levels = std::clamp(c.level - 1, 0, 17);
+                        heal_missing(c, m[MK::WispMissingPct], 0, m[MK::WispFlat] + m[MK::WispFlatLevel] * levels, &c);
+                        int restore = 0;
+                        if (c.stats.resource == ResourceKind::Mana) restore = m[MK::WispMana] + m[MK::WispManaLevel] * levels;
+                        else if (c.stats.resource == ResourceKind::Energy) restore = m[MK::WispEnergy];
+                        else if (c.stats.resource == ResourceKind::Rage && c.champ >= 0 &&
+                                 (m.wisp_fury_users.empty() || name_listed(m.wisp_fury_users, champions()[std::size_t(c.champ)].name)))
+                            restore = m[MK::WispFury];
+                        if (restore > 0 && c.res_max > 0)
+                            c.res = std::int32_t(std::min<std::int64_t>(c.res_max, c.res + std::int64_t(restore) * 100));
+                        if (m[MK::WispSpeedMs] > 0 && m[MK::WispSpeedPct] > 0) {
+                            const int duration = classic510::extend(m[MK::WispSpeedMs], c.classic_state.extras.buff_pct);
+                            if (m[MK::WispSpeedFade]) c.st.fading_haste(o.unit, now_ms, duration, m[MK::WispSpeedPct]);
+                            else c.st.add(StatusKind::Haste, now_ms + duration, m[MK::WispSpeedPct], o.unit);
+                        }
                         o.ready_at = now_ms + m[MK::WispRespawnMs];
                     } else {
                         heal_missing(c, m[MK::HealMissingPct], m[MK::HealMaxPct], m[MK::HealFlat] + m[MK::HealFlatLevel] * (c.level - 1), &c);
@@ -674,7 +692,7 @@ void World::step_pads() {
             case ModeObjKind::Speed:  // the Wind Ring: never used up, walking in again refreshes it
                 for (Unit& c : units)
                     if (champ_alive(c) && d2(c, o.x, o.y) <= 260LL * 260)
-                        c.st.add(StatusKind::Haste, now_ms + m[MK::SpeedMs], std::int16_t(m[MK::SpeedPct]), c.id);
+                        c.st.add(StatusKind::Haste, now_ms + classic510::extend(m[MK::SpeedMs], c.classic_state.extras.buff_pct), std::int16_t(m[MK::SpeedPct]), c.id);
                 break;
             case ModeObjKind::Core: {  // the Great Spirit Core: a short channel by its own team; a shield and a strike on hits
                 if (!p->alive) {
@@ -689,9 +707,9 @@ void World::step_pads() {
                     if (!c.claim_since) c.claim_since = now_ms;
                     if (now_ms - c.claim_since < m[MK::CoreChannelMs]) continue;
                     c.claim_since = 0;
-                    c.st.add(StatusKind::Shield, now_ms + m[MK::CoreMs],
+                    c.st.add(StatusKind::Shield, now_ms + classic510::extend(m[MK::CoreMs], c.classic_state.extras.buff_pct),
                              lol_given_shield(&c, (m[MK::CoreShield] + m[MK::CoreShieldLevel] * (c.level - 1)) * 100), c.id);
-                    c.core_until = now_ms + m[MK::CoreMs];
+                    c.core_until = now_ms + classic510::extend(m[MK::CoreMs], c.classic_state.extras.buff_pct);
                     p->alive = false, o.ready_at = now_ms + m[MK::CoreRespawnMs];
                     add_feed(std::format("{} took the Great Spirit Core: Tempest Ward", c.name));
                     break;
@@ -746,7 +764,7 @@ void World::mode_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
         pcts[std::size_t(StatKey::MoveSpeed)] += m[MK::CapBuffSpeedPct] * 100;
     if (mode_on(MB::Capture) && m[MK::CapBuffStyle] == 2 && m[MK::CapBuffStats] && points_held(*this, u.team) >= 2) {
         pcts[std::size_t(StatKey::Attack)] += m[MK::CapBuffDamagePct] * 100;
-        pcts[std::size_t(StatKey::ElementalPower)] += m[MK::CapBuffDamagePct] * 100;
+        pcts[std::size_t(league_combat() ? StatKey::AbilityPower : StatKey::ElementalPower)] += m[MK::CapBuffDamagePct] * 100;
     }
     if (u.mantle && mode_on(MB::Ascension)) {  // [a2] the Mantle of the Avatar
         const std::int32_t lv = u.level - 1;
@@ -1012,7 +1030,10 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
             for (Unit& u : units) {
                 if (u.team != kt) continue;
                 if (u.kind == UnitKind::Minion && u.alive && !u.still && !u.master) mode_minion_spawned(u);
-                if (champ_alive(u)) u.ghost_until = std::max(u.ghost_until, now_ms + m[MK::BossGhostMs]);
+                if (champ_alive(u)) {
+                    u.crest_until = now_ms + classic510::extend(m[MK::BossBuffMs], u.classic_state.extras.buff_pct);
+                    u.ghost_until = std::max(u.ghost_until, now_ms + std::int64_t(classic510::extend(m[MK::BossGhostMs], u.classic_state.extras.buff_pct)));
+                }
             }
             if (m[MK::BossRespawnMs] > 0) dead.respawn_ms = now_ms + m[MK::BossRespawnMs];
             add_feed(std::format("{} won the Crest of Wrath: their minions grow stronger", kt == Team::FireNation ? "The Fire Nation" : "The Earth Nation"));
@@ -1058,12 +1079,13 @@ void World::step_crest() {
     for (Unit& mn : units) {
         const int ti = team_index(mn.team);
         if (mn.kind != UnitKind::Minion || mn.master || mn.still || ti < 0) continue;
-        const std::int64_t until = modes.crest_until[std::size_t(ti)];
+        std::int64_t until = modes.crest_until[std::size_t(ti)];
         bool want = mn.alive && until > now_ms;
-        if (want && r > 0) {
+        if (mn.alive && r > 0 && until > 0) {
             want = false;
             for (const Unit& c : units)
-                if (champ_alive(c) && c.team == mn.team && dist2(c.ux(), c.uy(), mn.ux(), mn.uy()) <= r * r) {
+                if (champ_alive(c) && c.team == mn.team && c.crest_until >= until && c.crest_until > now_ms && dist2(c.ux(), c.uy(), mn.ux(), mn.uy()) <= r * r) {
+                    until = c.crest_until;
                     want = true;
                     break;
                 }

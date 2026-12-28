@@ -6,6 +6,7 @@
 #include "client/net_client.hpp"
 #include "client/settings.hpp"
 #include "core/items.hpp"
+#include "game/match/dota_rules.hpp"
 #include "core/modifiers.hpp"
 #include "game/content.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -69,8 +70,9 @@ void run_auto_play(NetClient& net, const Settings& set, double now_s, const Save
         for (const net::NetUnit& u : net.cur.units)
             if (u.id == net.my_unit) level = u.level;
         auto can = [&](int slot) {
+            if (slot < int(Slot::Q) || slot > int(Slot::Y)) return false;
             const SkillDef* d = skill_in(net, *champ, slot);
-            return d && d->kind != SkillKind::Passive && me.rank[slot] < skill_max_rank(*d, level);
+            return d && skill_rankable(*d) && me.rank[slot] < skill_max_rank(*d, level);
         };
         int pick = -1;
         if (setup->level_mode == 1) {  // an exact order: the step = ranks spent so far
@@ -100,10 +102,15 @@ void run_auto_play(NetClient& net, const Settings& set, double now_s, const Save
     if (setup->auto_buy && me.can_shop && now_s - last_buy >= 0.5) {
         Bag bag{};
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
-        while (step < setup->build.size() && (setup->build[step].item < 0 || carries(bag, setup->build[step].item))) ++step;
+        const auto available = [&](int item) {
+            return std::size_t(item) < kItems.size() && item_available(kItems[std::size_t(item)], net.features, net.ruleset);
+        };
+        while (step < setup->build.size() && (!available(setup->build[step].item) || carries(bag, setup->build[step].item))) ++step;
         if (step >= setup->build.size()) return;
-        const int buy = next_buy(bag, me.gold, setup->build[step].item);  // [U-745] (core/items.hpp: the bots' rule)
-        if (buy < 0) return;
+        const int goal = setup->build[step].item;
+        const int price = dota_item_price(kItems[std::size_t(goal)], plan_buy(bag, goal).price);
+        const int buy = me.gold >= price ? goal : next_buy(bag, me.gold, goal);
+        if (!available(buy) || dota_item_price(kItems[std::size_t(buy)], plan_buy(bag, buy).price) > me.gold) return;
         if (buy_slot(bag, kItems[std::size_t(buy)], plan_buy(bag, buy).used) < 0) return;  // [U-745] the same slot rules as World::buy
         net.send_cmd({.kind = CmdKind::Buy, .item = std::int16_t(buy)});
         last_buy = now_s;

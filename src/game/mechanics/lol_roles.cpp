@@ -16,12 +16,12 @@ namespace {
 [[nodiscard]] bool laner(const Unit& u) { return is(u, Position::Top) || is(u, Position::Mid) || is(u, Position::Bot); }
 template <class F> void each_item(const Unit& u, F&& f) {
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] >= 0) f(s, kItems[std::size_t(u.items[s])]);
+        if (u.items[s] >= 0 && league_inventory_item(u.items[s])) f(s, kItems[std::size_t(u.items[s])]);
 }
 // the support quest item I carry (its bag slot; −1: none)
 [[nodiscard]] int bounty_slot(const Unit& u) {
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].riches) return int(s);
+        if (u.items[s] >= 0 && league_inventory_item(u.items[s]) && kItems[std::size_t(u.items[s])].riches) return int(s);
     return -1;
 }
 }  // namespace
@@ -47,7 +47,7 @@ void World::lol_set_position(Unit& u, std::uint8_t pos) {
     if (pos >= std::uint8_t(Position::Fill)) pos = std::uint8_t(Position::Top);
     if (is(u, Position::Support) && pos != u.position && now_ms == 0)  // (set again at the start, the server's pick after the fill order: the atlas goes back)
         for (std::size_t s = 0; s < u.items.size(); ++s)
-            if (u.items[s] >= 0 && kItems[std::size_t(u.items[s])].riches && kItems[std::size_t(u.items[s])].role)
+            if (u.items[s] >= 0 && league_inventory_item(u.items[s]) && kItems[std::size_t(u.items[s])].riches && kItems[std::size_t(u.items[s])].role)
                 u.gold += kItems[std::size_t(u.items[s])].cost, put_in_bag(u, int(s), -1, 0), recompute_stats(u);
     u.position = pos;
     if (const int lane = lol::position_lane(pos); lane >= 0) u.botm.lane = std::uint8_t(std::min(lane, std::max(1, lane_count()) - 1));
@@ -70,7 +70,7 @@ void World::lol_set_position(Unit& u, std::uint8_t pos) {
             if (u.skill[std::size_t(s)] && u.skill[std::size_t(s)]->summoner == std::uint8_t(Summoner::Smite)) lol_smite_charges(u, s);
     }
     if (is(u, Position::Support) && allows(Mech::SupportQuest) && lol::era(RuleKey::LolSupportEra) == 0 && bounty_slot(u) < 0)
-        if (const int atlas = item_index("Wanderer's Atlas"); atlas >= 0 && u.gold >= kItems[std::size_t(atlas)].cost)
+        if (const int atlas = item_index("Wanderer's Atlas"); atlas >= 0 && league_inventory_item(kItems[std::size_t(atlas)]) && u.gold >= kItems[std::size_t(atlas)].cost)
             for (std::size_t s = 1; s <= 8; ++s)
                 if (u.items[s] < 0) {
                     put_in_bag(u, int(s), std::int16_t(atlas), 0);
@@ -160,7 +160,7 @@ void World::trial_done(Unit& u) {
                         break;
                     }
                 // [cmp-lol] no free key (every built-in champion has T and Y): the gate comes as an item in the role quest slot
-                if (const int it = item_index("Unbound Spirit Gate"); u.gate_slot == 255 && it >= 0 && u.items[kRoleSlot] < 0)
+                if (const int it = item_index("Unbound Spirit Gate"); u.gate_slot == 255 && it >= 0 && u.items[kRoleSlot] < 0 && league_inventory_item(kItems[std::size_t(it)]))
                     put_in_bag(u, kRoleSlot, std::int16_t(it), 0), u.gate_slot = kGateInSlot;
             }
             break;
@@ -288,7 +288,7 @@ void World::lol_bought(Unit& u, int slot) {
     if (slot < 0 || slot >= kItemSlots || u.items[std::size_t(slot)] < 0) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
     if (!d.quest_up.empty() && trials_on() && is(u, Position::Mid) && u.trial_done)
-        if (const int up = item_index(d.quest_up); up >= 0) {
+        if (const int up = item_index(d.quest_up); up >= 0 && league_inventory_item(kItems[std::size_t(up)])) {
             put_in_bag(u, slot, std::int16_t(up), 0);
             recompute_stats(u);
         }
@@ -364,7 +364,7 @@ void World::bounty_gold(Unit& u, std::int32_t gold) {
     if (bs < 0 || !allows(Mech::SupportQuest)) return;
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(bs)])];
     if (d.quest_gold <= 0 || u.trials_gold < d.quest_gold) return;
-    if (const int to = item_index(d.quest_to); to >= 0) {
+    if (const int to = item_index(d.quest_to); to >= 0 && league_inventory_item(kItems[std::size_t(to)])) {
         put_in_bag(u, bs, std::int16_t(to), kItems[std::size_t(to)].charges);
         recompute_stats(u);
         add_feed(std::format("{}'s {} became {}", u.name, d.name, kItems[std::size_t(to)].name));

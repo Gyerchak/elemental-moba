@@ -1,6 +1,7 @@
 // [U-263] Announcements: a banner in the middle-top + the announcer voice, and an "events" window with the whole
 // match history. [U-253] Sky events (eclipse, comet, full moon, alignment) are announced too.
 // [U-262] Death recap like LoL: a short line when I die, a button to open the full window with graphs.
+#include "game/match/pipeline.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include "client/modifiers.hpp"
 #include "client/skill_text.hpp"
 #include "game/world.hpp"
+#include "client/item_browser.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 
 namespace em {
@@ -166,7 +168,7 @@ void GameView::draw_pause(const NetClient& net, double now_s) {
     const double still_s = (p.paused_ms + (p.phase == net::PausePhase::Paused ? ago_ms : 0)) / 1000;
     const auto mmss = [](double s) { const int t = std::max(0, int(s)); return std::format("{}:{:02}", t / 60, t % 60); };
     const int wi = team_index(Team(p.by_team));
-    const std::string team = wi == 0 ? tr("Fire Nation") : wi == 1 ? tr("Earth Nation") : trf("Team {}", wi + 1);
+    const std::string team = wi < 2 ? team_display_name(wi) : trf("Team {}", wi + 1);
     const std::string title = p.phase == net::PausePhase::Pausing ? trf("PAUSING IN {}", count_s) : p.phase == net::PausePhase::Resuming ? trf("RESUMING IN {}", count_s) : tr("PAUSED");
     const std::string who = trf("Paused by {} ({})", net.pause_by, team) + (p.phase == net::PausePhase::Pausing ? std::string() : "   " + mmss(still_s));
     std::string what;
@@ -188,6 +190,7 @@ void GameView::draw_pause(const NetClient& net, double now_s) {
 void GameView::draw_announcements(NetClient& net, double now_s) {
     const float W = view_.sw;
     // [U-253] sky events become announcements when they begin (client-side: the clock is shared)
+    if (!sky_enabled()) sky_banners_.clear();
     std::vector<std::string> now_names;
     for (const ModView& m : sky_mods_)
         if (m.tag == "ECL" || m.tag == "CMT" || m.tag == "MON" || m.tag == "ALN") now_names.push_back(m.tag);
@@ -300,7 +303,7 @@ const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h,
 SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine) {
     if (const SkillDef* d = recap_skill(net, h, mine))
         if (SDL_Texture* t = res_.skill_icon(d->name)) return t;
-    if (DmgFrom(h.from) == DmgFrom::Item && h.item >= 0 && h.item < int(kItems.size())) return res_.item_icon(kItems[std::size_t(h.item)].icon.empty() ? kItems[std::size_t(h.item)].name : kItems[std::size_t(h.item)].icon);  // ([U-656])
+    if (DmgFrom(h.from) == DmgFrom::Item && held_item_visible(h.item)) return res_.item_icon(kItems[std::size_t(h.item)].icon.empty() ? kItems[std::size_t(h.item)].name : kItems[std::size_t(h.item)].icon);  // ([U-656])
     static const char* kSrc[] = {"other", "autoattack", "skill", "item", "passive", "burn", "keystone", "combo", "chain", "turret", "minion", "monster",
                                  "turret"};  // ([U-710] a fountain: the turret's picture)
     const int f = std::min<int>(h.from, int(std::size(kSrc)) - 1);
@@ -313,6 +316,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
     switch (DmgFrom(h.from)) {
         case DmgFrom::Auto: return tr("Autoattack");
         case DmgFrom::Burn:  // ([fin-bending] [U-59][U-614] the sub-element tells the kind of damage over time)
+            if (league_combat()) return tr("Damage over time");
             return SubElement(h.sub) == SubElement::Physical ? tr("Bleeding (damage over time)")
                  : SubElement(h.sub) == SubElement::Ice    ? tr("Frostbite (damage over time)") : tr("Burn (damage over time)");
         case DmgFrom::Keystone: return tr("Keystone");
@@ -322,10 +326,9 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
         case DmgFrom::Minion: return tr("Minion");
         case DmgFrom::Monster: return tr("Monster");
         case DmgFrom::Fountain: return tr("Fountain");  // [U-710]
-        case DmgFrom::Item: return h.item >= 0 && h.item < int(kItems.size()) ? tr(kItems[std::size_t(h.item)].name) : tr("Item");
+        case DmgFrom::Item: return held_item_visible(h.item) ? tr(kItems[std::size_t(h.item)].name) : tr("Item");
         case DmgFrom::Passive: return tr("Passive");
         case DmgFrom::Skill: {
-            static const char* kK[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};
             const SkillDef* d = recap_skill(net, h, mine);
             // [U-680] [fin-aspects] the aspects that changed that skill, by name
             std::string asp;
@@ -333,7 +336,7 @@ std::string GameView::recap_source(NetClient& net, const net::NetRecapHit& h, bo
                 for (int i = 0; i < kAspectOptions; ++i)
                     if ((aspects_on_slot(champions()[std::size_t(r->second.champ)], h.slot, r->second.loadout.aspects) >> i) & 1)
                         asp += (asp.empty() ? " · " : ", ") + tr(champions()[std::size_t(r->second.champ)].aspects[std::size_t(i)].name);
-            return std::format("{} [{}]{}", d ? tr(d->name) : tr("Skill"), kK[std::min<int>(h.slot, 8)], asp);
+            return std::format("{} [{}]{}", d ? tr(d->name) : tr("Skill"), key_of_slot(h.slot), asp);
         }
         default: return tr("Other");
     }
@@ -394,6 +397,10 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     const auto who_key = [&](const net::NetRecapHit& h) { return net.roster.contains(h.src) ? std::format("#{}", h.src) : recap_who(net, h); };
     if (recap_pick_born_ != rc.born) recap_pick_.clear(), recap_pick_born_ = rc.born;  // a new death: everybody
     const auto picked = [&](const net::NetRecapHit& h) { return recap_pick_.empty() || who_key(h) == recap_pick_; };
+    const bool league = league_combat();
+    const auto magic_icon = stat_icon(league ? StatKey::AbilityPower : StatKey::ElementalPower);
+    const auto magic_label = tr(league ? "magic" : "elemental");
+    const auto true_label = tr(league ? "true damage" : "true / absolute");
     // totals by damage type (of everybody, or of the picked one)
     struct Sum {
         std::int64_t total = 0, phys = 0, dot = 0, shielded = 0, pre = 0, pre_pen = 0, truedmg = 0;  // [U-492]
@@ -404,11 +411,12 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
             if (h.cc != 255 || (only_picked && !picked(h))) continue;
             s.total += h.amount, s.shielded += h.shielded;
             s.pre += h.pre, s.pre_pen += h.pre_pen, s.truedmg += h.dtype ? h.amount : 0;
-            if (h.physical) s.phys += h.amount;
+            if (h.physical && !(league && h.dtype)) s.phys += h.amount;
             if (DmgFrom(h.from) == DmgFrom::Burn) s.dot += h.amount;
         }
         return s;
     };
+    const auto magic = [league](const Sum& s) { return s.total - s.phys - (league ? s.truedmg : 0); };
     const Sum all = sum(rc.hits, false), mine = sum(rc.dealt, false);
     const float span_s = float(rc.hits.front().before_ms) / 1000.f;
     std::string killer_name = unit_label(net, rc.killer);  // [U-302] from the hits when the killer is not known on screen
@@ -423,8 +431,8 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     const auto me = net.roster.find(net.my_unit);  // [avl-b6] [U-719] a spirit champion is driven back, not killed
     const bool spirit = me != net.roster.end() && me->second.champ >= 0 && me->second.champ < int(champions().size()) && champions()[std::size_t(me->second.champ)].spirit_return;
     const std::string line = std::format("{} {} — {} {} {:.1f} s ({}{} {}, {}{} {}, {}{} {})", spirit ? tr("Driven back by") : tr("Killed by"), killer_name, all.total, tr("damage in"), span_s,
-                                         stat_icon(StatKey::Attack), all.phys, tr("physical"), stat_icon(StatKey::ElementalPower), all.total - all.phys, tr("elemental"),
-                                         stat_icon(StatIcon::DamageOverTime), all.dot, tr("over time"));
+                                         stat_icon(StatKey::Attack), all.phys, tr("physical"), magic_icon, magic(all), magic_label,
+                                         stat_icon(league ? StatIcon::TrueDamage : StatIcon::DamageOverTime), league ? all.truedmg : all.dot, league ? true_label : tr("over time"));
     // [U-592] only between the portrait columns (126 px each side): at 1280 x 720 "Killed by" and the end ran under them
     const float room = W - 2 * 130;
     const float ls = text_w(line, 1.5f) > room ? 1.f : 1.5f;
@@ -469,7 +477,8 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
             if (h.cc != 255 || !picked(h)) continue;
             const std::string what = recap_source(net, h, mine_list);
             const std::string key = who_key(h);
-            auto it = std::ranges::find_if(rows, [&](const Row& r) { return r.key == key && r.what == what; });
+            auto it = std::ranges::find_if(rows, [&](const Row& r) { return r.key == key && r.what == what &&
+                (!league || (r.first.dtype == h.dtype && (h.dtype || r.first.physical == h.physical))); });
             if (it == rows.end()) rows.push_back({key, recap_who(net, h), what, h, 0, 0, 0, h.physical != 0, h.sub}), it = rows.end() - 1;
             it->dmg += h.amount;
             it->shield += h.shielded;
@@ -505,8 +514,8 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
          {255, 230, 200}, 1.4f);
     y += 32;
     // [U-492] LoL-style: before defences → what penetration added → after (+ true / absolute damage) — of the picked one
-    text(r_, x + 10, y - 6, std::format("{} {}   {} {}{}   {} {}   {} {}{}   {} {}{}", tr("pre-mitigation"), got.pre, tr("without penetration"), stat_icon(StatKey::ElementalPenetration), got.pre_pen,
-                                        tr("post-mitigation"), got.total, tr("mitigated"), stat_icon(StatIcon::Mitigated), std::max<std::int64_t>(0, got.pre - got.total), tr("true / absolute"), stat_icon(StatIcon::TrueDamage), got.truedmg),
+    text(r_, x + 10, y - 6, std::format("{} {}   {} {}{}   {} {}   {} {}{}   {} {}{}", tr("pre-mitigation"), got.pre, tr("without penetration"), stat_icon(league ? StatKey::MagicPen : StatKey::ElementalPenetration), got.pre_pen,
+                                        tr("post-mitigation"), got.total, tr("mitigated"), stat_icon(StatIcon::Mitigated), std::max<std::int64_t>(0, got.pre - got.total), true_label, stat_icon(StatIcon::TrueDamage), got.truedmg),
          {200, 200, 220});
     y += 10;
     tx = 0;  // [U-655] pick a player / unit: its damage to me and mine to it (an assist list)
@@ -519,8 +528,8 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     }
     y += 26;
     text(r_, x + 10, y, fit_text(std::format("{}: {}{} {} ({}{} {}, {}{} {}, {}{} {})", recap_pick_.empty() ? tr("Damage taken from everybody") : tr("Damage taken from this one"), stat_icon(StatIcon::DamageTaken),
-                                             got.total, tr("in all"), stat_icon(StatKey::Attack), got.phys, tr("physical"), stat_icon(StatKey::ElementalPower), got.total - got.phys, tr("elemental"),
-                                             stat_icon(StatIcon::DamageOverTime), got.dot, tr("over time")), w - 20),
+                                             got.total, tr("in all"), stat_icon(StatKey::Attack), got.phys, tr("physical"), magic_icon, magic(got), magic_label,
+                                             stat_icon(league ? StatIcon::TrueDamage : StatIcon::DamageOverTime), league ? got.truedmg : got.dot, league ? true_label : tr("over time")), w - 20),
          {255, 220, 200});
     y += 16;
     auto colour_of = [](bool physical, std::uint8_t sub) {
@@ -556,9 +565,11 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
             text_fit(r_, x + 204 + dx, y + 5, r.what, what_w, {210, 210, 220});
             if (text_w(r.what) > what_w && mx >= x && mx < x + 204 + dx + what_w && my >= y && my < y + 20) tip_full = r.what;  // [final-look] still cut: all of it at the mouse
             const float bar_x = x + 210 + dx + what_w, bw = std::max(40.f, 200.f - (what_w - 152) - dx) * float(r.dmg) / float(top);
-            fill_rect(r_, bar_x, y + 3, bw, 13, colour_of(r.physical, r.sub));
-            text(r_, bar_x + 6 + bw, y + 5, std::format("{}{}  ({}×){}", DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)  // [U-626]
-                                                      : stat_icon(r.physical ? StatKey::Attack : StatKey::ElementalPower), r.dmg, r.hits,
+            fill_rect(r_, bar_x, y + 3, bw, 13, league ? (r.first.dtype ? Rgba{220, 230, 240} : r.physical ? Rgba{255, 150, 60} : Rgba{80, 170, 255})
+                                                          : colour_of(r.physical, r.sub));
+            text(r_, bar_x + 6 + bw, y + 5, std::format("{}{}  ({}×){}", league && r.first.dtype ? stat_icon(StatIcon::TrueDamage)
+                                                      : !league && DmgFrom(r.first.from) == DmgFrom::Burn ? stat_icon(StatIcon::DamageOverTime)
+                                                      : r.physical ? stat_icon(StatKey::Attack) : magic_icon, r.dmg, r.hits,
                                                       r.shield ? std::format(" +{}{} {}", stat_icon(StatIcon::Shield), r.shield, tr("shield")) : ""), {255, 255, 255});
             y += 20;
         }
@@ -567,8 +578,8 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
     // [U-655] my damage before I died: to the picked one (or to everybody), by type and by skill / autoattack
     y += 4;
     text(r_, x + 10, y, fit_text(std::format("{}: {}{} ({}{} {}, {}{} {}, {}{} {})", recap_pick_.empty() ? tr("Your damage before you died") : tr("Your damage to this one"), stat_icon(StatKey::DamageDealt),
-                                             gave.total, stat_icon(StatKey::Attack), gave.phys, tr("physical"), stat_icon(StatKey::ElementalPower), gave.total - gave.phys, tr("elemental"),
-                                             stat_icon(StatIcon::TrueDamage), gave.truedmg, tr("true / absolute")), w - 20),
+                                             gave.total, stat_icon(StatKey::Attack), gave.phys, tr("physical"), magic_icon, magic(gave), magic_label,
+                                             stat_icon(StatIcon::TrueDamage), gave.truedmg, true_label), w - 20),
          {200, 230, 255});
     y += 18;
     draw_rows(my_rows, dealt_rows, true);
@@ -593,7 +604,7 @@ void GameView::draw_death_recap(NetClient& net, double now_s) {
         if (!picked(h)) continue;
         const float from_start = span_s - float(h.before_ms) / 1000.f;
         const int bi = std::clamp(int(from_start * 2), 0, buckets - 1);
-        const int ty = h.physical ? 0 : 1 + std::min(4, int(base_element(SubElement(h.sub))));
+        const int ty = league ? (h.dtype ? 4 : h.physical ? 0 : 1) : h.physical ? 0 : 1 + std::min(4, int(base_element(SubElement(h.sub))));
         b[std::size_t(bi)][std::size_t(ty)] += h.amount;
     }
     for (const auto& col : b) {

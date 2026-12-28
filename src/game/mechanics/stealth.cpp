@@ -13,6 +13,8 @@
 #include <limits>
 
 #include "game/world.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/ward_runes.hpp"
 
 namespace em {
 
@@ -60,6 +62,8 @@ bool World::stealthed(const Unit& u) const {
 
 // True sight: a source of team t whose true sight shows this kind of hidden thing, near it ([U-478] turrets, wards, lanterns)
 bool World::true_sighted(Team t, const Unit& u) const {
+    if (u.ward_id && t!=Team::Neutral && (u.inspiration_state.tracked_by & (1u<<team_slot(t))) &&
+        u.shown_until[team_slot(t)]>now_ms) return true;
     const std::uint8_t what = hidden_as(u);
     for (const Unit& o : units) {
         if (!o.alive || o.team != t) continue;
@@ -92,7 +96,9 @@ bool World::camo_spotted(Team t, const Unit& u) const {
 }
 
 std::uint8_t World::ghost_to(Team t, const Unit& u) const {
-    if (!u.alive || u.team == t || t == Team::Neutral || u.vanish_until > now_ms || visible_to(t, u) || !in_sight(t, u)) return 0;
+    if (!u.alive || u.team == t || t == Team::Neutral || u.vanish_until > now_ms || visible_to(t, u)) return 0;
+    if (u.ward_id && (u.inspiration_state.tracked_by & (1u<<team_slot(t)))) return 1;
+    if (!in_sight(t, u)) return 0;
     if (u.shimmer_until > now_ms && stealthed(u)) return 1;  // the shimmer: where it is, nothing more
     if (u.camo_field && u.camo_until > now_ms) {  // a Cloak of Mist ally outside its mist: a silhouette [S]
         const auto f = std::ranges::find(fx, u.camo_field, &Effect::id);
@@ -117,6 +123,7 @@ void World::reveal(Unit& u, std::uint8_t why) {
     const bool was = u.st.has(StatusKind::Invisible) || u.camo_until > now_ms;
     u.st.remove(StatusKind::Invisible);
     u.camo_until = 0, u.camo_field = 0;
+    if (was) domination::mobility(*this, u);
     if (was || s) u.stealth_ready_ms = now_ms + (s && s->stealth_wait_ms > 0 ? s->stealth_wait_ms : 1'750);  // (again only after a while)
 }
 
@@ -205,9 +212,10 @@ void World::place_ward(Unit& owner, std::int32_t x, std::int32_t y, WardId w, st
         m.tsight = ts, m.tsight_until = kForever, m.tsight_sees = wd.sees, m.tsight_disables = wd.disables;
     m.auto_attack = false;
     if (wd.spot_only) m.untargetable_until = kForever, m.collide = 0;
+    if (!wd.spot_only) place_toward(m, owner.ux(), owner.uy());
+    if (owner.loadout.league.era==3) ward_runes::placed(*this,owner,m);
     if (wd.stealth && wd.arm_ms > 0) m.arm_until = now_ms + wd.arm_ms;  // seen while it arms, then hidden (true sight shows it)
     else if (wd.stealth) m.st.add(StatusKind::Invisible, m.expire_ms, 0, owner.id);
-    if (!wd.spot_only) place_toward(m, owner.ux(), owner.uy());  // ([final-sim] on free ground toward the placer)
     units_pending_.push_back(std::move(m));
     uses.wards += owner.kind == UnitKind::Champion && !wd.spot_only;  // [U-695]
 }
@@ -216,6 +224,7 @@ void World::ward_killed(Unit* k, Unit& w) {
     const WardDef* wd = ward_def_of(w.ward_id);
     if (k && k->master && k->kind != UnitKind::Champion) k = find(k->master);  // a summon's kill is its master's
     if (!wd || !k || k->kind != UnitKind::Champion || k->team == w.team) return;
+    ward_runes::killed(*this,*k,w);
     reward(*k, w, w.bounty, wd->xp);
     if (Unit* r = find(w.revealed_by); r && r != k && r->kind == UnitKind::Champion && r->team == k->team) reward(*r, w, w.bounty, 0);  // its revealer too [W]
     if (allows(Mech::VisionScore)) {  // denied: its remaining life (a ward that stays: 1.5 min) [VS]
@@ -242,6 +251,7 @@ void World::step_stealth() {
     for (Unit& u : units) {
         if (u.kind == UnitKind::Champion) trinket_step(u);  // trinket charges come back (dead too; lol_vision.cpp)
         if (!u.alive) continue;
+        if (slow && (u.ward_id==1+int(WardId::Poro) || u.loadout.league.era==3)) ward_runes::observe(*this,u);
         // ---- a ward / a trap: arming, its sight, regeneration, a Farsight-like end
         if (u.arm_until && now_ms >= u.arm_until) {
             u.arm_until = 0;

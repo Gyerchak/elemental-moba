@@ -1,3 +1,4 @@
+#include "game/match/pipeline.hpp"
 #include "client/votes.hpp"
 // [U-99][U-163][U-165][U-201][U-207][U-208][U-239] Options — also live inside a match (Esc menu).
 #include <format>
@@ -137,8 +138,10 @@ void App::options(bool in_game) {
                     set_.swing_move = 1 - set_.swing_move, changed = true;
                 y += 30;
                 toggle(tr("Show attack timer under my health bar"), set_.attack_timer_bar);
-                if (button(ren_, ui_, x, y, 640, 26, set_.attack_move_style == 0 ? tr("Attack-move with A + click near the target")
-                                                                                 : tr("Instant attack-move (A for champions, D for all)"), false))
+                const auto attack_key = set_.key_name(Action::AttackMoveChamp);
+                const auto attack_label = set_.attack_move_style == 0 ? trf("Attack-move with {} + click near the target", attack_key)
+                    : trf("Instant attack-move ({} for champions, {} for all)", attack_key, set_.key_name(Action::AttackMoveAny));
+                if (button(ren_, ui_, x, y, 640, 26, fit_text(attack_label, 630), false))
                     set_.attack_move_style = 1 - set_.attack_move_style, changed = true;
                 y += 30;
                 if (set_.attack_move_style == 1) toggle(tr("Attack-move: the enemy nearest the cursor (off = nearest to me)"), set_.attack_move_cursor);  // [U-303]
@@ -330,7 +333,7 @@ void App::options(bool in_game) {
             fx(tr("Soft shadows under units"), set_.fx_shadows);
             fx(tr("Glow around skills"), set_.fx_glow);
             fx(tr("Bloom (bright things glow)"), set_.fx_bloom);
-            fx(tr("Colours (contrast, saturation, day / night tint)"), set_.fx_grade);
+            fx(tr(sky_enabled() ? "Colours (contrast, saturation, day / night tint)" : "Colours (contrast, saturation)"), set_.fx_grade);
             fx(tr("Vignette (darker screen edges)"), set_.fx_vignette);
             fx(tr("Sharpening"), set_.fx_sharpen);
             constexpr const char* kD[] = {"off", "low", "medium", "high", "best"};
@@ -366,6 +369,12 @@ void App::options(bool in_game) {
             if (button(ren_, ui_, x + 412, y, 200, 26, tr("Touch"), controls_tab_ == 2)) controls_tab_ = 2, bind_wait_ = pad_bind_wait_ = -1;
             y += 34;
             auto& m = set_.movement;
+            const auto show_action = [](Action action) {
+                if (!league_combat()) return true;
+                return action != Action::TalentTree && action != Action::CourierDeliver &&
+                       action != Action::CourierHome && action != Action::CourierBurst;
+            };
+            int shown_actions = 0;
             if (controls_tab_ != 0) {
                 constexpr const char* priorities[] = {"Closest champion", "Lowest health", "Lowest health %"};
                 if (button(ren_, ui_, x, y, 640, 26, std::format("{}: {}", tr("Target priority"), tr(priorities[m.priority])), false))
@@ -404,12 +413,14 @@ void App::options(bool in_game) {
                      {255, 220, 140}, 1.5f);
                 y += 22;
                 for (int i = 0; i < kActions; ++i) {
-                    const float cx2 = x + float(i % 2) * 324, cy2 = y + float(i / 2) * 22;
+                    if (!show_action(Action(i))) continue;
+                    const int row = shown_actions++;
+                    const float cx2 = x + float(row % 2) * 324, cy2 = y + float(row / 2) * 22;
                     const std::string label = std::format("{:<26} {}", tr(action_name(Action(i))), pad_bind_wait_ == i ? "..." : pad_chord_label(set_.pad[std::size_t(i)]));
                     if (button(ren_, ui_, cx2, cy2, 318, 21, label, pad_bind_wait_ == i)) pad_bind_wait_ = i;
                     if (ui_.rclicked && hover(ui_, cx2, cy2, 318, 21)) set_.pad[std::size_t(i)] = kPadNone, pad_bind_wait_ = -1, changed = true;
                 }
-                y += float((kActions + 1) / 2) * 22 + 6;
+                y += float((shown_actions + 1) / 2) * 22 + 6;
                 if (button(ren_, ui_, x, y, 260, 26, tr("Reset all buttons to default"))) set_.default_pad(), changed = true;
                 y += 32;
                 for (const char* line : {"Left stick: walk. Right stick: aim (held skill: its shape shows; released = cast; LB meanwhile = cancel).",
@@ -444,12 +455,14 @@ void App::options(bool in_game) {
                  {255, 220, 140}, 1.5f);
             y += 22;
             for (int i = 0; i < kActions; ++i) {
-                const float cx2 = x + float(i % 2) * 324, cy2 = y + float(i / 2) * 22;
+                if (!show_action(Action(i))) continue;
+                const int row = shown_actions++;
+                const float cx2 = x + float(row % 2) * 324, cy2 = y + float(row / 2) * 22;
                 const std::string label = std::format("{:<26} {}", tr(action_name(Action(i))),
                                                       bind_wait_ == i ? "..." : SDL_GetScancodeName(set_.keys[std::size_t(i)]));
                 if (button(ren_, ui_, cx2, cy2, 318, 21, label, bind_wait_ == i)) bind_wait_ = i;
             }
-            y += float((kActions + 1) / 2) * 22 + 6;
+            y += float((shown_actions + 1) / 2) * 22 + 6;
             if (button(ren_, ui_, x, y, 260, 26, tr("Reset all keys to default"))) set_.default_keys(), changed = true;
             y += 32;
             {  // [U-690] (sec-smite) the Smite-like mouse control (works where the match allows it: Mech::MouseAttack)
@@ -488,8 +501,9 @@ void App::options(bool in_game) {
             };
             for (int i = 1; i < kSkillSlots; ++i) {
                 bool& q = set_.quick_cast[std::size_t(i)];
-                if (button(ren_, ui_, x, y, 300, 26, std::format("{} {}: {}", tr("Quick cast"), names[i], q ? tr("ON") : tr("OFF")), q)) q = !q, changed = true;
-                range_button(x + 306, 334, std::format("{} {}", tr("Out of range"), names[i]), set_.cast_range[std::size_t(i)]);
+                const auto label = i >= int(Slot::F) ? set_.key_name(Action(i - 1)) : names[i];
+                if (button(ren_, ui_, x, y, 300, 26, std::format("{} {}: {}", tr("Quick cast"), label, q ? tr("ON") : tr("OFF")), q)) q = !q, changed = true;
+                range_button(x + 306, 334, std::format("{} {}", tr("Out of range"), label), set_.cast_range[std::size_t(i)]);
                 y += 30;
             }
             text(ren_, x, y + 4, tr("Quick cast = the skill fires at the cursor when the key is pressed (no click)."), {170, 170, 190});

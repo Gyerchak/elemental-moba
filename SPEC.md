@@ -1121,3 +1121,23 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-807] Support historical kit variants, toggles, independent revive conditions and source animation previews. Keep private assets and rosters local.
 - [U-808] Fit movement to measured foot travel and clip length, including turns, different model sizes and transitions into attacks. Support model-specific grounding and local movement takes.
 - [U-809] Clip the bonus region to the actual shape, preview the next cast at its own size and draw a brief contact effect. Match weapon and impact sounds to the actor and surface when recordings are available.
+
+## 27 December 2026 · Attack distance and objective alignment
+
+- [U-810] Allow lobby and version settings to keep a started autoattack committed when the target moves out of range.
+- [U-811] Align capture graphics with the server, support horizontally mirrored camps, preserve sight lines and keep a fixed boss in its lair. Resolve a shared healing pickup for one champion and fade its speed bonus.
+- [U-812] Check edition-specific motions, materials and appearances. Support stance actions and separate gestures from local motion libraries.
+
+## 27 December 2026 · Independent combat rules and custom skins
+
+- [U-813] Keep the active game's item catalogue and permitted stats consistent in play, loadouts, shopping, descriptions, formulas and the pregame screens. Hide the celestial cycle when the active setup disables it.
+- [U-814] Expose the main game’s detailed match settings to custom games while respecting their locks. Allow the game to default the two summoner spells to D and F.
+- [U-815] Import locally supplied skin packages for the main game and custom games on startup and cache the converted models.
+- [U-816] Separate physical, magic and true damage from elemental combat. Respect authored ability targeting, rank and damage formulas, terrain interactions and learned passives.
+
+## 28 December 2026 · Independent rulesets, seasons and patches
+
+- [U-817] Custom games can define their own targeting, rankable slots and rune rules. When Q choices are disabled the authored Q is fixed. Missing abilities do not occupy a HUD slot or accept points.
+- [U-818] Keep classic marks, seals, glyphs, quintessences and masteries separate from both generations of two-path pages. Validate the selected page against the active version.
+- [U-819] Group versions and selectable patches by season. Patches can inherit from edited versions in the same game and override only changed settings.
+- [U-820] Let locally supplied models use their original rig, separate form atlas and clip-specific preview bounds.

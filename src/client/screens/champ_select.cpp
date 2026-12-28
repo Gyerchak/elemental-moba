@@ -10,6 +10,7 @@
 #include <print>
 
 #include "client/app.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "client/presentation.hpp"
 #include "game/match/pipeline.hpp"  // [U-698]
 #include "game/match/maps.hpp"
@@ -23,6 +24,7 @@
 #include "client/own_emotes.hpp"
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
+#include "client/loadout_view.hpp"
 #include "client/skill_text.hpp"     // [U-680] [fin-aspects]
 #include "game/loadout/aspects.hpp"
 #include "game/skills/summoners.hpp"  // [sec-roles] [U-687]
@@ -36,12 +38,13 @@ namespace {
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
 // that holds an elemental special, then H. true = the picks changed (the caller sends them).
-bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g, int position) {
+bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g, int position, const Settings& settings) {
     if (!allows(Mech::SummonerSpells)) return false;
     // [sec-roles] [U-687] with positions only the Spirit Hunter (jungle) takes Spirit Strike, and it always has it (the server sets it)
     const int smite = summoner_special(std::uint8_t(Summoner::Smite));
     const bool smite_ok = !positions_allowed() || position == int(lol::Position::Jungle);
-    text(ren, x0, py + 4, tr("Summoner spells (G/H):"), {255, 220, 140});
+    const std::string first = settings.key_name(Action::F), second = settings.key_name(Action::G);
+    text_fit(ren, x0, py + 4, trf("Summoner spells ({}/{}):", first, second), right - x0, {255, 220, 140});
     py += 24;
     const bool exclusive = mode_summoners_only();
     bool changed = false;
@@ -56,7 +59,7 @@ bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right
         for (int i = 0; i < int(specials().size()) && (f < 0 || g < 0); ++i)
             if (i != f && i != g && legal(i)) (f < 0 ? f : g) = i;
         changed = before != std::pair{f, g};
-        tip = tr("Click a selected spell to swap G and H.");
+        tip = trf("Click a selected spell to swap {} and {}.", first, second);
     }
     float sx = x0;
     for (int i = 0; i < int(specials().size()); ++i) {
@@ -64,7 +67,7 @@ bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right
         if (sx + 140 > right && sx > x0) sx = x0, py += 26;
         const bool on_f = f == i, on_g = g == i;
         const std::string name = tr(specials()[std::size_t(i)].name);
-        if (button(ren, ui, sx, py, 140, 22, fit_text(std::format("{}{}", on_f ? "G: " : on_g ? "H: " : "", name), 136), on_f || on_g)) {
+        if (button(ren, ui, sx, py, 140, 22, fit_text(std::format("{}{}", on_f ? first + ": " : on_g ? second + ": " : "", name), 136), on_f || on_g)) {
             if (exclusive && (on_f || on_g)) std::swap(f, g);
             else if (exclusive && positions_allowed() && g == smite) f = i;
             else if (on_f) f = -1;
@@ -75,7 +78,7 @@ bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right
             else g = i;
             changed = true;
         }
-        if (hover(ui, sx, py, 140, 22)) tip = tr(specials()[std::size_t(i)].desc);
+        if (hover(ui, sx, py, 140, 22)) tip = skill_description(specials()[std::size_t(i)]);
         sx += 144;
     }
     py += 26;
@@ -123,6 +126,13 @@ void App::use_setup(int setup) {
     const std::uint8_t asp = pick_loadout_.aspects;  // [U-680] [fin-aspects] (per champion: a setup never brings its own)
     pick_setup_ = setup >= 0 && setup < int(set_.setups.size()) ? setup : -1;
     match_setup_ = pick_setup_ >= 0 ? set_.setups[std::size_t(pick_setup_)] : SavedSetup{};
+    if (const auto era = rune_era()) {
+        auto& page = match_setup_.pages[era - 1];
+        const auto role = pick_champ_ >= 0 && pick_champ_ < int(champions().size()) ? champions()[pick_champ_].role : Role::Fighter;
+        if (page.era != era) page = rune_page::preset(era, role);
+        match_setup_.loadout = {};
+        match_setup_.loadout.league = rune_page::canonical(page, era);
+    }
     pick_loadout_ = match_setup_.loadout;
     pick_loadout_.aspects = match_setup_.loadout.aspects = asp;
 }
@@ -150,7 +160,7 @@ void App::send_pick() {
     if (pick_champ_ >= 0 && lesson_page_ < 0) {  // remember for next time [U-178]
         ChampPrefs& p = set_.prefs(champions()[std::size_t(pick_champ_)].name);
         p.setup = pick_setup_;
-        p.q = pick_q_;
+        if (q_choices_enabled()) p.q = pick_q_;
         // The compulsory pair belongs to this match. Preserve the champion's usual elemental specials.
         if (!mode_summoners_only()) p.f = pick_f_, p.g = pick_g_;
         if (aspects_on()) p.aspects = pick_loadout_.aspects;  // [U-680] [fin-aspects] (a game without aspects keeps the saved ones)
@@ -253,6 +263,16 @@ void App::champ_select() {
     if (!known(pick_champ_)) pick_champ_ = -1;
     if (!known(stage_champ_)) stage_champ_ = -1;
     if (!known(ban_pick_)) ban_pick_ = -1;
+    // The host can switch page format or fix Q while a character is already selected.
+    if (!net_.spectator && !banning && known(pick_champ_)) {
+        const auto desired = rune_era();
+        const int q = q_choices_enabled() ? pick_q_ : default_q(pick_champ_);
+        if (desired != pick_loadout_.league.era || pick_q_ != q) {
+            if (desired != pick_loadout_.league.era) use_setup(pick_setup_);
+            pick_q_ = q;
+            send_pick();
+        }
+    }
     // [U-636] my pick as the server has it, once no pick of mine is on the way: a pick it did not take (someone took that champion a moment
     // before me, it is banned, a popped queue or the pick time reset it) or one it gave back (I came back to the lobby). It used to show
     // my click for good while the server held another champion for me (the match then started with that one); the team too
@@ -323,7 +343,10 @@ void App::champ_select() {
     if (lobby_tab_auto_ && !net_.lobby.empty()) {
         lobby_tab_auto_ = false;
         for (const auto& s : net_.lobby)
-            if (s.id == net_.my_id && s.host && !net_.spectator && !net_.queue_mode && opt_.autotest_s == 0 && !games::active().enabled()) lobby_tab_ = 1;
+            if (s.id == net_.my_id && s.host && !net_.spectator && !net_.queue_mode && opt_.autotest_s == 0) {
+                lobby_tab_ = 1;
+                if (game.enabled()) setup_section_ = 1;
+            }
     }
     // ([U-717] from y 64: over the champion search; on a small screen all of it under the tabs: the team lists, the buttons and the
     // status line under it, the status in its header)
@@ -563,6 +586,7 @@ void App::champ_select() {
     const auto previous_query = search_;
     const bool editions = grove && !game.old.empty() && cur_map().id == game.version.map;
     if (!editions) filter_edition_ = 0;
+    if (league_combat()) filter_element_ = -1, filter_non_mage_ = false, filter_avatar_ = 0;
     const auto legacy = [&](int id) { return game.old.contains(Resources::champion_id(id)); };
     const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0) + (filter_edition_ != 0);
     const float chip = std::min(106.f, gw * .27f);
@@ -603,11 +627,13 @@ void App::champ_select() {
         if (filter(tr("All"), !active && !filter_fav_ && search_.empty())) reset();
         for (int role = 0; role <= int(Role::Support); ++role)
             if (filter(tr(role_name(Role(role))), filter_role_ == role)) filter_role_ = filter_role_ == role ? -1 : role;
-        for (int el = 0; el < 5; ++el)
-            if (filter(tr(kEl[el]), filter_element_ == el)) filter_element_ = filter_element_ == el ? -1 : el;
-        if (filter(tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
-        if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
-        if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
+        if (!league_combat()) {
+            for (int el = 0; el < 5; ++el)
+                if (filter(tr(kEl[el]), filter_element_ == el)) filter_element_ = filter_element_ == el ? -1 : el;
+            if (filter(tr("Non-mages"), filter_non_mage_)) filter_non_mage_ = !filter_non_mage_;
+            if (filter(tr("Avatars"), filter_avatar_ == 1)) filter_avatar_ = filter_avatar_ == 1 ? 0 : 1;
+            if (filter(tr("Dark Avatars"), filter_avatar_ == 2)) filter_avatar_ = filter_avatar_ == 2 ? 0 : 2;
+        }
         y += 28 * ((n + columns - 1) / columns);
     }
     const auto needle = fold(search_);
@@ -730,7 +756,7 @@ void App::champ_select() {
         text(ren_, gx, ny, fit_text(tr("The champions come from the lobby's packs (Game loadout, 3 Resource packs) and own champions."), gw), {200, 200, 210});
         ny += 26;
         const std::string def = default_lobby_packs();
-        if (def.empty()) {
+        if (game.enabled() || def.empty()) {
             text(ren_, gx, ny, fit_text(tr("No pack of this game carries champions (resourcepacks/<pack>/champions_data/)."), gw), {255, 150, 120});
         } else if (i_own && !net_.queue_mode && !net_.spectator) {
             const std::string label = trf("Use the default packs: {}", def);
@@ -869,24 +895,28 @@ void App::champ_select() {
             return at;
         };
         const ChampionDef& c = roster[std::size_t(pick_champ_)];
-        const auto title_line = grove ? std::format("{}   ·   {}", tr(c.name), tr(role_name(c.role)))
+        const auto title_line = grove || league_combat() ? std::format("{}   ·   {}", tr(c.name), tr(role_name(c.role)))
                                       : std::format("{}   ·   {}   ·   {}", tr(c.name), tr(role_name(c.role)), tr(kEl[int(c.element)]));
         text_fit(ren_, px0 + 2, py + 2, title_line, pw - 8,
                  mixc(hex(c.colour), {244, 238, 224}, 50), 1.65f);
         py += 26;
         std::string tip;
-        if (grove && pick_q_ >= 0 && pick_q_ < int(q_options().size())) {
-            const SkillDef* kit[] = {&c.p, &q_options()[std::size_t(pick_q_)], &c.w, &c.e, &c.r};
-            const float size = std::min(40.f, (pw - 20.f) / 5.f);
-            for (int slot = 0; slot < 5; ++slot) {
-                const SDL_FRect tile{px0 + float(slot) * (size + 5), py, size, size};
+        if (!q_choices_enabled()) {
+            const int fixed = default_q(pick_champ_);
+            const SkillDef* kit[] = {&c.p, fixed >= 0 ? &q_options()[std::size_t(fixed)] : nullptr, &c.w, &c.e, &c.r, &c.t, &c.y};
+            const int count = int(std::ranges::count_if(kit, [](auto* d) { return d && d->kind != SkillKind::None; }));
+            const float size = std::min(40.f, (pw + 5.f) / float(std::max(count, 1)) - 5.f);
+            int column = 0;
+            for (int slot = 0; slot < int(std::size(kit)); ++slot) {
+                if (!kit[slot] || kit[slot]->kind == SkillKind::None) continue;
+                const SDL_FRect tile{px0 + float(column++) * (size + 5), py, size, size};
                 const auto& skill = *kit[slot];
                 if (auto* icon = res_.skill_icon(skill.name)) SDL_RenderTexture(ren_, icon, nullptr, &tile);
                 const bool on = hover(ui_, tile.x, py, size, size);
                 rect(ren_, tile.x, py, size, size, on ? Rgba{253, 213, 139} : Rgba{143, 125, 167});
                 fill_rect(ren_, tile.x + 1, py + size - 14, 14, 13, {10, 14, 27, 238});
-                text(ren_, tile.x + 4, py + size - 12, std::string(1, "PQWER"[slot]), {243, 212, 153});
-                if (on) tip = tr(skill.name) + "  " + tr(skill.desc);
+                text(ren_, tile.x + 4, py + size - 12, std::string(1, "PQWERTY"[slot]), {243, 212, 153});
+                if (on) tip = tr(skill.name) + "  " + skill_description(skill);
             }
             py += size + 5;
         } else {
@@ -896,12 +926,13 @@ void App::champ_select() {
                 if (q_allowed(pick_champ_, q)) {
                     const float at = wrap(qx, px0 + 40, 150);
                     if (button(ren_, ui_, at, py, 150, 22, fit_text(tr(q_options()[std::size_t(q)].name), 146), pick_q_ == q)) pick_q_ = q, send_pick();
-                    if (hover(ui_, at, py, 150, 22)) tip = tr(q_options()[std::size_t(q)].desc);
+                    if (hover(ui_, at, py, 150, 22)) tip = skill_description(q_options()[std::size_t(q)]);
                 }
             py += 26;
         }
         if (!mode_summoners_only()) {
-            text(ren_, px0, py + 4, "G/H:", {255, 220, 140});  // [U-289] the specials' keys
+            const std::string first = set_.key_name(Action::F), second = set_.key_name(Action::G);
+            text_fit(ren_, px0, py + 4, first + "/" + second + ":", 38, {255, 220, 140});  // [U-289] the specials' keys
             float sx = px0 + 40;
             for (int i = 0; i < int(specials().size()); ++i) {
                 if (!special_allowed(i, c) || is_summoner_special(i)) continue;  // ([fin-sections] the summoner spells: their own row below)
@@ -909,14 +940,14 @@ void App::champ_select() {
                 // [fin-bending] [U-76] Iron Armour waits for a metalbending special on G (it can only be the second pick)
                 const bool locked = !f && !g && !special_after_ok(i, pick_f_ < 0 ? -1 : pick_f_, c);
                 const float at = wrap(sx, px0 + 40, 168);
-                if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? "G: " : g ? "H: " : "", tr(specials()[std::size_t(i)].name)), 164), f || g) && !locked) {
+                if (button(ren_, ui_, at, py, 168, 22, fit_text(std::format("{}{}", f ? first + ": " : g ? second + ": " : "", tr(specials()[std::size_t(i)].name)), 164), f || g) && !locked) {
                     if (f) pick_f_ = -1, pick_g_ = special_after_ok(pick_g_, -1, c) ? pick_g_ : -1;
                     else if (g) pick_g_ = -1;
                     else if (pick_f_ < 0) pick_f_ = i;
                     else pick_g_ = i;
                     send_pick();
                 }
-                if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : tr(specials()[std::size_t(i)].desc);
+                if (hover(ui_, at, py, 168, 22)) tip = locked ? tr("Pick a metalbending special on G first") : skill_description(specials()[std::size_t(i)]);
             }
             py += 26;
         }
@@ -930,19 +961,25 @@ void App::champ_select() {
         ChampPrefs& pr = set_.prefs(c.name);
         float kx = px0 + 50;
         const std::string skin_was = pr.skin;
-        if (button(ren_, ui_, wrap(kx, px0 + 50, 90), py, 90, 22, tr("Base"), pr.skin.empty())) pr.skin.clear(), set_.save();
-        for (const std::string& sk : res_.skins_of(pick_champ_)) {
-            const float at = wrap(kx, px0 + 50, 120);
-            if (button(ren_, ui_, at, py, 120, 22, fit_text(Resources::skin_label(sk), 116), pr.skin == sk)) pr.skin = sk, set_.save();
-        }
-        {  // [fin-ui][U-98] my skin of this champion on other players' units: by the groups / always / never
+        const auto skins = res_.skins_of(pick_champ_);
+        const bool base_skin = pr.skin.empty() || std::ranges::find(skins, pr.skin) == skins.end();
+        const auto skin_button = [&](float width, const std::string& label, bool active) {
+            width = std::min(width, pw - 50);
+            // wrap() advances py, so finish the layout before consuming either coordinate.
+            const float at = wrap(kx, px0 + 50, width);
+            return button(ren_, ui_, at, py, width, 22, label, active);
+        };
+        if (skin_button(90, tr("Base"), base_skin)) pr.skin.clear(), set_.save();
+        for (const auto& sk : skins)
+            if (skin_button(120, Resources::skin_label(sk), pr.skin == sk)) pr.skin = sk, set_.save();
+        {  // [fin-ui][U-98] my skin of this champion on other players' units
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
-            if (button(ren_, ui_, wrap(kx, px0 + 50, 230), py, 230, 22, fit_text(tr(kForce[pr.skin_force]), 226))) pr.skin_force = std::int8_t((pr.skin_force + 1) % 3), set_.save();
+            if (skin_button(230, tr(kForce[pr.skin_force]), false)) pr.skin_force = std::int8_t((pr.skin_force + 1) % 3), set_.save();
         }
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
-        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_, pick_pos_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
+        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_, pick_pos_, set_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();
@@ -953,9 +990,10 @@ void App::champ_select() {
         }
         py += 30;
         const bool classic = classic_loadout_only();
-        const Loadout& lo = pick_loadout_;
+        const auto lo = visible_loadout(pick_loadout_);
         std::string summary;
-        if (classic) {
+        if (lo.league.era) summary = rune_page::summary(lo.league);
+        else if (classic) {
             int runes = 0;
             for (const auto& section : lo.classic)
                 for (auto count : section) runes += count;
@@ -963,15 +1001,18 @@ void App::champ_select() {
             summary = std::format("{} {}/{} · {} {}/{} · {} {}/{}", tr("Runes"), runes, kClassicSections * kClassicSlots,
                                   tr("Quintessences"), quints, kQuintSlots, tr("Masteries"), mastery_points(lo), kMasteryPoints);
         } else {
-            summary = std::format("{}: {}  ·  {}: {}  ·  {}: {}", tr("Keystone"),
-                                  lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none"), tr("Tree"),
-                                  lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"),  // ([U-636] in the language)
-                                  tr("Aspects"), aspects_text(pick_champ_, lo.aspects));  // [U-680] [fin-aspects]
+            const auto part = [&](LoadoutPart p, const std::string& label, const std::string& value) {
+                if (loadout_part_on(p)) summary += (summary.empty() ? "" : "  ·  ") + label + ": " + value;
+            };
+            part(LoadoutPart::Keystone, tr("Keystone"), lo.keystone >= 0 ? tr(keystones()[std::size_t(lo.keystone)].name) : tr("none"));
+            part(LoadoutPart::Tree, tr("Tree"), lo.tree >= 0 ? tr(spec_trees()[std::size_t(lo.tree)].name) : tr("none"));
+            if (loadout_part_on(LoadoutPart::Aspects)) part(LoadoutPart::Aspects, tr("Aspects"), aspects_text(pick_champ_, lo.aspects));
         }
         const float tab_width = std::min(150.f, pw * .48f);
         if (button(ren_, ui_, px0, py, tab_width, 22, show_loadout_ ? tr("Loadout ▾") : tr("Loadout ▸"), show_loadout_)) show_loadout_ = !show_loadout_;
-        if (!classic && button(ren_, ui_, px0 + tab_width + 6, py, std::min(120.f, pw - tab_width - 12), 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
-        const float inset = classic ? tab_width + 10 : 286.f;
+        const bool show_aspects = loadout_part_on(LoadoutPart::Aspects);
+        if (show_aspects && button(ren_, ui_, px0 + tab_width + 6, py, std::min(120.f, pw - tab_width - 12), 22, tr("Aspects ▸"), show_loadout_ && setup_tab_ == 5)) show_loadout_ = true, setup_tab_ = 5;  // [U-680] [fin-aspects]
+        const float inset = show_aspects ? 286.f : tab_width + 10;
         if (pw < inset + (classic ? 300.f : 209.f)) {
             py += 29;
             text_fit(ren_, px0, py + 4, summary, pw - 8, {162, 185, 197});
@@ -1021,8 +1062,8 @@ void App::champ_select() {
             rect(ren_,bx,H-308,250,116,{65,116,124});
             text_fit(ren_,bx+10,H-298,game.game.name,230,{239,192,116},1.26f);
             text_fit(ren_,bx+10,H-269,game.version.name,230,{156,219,207},1.07f);
-            text_fit(ren_,bx+10,H-242,tr(kRuleSetNames[game.version.systems]),230,{215,224,233});
-            text_fit(ren_,bx+10,H-215,tr("Version settings apply to both teams."),230,{171,190,199});
+            text_fit(ren_,bx+10,H-242,tr(kRuleSetNames[net_.ruleset]),230,{215,224,233});
+            if (button(ren_, ui_, bx+8, H-222, 234, 25, tr("Match settings"), setup_open)) lobby_tab_ = 1, setup_section_ = 1;
         } else {
             // [U-695] the League mode preset (a click: the next, a right click: the one before; it brings its own map) and its blocks
             const int np = int(mode_presets().size()), pr = std::min<int>(net_.preset, np - 1);
@@ -1116,7 +1157,7 @@ void App::champ_select() {
         const float header_w = all_parts ? ow - 42 : ow * .53f;
         text_fit(ren_, ox + 4, oy - 22, tr("Loadout for this match (your saved setups stay as they are)"), header_w, {240, 194, 122}, 1.18f);
         if (!all_parts) {
-            const auto parts = classic_loadout_only() ? tr("Classic runes · Quintessences · Masteries") : trf("This match uses only: {}", game_key(GK::LoadoutParts));
+            const auto parts = rune_era() ? rune_page::summary(match_setup_.loadout.league) : classic_loadout_only() ? tr("Classic runes · Quintessences · Masteries") : trf("This match uses only: {}", game_key(GK::LoadoutParts));
             text_fit(ren_, ox + header_w + 14, oy - 22, parts, ow - header_w - 48, {255, 170, 120});
         }
         if (button(ren_, ui_, ox + ow - 24, oy - 28, 24, 22, "X")) show_loadout_ = false;
@@ -1136,7 +1177,14 @@ void App::champ_select() {
         ui_.mx = mx_under, ui_.my = my_under, ui_.clicked = click_under, ui_.wheel = wheel_under;
         ui_.targets.clear();
         const bool blocks = blocks_open_;
-        const int rows = blocks ? int(MB::Count) : kFeatureCount;
+        const bool strict = game.enabled() && league_combat();
+        std::vector<int> choices;
+        for (int i = 0; i < (blocks ? int(MB::Count) : kFeatureCount); ++i) {
+            if (game.enabled() && (blocks ? !games::editable_block(i) : !(allowed_features() & (1u << i)))) continue;
+            if (strict && blocks && !mode_on(MB(i)) && !((net_.blocks >> (2 * i)) & 3)) continue;
+            choices.push_back(i);
+        }
+        const int rows = int(choices.size());
         const float step = blocks ? 34 : 50, rw = std::min(W - 48, 720.f);
         const float rh = std::min(H - 48, 78 + rows * step), rx = (W - rw) / 2, ry = (H - rh) / 2;
         fill_rect(ren_, 0, 0, W, H, {4, 12, 21, 194});
@@ -1151,8 +1199,9 @@ void App::champ_select() {
         const SDL_Rect clip{int(rx + 12), int(top), int(rw - 24), int(visible)};
         SDL_SetRenderClipRect(ren_, &clip);
         const auto mi = map_index(cur_map().id);
-        for (int i = 0; i < rows; ++i) {
-            const float by = top + i * step - offset;
+        for (int row = 0; row < rows; ++row) {
+            const int i = choices[std::size_t(row)];
+            const float by = top + row * step - offset;
             if (by + step <= top || by >= top + visible) continue;
             const int state = blocks ? int((net_.blocks >> (2 * i)) & 3) : int((net_.features >> i) & 1);
             const bool on = blocks ? mode_on(MB(i)) : state != 0;
@@ -1170,9 +1219,9 @@ void App::champ_select() {
                 }
                 text_fit(ren_, rx + 22, by + 27, desc, rw - 178, {162, 185, 197});
             }
-            if (button(ren_, ui_, rx + rw - 145, by + (step - 30) / 2, 122, 26, value, on, i_own)) {
+            if (button(ren_, ui_, rx + rw - 145, by + (step - 30) / 2, 122, 26, value, on, i_own && !net_.spectator)) {
                 if (blocks) {
-                    const auto next = std::uint64_t((state + 1) % 3) << (2 * i);
+                    const auto next = std::uint64_t((state + 1) % (strict ? 2 : 3)) << (2 * i);
                     net_.send_lobby_config(mi, net_.ruleset, net_.mode, -1, net_.preset, std::int64_t((net_.blocks & ~(std::uint64_t(3) << (2 * i))) | next));
                 } else net_.send_lobby_config(mi, net_.ruleset, net_.mode, net_.features ^ (1 << i));
             }

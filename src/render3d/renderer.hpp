@@ -65,6 +65,7 @@ struct Instance {
     Mat4 world;                      // model metres → units (math3d.hpp place)
     Vec4 tint{1, 1, 1, 1};           // multiplies the lit colour (a selected unit: brighter)
     std::uint8_t team[4] = {0, 0, 0, 0};  // rgb = the team colour, a = how much the marked parts take it
+    bool form = false;           // CPU batch selection only, not part of the GPU layout
 };
 
 class Renderer {
@@ -146,7 +147,7 @@ private:
         SDL_GPUBuffer* vb = nullptr, *ib = nullptr;
         std::vector<SDL_GPUTexture*> tex;  // [U-670] nullptr: not made (no GPU memory then): drawn white, made again later (retry_textures)
         Vec3 centre;
-        int batch[2] = {-1, -1};  // [U-778] stable order for still and skinned submissions
+        int batch[3] = {-1, -1, -1};  // still, skinned, skinned with alternate atlas
         float radius = 0;
         std::int64_t tris = 0;
     };
@@ -228,7 +229,7 @@ private:
     Light light_;
     Frustum frustum_;
     double time_ = 0;
-    struct Batch { int model; bool skinned; std::vector<GpuInstance> inst; };
+    struct Batch { int model; bool skinned, form; std::vector<GpuInstance> inst; };
     std::vector<Batch> batches_;     // per model and kind, reused frame to frame
     std::vector<JointRows> joints_;  // 12 floats per joint
     Stats stats_;

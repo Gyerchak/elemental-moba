@@ -101,7 +101,7 @@ int GameView::draw_objective_bar(NetClient& net, const Ui& ui, float x, float y,
     for (int team = 0; team < 2; ++team, ry += 48) {
         const Rgba tc = team_colour(team);
         fill_rect(r_, x + 4, ry - 3, w - 8, 44, mixc(tc, {0, 0, 0, 255}, 82));
-        text(r_, x + 10, ry, tr(team == 0 ? "Fire Nation" : "Earth Nation"), tc);
+        text(r_, x + 10, ry, team_display_name(team), tc);
         float dx = x + 120;
         if (o.slayer == 0) {
             for (int k = 0; k < 6; ++k)

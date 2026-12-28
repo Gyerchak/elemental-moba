@@ -12,7 +12,11 @@
 #include "client/resources.hpp"
 #include "core/channel_rules.hpp"
 #include "game/match/game_rules.hpp"
+#include "game/skills/summoners.hpp"
+#include "game/mechanics/lol_roles.hpp"
 #include "game/reference/interactions.hpp"
+#include "game/loadout/rune_page.hpp"
+#include "game/loadout/classic510.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 #include "game/champions/custom.hpp"  // [avl-b5] [U-719] late_ally_name
@@ -68,6 +72,7 @@ std::string not_been_text(Quiet e, std::int64_t ms, bool target) {  // [U-740]
 // [U-602] one condition row in words: "If the target faces you: Stun instead"
 std::string cond_line(const SkillDef::Cond& c) {
     static constexpr const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // (F / G show as G / H)
+    if (league_combat() && (CondIf(c.what) == CondIf::Element || CondIf(c.what) == CondIf::AllyElement)) return {};
     const int v = c.value;
     std::string when;
     switch (CondIf(c.what)) {
@@ -88,6 +93,7 @@ std::string cond_line(const SkillDef::Cond& c) {
         case CondIf::AllyElement: when = trf("an ally {} champion is near you", tr(element_name(Element(std::clamp(v, 0, 4))))); break;
         case CondIf::AllyRole: when = trf("an ally {} is near you", tr(role_name(Role(std::clamp(v, 0, 5))))); break;
         case CondIf::Sky: {
+            if (!sky_enabled()) return {};
             static constexpr const char* kSky[] = {"it is day", "it is night", "it is full moon", "it is new moon", "the sun is eclipsed", "the comet burns", "the planets align"};
             when = tr(kSky[std::clamp(v, 0, 6)]);
             break;
@@ -151,7 +157,7 @@ std::string cond_line(const SkillDef::Cond& c) {
 }
 
 std::string scale_line(const SkillDef& d) {  // [U-607]
-    if (!d.scale_by || d.scale_by >= std::size(kScaleNames)) return {};
+    if (!d.scale_by || d.scale_by >= std::size(kScaleNames) || (d.scale_by <= 2 && !sky_enabled())) return {};
     static constexpr const char* kPer[] = {"", "per 10% of the moon", "per 10% of the sun's height", "per hit you landed on the target in the last 4 s",
                                            "per level above 1", "per mark of yours on the target", "per 1% of the target's missing health", "per 1% of your missing health",
                                            "per 0.1 s it waited", "per pickup of yours taken"};  // ([fin-kits] the last two)
@@ -167,7 +173,7 @@ std::string stack_line(const StackRule& own, int kind) {  // [U-739]
     return out;
 }
 std::string stack_line(const SkillDef& d) {  // [U-739] its main effect: its crowd control, else its own status, its stat changes, its area
-    const bool stats = std::ranges::any_of(d.stat_changes, [](const SkillDef::StatChange& c) { return c.key != StatKey::Count; });
+    const bool stats = std::ranges::any_of(d.stat_changes, [](const SkillDef::StatChange& c) { return c.key != StatKey::Count && allows(c.key); });
     const int kind = d.cc != StatusKind::Count ? int(d.cc) : d.self_cc != StatusKind::Count ? int(d.self_cc) : stats ? kStackStat
                    : d.kind == SkillKind::Field ? kStackArea : -1;
     return kind < 0 ? std::string() : stack_line(d.stack, kind);
@@ -180,11 +186,11 @@ std::string scaling_text(const SkillDef& d) {  // [U-626]
     };
     // [U-698] the stats the version (any level) lets the tooltips show: tooltip.stats (match/pipeline.hpp)
     auto shows = [](std::string_view k) { return list_has(GK::TooltipStats, k); };
-    if (shows("elemental_power")) add(d.ep, stat_icon(StatKey::ElementalPower));
-    if (shows("attack")) add(d.ad, stat_icon(StatKey::Attack));
-    if (shows("bonus_attack")) add(d.bonus_ad, trf("bonus {}", stat_icon(StatKey::Attack)));
+    if (shows("elemental_power") && allows(StatKey::ElementalPower)) add(d.ep, stat_icon(StatKey::ElementalPower));
+    if (shows("attack") && allows(StatKey::Attack)) add(d.ad, stat_icon(StatKey::Attack));
+    if (shows("bonus_attack") && allows(StatKey::Attack)) add(d.bonus_ad, trf("bonus {}", stat_icon(StatKey::Attack)));
     if (shows("ability_power") && allows(StatKey::AbilityPower)) add(d.ap, stat_icon(StatKey::AbilityPower));  // ([U-591] LoL only where allowed)
-    if (shows("health")) {
+    if (shows("health") && allows(StatKey::Health)) {
         add(d.pct_current_hp / 100.0, stat_icon(StatKey::Health) + tr("target's current health"));
         add(d.pct_max_hp / 100.0, stat_icon(StatKey::Health) + tr("target's max health"));
         add(d.pct_missing_hp / 100.0, stat_icon(StatKey::Health) + tr("target's missing health"));
@@ -194,6 +200,7 @@ std::string scaling_text(const SkillDef& d) {  // [U-626]
 
 // [U-658] lava hurts everyone it touches (World::lava_hurts_own): the skills that hit, by the rule lava_friendly_pct
 std::string lava_line(const SkillDef& s, int champ) {
+    if (league_combat()) return {};
     static constexpr SkillKind kHits[] = {SkillKind::Bolt, SkillKind::Wave, SkillKind::Burst, SkillKind::Field,
                                           SkillKind::Cone, SkillKind::Dash, SkillKind::Tornado, SkillKind::Boulder};
     if (s.sub != SubElement::Lava || s.ally || std::ranges::find(kHits, s.kind) == std::end(kHits)) return {};
@@ -203,6 +210,7 @@ std::string lava_line(const SkillDef& s, int champ) {
 
 // [U-672] combustion backfires (World::step_backfires): a damaging skill of combustion, by the rule combustion_backfire_pct
 std::string backfire_line(const SkillDef& s, int champ) {
+    if (league_combat()) return {};
     if (s.sub != SubElement::Combustion || s.ally || s.cast_ms <= 0 || (s.dmg <= 0 && s.dmg_rank <= 0 && s.ep <= 0 && s.ad <= 0 && s.bonus_ad <= 0)) return {};
     if (s.interrupt && !(s.interrupt & kIntBackfire)) return {};  // (its cast is not broken by any of those)
     const std::int32_t pct = rule_value(RuleKey::CombustionBackfire, champ) / 100;
@@ -211,15 +219,131 @@ std::string backfire_line(const SkillDef& s, int champ) {
                         : trf("Combustion backfires on you and your allies when a stun, knock-up, silence or displacement breaks the cast ({}% of its damage)", pct);
 }
 
+// Packs sometimes repeat an old formula in prose. Filter the translated
+// clauses, leaving terrain, character names and the other sentences alone.
+// Skill and item numbers are rendered separately from the active definitions.
+std::string combat_description(std::string_view source) {
+    if (source.empty()) return {};
+    const std::string& text = tr(source);
+    const auto inactive = [](std::string_view phrase) {
+        auto s = loc::fold(phrase);
+        std::ranges::replace(s, '_', ' ');
+        const auto has = [&](std::initializer_list<std::string_view> terms) {
+            return std::ranges::any_of(terms, [&](auto term) { return s.contains(term); });
+        };
+        if (!sky_enabled() && has({"sky power", "sky size", "moon phase", "per 10% of the moon", "sun's height",
+                                   "moc nieba", "mocy nieba", "rozmiar nieba", "wielkosc nieba", "faza ksiezyca"})) return true;
+        if (!allows(StatKey::ElementalPower) && has({"elemental power", "% ep", "%ep", " ep ratio", "moc zywiol", "mocy zywiol", "sily zywiol"})) return true;
+        if (!allows(StatKey::CastSpeed) && has({"cast speed", "casting speed", "szybkosc rzucania", "szybkosci rzucania", "predkosc rzucenia"})) return true;
+        if (!allows(StatKey::ElementalHaste) && has({"elemental haste", "przyspieszenie zywiol"}) && !s.contains("non-elemental haste")) return true;
+        if (!allows(StatKey::NonElementalHaste) && has({"non-elemental haste", "przyspieszenie bez zywiolu"})) return true;
+        if (!allows(StatKey::SkillWidth) && has({"skill width", "szerokosc umiejetnosci"})) return true;
+        if (!allows(StatKey::SkillLength) && has({"skill length", "dlugosc umiejetnosci"})) return true;
+        if (!allows(StatKey::SkillRange) && has({"skill range", "zasieg umiejetnosci"})) return true;
+        if (!allows(StatKey::SkillSpeed) && has({"skill speed", "predkosc umiejetnosci"})) return true;
+        if (!allows(StatKey::SkillRadius) && has({"skill size", "skill radius", "rozmiar umiejetnosci", "wielkosc umiejetnosci",
+                                                 "wielkosci umiejetnosci", "promien umiejetnosci"})) return true;
+        if (!allows(StatKey::ModelSize) && has({"model size", "rozmiar modelu", "wiekszy model"})) return true;
+        if (!allows(StatKey::ArcanePower) && has({"arcane power", "arcane skill damage"})) return true;
+        if (!allows(StatKey::MartialPower) && has({"martial power", "martial skill damage"})) return true;
+        if (!allows(StatKey::SkillAmp) && has({"skill amp", "spell amplification"})) return true;
+        return !allows(StatKey::ElementalPenetration) && has({"elemental penetration", "elemental lethality", "przebicie zywiol"});
+    };
+    if (!inactive(text)) return text;
+
+    std::string filtered;
+    std::string_view remaining(text);
+    char separator = 0;
+    while (!remaining.empty()) {
+        auto end = remaining.find_first_of(",;.!?\n");
+        while (end != remaining.npos && end + 1 < remaining.size() && (remaining[end] == '.' || remaining[end] == ',') &&
+               remaining[end+1] >= '0' && remaining[end+1] <= '9')
+            end = remaining.find_first_of(",;.!?\n", end+1);
+        std::string part(remaining.substr(0, end));
+        for (auto open = part.find('('); open != part.npos;) {
+            const auto close = part.find(')', open);
+            if (close == part.npos) break;
+            if (inactive(std::string_view(part).substr(open, close-open))) part.erase(open, close-open+1);
+            else open = close+1;
+            open = part.find('(', open);
+        }
+        // Preserve the words before and after a legacy additive ratio, e.g.
+        // "hits for 50 + 10% EP damage" still describes the base hit.
+        if (!allows(StatKey::ElementalPower)) {
+            for (auto plus = part.find('+'); plus != part.npos;) {
+                const auto percent = part.find_first_not_of("0123456789. ,", plus+1);
+                const auto ep = percent != part.npos && part[percent] == '%' ? part.find_first_not_of(' ', percent+1) : part.npos;
+                if (ep != part.npos && (part.compare(ep, 2, "EP") == 0 || part.compare(ep, 2, "ep") == 0))
+                    part.erase(plus, ep+2-plus);
+                else ++plus;
+                plus = part.find('+', plus);
+            }
+        }
+        std::size_t written = 0;
+        for (char ch : part)
+            if (ch != ' ' || !written || part[written-1] != ' ') part[written++] = ch;
+        part.resize(written);
+        const auto start = part.find_first_not_of(" \t");
+        if (start != part.npos && !inactive(part)) {
+            if (!filtered.empty()) {
+                if (separator) filtered += separator;
+                filtered += ' ';
+            }
+            filtered += part.substr(start, part.find_last_not_of(" \t")-start+1);
+            separator = end == remaining.npos ? 0 : remaining[end];
+        }
+        if (end == remaining.npos) break;
+        remaining.remove_prefix(end+1);
+    }
+    if (separator == '.' || separator == '!' || separator == '?') filtered += separator;
+    return filtered;
+}
+
+std::string skill_description(const SkillDef& s) {
+    if (league_combat() && Summoner(s.summoner) == Summoner::Ignite) {
+        if (const auto* row = data::summoner_row(s.summoner))
+            return trf("{} true damage over 5 s, plus {} per level after level 1. Reduces healing by 40% for 5 s.", row->base, row->per_level);
+    }
+    if (league_combat() && Summoner(s.summoner) == Summoner::Smite) {
+        const auto& era = lol::kSmiteEras[std::size_t(std::clamp(lol::era(RuleKey::LolSmiteEra), 0, int(std::size(lol::kSmiteEras)) - 1))];
+        if (era.lvl_from)
+            return trf("{}–{} true damage to a monster or minion, based on level. Hitting a monster heals you for {}% of maximum health.",
+                       era.lvl_from, era.lvl_to, era.heal_pct);
+    }
+    if (!sky_enabled() && Summoner(s.summoner) == Summoner::Clarity)
+        return tr("Restore 50% of your maximum mana. Allies within 600 restore 25% of theirs.");
+    auto description = combat_description(s.desc);
+    if (!description.empty() || s.desc.empty()) return description;
+    // The compact draft tooltip may have contained only a disabled formula.
+    if (s.dmg) {
+        const auto ratios = scaling_text(s);
+        return std::format("{} {}{}", skill_effect_name(s), s.dmg, ratios.empty() ? "" : " " + ratios);
+    }
+    if (s.cd_ms) return std::format("{} {} ms", tr("Cooldown"), s.cd_ms);
+    return tr(kind_name(s.kind));
+}
+
+std::string skill_effect_name(const SkillDef& s) {
+    if (s.kind == SkillKind::Heal) return tr("Heal");
+    if (s.kind == SkillKind::Shield) return tr("Shield");
+    if (!league_combat()) return tr("Damage");
+    if ((s.dmg_type && s.true_pct >= 100) || Summoner(s.summoner) == Summoner::Ignite || Summoner(s.summoner) == Summoner::Smite)
+        return tr("True damage");
+    const auto normal = tr(s.arcane || s.sub != SubElement::Physical ? "Magic damage" : "Physical damage");
+    if (s.dmg_type && s.true_pct > 0) return std::format("{} + {}% {}", normal, s.true_pct, tr("true damage"));
+    return normal;
+}
+
 std::vector<std::string> skill_lines(const SkillDef& s) {
     std::vector<std::string> L;
-    L.push_back(std::format("{} — {} ({}){}", tr(s.name), s.summoner ? tr("summoner spell") : tr(kind_name(s.kind)), tr(element_name(base_element(s.sub))),  // ([fin-sections] summoner spells)
+    const auto kind = s.summoner ? tr("summoner spell") : tr(kind_name(s.kind));
+    L.push_back(std::format("{} — {}{}{}", tr(s.name), kind, league_combat() ? "" : " (" + tr(element_name(base_element(s.sub))) + ")",
                             s.ultimate ? "  · " + tr("ULTIMATE") : ""));
-    if (!s.desc.empty()) L.push_back(tr(s.desc));
+    if (auto desc = skill_description(s); !desc.empty()) L.push_back(std::move(desc));
     // [U-291] its own passive, cast stages, rank rule
-    if (!s.passive_desc.empty()) L.push_back(std::format("{}: {}", tr("Passive"), tr(s.passive_desc)));
+    if (auto desc = combat_description(s.passive_desc); !desc.empty()) L.push_back(std::format("{}: {}", tr("Passive"), desc));
     if (s.casts > 1) L.push_back(std::format("{} {} {:.1f} s", s.casts, tr("casts, the next within"), s.recast_ms / 1000.0));
-    if (s.kind != SkillKind::Passive) {
+    if (s.kind != SkillKind::Passive && !s.summoner) {
         const int step = s.rank_step ? s.rank_step : 6;
         if (s.rank_limit)
             L.push_back(std::format("{} {} · {} {} · {} {}", tr("Max rank"), s.rank_limit, tr("Unlocks at level"),
@@ -227,13 +351,13 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
         else if (s.ultimate) L.push_back(std::format("{} {}, {} {}", tr("Unlocks at level"), s.unlock_level ? s.unlock_level : 6, tr("a new rank every"), step));
         else L.push_back(std::format("{} {} {} {}, +1 {} {} {}", tr("Max rank"), s.rank_cap ? s.rank_cap : 2, tr("before level"), step, tr("every"), step, tr("levels")));
     }
-    if (s.dmg || s.dmg_rank || s.ep || s.ad || s.bonus_ad) {
-        std::string f = std::format("{} = {}", tr("Damage"), s.dmg);
+    const auto ratios = scaling_text(s);
+    if (s.dmg || s.dmg_rank || !ratios.empty()) {
+        std::string f = std::format("{} = {}", skill_effect_name(s), s.dmg);
         if (s.dmg_rank) f += std::format(" + {} × ({} − 1)", s.dmg_rank, tr("rank"));
-        if (s.ep) f += std::format(" + {}% {}{}", s.ep, stat_icon(StatKey::ElementalPower), tr("elemental power"));  // [U-626] with the icons
-        if (s.ad) f += std::format(" + {}% {}{}", s.ad, stat_icon(StatKey::Attack), tr("attack"));
-        if (s.bonus_ad) f += std::format(" + {}% {}{}", s.bonus_ad, stat_icon(StatKey::Attack), tr("bonus attack"));
-        L.push_back(f + std::format("   × {}", tr("sky power %")));
+        if (!ratios.empty()) f += " " + ratios;
+        if (sky_enabled()) f += std::format("   × {}", tr("sky power %"));
+        L.push_back(std::move(f));
     }
     L.push_back(std::format("{} {} ms{}   {} {} ms", tr("Cooldown"), s.cd_ms, s.cd_rank ? std::format(" ({:+} {})", s.cd_rank, tr("per rank")) : "",
                             tr("cast time"), s.cast_ms));
@@ -252,7 +376,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
     if (s.knock) L.push_back(std::format("{} {}", tr("knock back"), s.knock));
     if (s.casts > 1) L.push_back(std::format("{} {} / {} ms", tr("recasts"), s.casts, s.recast_ms));
     if (s.pierce) L.push_back(tr("pierces"));
-    if (s.group) L.push_back(tr("group bending: allies of the same element can feed it"));
+    if (!league_combat() && s.group) L.push_back(tr("group bending: allies of the same element can feed it"));
     if (s.targeted) L.push_back(tr("targeted (point and click)"));
     if (s.sweet_pct) L.push_back(std::format("{} +{}%", tr("sweet spot"), s.sweet_pct));
     if (!s.turns_caster) L.push_back(tr("cast without turning"));
@@ -280,6 +404,7 @@ std::vector<std::string> skill_lines(const SkillDef& s) {
 // [U-640][U-641] what a skill combines with (the tooltip)
 std::vector<std::string> mix_lines(const SkillDef& d, const ChampionDef* c, int slot) {
     std::vector<std::string> L;
+    if (!allows(Mech::Combos)) return L;
     for (const MixMatch& m : mix_partners(d, c, slot)) {
         std::string with;
         for (const MixPart& p : m.with) with += (with.empty() ? "" : " + ") + mix_part_text(p);
@@ -297,6 +422,8 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
     std::vector<std::string> L;
     // [U-626] each row starts with its stat's icon
     auto stat = [&](StatKey k, std::string_view n, std::int32_t base, std::int32_t lvl, std::int32_t div = 100) {
+        if (!allows(k)) return;
+        n = combat_stat_name(k, n);
         L.push_back(lvl ? std::format("{}{:<22} {:>7.2f}  (+{:.2f} {})", stat_icon(k), tr(n), base / double(div), lvl / double(div), tr("per level"))
                         : std::format("{}{:<22} {:>7.2f}", stat_icon(k), tr(n), base / double(div)));
     };
@@ -313,10 +440,10 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
     stat(StatKey::ElementalPower, "Elemental power", 0, b.ep_lvl);
     stat(StatKey::Defence, "Defence", b.def, b.def_lvl);
     stat(StatKey::ElementalDefence, "Elemental defence", b.edef, b.edef_lvl);
-    L.push_back(std::format("{}{:<22} {:>7.2f}  (+{:.2f}% {})", stat_icon(StatKey::AttackSpeed), tr("Attack speed"), b.as / 100.0, b.as_lvl / 100.0, tr("per level")));
+    if (allows(StatKey::AttackSpeed)) L.push_back(std::format("{}{:<22} {:>7.2f}  (+{:.2f}% {})", stat_icon(StatKey::AttackSpeed), tr("Attack speed"), b.as / 100.0, b.as_lvl / 100.0, tr("per level")));
     stat(StatKey::MoveSpeed, "Move speed", b.ms, 0);
     L.push_back(std::format("{}{:<22} {:>7}  ({})", stat_icon(StatIcon::AttackRange), tr("Attack range"), b.attack_range, tr("edge to edge")));
-    if (b.attr && allows(StatKey::Strength)) {  // [U-698] the Dota-like attributes (only where they work)
+    if (b.attr && allows(StatKey::Strength) && allows(StatKey::Agility) && allows(StatKey::Intelligence)) {  // [U-698] the Dota-like attributes (only where they work)
         static constexpr const char* kAttr[] = {"", "Strength", "Agility", "Intelligence", "Universal"};
         L.push_back(trf("Attributes: {} {:.0f} (+{:.1f}), {} {:.0f} (+{:.1f}), {} {:.0f} (+{:.1f}); primary {}", tr("Strength"), b.str / 100.0, b.str_lvl / 100.0,
                         tr("Agility"), b.agi / 100.0, b.agi_lvl / 100.0, tr("Intelligence"), b.intel / 100.0, b.int_lvl / 100.0, tr(kAttr[std::min<int>(b.attr, 4)])));
@@ -329,8 +456,12 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
         const AutoAttackDef& a = m == 0 ? c.autos : c.auto_modes[std::size_t(m - 1)];
         std::string t;
         if (a.hits > 1 || a.hit_pct != 100) t += std::format(" {} × {}%", a.hits, a.hit_pct);
-        if (a.sub != 255) t += std::format(" {}", tr(element_name(base_element(SubElement(a.sub)))));
-        if (a.sub2 != 255 && a.sub2_pct > 0) t += std::format(" + {}% {}", a.sub2_pct, tr(element_name(base_element(SubElement(a.sub2)))));
+        const auto damage_type = [](std::uint8_t sub) {
+            if (league_combat()) return tr(SubElement(sub) == SubElement::Physical ? "physical" : "magic");
+            return tr(element_name(base_element(SubElement(sub))));
+        };
+        if (a.sub != 255) t += " " + damage_type(a.sub);
+        if (a.sub2 != 255 && a.sub2_pct > 0) t += std::format(" + {}% {}", a.sub2_pct, damage_type(a.sub2));
         if (a.pellets) t += std::format(" {} {}", a.pellets, tr("pellets"));
         if (a.land_ms) t += std::format(" {} {:.1f} s", tr("lands after"), a.land_ms / 1000.0);
         if (a.range_add || a.range_pct) t += std::format(" {}{} {:+} / {:+}%", stat_icon(StatIcon::AttackRange), tr("range"), a.range_add, a.range_pct);  // ([U-626])
@@ -346,14 +477,17 @@ std::vector<std::string> champion_lines(const ChampionDef& c) {
         if (!t.empty() || c.modes > 1) L.push_back(c.modes > 1 ? std::format("{} {} {}:{}", tr("Autoattack"), tr("mode"), m + 1, t) : tr("Autoattack") + ":" + t);
     }
     if (c.stance) L.push_back(tr("Stance (Space): fists ↔ knives; the knives are ranged, attack 80 %"));  // [fin-ui][U-325] its own stance (not a magic one)
-    L.push_back(std::format("{}: {}   {}: {}", tr("Class"), tr(role_name(c.role)), tr("Scales with"), c.mage ? tr("elemental power") : tr("attack")));
+    std::string role = std::format("{}: {}", tr("Class"), tr(role_name(c.role)));
+    if (!league_combat() && allows(c.mage ? StatKey::ElementalPower : StatKey::Attack))
+        role += std::format("   {}: {}", tr("Scales with"), c.mage ? tr("elemental power") : tr("attack"));
+    L.push_back(std::move(role));
     return L;
 }
 
 namespace {
 // [U-483] any stat: its label = the StatKey name with spaces
 std::string stat_label(StatKey k) {
-    std::string s = k < StatKey::Count ? kStatKeyNames[int(k)] : "?";
+    std::string s(combat_stat_name(k, k < StatKey::Count ? kStatKeyNames[int(k)] : "?"));
     for (char& c : s) c = c == '_' ? ' ' : c;
     return s;
 }
@@ -364,6 +498,7 @@ std::string fmt_value(StatKey k, std::int32_t v, bool pct) {
 }  // namespace
 
 std::string fmt_mod(const StatMod& m, int mult) {  // [U-626] its icon left of the value
+    if (m.key >= StatKey::Count || !allows(m.key)) return {};
     return std::format("{}{} {}", stat_icon(m.key), fmt_value(m.key, m.value * mult, m.pct), m.pct ? trf("of {}", tr(stat_label(m.key))) : tr(stat_label(m.key)));  // ([U-636] "of" in the language)
 }
 
@@ -379,9 +514,28 @@ std::string loadout_icon(std::string_view folder, std::string_view name, StatKey
 }
 
 std::vector<std::string> loadout_stat_lines(const Loadout& lo) {
+    if (lo.league.era == 1) {
+        const auto& p = lo.league;
+        std::vector<std::string> lines{rune_page::summary(p)};
+        for (const auto& stone : classic510::runes) {
+            const auto first = p.stones.begin() + 9 * stone.section;
+            int n = int(std::count(first, first + (stone.section == 3 ? 3 : 9), stone.index + 1));
+            if (n) lines.push_back(std::format("{} × {}  {}", n, tr(stone.name), stone.desc));
+        }
+        for (const auto& node : classic510::masteries)
+            if (int rank = classic510::rank(p,node.id)) lines.push_back(std::format("{}  {}/{}", tr(node.name),rank,node.max_rank));
+        return lines;
+    }
+    if (rune_page::reforged(lo.league.era)) {
+        const auto p = rune_page::canonical(lo.league, lo.league.era);
+        std::vector<std::string> lines;
+        for (const auto& choice : rune_page::picks(p)) lines.push_back(tr(choice.name));
+        for (int i=0; i<3; ++i) lines.push_back(tr(rune_page::shard(p.era,i,p.shards[i])));
+        return lines;
+    }
     std::array<std::int32_t, std::size_t(StatKey::Count) * 2> sum{};  // [U-483] flat + "% of" per stat
     for_each_mod(lo, [&](ModSource, const StatMod& m) {
-        if (m.key < StatKey::Count) sum[std::size_t(m.key) * 2 + (m.pct ? 1 : 0)] += m.value;
+        if (m.key < StatKey::Count && allows(m.key)) sum[std::size_t(m.key) * 2 + (m.pct ? 1 : 0)] += m.value;
     });
     std::vector<std::string> out;
     for (std::size_t k = 0; k < sum.size(); ++k)
@@ -406,13 +560,14 @@ std::string aspects_text(int champ, std::uint8_t picks) {
 std::vector<std::string> talent_lines(const ChampionDef& c, const TalentDef& t) {  // [U-732]
     std::vector<std::string> out;
     if (!t.name.empty()) out.push_back(tr(t.name));
-    if (t.stat.key != StatKey::Count) out.push_back(fmt_mod({t.stat.key, t.stat.base, t.stat.pct}));
+    if (t.stat.key != StatKey::Count && allows(t.stat.key)) out.push_back(fmt_mod({t.stat.key, t.stat.base, t.stat.pct}));
     if (const int sl = talent_slot(t); sl >= 0 && champion_skill(c, sl)) {
         const SkillDef& base = *champion_skill(c, sl);
         const std::string_view one[] = {t.change};
         const std::size_t had = out.size();
         for (const std::string& l : skill_change_lines(base, aspect_applied(c, sl, 0, nullptr, nullptr, one))) out.push_back(trf("{}: {}", tr(base.name), l));
-        if (out.size() == had) out.push_back(trf("{}: {}", tr(base.name), t.change));  // (a change the skill text does not show, e.g. charges: its lines)
+        if (out.size() == had && !league_combat())
+            if (auto change = combat_description(t.change); !change.empty()) out.push_back(trf("{}: {}", tr(base.name), change));  // (a change the skill text does not show, e.g. charges: its lines)
     }
     return out;
 }
@@ -440,7 +595,7 @@ std::vector<std::string> skill_change_lines(const SkillDef& before, const SkillD
             L.push_back(trf("Every {} s, {}: {}", std::format("{:g}", d.proc_cd_ms / 1000.0), when, what));
         }
         for (const SkillDef::Learned& l : d.learned)
-            if (l.key != StatKey::Count) L.push_back(trf("While learned: {}", fmt_mod(StatMod{l.key, l.base, l.pct})));
+            if (l.key != StatKey::Count && allows(l.key)) L.push_back(trf("While learned: {}", fmt_mod(StatMod{l.key, l.base, l.pct})));
     };
     extra(before, a), extra(after, b);
     std::vector<std::string> out;
@@ -501,7 +656,7 @@ std::vector<std::string> aspect_tip_lines(const ChampionDef& c, int i, float wid
     if (a.name.empty() || !base) return {};
     std::vector<std::string> L{std::string(tr(a.name)),
                                trf("Changes {} [{}]{}", tr(base->name), "PQWERTYGH"[sl], sl == int(Slot::P) ? " · " + tr("the passive") : a.ultimate ? " · " + tr("ULTIMATE") : "")};
-    for (const std::string& l : gfx::wrap_lines(tr(a.desc), width)) L.push_back(l);
+    for (const std::string& l : gfx::wrap_lines(combat_description(a.desc), width)) L.push_back(l);
     std::string excl;
     for (int j = 0; j < kAspectOptions; ++j)
         if (aspects_exclude(c, i, j)) excl += (excl.empty() ? "" : ", ") + tr(c.aspects[std::size_t(j)].name);

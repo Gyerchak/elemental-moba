@@ -218,8 +218,12 @@ void RulesUi::game_keys() {
                 one_of(std::move(options));
                 break;
             case GK::HitboxCollision: one_of(pick_list({"on", "off"})); break;
+            case GK::QChoices: one_of(pick_list({"on", "off"})); break;
+            case GK::RuneEra: one_of(pick_list({"standard", "classic", "reforged", "modern"})); break;
+            case GK::CombatProfile: one_of(pick_list({"standard", "league"})); break;
             case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
-                for (const PartVersion& v : part_versions(Part(i - int(GK::PartTurret)))) options.push_back({tr(v.title), v.id, tr(v.desc)});
+            case GK::PartAttackDistance:
+                for (const PartVersion& v : part_versions(part_for_key(GK(i)))) options.push_back({tr(v.title), v.id, tr(v.desc)});
                 one_of(std::move(options));
                 break;
             case GK::Count: break;

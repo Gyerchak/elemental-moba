@@ -39,6 +39,7 @@
 #include "game/world.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/match/dota_rules.hpp"     // [U-730] kDotaEras, era_default
+#include "game/match/pipeline.hpp"
 #include "render3d/renderer.hpp"
 
 using namespace em;
@@ -3216,7 +3217,7 @@ void Maker::tab_champion(float x, float& y, float w) {
         const auto it = std::ranges::find(choices, name, &SkillDef::name);
         return it == choices.end() || !draft_accepts_q(cur_, int(it - choices.begin()));
     }));
-    if (section("c.qpool", blocked_count ? trf("Q options · {} blocked by kit rules", blocked_count) :
+    if (q_choices_enabled() && section("c.qpool", blocked_count ? trf("Q options · {} blocked by kit rules", blocked_count) :
                 tr("Shared Q options (up to 6)"), x, py, w, q_changed)) {
         if (blocked_count) {
             text_fit(r, x, py, tr("Choose a compatible element and damage scaling. Only one targeted skill is allowed."), w, {255,196,110});

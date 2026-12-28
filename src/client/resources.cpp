@@ -29,12 +29,96 @@ void Resources::release_images() {
         if (t) SDL_DestroyTexture(t);
     decoding_.clear();
     textures_.clear();
+    network_images_.clear();
+}
+
+// Only the installed converter runs. A game supplies data and a working directory,
+// never an executable or script. Empty installations need no interpreter.
+static std::vector<std::string> import_skins(const std::vector<std::string>& packs) {
+    std::error_code ec;
+    fs::create_directory("custom_skins", ec);
+    const auto populated = [&](const fs::path& dir) {
+        return !fs::is_symlink(dir, ec) && fs::is_directory(dir, ec) && !fs::is_empty(dir, ec) && !ec;
+    };
+    if (!populated("custom_skins") && !populated(games::home() / "custom_skins")) return {};
+    const auto script = (games::home() / "tools/import_skins.py").string();
+    if (!fs::is_regular_file(script, ec)) {
+        SDL_Log("custom_skins: missing %s", script.c_str());
+        return {};
+    }
+    std::string ids;
+    for (const auto& champ : champions()) ids += Resources::slug(champ.name) + ",";
+    const auto home = games::home().string();
+    // Resolve only absolute PATH entries so Windows never tries python.exe
+    // in the currently selected game directory.
+#ifdef _WIN32
+    constexpr char separator = ';';
+    constexpr auto interpreter = "python.exe";
+#else
+    constexpr char separator = ':';
+    constexpr auto interpreter = "python3";
+#endif
+    std::string python;
+    if (const char* path = SDL_getenv("PATH")) {
+        std::string_view dirs(path);
+        while (!dirs.empty()) {
+            const auto end = dirs.find(separator);
+            const fs::path candidate = fs::path(dirs.substr(0, end)) / interpreter;
+            if (candidate.is_absolute() && fs::is_regular_file(candidate, ec)) {
+                python = candidate.string();
+                break;
+            }
+            if (end == dirs.npos) break;
+            dirs.remove_prefix(end + 1);
+        }
+    }
+    if (python.empty()) {
+        SDL_Log("custom_skins: Python 3 unavailable on PATH");
+        return {};
+    }
+    std::vector<const char*> args{python.c_str(), "-I", script.c_str(), home.c_str(), ids.c_str()};
+    for (const auto& p : packs) args.push_back(p.c_str());
+    args.push_back(nullptr);
+    SDL_Process* child = SDL_CreateProcess(args.data(), false);
+    if (!child) {
+        SDL_Log("custom_skins: Python 3 unavailable (%s)", SDL_GetError());
+        return {};
+    }
+    int status = -1;
+    const auto start = SDL_GetTicks();
+    while (!SDL_WaitProcess(child, false, &status)) {
+        if (SDL_GetTicks() - start > 45000) {
+            SDL_KillProcess(child, true);
+            SDL_Log("custom_skins: import timed out");
+            break;
+        }
+        SDL_PumpEvents();
+        SDL_Delay(10);
+    }
+    SDL_DestroyProcess(child);
+    std::vector<std::string> out;
+    if (status != 0) {
+        SDL_Log("custom_skins: converter failed, see .skin_cache/report.txt");
+        return out;
+    }
+    const fs::path cache = ".skin_cache";
+    if (fs::is_symlink(cache, ec) || fs::is_symlink(cache / "index.txt", ec) ||
+        fs::file_size(cache / "index.txt", ec) > 8192) return {};
+    std::ifstream index(cache / "index.txt");
+    for (std::string key; std::getline(index, key);)
+        if (key.size() == 64 && key.find_first_not_of("0123456789abcdef") == key.npos &&
+            !fs::is_symlink(cache / key, ec) && fs::is_directory(cache / key, ec))
+            out.push_back((cache / key).string());
+    return out;
 }
 
 void Resources::init(SDL_Renderer* r, std::string packs) {
     r_ = r;
     order_ = split_packs(packs);
     refresh_packs_ = 0;
+    imported_.clear();
+    found_dirs_.clear();
+    imported_ = import_skins(search_dirs());
     found_dirs_.clear();
 }
 
@@ -96,9 +180,10 @@ const std::vector<std::string>& Resources::search_dirs() const {
     auto& d = found_dirs_;
     d.clear();
     for (const std::string& p : order_) d.push_back(games::pack_dir(p).string());
+    d.insert(d.end(), imported_.begin(), imported_.end());
     for (const std::string& p : lobby_)  // [U-698] the lobby's packs (the ones I have), after mine
         if (std::ranges::find(order_, p) == order_.end()) d.push_back(games::pack_dir(p).string());
-    if (const std::string v = version_pack_dir(); !v.empty()) d.push_back(v);
+    for (const std::string& v : version_pack_dirs()) d.push_back(v);
     if (!version_linked_pack().empty()) d.push_back(games::pack_dir(version_linked_pack()).string());
     d.push_back(games::pack_dir(cur_map().pack).string());
     d.push_back(games::pack_dir("default").string());
@@ -170,6 +255,10 @@ bool Resources::matches_champion(int champ, std::string_view query) const {
 
 // [U-698] is this file in this pack folder? Its manifest knows (no disk search); a folder without one (or with an old one) is searched
 bool Resources::in_pack(const std::string& dir, const std::string& relative) {
+    if (dir.starts_with(".skin_cache")) {
+        if (!relative.starts_with("models3d/") && !relative.starts_with("champions/")) return false;
+        if (!relative.contains("__") && !relative.contains("/skins/")) return false;
+    }
     if (const PackManifest* m = pack_manifest(dir)) return m->paths.contains(relative);
     std::error_code ec;
     return fs::exists(fs::path(dir) / relative, ec);
@@ -340,12 +429,12 @@ SDL_Texture* Resources::champion_icon(int champ, const std::string& skin) { retu
 SDL_Texture* Resources::champion_splash(int champ, const std::string& skin) { return portrait(*this, champ, skin, "splash.bmp"); }
 
 SDL_Texture* Resources::texture_from_bmp(std::uint32_t key, const std::vector<std::uint8_t>& bytes) {
-    // (by the bytes too: unit ids start again every match and skins are mostly the same size — the next match showed the
-    //  last match's picture of that id. A sample of ~4 000 bytes keeps it cheap: it runs every frame.)
-    std::uint64_t h = 1469598103934665603ull;
-    for (std::size_t i = 0, step = std::max<std::size_t>(1, bytes.size() / 4'096); i < bytes.size(); i += step) h = (h ^ bytes[i]) * 1099511628211ull;
-    const std::string id = "net:" + std::to_string(key) + ":" + std::to_string(bytes.size()) + ":" + std::to_string(h);
-    if (auto it = textures_.find(id); it != textures_.end()) return it->second;
+    // Unit IDs are reused, and an edit can change one pixel without
+    // changing the BMP length. Retain one exact image per key.
+    if (bytes.empty()) return nullptr;
+    auto& image = network_images_[key];
+    if (image.bytes == bytes) return image.texture.get();
+    image.bytes = bytes;
     SDL_Texture* t = nullptr;
     const bool png = bytes.size() > 4 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
     if (SDL_IOStream* io = SDL_IOFromConstMem(bytes.data(), bytes.size()))
@@ -353,7 +442,7 @@ SDL_Texture* Resources::texture_from_bmp(std::uint32_t key, const std::vector<st
             t = SDL_CreateTextureFromSurface(r_, s);
             SDL_DestroySurface(s);
         }
-    textures_[id] = t;
+    image.texture.reset(t);
     return t;
 }
 
@@ -366,8 +455,13 @@ std::vector<std::uint8_t> Resources::skin_upload(int champ, const std::string& s
     // (GameView::skin3d finds which of my skins a received picture is by comparing them).
     SDL_Surface* s = f.ends_with(".png") ? SDL_LoadPNG(f.c_str()) : SDL_LoadBMP(f.c_str());
     if (!s) return {};
-    if (s->w > 256) {
-        if (SDL_Surface* h = SDL_ScaleSurface(s, 256, std::max(1, s->h * 256 / s->w), SDL_SCALEMODE_LINEAR)) SDL_DestroySurface(s), s = h;
+    if (s->w > 256 || s->h > 480) {
+        // Leave room for the BMP header even with a tall RGBA portrait.
+        const double scale = std::min(256.0 / s->w, 480.0 / s->h);
+        SDL_Surface* scaled = SDL_ScaleSurface(s, std::max(1, int(scale * s->w)), std::max(1, int(scale * s->h)), SDL_SCALEMODE_LINEAR);
+        SDL_DestroySurface(s);
+        if (!scaled) return {};
+        s = scaled;
     }
     std::vector<std::uint8_t> b;
     if (SDL_IOStream* io = SDL_IOFromDynamicMem()) {

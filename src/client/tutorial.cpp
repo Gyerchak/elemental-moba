@@ -5,6 +5,7 @@
 #include "client/app.hpp"
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
+#include "client/loadout_view.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/pipeline.hpp"
 
@@ -45,7 +46,7 @@ void App::tutorial_lobby(float w, float h) {
         setup_editor(16, 110, w - 32, h - 190, match_setup_);
         if (button(ren_, ui_, x, h - 60, 170, 44, tr("Back"))) lesson_page_ = 1;
         if (button(ren_, ui_, x + width - 240, h - 60, 240, 44, tr("Start tutorial"), true)) {
-            pick_loadout_ = match_setup_.loadout;
+            pick_loadout_ = visible_loadout(match_setup_.loadout);
             send_pick();
             net_.send_start();
         }
@@ -103,7 +104,7 @@ void App::tutorial_lobby(float w, float h) {
     if (choosing) res_.load_budget(-1);
     if (preview) {  // compare the actual bonuses before opening the editor
         const float y = 130 + float((std::min(page, count - lesson_first_) + cols - 1) / cols) * 60;
-        const auto lo = validated(match_setup_.loadout);
+        const auto lo = visible_loadout(match_setup_.loadout);
         const auto gives = loadout_stat_lines(lo);
         fill_rect(ren_, x, y, width, 138, {24, 37, 52, 240});
         text_fit(ren_, x + 16, y + 15, tr("Starting bonuses"), width - 32, {255, 201, 111}, 1.7f);
@@ -111,11 +112,14 @@ void App::tutorial_lobby(float w, float h) {
         for (const auto& stat : gives) bonuses += (bonuses.empty() ? "" : "   ·   ") + stat;
         text_fit(ren_, x + 16, y + 48, gives.empty() ? tr("No extra stats. Pick a setup above to compare its bonuses.") : bonuses,
                  width - 32, {151, 231, 210}, 1.4f);
-        const std::string tip = lo.keystone < 0 ? tr("A keystone adds a special effect. You can choose one on the next screen.") :
-            trf("Keystone   {}   ·   {}", tr(keystones()[std::size_t(lo.keystone)].name), tr(keystones()[std::size_t(lo.keystone)].desc));
-        text_fit(ren_, x + 16, y + 78, tip, width - 32, {215, 227, 238}, 1.3f);
-        text_fit(ren_, x + 16, y + 106, tr("Health helps you survive. Attack strengthens basic hits. Elemental power improves many skills."),
-                 width - 32, {215, 227, 238}, 1.3f);
+        if (loadout_part_on(LoadoutPart::Keystone)) {
+            const std::string tip = lo.keystone < 0 ? tr("A keystone adds a special effect. You can choose one on the next screen.") :
+                trf("Keystone   {}   ·   {}", tr(keystones()[std::size_t(lo.keystone)].name), combat_description(keystones()[std::size_t(lo.keystone)].desc));
+            text_fit(ren_, x + 16, y + 78, tip, width - 32, {215, 227, 238}, 1.3f);
+        }
+        if (allows(StatKey::Health) && allows(StatKey::Attack) && allows(StatKey::ElementalPower))
+            text_fit(ren_, x + 16, y + 106, tr("Health helps you survive. Attack strengthens basic hits. Elemental power improves many skills."),
+                     width - 32, {215, 227, 238}, 1.3f);
     }
     if (count > page) {
         if (button(ren_, ui_, x, h - 139, 120, 38, tr("Previous"), false, lesson_first_ > 0)) lesson_first_ -= page;

@@ -20,6 +20,7 @@
 namespace em::r3d {
 
 bool matching_lod(const ModelData& detailed, const ModelData& reduced) {
+    if ((detailed.form_image >= 0) != (reduced.form_image >= 0)) return false;
     if (!std::ranges::equal(detailed.joints, reduced.joints, [](const Joint& a, const Joint& b) {
             return a.name == b.name && a.parent == b.parent;
         })) return false;
@@ -244,23 +245,31 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             if (const Json* am = mj->get("alphaMode"); am && am->str() != "OPAQUE") mt.cut = float(num(mj, "alphaCutoff", 0.5));
             mats.push_back(mt);
         }
+    // A complete painted base colour replaces the vertex RGB. A detail
+    // atlas only modulates it. Never bake the old body tint into a new skin.
+    bool albedo = false;
+    const auto rgba = [](SDL_Surface* raw) -> SDL_Surface* {
+        if (!raw || (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB))
+            return raw;
+        SDL_Surface* converted = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+        SDL_DestroySurface(raw);
+        return converted;
+    };
     // ---- images (PNG inside the file)
     if (const Json* imgs = d.list("images"))
         for (std::size_t i = 0; i < imgs->size(); ++i) {
-            const auto rgba = [](SDL_Surface* raw) -> SDL_Surface* {
-                if (!raw || (raw->format == SDL_PIXELFORMAT_RGBA32 && SDL_GetSurfaceColorspace(raw) == SDL_COLORSPACE_SRGB))
-                    return raw;
-                SDL_Surface* converted = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
-                SDL_DestroySurface(raw);
-                return converted;
-            };
-            // Optional sibling atlas for a single-image model. Retain the embedded fallback.
+            // Optional sibling atlases for single-image models. Retain the embedded fallback.
             SDL_Surface* s = nullptr;
             if (imgs->size() == 1 && path.ends_with(".glb")) {
-                const std::string detail_path = path.substr(0, path.size() - 4) + ".detail.png";
-                if (SDL_GetPathInfo(detail_path.c_str(), nullptr)) {
-                    s = rgba(SDL_LoadPNG(detail_path.c_str()));
-                    if (!s) SDL_Log("render3d: %s: %s (using embedded image)", detail_path.c_str(), SDL_GetError());
+                for (const bool full : {true, false}) {
+                    const auto sibling = path.substr(0, path.size() - 4) + (full ? ".albedo.png" : ".detail.png");
+                    if (!SDL_GetPathInfo(sibling.c_str(), nullptr)) continue;
+                    s = rgba(SDL_LoadPNG(sibling.c_str()));
+                    if (s) {
+                        albedo = full;
+                        break;
+                    }
+                    SDL_Log("render3d: %s: %s (trying next image)", sibling.c_str(), SDL_GetError());
                 }
             }
             if (const Json* bv = imgs->at(i)->get("bufferView"); !s && bv) {
@@ -315,6 +324,7 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             if (!base) m->vertices.reserve(count);
             // [U-778] With no vertex colours the sRGB conversion is constant per primitive.
             const auto colour = [&](int c, float value) {
+                if (albedo && mt.image == 0 && c < 3) return std::uint8_t(255);
                 const float lin = value * mt.base[c];
                 return to_u8(c < 3 ? std::pow(std::clamp(lin, 0.f, 1.f), 1.f / 2.2f) : lin);
             };
@@ -377,6 +387,14 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             const Json* a = anims->at(ai);
             Clip c;
             c.name = a->get("name") ? std::string(a->get("name")->str()) : "anim" + std::to_string(ai);
+            if (const auto* extras = a->get("extras")) {
+                if (const auto* bounds = extras->get("previewBounds"); bounds && bounds->size() == 6) {
+                    const auto component = [&](std::size_t k) { return float(bounds->at(k)->num()); };
+                    const Vec3 lo{component(0), component(1), component(2)}, hi{component(3), component(4), component(5)};
+                    if (lo.x < hi.x && lo.y < hi.y && lo.z < hi.z && length(lo) < 100 && length(hi) < 100)
+                        c.preview_lo = lo, c.preview_hi = hi;
+                }
+            }
             const Json* samplers = a->get("samplers");
             const Json* chans = a->get("channels");
             for (std::size_t ci = 0; chans && samplers && ci < chans->size(); ++ci) {
@@ -414,6 +432,17 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
     // named takes here on the model worker, never in the frame loop.
     if (m->skinned() && path.ends_with(".glb")) {
         const auto stem = path.substr(0, path.size() - 4);
+        // The form is per instance. Keep the ordinary atlas available for
+        // other units and for a missing or failed alternate texture upload.
+        if (m->images.size() == 1 && m->clip("form_idle") >= 0) {
+            const auto atlas = stem + ".form.albedo.png";
+            if (SDL_GetPathInfo(atlas.c_str(), nullptr)) {
+                if (auto* image = rgba(SDL_LoadPNG(atlas.c_str()))) {
+                    m->form_image = int(m->images.size());
+                    m->images.emplace_back(image, &SDL_DestroySurface);
+                } else SDL_Log("render3d: %s: %s (keeping base atlas)", atlas.c_str(), SDL_GetError());
+            }
+        }
         std::ifstream settings(stem + ".gait.txt");
         MotionLibrary library;
         std::string line;
@@ -450,13 +479,19 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
         // A ruleset can change the action for a skill while keeping the same
         // walking rig. The library checks every joint name before binding.
         std::ifstream motions(stem + ".clips.txt");
-        for (int n = 0; n < 32 && std::getline(motions, line); ++n) {
+        for (int n = 0; n < 64 && std::getline(motions, line); ++n) {
             if (line.empty() || line[0] == '#' || line.size() > 320) continue;
             std::istringstream row(line);
             std::string slot, source;
             if (!(row >> slot) || slot.size() > 32) continue;
             const auto key = std::string_view(slot).substr(slot.starts_with("form_") ? 5 : 0);
-            if (!key.starts_with("cast_") && key != "dash" && key != "attack" && key != "attack2" &&
+            const auto action = key.size() > 9 ? key.substr(9) : std::string_view{};
+            const bool stance = key.starts_with("stance_") && !action.empty() && key[8] == '_' &&
+                std::string_view("qwer").find(key[7]) != std::string_view::npos &&
+                (action == "idle" || action == "walk" || action == "attack" || action == "attack2" || action == "attack_empowered");
+            const bool emote = key == "emote_laugh" || key == "emote_taunt" || key == "emote_dance" ||
+                               key == "emote_joke" || key == "emote_wave" || key == "emote_cheer";
+            if (!stance && !emote && key != "airborne" && !key.starts_with("cast_") && key != "dash" && key != "attack" && key != "attack2" &&
                 key != "crit" && key != "attack_empowered" && key != "recall") continue;
             std::getline(row >> std::ws, source);
             if (source.ends_with('\r')) source.pop_back();
@@ -465,6 +500,7 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
                 SDL_Log("render3d: %s: invalid motion %s for %s, keeping embedded clip", path.c_str(), source.c_str(), slot.c_str());
                 continue;
             }
+            if (stance) m->stance_clips = true;
             replacement.name = slot;
             if (const int index = m->clip(slot); index >= 0) m->clips[std::size_t(index)] = std::move(replacement);
             else m->clips.push_back(std::move(replacement));

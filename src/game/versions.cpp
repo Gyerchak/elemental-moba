@@ -312,6 +312,15 @@ std::string item_line(const std::string& name, const std::string& key, const std
         it = all.end() - 1;
     }
     ItemDef& d = *it;
+    // A catalogue row starts a fresh definition in the alias's existing slot. Do not mix in stats,
+    // actives, upgrade paths or gates from another edition. All subsequent lines use the ordinary parser.
+    if (key == "league_id") {
+        std::uint16_t id = 0;
+        const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), id);
+        if (ec != std::errc{} || end != v.data() + v.size() || !id) return "league_id must be a positive catalogue number";
+        d = ItemDef{.name = d.name, .section = kItemSecLeague, .league_id = id};
+        return {};
+    }
     if (const ItemKey* k = find_item_key(key)) return item_key_set(d, *k, v);  // [U-718]
     if (key == "removed") return d.mod = v != "0" ? std::string_view("removed") : std::string_view(), std::string();
     if (key == "name") return d.name = keep_setup_name(v), std::string();
@@ -467,24 +476,54 @@ bool set_skill(SkillDef& s, const std::string& key, const NumExpr& e) {
 
 const std::string& current_version() { return g_current; }
 bool mod_enabled(std::string_view mod) { return std::ranges::find(g_mods, mod) != g_mods.end(); }
-std::string version_pack_dir() {
-    if (g_current == kOfficialVersion) return {};
-    const fs::path p = fs::path("versions") / g_current / "pack";
+std::vector<std::string> version_pack_dirs() {
+    games::Version version;
+    std::vector<std::string> dirs;
+    if (!games::resolve("versions",g_current,version).empty()) return dirs;
     std::error_code ec;
-    return fs::is_directory(p, ec) ? p.string() : std::string{};
+    for (auto it=version.layers.rbegin(); it!=version.layers.rend(); ++it)
+        if (fs::is_directory(*it / "pack",ec)) dirs.push_back((*it / "pack").string());
+    return dirs;
+}
+std::string version_pack_dir() {
+    const auto dirs=version_pack_dirs();
+    return dirs.empty() ? "" : dirs.front();
 }
 const std::string& version_linked_pack() { return g_linked_pack; }
 
 std::vector<std::string> list_versions() {
-    std::vector<std::string> out{kOfficialVersion};
-    std::error_code ec;
-    std::vector<std::string> own;
-    for (const auto& e : fs::directory_iterator("versions", ec))
-        if (e.is_directory() && fs::exists(e.path() / "version.txt")) own.push_back(e.path().filename().string());
-    std::ranges::sort(own);
-    out.insert(out.end(), own.begin(), own.end());
+    std::vector<std::string> out;
+    for (const auto& v : games::catalog("versions",true)) out.push_back(v.id);
+    // Existing maker menus rely on the official entry being first.
+    std::ranges::rotate(out,std::ranges::find(out,kOfficialVersion));
     return out;
 }
+
+namespace {
+// Use the same logical paths for a local chain and a self-contained download.
+// Never recurse through an embedded parent twice or follow file links.
+using Paths = std::vector<std::pair<fs::path,fs::path>>;
+Paths content_paths(const std::string& name) {
+    games::Version version;
+    if (!games::resolve("versions",name,version).empty()) return {};
+    Paths files;
+    fs::path prefix;
+    for (auto layer=version.layers.rbegin(); layer!=version.layers.rend(); ++layer) {
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(*layer,ec),end; !ec && it!=end; it.increment(ec)) {
+            const auto& file=it->path();
+            const auto rel=file.lexically_relative(*layer);
+            if (rel=="inherited") { it.disable_recursion_pending(); continue; }
+            if (!it->is_symlink(ec) && it->is_regular_file(ec) && file.extension()!=".info")
+                files.emplace_back(prefix / rel,file);
+        }
+        if (ec) return {};
+        prefix /= "inherited";
+    }
+    std::ranges::sort(files);
+    return files;
+}
+}  // namespace
 
 // [U-375] the same files = the same id, whatever the version is called
 std::string version_id(const std::string& name) {
@@ -502,15 +541,13 @@ std::string version_id(const std::string& name) {
     if (name == kOfficialVersion) {
         mix(kOfficialVersion);
     } else {
-        std::vector<fs::path> files;
-        std::error_code ec;
-        for (const auto& e : fs::recursive_directory_iterator(fs::path("versions") / name, ec))
-            if (e.is_regular_file() && e.path().extension() != ".info") files.push_back(e.path());  // (source.info: where a copy came from)
-        std::ranges::sort(files);
-        for (const fs::path& f : files) {
-            std::ifstream in(f, std::ios::binary);
-            const std::string text((std::istreambuf_iterator<char>(in)), {});
-            mix(fs::relative(f, fs::path("versions") / name, ec).generic_string()), mix(text);
+        const auto files=content_paths(name);
+        if (files.empty()) return {};
+        for (const auto& [rel,file] : files) {
+            std::ifstream in(file, std::ios::binary);
+            if (!in) return {};
+            mix(rel.generic_string());
+            mix(std::string(std::istreambuf_iterator<char>(in), {}));
         }
     }
     return std::format("{:08x}", std::uint32_t(h ^ (h >> 32)));
@@ -534,42 +571,49 @@ std::vector<std::pair<std::string, std::string>> version_files(const std::string
     std::vector<std::pair<std::string, std::string>> out;
     if (!games::valid_id(name) || name == "own_games" || games::active().enabled()) return out;
     std::error_code ec;
-    const fs::path root = fs::path("versions") / name;
-    for (const auto& e : fs::recursive_directory_iterator(root, ec))
-        if (e.is_regular_file() && e.path().extension() != ".info" && e.file_size(ec) < 8'000'000) {
-            std::ifstream in(e.path(), std::ios::binary);
-            out.push_back({fs::relative(e.path(), root, ec).generic_string(), std::string((std::istreambuf_iterator<char>(in)), {})});
-        }
+    for (const auto& [rel,file] : content_paths(name)) {
+        if (out.size()>=2'000 || fs::file_size(file,ec)>=8'000'000) return {};
+        std::ifstream in(file,std::ios::binary);
+        if (!in) return {};
+        out.emplace_back(rel.generic_string(),std::string(std::istreambuf_iterator<char>(in),{}));
+    }
     return out;
 }
 
 bool store_version_files(const std::string& name, const std::vector<std::pair<std::string, std::string>>& files) {
-    const auto safe = [](std::string_view p) {  // only plain relative paths inside the version's own folder
-        if (p.empty() || p.front() == '/' || p.find("..") != std::string_view::npos || p.find('\\') != std::string_view::npos || p.find(':') != std::string_view::npos) return false;
-        return p.ends_with(".txt") || p.ends_with(".png") || p.ends_with(".bmp") || p.ends_with(".wav");
-    };
-    if (name.empty() || name == kOfficialVersion || name.find('/') != std::string::npos || name.find('\\') != std::string::npos || name.find("..") != std::string::npos) return false;
-    std::error_code ec;
-    for (const auto& [rel, text] : files) {
-        if (!safe(rel)) return false;
-        const fs::path to = fs::path("versions") / name / rel;
-        fs::create_directories(to.parent_path(), ec);
-        std::ofstream(to, std::ios::binary) << text;
+    if (games::active().enabled() || !games::valid_id(name) || name=="own_games" || name==kOfficialVersion || files.empty()) return false;
+    for (const auto& [rel,data] : files) {
+        if (rel.empty() || rel.front()=='/' || rel.contains("..") || rel.find_first_of("\\:")!=rel.npos || rel.contains(char(0))) return false;
+        if (!(rel.ends_with(".txt") || rel.ends_with(".png") || rel.ends_with(".bmp") || rel.ends_with(".wav"))) return false;
     }
-    return !files.empty();
+    std::error_code ec;
+    const auto root=fs::path("versions"), stage=root / (".download-" + name);
+    if (fs::is_symlink(root,ec)) return false;
+    fs::create_directories(root,ec);
+    if (ec || fs::exists(fs::symlink_status(root / name,ec)) || !fs::create_directory(stage,ec)) return false;
+    for (const auto& [rel,text] : files) {
+        const auto to=stage / name / rel;
+        fs::create_directories(to.parent_path(),ec);
+        if (ec) return false;
+        std::ofstream out(to,std::ios::binary);
+        out << text;
+        out.close();
+        if (!out) return false;
+    }
+    // A server version must work in isolation, even when a sibling happens to
+    // have the same ID as a missing parent.
+    games::Version downloaded;
+    if (!games::resolve(stage,name,downloaded).empty()) return false;
+    fs::rename(stage / name,root / name,ec);
+    if (ec) return false;
+    fs::remove(stage,ec);  // empty staging directory
+    return true;
 }
 
 std::string version_description(const std::string& name) {
-    if (name == kOfficialVersion) return "the official game";
-    std::ifstream in(fs::path("versions") / name / "version.txt");
-    for (std::string line; std::getline(in, line);) {
-        line = trim(line);
-        if (line.starts_with("description")) {
-            const auto eq = line.find('=');
-            if (eq != std::string::npos) return trim(line.substr(eq + 1));
-        }
-    }
-    return {};
+    games::Version version;
+    if (const auto error=games::resolve("versions",name,version); !error.empty()) return error;
+    return version.description;
 }
 
 // ---------------------------------------------------------------- [U-546] units set like champions
@@ -860,8 +904,8 @@ std::string apply_version(const std::string& name, int* changes) {
     if (changes) *changes = 0;
     g_parsed_lines.clear();
     if (name == kOfficialVersion && g_pack_data.empty()) return {};
-    std::ifstream in(fs::path("versions") / name / "version.txt");
-    if (!in && name != kOfficialVersion) return std::format("versions/{}/version.txt not found", name);
+    games::Version version;
+    if (const auto error=games::resolve("versions",name,version); !error.empty()) return error;
     int n = 0;
     std::string error;
     std::vector<MapOverride> map_changes;  // [U-578] ([U-698] map id "*": every map — the game keys too)
@@ -953,7 +997,7 @@ std::string apply_version(const std::string& name, int* changes) {
                 ++n;
                 continue;
             }
-            if (k == "description" || k == "base") continue;
+            if (k == "description" || k == "base" || k == "season" || k == "patch" || k == "title") continue;
             if (k == "mods") {  // [U-478] mods = lol, other
                 std::string w;
                 for (char ch : v + " ") {
@@ -1072,18 +1116,25 @@ std::string apply_version(const std::string& name, int* changes) {
                                 k.substr(0, k.find('.')));
         }
     };
-    if (in) read_lines(in, "", nullptr);
-    {  // [U-698] versions/<name>/patches/*.txt: one patch each (the file's name unless it says name = …), in the order of their names
+    // Every layer starts outside a conditional block. The ordinary rules remain
+    // at version priority, then holding conditions apply in parent-to-child order.
+    for (const auto& layer : version.layers) {
+        std::ifstream in(layer / "version.txt");
+        const auto prefix=layer.generic_string()+"/";
+        if (!in) { error=prefix+"version.txt not found"; break; }
+        read_lines(in, prefix+"version.txt ", nullptr);
+        if (!error.empty()) break;
         std::vector<fs::path> files;
         std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path("versions") / name / "patches", ec))
-            if (e.is_regular_file() && e.path().extension() == ".txt") files.push_back(e.path());
+        for (const auto& e : fs::directory_iterator(layer / "patches", ec))
+            if (!e.is_symlink(ec) && e.is_regular_file(ec) && e.path().extension() == ".txt") files.push_back(e.path());
         std::ranges::sort(files);
         for (const fs::path& f : files) {
             if (!error.empty()) break;
             std::ifstream pf(f);
+            if (!pf) { error=f.string()+" cannot be read"; break; }
             patches.push_back({.name = f.stem().string(), .file = "patches/" + f.filename().string()});
-            read_lines(pf, "patches/" + f.filename().string() + " ", &patches.back());
+            read_lines(pf, prefix+"patches/" + f.filename().string() + " ", &patches.back());
         }
     }
     if (error.empty() && !g_pack_data.empty()) {  // [U-698] the lobby's packs' data: after the version's own lines (game/packs.hpp)
@@ -1106,6 +1157,7 @@ std::string apply_version(const std::string& name, int* changes) {
         aspects_changed();
         g_mods.clear(), g_linked_pack.clear(), g_tables.clear(), g_patch_tables.clear();
         set_version_patches({});
+        g_parsed_lines.clear();
         return error;
     }
     set_map_overrides(std::move(map_changes));  // [U-578] they win over the maps' own settings

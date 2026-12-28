@@ -21,7 +21,7 @@
 namespace em::net {
 
 inline constexpr std::size_t kLongStrMax = 16'000'000;  // [U-518] own champion files up to 64 KB, own maps up to 16 MB
-inline constexpr std::uint16_t kProtocol = 46;  // match votes, moderation, controlled units
+inline constexpr std::uint16_t kProtocol = 47;  // era-specific loadout pages (46 added votes, moderation, controlled units)
 //inline constexpr std::uint16_t kProtocol = 44;  // [U-752] BotLevels, per-seat levels in Lobby and EBL1 in replays
 //inline constexpr std::uint16_t kProtocol = 43;  // 43: [U-771] Msg ReplayList / ReplayIndex / ReplayGet (a server's stored replays for every client), gamepad / touch input on the client
 //inline constexpr std::uint16_t kProtocol = 42;  // 42: [U-769] the generic champions are gone: champion numbers start with the packs' (older builds number them otherwise), replays / histories name their champions
@@ -417,6 +417,7 @@ struct NetPath {
 
 // Unit as the client sees it. Positions in game units.
 inline constexpr std::uint8_t kCastMulti = 0x80;  // [U-763] NetUnit::cast_stage: the skill being cast has more casts (its stage's clip and look)
+inline constexpr std::uint8_t kLastAction = 0x40; // Only while not casting. Low bits give the last completed Q, W, E or R.
 struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
@@ -594,7 +595,7 @@ struct NetScore {
     // [U-161] skills for the tooltip: ranks, full cooldown, damage; cooldown LEFT only for allies (−1 = hidden)
     std::uint8_t rank[kSkillSlots];
     std::int32_t cd_total[kSkillSlots], cd_left[kSkillSlots], dmg[kSkillSlots];
-    std::int16_t attack, ep, def, edef, ms, as100x, range, size;
+    std::int16_t attack, ep, def, edef, ms, as100x, range, size;  // ep carries ability power with combat.profile = league
     std::int16_t bounty;         // [U-413] gold for killing this champion (above 300 = shutdown)
     std::uint16_t vscore;        // [sec-vision] [U-688] the vision score × 10 (was padding)
     std::int32_t gold;           // [U-584] gold earned in the match: to spectators and the own team (−1 = hidden)
@@ -630,7 +631,7 @@ struct NetMe {
     // resolved skill sizes → the indicator shows the exact edges [U-131]
     std::int32_t s_range[kSkillSlots], s_width[kSkillSlots], s_radius[kSkillSlots], s_cost[kSkillSlots];
     std::int32_t res, res_max;
-    std::uint8_t auto_attack, own_comet, pad3[2];  // ([avl-b4] [U-719] E9 own_comet: my own comet's % now, 0 = none: my screen turns red)
+    std::uint8_t auto_attack, own_comet, blade_edge, pad3;  // ([avl-b4] [U-719] E9 own_comet: my own comet's % now, 0 = none: my screen turns red)
     std::int32_t s_dmg[kSkillSlots], s_cast_ms[kSkillSlots], s_speed[kSkillSlots], s_length[kSkillSlots];  // resolved numbers for the skill tooltip [U-168]
     std::int32_t ep_raw, attack_raw, bonus_attack_raw, cast_speed, power_pct, size_pct;  // for the Alt formulas
     std::int32_t item_impact[kItemSlots];  // [U-209]

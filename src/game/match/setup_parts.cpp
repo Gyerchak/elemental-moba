@@ -278,8 +278,16 @@ std::vector<PartVersion> minion_versions() {
 }
 
 const std::array<std::vector<PartVersion>, std::size_t(Part::Count)>& all_versions() {
-    static const std::array<std::vector<PartVersion>, std::size_t(Part::Count)> v = {turret_versions(), fountain_versions(), nexus_versions(),
-                                                                                     homeguard_versions(), spawn_versions(), minion_versions()};
+    static const std::array<std::vector<PartVersion>, std::size_t(Part::Count)> v = {
+        turret_versions(), fountain_versions(), nexus_versions(), homeguard_versions(), spawn_versions(), minion_versions(),
+        {kAuto, {"unlimited", "No range limit", "After an autoattack starts, distance alone cannot cancel it.",
+                 {S(K::AttackSwingHold, kUnlimitedSwingHold), S(K::DotaSwingHold, kUnlimitedSwingHold), S(K::SmiteSwingHold, kUnlimitedSwingHold)}, {}}},
+        {kAuto, {"off", "Fixed Q", "Use the champion's default Q.", {}, {}},
+                {"on", "Choose Q", "Choose a compatible Q in the draft.", {}, {}}},
+        {kAuto, {"standard", "Standard page", "Use the active loadout parts.", {}, {}},
+                {"classic", "5.10", "Marks, seals, glyphs, quintessences and 30 mastery points.", {}, {}},
+                {"reforged", "9.22", "Two paths and three stat shards from 2019.", {}, {}},
+                {"modern", "26.24", "Two paths and three stat shards from 2026.", {}, {}}}};
     return v;
 }
 
@@ -297,7 +305,7 @@ const Active& active() {
     c.gen = rules_gen(), c.map = &cur_map();
     c.def = RuleValues{}, c.allow = AllowList{};
     for (std::size_t p = 0; p < std::size_t(Part::Count); ++p) {
-        const std::string id = picked_game_key(GK(int(GK::PartTurret) + int(p)));
+        const std::string id = picked_game_key(kPartGameKeys[p]);
         c.idx[p] = std::max(0, part_version_index(Part(p), id.empty() ? "auto" : id));
         const PartVersion& v = all_versions()[p][std::size_t(c.idx[p])];
         for (const PartSet& s : v.set) c.def.v[std::size_t(s.key)] = std::clamp(s.value, kRules[std::size_t(s.key)].lo, kRules[std::size_t(s.key)].hi);
@@ -343,7 +351,7 @@ void set_lobby_parts(std::string_view text) {
     g_lobby_keys = GameKeys{}, g_lobby_pairs.clear();
     for (auto& [k, v] : rule_line_pairs(text)) {
         const int gi = game_key_index(k);
-        if (gi < int(GK::PartTurret) || gi > int(GK::PartMinions) || !set_game_key(g_lobby_keys, k, v)) continue;
+        if (gi < 0 || part_for_key(GK(gi)) == Part::Count || !set_game_key(g_lobby_keys, k, v)) continue;
         std::erase_if(g_lobby_pairs, [&](const auto& kv) { return kv.first == k; });
         g_lobby_pairs.push_back({std::move(k), std::move(v)});
     }

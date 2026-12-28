@@ -33,7 +33,7 @@ bool auto_ranged(const Unit& u) {
 
 // One hit of an autoattack leaves: a melee hit lands now; a ranged one flies (a homing projectile, a fan of pellets, or a
 // shot that lands as an area later).
-void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit) {
+void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit, AttackBonus bonus) {
     const AutoAttackDef& a = auto_def(u);
     const bool projectile = auto_ranged(u) && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
     const AutoCc cc = next_auto_cc_;  // an empowered hit's crowd control (fire_auto) goes with it
@@ -52,6 +52,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.physical = sub == SubElement::Physical;
     e.src = u.stats;
     e.armed = arm;
+    e.attack_bonus = bonus;
     e.missed = auto_ranged(u) && uphill_miss(u, t, true);  // [U-696] the classic Dota-like era rolls the uphill miss when it leaves
     if (fire_family(sub)) e.light = 96;
     if (a.land_ms > 0) {  // [U-614] a heavy shot: it lands where the target stands now, as an area
@@ -80,6 +81,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
                         std::int32_t((std::int64_t(to.x) * r.y + std::int64_t(to.y) * r.x) / kOne)};
             Effect p = e;
             p.armed = k == 0 ? arm : 0;  // ([U-694] the first pellet carries the marks)
+            if (k) p.attack_bonus = {};
             p.kind = FxKind::Bolt;
             p.auto_shot = true;
             p.dir = d;
@@ -94,7 +96,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     }
     if (!projectile) {  // melee, or a ranged champion whose autos hit at once [U-186]
         auto_armed_ = arm;
-        const bool hit = !e.missed && land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats);
+        const bool hit = !e.missed && land_auto(&u, t, dmg, sub, sub == SubElement::Physical, crit, &u.stats, bonus);
         auto_armed_ = 0;
         if (hit && cc.kind != StatusKind::Count) apply_cc(u.stats, u.id, t, cc.kind, cc.ms, cc.val, sub);
         return;
@@ -107,12 +109,18 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.end_ms = now_ms + 3'000;
     e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
     if (u.kind == UnitKind::Turret && mode_on(MB::Match)) e.length = mode_rules().at(ML::TurretShotSpeed, u.tier, e.length);
+    // A long blink can take a homing shot beyond its normal three seconds. Allow two map
+    // diagonals of flight while still bounding the lifetime of a reflected or stalled shot.
+    if (swing_hold(u) == kUnlimitedSwingHold && e.length > 0) {
+        const auto diagonal = isqrt(2LL * kMapUnits * kMapUnits);
+        e.end_ms = now_ms + std::max<std::int64_t>(3'000, 2'000 * diagonal / e.length);
+    }
     spawn_fx(e);
 }
 
 // An autoattack hit arrives (melee at once, a projectile when it lands): evasion, the damage (a divided auto: part of it
 // as its second element), the on-hit extras.
-bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src) {
+bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src, AttackBonus bonus) {
     if (u && u->st.has(StatusKind::Blind) && allows(Mech::BlindMiss)) return false;  // [U-694] League: a blinded attacker's autoattacks miss
     if (u && auto_evaded(*u, t, sub, auto_ranged(*u))) return false;  // [U-476][U-588] evasion (chances.cpp)
     hit_flags_ = crit ? kHitCrit : 0;     // [U-463]
@@ -127,6 +135,8 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     deal_damage(u, t, dmg - part, sub, physical, true, src);
     hit_flags_ = 0;
     if (!u) return true;
+    if (u->kind == UnitKind::Champion && u->team != t.team && t.alive && league_combat())
+        league_attack_bonus(*u, t, bonus, src);
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
     item_stack_event(*u, 1);  // [U-657] item stacks per hit ([U-694] only one that lands: on-hit)
     auto_extras(*u, t, dmg, sub, physical);  // [U-217]
@@ -356,7 +366,7 @@ void World::pay_mark(Unit& owner, Unit& dst, const SkillDef& d) {
     const DmgTag keep = dmg_tag_;
     const std::uint8_t keep_type = dmg_type_;
     dmg_tag_ = {DmgFrom::Passive}, dmg_type_ = d.dmg_type;
-    deal_damage(&owner, dst, std::int32_t(std::min<std::int64_t>(pts, 1'000'000)), sub, sub == SubElement::Physical, false);
+    deal_damage(&owner, dst, std::int32_t(std::min<std::int64_t>(pts, 1'000'000)), sub, sub == SubElement::Physical && !(league_combat() && d.arcane), false);
     dmg_tag_ = keep, dmg_type_ = keep_type;
     if (const std::int64_t h = std::int64_t(std::max(0, before - dst.hp)) * d.mark_pop_heal / 100; h > 0 && owner.alive) heal(owner, std::int32_t(h), &owner);
 }

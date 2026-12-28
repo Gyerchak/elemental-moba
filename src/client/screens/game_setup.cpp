@@ -1,6 +1,6 @@
 // [U-698][U-700] The lobby's "Game loadout" tab: ready combinations (one click), then the five steps of entering a game in their
-// order (version → map → resource packs → game mode → rules; [U-742] then the six setup parts: turrets, fountain, nexus, homeguard, spawn
-// times, minions, each by a historical version), the priority between them and every active value with where it came from
+// order (version → map → resource packs → game mode → rules; [U-742] then the setup parts: turrets, fountain, nexus, homeguard, spawn
+// times, minions and autoattacks), the priority between them and every active value with where it came from
 // (docs/game-setup.md). The lobby owner changes them (the practice player owns the practice lobby); the server keeps them.
 // [U-717] Laid out so nothing hides anything, from 640 × 360 to 1920 × 1080, in every language: a header (the title, the way back to
 // the champions); on a wide page the ready combinations as a scrolling list of equal rows on the left, the steps in one column on the
@@ -26,6 +26,26 @@ namespace em {
 using namespace gfx;
 
 namespace {
+// Values such as hud.stats are comma-separated lists, including in the rule history.
+std::string visible_value(std::string_view key, std::string_view value) {
+    if (key != "hud.stats" && key != "tooltip.stats") return std::string(value);
+    std::string out;
+    while (!value.empty()) {
+        const auto end = value.find(',');
+        auto stat = value.substr(0, end);
+        while (!stat.empty() && stat.front() == ' ') stat.remove_prefix(1);
+        while (!stat.empty() && stat.back() == ' ') stat.remove_suffix(1);
+        if (!stat.empty() && match_key_visible(stat)) {
+            if (league_combat() && stat == "elemental_defence") stat = "magic_resistance";
+            if (league_combat() && stat == "defence") stat = "armor";
+            out += (out.empty() ? "" : ", ") + std::string(stat);
+        }
+        if (end == value.npos) break;
+        value.remove_prefix(end + 1);
+    }
+    return out;
+}
+
 constexpr auto kTitle = chrome::brass, kGrey = chrome::soft, kValue = chrome::paper, kActive = chrome::jade;
 constexpr Rgba kLevelColour[] = {kGrey, kActive, hex(0x86c3de), kTitle, chrome::vermilion, hex(0xd0b7df)};
 void panel(SDL_Renderer* r, float x, float y, float w, float h) {  // a box of its own for each part
@@ -35,16 +55,33 @@ void panel(SDL_Renderer* r, float x, float y, float w, float h) {  // a box of i
 
 // [U-778] Built-ins include loadouts read from the installed packs.
 // Rebuild at once for player edits and poll for external pack edits.
-const std::vector<GameLoadout>& setup_presets(const std::vector<std::string>& saved) {
+const std::vector<GameLoadout>& setup_presets(const std::vector<std::string>& saved, int map, const std::string& packs) {
     static std::vector<GameLoadout> all;
     static std::vector<std::string> prior;
     static Uint64 refresh = 0;
     static unsigned gen = 0;
+    static std::string build, lobby_packs;
+    const auto& profile = games::active();
     const auto now = SDL_GetTicks();
-    if (now >= refresh || gen != rules_gen() || saved != prior) {
-        all = builtin_game_loadouts();
-        for (const auto& line : saved)
-            if (GameLoadout g; parse_game_loadout(line, g)) all.push_back(std::move(g));
+    if (build != profile.fingerprint || lobby_packs != packs || now >= refresh || gen != rules_gen() || saved != prior) {
+        build = profile.fingerprint;
+        lobby_packs = packs;
+        const auto& v = profile.version;
+        const bool strict = profile.enabled() && league_combat();
+        if (profile.enabled()) {
+            const auto rs = std::uint8_t(v.systems);
+            all = {{.name = v.name, .desc = v.description, .version = v.id, .map = v.map, .packs = packs, .mode = v.preset,
+                    .systems = rs, .features = v.features < 0 ? default_features(map, rs) : std::uint16_t(v.features),
+                    .parts = v.parts, .pick = int(GameMode::Classic)}};
+        } else all = builtin_game_loadouts();
+        for (const auto& line : saved) {
+            GameLoadout g;
+            if (!parse_game_loadout(line, g)) continue;
+            if (profile.enabled() && (g.version != v.id || g.map != v.map || g.mode != v.preset || g.packs != packs ||
+                                      (strict && g.systems != v.systems) || g.pick < -1 || g.pick >= int(GameMode::Count) ||
+                                      !games::valid_blocks(0, g.blocks, strict) || !games::valid_parts(g.parts, strict))) continue;
+            all.push_back(std::move(g));
+        }
         prior = saved;
         gen = rules_gen();
         refresh = now + 1'000;
@@ -55,7 +92,9 @@ const std::vector<GameLoadout>& setup_presets(const std::vector<std::string>& sa
 
 void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     chrome::sheet(ren_, x - 6, y - 6, w + 12, h + 12, chrome::ink);
-    const bool can = i_own && !net_.queue_mode && !net_.spectator && !games::active().enabled();
+    const bool can = i_own && !net_.queue_mode && !net_.spectator;
+    const bool own_game = games::active().enabled();
+    const bool strict = own_game && league_combat();
     const int map_now = std::max(0, map_index(cur_map().id));
     // one change: the other steps stay as the server has them ([U-742] the setup parts too)
     auto send = [&](int map, int rules, int game_mode, int feats, int preset, std::int64_t blocks, const std::string& version, const std::string& packs,
@@ -72,7 +111,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     const auto selected = net_.lobby_loadout.empty() ? tr(cur_map().name) : tr(net_.lobby_loadout);
     display_text(ren_, x + 8, y + 4, selected, w - back_w - 24, kValue, 23);
     if (button(ren_, ui_, x + w - back_w, y + 2, back_w, 32, tr("Champion select ▸"), true)) lobby_tab_ = 0;
-    const std::string help = games::active().enabled() ? tr("Choose another version in OwnGames before starting a lobby.") :
+    const std::string help = own_game && can ? tr("Version, map, packs and mode preset are fixed for this game.") :
                              can ? tr("Choose a preset or adjust the match settings.") : tr("The lobby owner chooses the match settings.");
     text_fit(ren_, x + 8, y + 38, !wide && !status_.empty() ? status_ : help, w - 16, kGrey, 1.08f);
     float top = y + 60;
@@ -80,7 +119,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
     // ---- the ready combinations: built-in first (Elemental-Moba, 3v3, the sections, the mode presets), then my own. A list of equal
     // rows that scrolls in its box; under it what the row under the mouse is, then saving the current one as mine
     const auto presets = [&](float px, float py, float pw, float ph) {
-        const auto& all = setup_presets(set_.game_loadouts);
+        const auto& all = setup_presets(set_.game_loadouts, map_now, net_.lobby_packs);
         panel(ren_, px, py, pw, ph);
         text_fit(ren_, px + 10, py + 10, trf("Presets ({})", all.size()), pw - 20, kTitle, 1.35f);
         // the save row(s): the name and the button side by side, or one under the other on a narrow box; the description of the row
@@ -94,7 +133,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         const SDL_Rect clip{int(lx), int(ly), int(lw), int(lh)};
         SDL_SetRenderClipRect(ren_, &clip);
         std::string tip;
-        int remove = -1, own_i = 0;
+        int remove = -1;
         static bool test_done = false;  // (a test without a person: EM_GAME_LOADOUT=<name> picks it once, as a click would)
         const char* test = SDL_getenv("EM_GAME_LOADOUT");
         for (std::size_t i = 0; i < all.size(); ++i) {
@@ -106,6 +145,12 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             const float bw = lw - (g.own ? 26 : 0) - (float(all.size()) * kRow > lh ? 8 : 0);
             if ((ry + kRow >= ly && ry <= ly + lh) || test_pick) {
                 if (chrome::choice(ren_, ui_, lx, ry, bw, kRow - 4, tr(g.name), net_.lobby_loadout == g.name, can && seen) || test_pick) {
+                    if (own_game) {
+                        net_.send_lobby_setup(map_now, g.systems, g.pick < 0 ? net_.mode : g.pick, g.features, net_.preset,
+                                              std::int64_t(g.blocks), "", net_.lobby_packs, g.name, g.parts);
+                        status_ = trf("Game loadout: {}", tr(g.name));
+                        continue;
+                    }
                     // version / map / mode: the first of "a/b" that exists here; an empty map: the mode's own (the server brings it)
                     std::string ver;
                     const auto versions = list_versions();
@@ -127,21 +172,19 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 }
                 if (seen && hover(ui_, lx, ry, bw, kRow - 4)) tip = std::format("{} — {}", tr(g.name), g.desc.empty() ? tr("(own)") : tr(g.desc));
                 if (g.own) {
-                    if (button(ren_, ui_, lx + bw + 2, ry, 22, kRow - 4, "x", false, seen)) remove = own_i;
+                    if (button(ren_, ui_, lx + bw + 2, ry, 22, kRow - 4, "x", false, seen)) remove = int(i);
                     if (seen && hover(ui_, lx + bw + 2, ry, 22, kRow - 4)) tip = tr("Delete this saved game loadout");
                 }
             }
-            if (g.own) ++own_i;
         }
         SDL_SetRenderClipRect(ren_, nullptr);
         if (float(all.size()) * kRow > lh) {  // where the list is: a thin bar at its right edge
             const float bh = std::max(16.f, lh * lh / (float(all.size()) * kRow));
             fill_rect(ren_, lx + lw - 5, ly + (lh - bh) * setup_list_scroll_ / std::max(1.f, float(all.size()) * kRow - lh), 4, bh, kActive);
         }
-        if (remove >= 0) {  // (index among my own, in the order of the settings)
-            int k = -1;
+        if (remove >= 0) {
             for (std::size_t i = 0; i < set_.game_loadouts.size(); ++i)
-                if (GameLoadout g; parse_game_loadout(set_.game_loadouts[i], g) && ++k == remove) {
+                if (GameLoadout g; parse_game_loadout(set_.game_loadouts[i], g) && g == all[std::size_t(remove)]) {
                     set_.game_loadouts.erase(set_.game_loadouts.begin() + std::ptrdiff_t(i));
                     set_.save();
                     break;
@@ -164,7 +207,11 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             GameLoadout g{.name = loadout_name_, .desc = loadout_desc_, .version = current_version(), .map = std::string(cur_map().id), .packs = net_.lobby_packs,
                           .mode = std::string(mode_presets()[std::min<std::size_t>(net_.preset, mode_presets().size() - 1)].id), .systems = net_.ruleset,
                           .features = net_.features, .parts = net_.lobby_parts, .own = true};
-            std::erase_if(set_.game_loadouts, [&](const std::string& l) { GameLoadout o; return parse_game_loadout(l, o) && o.name == g.name; });
+            if (own_game) g.pick = net_.mode, g.blocks = net_.blocks;
+            std::erase_if(set_.game_loadouts, [&](const std::string& l) {
+                GameLoadout o;
+                return parse_game_loadout(l, o) && o.name == g.name && (!own_game || o.version == g.version);
+            });
             set_.game_loadouts.push_back(game_loadout_line(g));
             set_.save();
             status_ = trf("Saved the game loadout {}", g.name);
@@ -205,30 +252,40 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         // [U-778] Hashing a local version reads every file. The server
         // normally supplies its id. Only compute the fallback if needed.
         struct VersionInfo {
-            std::string version, desc, fallback;
+            std::string version, fallback, game;
             unsigned gen = 0;
             Uint64 refresh = 0;
             bool pack = false;
+            std::vector<games::Version> all;
         };
         static VersionInfo info;
-        {  // 1 the version
+        {
             const auto& cur = net_.lobby_version.empty() ? current_version() : net_.lobby_version;
             const auto now = SDL_GetTicks();
-            if (info.version != cur || info.gen != rules_gen() || now >= info.refresh)
-                info = {cur, version_description(cur), {}, rules_gen(), now + 5'000, !version_pack_dir().empty()};
+            const auto& profile=games::active();
+            if (info.version != cur || info.game!=profile.game.id || info.gen != rules_gen() || now >= info.refresh)
+                info = {cur, {}, profile.game.id, rules_gen(), now + 5'000, !version_pack_dir().empty(),
+                        own_game ? profile.game.versions : games::catalog("versions",true)};
             if (net_.lobby_version_id.empty() && info.fallback.empty()) info.fallback = version_id(cur);
-            const int d = step(tr("1 Version"), std::format("{}  ({})", cur, net_.lobby_version_id.empty() ? info.fallback : net_.lobby_version_id),
-                               info.desc + (net_.lobby_versions || net_.practice ? "" : "  — " + tr("this server keeps its version")), true);
-            if (d) {
-                const auto vs = list_versions();  // always contains the official version
-                auto it = std::ranges::find(vs, cur);
-                const std::ptrdiff_t i = it == vs.end() ? 0 : it - vs.begin();
-                const std::string next = vs[std::size_t((i + d + std::ptrdiff_t(vs.size())) % std::ptrdiff_t(vs.size()))];
-                auto [m, r, g, f, p] = keep();
-                send(m, r, g, f, p, -1, next, net_.lobby_packs, "");
-            }
+            const auto& id=net_.lobby_version_id.empty() ? info.fallback : net_.lobby_version_id;
+            auto it=std::ranges::find(info.all,cur,&games::Version::id);
+            if (it==info.all.end()) it=std::ranges::find(info.all,current_version(),&games::Version::id);
+            if (it!=info.all.end()) {
+                const auto index=std::size_t(it-info.all.begin());
+                const bool unlocked=!own_game && net_.lobby_versions;
+                const auto change=[&](bool season,int d) {
+                    if (!d) return;
+                    const auto next=games::step_version(info.all,index,d,season);
+                    auto [m,r,g,f,p]=keep();
+                    send(m,r,g,f,p,-1,info.all[next].id,net_.lobby_packs,"");
+                };
+                change(true,step(tr("Season"),it->season,unlocked ? tr("Choose a season, then a version or patch.") :
+                                 tr("this server keeps its version"),unlocked && games::step_version(info.all,index,1,true)!=index));
+                change(false,step(tr("1 Version"),std::format("{}  ({})",loc::version_label(*it),id),it->description,
+                                  unlocked && games::step_version(info.all,index,1,false)!=index));
+            } else step(tr("1 Version"),cur,id,false);
         }
-        if (const int d = step(tr("2 Map"), tr(cur_map().name), tr(cur_map().desc), true)) {  // 2 the map
+        if (const int d = step(tr("2 Map"), tr(cur_map().name), tr(cur_map().desc), !own_game)) {  // 2 the map
             auto [m, r, g, f, p] = keep();
             send((m + d + int(maps().size())) % int(maps().size()), r, g, -1, p, -1, "", net_.lobby_packs, "");
         }
@@ -244,6 +301,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             step(tr("3 Resource packs"), order, tr("only pictures, models, sounds; the first pack that has a file wins (Options: the order of mine)"), false);
             float bx = vx;  // the packs as buttons, wrapped in rows: a click puts one into my list at the end or takes it out
             for (const std::string& p : res_.packs()) {
+                if (own_game) break;
                 if (p == "default") continue;
                 const bool on = std::ranges::contains(mine, p);
                 const std::string& label = p;
@@ -264,11 +322,11 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 }
                 bx += bw + 4;
             }
-            cy += 32;
+            if (!own_game) cy += 32;
         }
         {  // 4 the game mode (a preset), and under it how the champions are picked (its own button: never over the text)
             const ModePreset& mp = mode_presets()[std::min<std::size_t>(net_.preset, mode_presets().size() - 1)];
-            if (const int d = step(tr("4 Game mode"), tr(mp.name), tr(mp.desc), true)) {
+            if (const int d = step(tr("4 Game mode"), tr(mp.name), tr(mp.desc), !own_game)) {
                 auto [m, r, g, f, p] = keep();
                 const int n = int(mode_presets().size());
                 send(m, r, g, f, (p + d + n) % n, 0, "", net_.lobby_packs, "");
@@ -286,14 +344,24 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             int on = 0, blocks = 0;
             for (int f = 0; f < kFeatureCount; ++f) on += (net_.features >> f) & 1;
             for (int b = 0; b < 32; ++b) blocks += ((net_.blocks >> (2 * b)) & 3) != 0;
-            const std::string rules = net_.lobby_rules.empty() ? tr("the server adds no rule lines") : tr("server:") + " " + net_.lobby_rules;
+            std::string lines;
+            if (strict) {
+                for (const auto& [key, val] : server_rule_pairs())
+                    if (match_key_visible(key) && key != "talents") lines += (lines.empty() ? "" : "; ") + key + " " + visible_value(key, val);
+            } else lines = net_.lobby_rules;
+            const std::string rules = lines.empty() ? tr("the server adds no rule lines") : tr("server:") + " " + lines;
             if (const int d = step(tr("5 Rules"), std::format("{}: {}  ·  {}: {}  ·  {}: {}", tr("Systems"), tr(kRuleSetNames[std::min<int>(net_.ruleset, int(RuleSet::Count) - 1)]),
                                                                tr("Features"), on, tr("mode blocks switched"), blocks),
-                                   rules, true)) {
+                                   rules, !strict)) {
                 auto [m, r, g, f, p] = keep();
                 const int n = int(RuleSet::Count);
                 send(m, (r + d + n) % n, g, f, p, -1, "", net_.lobby_packs, "");
             }
+            const float bw = std::min(165.f, (vw - 8) * .5f);
+            if (button(ren_, ui_, vx, cy, bw, 24, tr("Blocks"), blocks_open_, !net_.queue_mode && inside(cy, 24))) blocks_open_ = true;
+            if ((!own_game || allowed_features()) && button(ren_, ui_, vx + bw + 8, cy, bw, 24, tr("Features"), features_open_,
+                                                         !net_.queue_mode && inside(cy, 24))) features_open_ = true;
+            cy += 32;
             // [U-712][U-715] the hitbox and turn-rate systems the units use (game keys hitbox.system, turn.system: by the systems above unless
             // the version, map, mode, the server's rules or a patch say another one)
             text(ren_, vx, cy - 4, fit_text(std::format("{}: {}  ·  {}: {}", tr("Hitboxes"), tr(kHitboxSystemTitles[std::size_t(active_hitbox_system())]), tr("Turning"),
@@ -307,6 +375,7 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
             std::string tip;
             for (std::size_t i = 0; i < std::size_t(Part::Count); ++i) {
                 const Part part = Part(i);
+                if (strict && (part == Part::QChoices || part == Part::RuneEra)) continue;
                 const std::vector<PartVersion>& vs = part_versions(part);
                 const std::string pick = lobby_part_pick(net_.lobby_parts, part);
                 const int mine = std::max(0, part_version_index(part, pick.empty() ? "auto" : pick));
@@ -318,13 +387,26 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
                 if (button(ren_, ui_, vx + nw + 30, cy, 26, 22, ">", false, can && inside(cy, 22))) d = 1;
                 std::string value = tr(vs[std::size_t(mine)].title);
                 if (used_i != std::size_t(mine))
-                    value += std::format("  → {} ({})", tr(vs[used_i].title), tr(kLevelTitles[std::size_t(game_key_level(GK(int(GK::PartTurret) + int(i))))]));
+                    value += std::format("  → {} ({})", tr(vs[used_i].title), tr(kLevelTitles[std::size_t(game_key_level(kPartGameKeys[i]))]));
+                const bool hovered = inside(cy, 22) && hover(ui_, vx, cy, vw, 22);
+                if (part == Part::AttackDistance) {
+                    // Explicit rule lines override a setup part. Show the effective distance even in a locked build.
+                    const auto sys = active_hitbox_system();
+                    const auto key = sys == StatSystem::Dota ? RuleKey::DotaSwingHold : sys == StatSystem::Smite ? RuleKey::SmiteSwingHold : RuleKey::AttackSwingHold;
+                    const int hold = rule_value(key) / 100;
+                    if (hold == kUnlimitedSwingHold) value = tr("No range limit");
+                    else value = std::format("{} +{}", used ? tr("Rules") : tr("As before"), hold);
+                    if (hovered) tip = std::format("{}: {}", tr("No range limit"), tr("After an autoattack starts, distance alone cannot cancel it."));
+                } else if (hovered) {
+                    tip = std::format("{}: {}", tr(vs[std::size_t(mine)].title), tr(vs[std::size_t(mine)].desc));
+                }
                 text(ren_, tx, cy + 4, fit_text(value, px + pw - tx), kValue);
-                if (inside(cy, 22) && hover(ui_, vx, cy, vw, 22)) tip = std::format("{}: {}", tr(vs[std::size_t(mine)].title), tr(vs[std::size_t(mine)].desc));
                 if (d) {
                     const int n = int(vs.size());
+                    int next = mine;
+                    do next = (next + d + n) % n; while (strict && !games::league_part(vs[std::size_t(next)].id));
                     auto [m, r, g, f, p] = keep();
-                    net_.send_lobby_setup(m, r, g, f, p, -1, "", net_.lobby_packs, "", lobby_parts_with(net_.lobby_parts, part, vs[std::size_t((mine + d + n) % n)].id));
+                    net_.send_lobby_setup(m, r, g, f, p, -1, "", net_.lobby_packs, "", lobby_parts_with(net_.lobby_parts, part, vs[std::size_t(next)].id));
                 }
                 cy += 26;
             }
@@ -349,14 +431,29 @@ void App::game_setup_page(float x, float y, float w, float h, bool i_own) {
         static Cache tc;
         if (!show_sources_ && (tc.gen != rules_gen() || tc.version != current_version())) {
             tc.gen = rules_gen(), tc.version = current_version(), tc.rows.clear();
-            for (TraceRow& r : pipeline_trace())
-                if (r.level != Level::Map || !r.under.empty()) tc.rows.push_back(std::move(r));  // (the map's own base settings: in the map maker)
+            for (TraceRow& r : pipeline_trace()) {
+                if ((r.level == Level::Map && r.under.empty()) || !match_key_visible(r.key)) continue;
+                if (strict && r.key == "talents") continue;
+                if (r.key == "hud.stats" || r.key == "tooltip.stats") {
+                    r.value = visible_value(r.key, r.value);
+                    for (auto& entry : r.under) entry.second = visible_value(r.key, entry.second);
+                }
+                tc.rows.push_back(std::move(r));
+            }
         }
         static std::string files_key;
         static std::vector<std::pair<std::string, std::string>> files;
         static std::string counts;
-        if (show_sources_ && files_key != res_.pack()) {
-            files_key = res_.pack(), files = res_.sources();
+        const std::string source_key = std::format("{}|{}|{}|{}", res_.pack(), current_version(), strict, sky_enabled());
+        if (show_sources_ && files_key != source_key) {
+            files_key = source_key, files = res_.sources();
+            if (strict) std::erase_if(files, [](const auto& entry) {
+                auto path = fold(entry.first);
+                std::ranges::replace(path, '/', '.');
+                if (!match_key_visible(path) || path.starts_with("data.") || path.starts_with("champions_data.")) return true;
+                const auto dot = path.rfind('.');
+                return dot != path.npos && !match_key_visible(std::string_view(path).substr(0, dot));
+            });
             std::map<std::string, int> n;
             for (const auto& f : files) ++n[f.second];
             counts.clear();

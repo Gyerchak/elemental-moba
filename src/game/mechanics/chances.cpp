@@ -21,6 +21,8 @@ bool World::chance(std::int64_t pct100) {
 // The evasions that fit this kind of hit add up (kEv… bits). An untouchable roll first: it dodges even what is unavoidable.
 std::uint8_t World::evade(const Unit& target, std::uint8_t kind, bool unavoidable) {
     const Stats& t = target.stats;
+    if (league_combat() && (kind & kEvAuto) && !unavoidable && t.auto_evasion >= 10'000)
+        return kEvaded;  // A temporary complete dodge is not a permanent chance capped at 90%.
     const std::int32_t cap = rule_value(RuleKey::EvasionCap);  // [U-590] the game: 90 %
     if (chance(std::min(t.untouchable, cap))) return kUntouched;
     if (unavoidable) return 0;

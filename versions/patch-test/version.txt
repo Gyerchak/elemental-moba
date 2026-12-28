@@ -2,6 +2,7 @@
 # Priority, lowest first: game defaults < map < version < game mode < rules (the server's) < patches (docs/game-setup.md).
 description = Pipeline test: version keys, map settings for every map, three patches (map + mode, systems, one champion)
 base = official-0.1
+season = 2
 
 # ---- the version (level Version): its lines for every map, then for one map
 rule.crit_damage = 190                       # every map (a mode, the rules or a patch may still change it)

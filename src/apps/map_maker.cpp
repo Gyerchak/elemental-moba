@@ -1897,15 +1897,24 @@ void MapMaker::rules_and_allowed(float x, float& y, float w) {
         const bool set = ru.values.v[k] != kRuleUnset;
         int v = (set ? ru.values.v[k] : ri.def) / 100;
         if (hover(ui, x, y, w, 24)) tip_ = tr("Unset = the game's value. A champion's own value and a game version win over the map");
-        if (slider(r, ui, 2200 + int(k), x, y, w - 60, v, ri.lo / 100, ri.hi / 100, set ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)"))) {
-            if (level_ == 0) ru.values.v[k] = v * 100, dirty_ = true;
-            else set_version_line(std::string("rule.") + ri.key, std::to_string(v));
-        }
+        const auto save_value = [&](int value) {
+            if (level_ == 0) ru.values.v[k] = value * 100, dirty_ = true;
+            else set_version_line(std::string("rule.") + ri.key, std::to_string(value));
+        };
+        if (slider(r, ui, 2200 + int(k), x, y, w - 60, v, ri.lo / 100, ri.hi / 100, set ? tr(ri.title) : tr(ri.title) + " " + tr("(not set)")))
+            save_value(v);
         if (set && button(r, ui, x + w - 56, y, 54, 22, tr("Unset"))) {
             if (level_ == 0) ru.values.v[k] = kRuleUnset, dirty_ = true;
             else set_version_line(std::string("rule.") + ri.key, "");
         }
         y += 26;
+        if (RuleKey(k) == RuleKey::AttackSwingHold || RuleKey(k) == RuleKey::DotaSwingHold || RuleKey(k) == RuleKey::SmiteSwingHold) {
+            const bool unlimited = v == kUnlimitedSwingHold;
+            if (hover(ui, x, y, w - 60, 24)) tip_ = tr("After an autoattack starts, distance alone cannot cancel it.");
+            if (button(r, ui, x, y, w - 60, 24, tr("No range limit"), unlimited))
+                save_value(unlimited ? ri.def / 100 : kUnlimitedSwingHold);
+            y += 26;
+        }
     }
     y += 6;
     // [U-591] allowed sections, stats and mechanics: a click goes unset → allowed → not allowed → unset

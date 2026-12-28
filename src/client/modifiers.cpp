@@ -1,4 +1,5 @@
 // [U-237][U-253][U-255] See modifiers.hpp.
+#include "game/match/pipeline.hpp"
 #include "client/modifiers.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
@@ -141,6 +142,8 @@ constexpr Look kExtra[] = {
 static_assert(std::size(kExtra) == std::size_t(ModKind::Count));
 
 ModView view(const Look& l, int value, std::int64_t left) {
+    if (league_combat() && std::string_view(l.tag) == "BRN")
+        return {l.tag, tr("Burn"), tr("Damage over time"), l.colour, l.debuff, false, left, value};
     return {l.tag, tr(l.name), tr(l.detail), l.colour, l.debuff, false, left, value};
 }
 std::string pct(int v) { return std::format("{:+} %", v); }
@@ -151,6 +154,7 @@ const char* status_name(int k) { return k >= 0 && k < int(StatusKind::Count) ? k
 
 std::vector<ModView> env_modifiers(Element e, const SkyState& s) {
     std::vector<ModView> out;
+    if (!sky_enabled()) return out;
     auto add = [&](const char* tag, const char* name, std::string detail, Rgba c, bool debuff, bool minor) {
         out.push_back({tag, tr(name), std::move(detail), c, debuff, true, -1, 0, minor});
     };
@@ -191,6 +195,7 @@ std::vector<ModView> env_modifiers(Element e, const SkyState& s) {
 std::vector<ModView> terrain_modifiers(const Cell& c, Element e, int cx, int cy) {
     std::vector<ModView> out;
     if (c.bush() == Bush::Alive) out.push_back({"BSH", tr("Brush"), tr("hidden from enemies outside the brush"), {60, 150, 60}, false, false, -1, 0});
+    if (league_combat()) return out;
     const Surface s = c.surface();
     if (e == Element::Earth && !earth_bendable(s))
         out.push_back({"NOE", tr("No earth"), std::format("{}: {}", tr(surface_name(s)), tr("earthbending not possible here")), {150, 110, 70}, true, false, -1, 0});
@@ -223,11 +228,18 @@ ModView wire_modifier(std::uint8_t kind, int value, std::int64_t left_ms) {
     }
     const int k = kind - kModWireBase;
     if (k >= int(std::size(kExtra))) return {"?", "?", "", {200, 200, 200}, false, false, left_ms, value};
+    if ((k == int(ModKind::Lotus) && !allows(StatKey::CastSpeed)) ||
+        (k == int(ModKind::Bigger) && !allows(StatKey::ModelSize)) ||
+        (k == int(ModKind::SurgeStacks) && !allows(StatKey::ElementalPower))) return {};
+    if (league_combat() && (k == int(ModKind::SurgeStacks) || k == int(ModKind::Cycle) || k == int(ModKind::MagicStance))) return {};
     ModView v = view(kExtra[k], value, left_ms);
+    if (k == int(ModKind::AvatarState) && (!allows(StatKey::SkillRadius) || !allows(StatKey::ElementalPower)))
+        v.detail = tr("flying");
     if (k == int(ModKind::SurgeStacks)) v.detail = std::format("{} / 3 — {}", value, v.detail);
     if (k == int(ModKind::Bigger)) v.detail += std::format(" (+{} %)", value);
     if ((k == int(ModKind::StatUp) || k == int(ModKind::StatDown)) && value >= 0 && value < int(StatKey::Count)) {  // [U-614] which stat
-        std::string n(kStatKeyNames[value]);
+        if (!allows(StatKey(value))) return {};
+        std::string n(combat_stat_name(StatKey(value), kStatKeyNames[value]));
         std::ranges::replace(n, '_', ' ');
         v.detail = std::format("{}{} — {}", stat_icon(StatKey(value)), tr(n), v.detail);  // [U-626] with its icon
     }
@@ -265,6 +277,7 @@ void status_modifiers(std::uint64_t bits, std::vector<ModView>& out) {
 }
 
 NextEvent next_sky_event(std::int64_t real_ms) {
+    if (!sky_enabled()) return {};
     const MapRules rules = cur_rules();  // [U-578] the map's day length and the events it has
     const std::int64_t ms = real_ms * 120 / std::clamp(rules.day_seconds, 30, 600);
     // event starts in real time [U-515]: new moon + eclipse 25:00 (every 60:00), full moon 55:00, comet 29:00, alignment 60:00

@@ -7,6 +7,9 @@
 #include "game/ai/bot_goal.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] dota_item_price
 #include "game/world.hpp"
+#include "game/loadout/sorcery.hpp"
+#include "game/loadout/inspiration.hpp"
+#include "game/loadout/classic_hooks.hpp"
 
 namespace em {
 
@@ -27,7 +30,7 @@ bool World::sweep(Unit& u, const ItemDef& d, std::int32_t x, std::int32_t y) {
     const std::int32_t lv = std::clamp(u.level, 1, 18);
     const std::int32_t r = d.sweep_r18 > 0 ? d.sweep_r + (d.sweep_r18 - d.sweep_r) * (lv - 1) / 17 : d.sweep_r;
     if (d.sweep_point) {
-        const std::int64_t reach = d.prange > 0 ? d.prange : kWardRange, dd = isqrt(dist2(x, y, u.ux(), u.uy()));
+        const std::int64_t reach = classic510::extend(d.prange > 0 ? d.prange : kWardRange, d.group == ItemGroup::Special ? u.classic_state.extras.trinket_pct : 0), dd = isqrt(dist2(x, y, u.ux(), u.uy()));
         const std::int32_t px = dd > reach ? u.ux() + std::int32_t((x - u.ux()) * reach / dd) : x;
         const std::int32_t py = dd > reach ? u.uy() + std::int32_t((y - u.uy()) * reach / dd) : y;
         place_ward(u, px, py, WardId::SweepSpot, r, r, d.sweep_ms);
@@ -56,7 +59,9 @@ void World::trinket_step(Unit& u) {
         }
         if (!u.item_recharge[sl]) {
             const std::int64_t lv = std::clamp(average_level(), 1, 18);
-            u.item_recharge[sl] = now_ms + (d.recharge_lv18_ms > 0 ? d.recharge_ms + (d.recharge_lv18_ms - d.recharge_ms) * (lv - 1) / 17 : d.recharge_ms);
+            const auto duration=d.recharge_lv18_ms > 0 ? d.recharge_ms + (d.recharge_lv18_ms - d.recharge_ms) * (lv - 1) / 17 : d.recharge_ms;
+            const int haste=sl==kSpecialSlot && !inspiration::memento_haste(u) ? 6*u.inspiration_state.mementos : 0;
+            u.item_recharge[sl]=now_ms+duration*100/(100+haste);
         } else if (now_ms >= u.item_recharge[sl]) {
             ++u.item_charges[sl];
             u.item_recharge[sl] = 0;
@@ -70,7 +75,8 @@ bool World::ally_cast(Unit& u, const SkillDef& d, std::uint32_t target) {
     Unit* t = find(target);
     if (!t || !t->alive || t->team != u.team || d.ally) return false;
     if (d.ally_cc != StatusKind::Count && d.ally_cc_ms > 0) {
-        const std::int32_t val = d.ally_cc == StatusKind::Shield ? lol_given_shield(&u, d.ally_cc_val * 100) : lol_buff(&u, d.ally_cc_val);
+        const std::int32_t val = d.ally_cc == StatusKind::Shield ? lol_given_shield(&u, sorcery::support(*this, u, *t, d, d.ally_cc_val * 100), t) : lol_buff(&u, d.ally_cc_val);
+        if (d.ally_cc != StatusKind::Shield) sorcery::support(*this, u, *t, d, 0);
         t->st.add(d.ally_cc, now_ms + d.ally_cc_ms, val, u.id, status_rule(d));  // ([U-739])
     }
     return d.kind != SkillKind::Dash && d.kind != SkillKind::Blink;
@@ -152,7 +158,7 @@ bool World::bot_vision(Unit& u) {
         }
         const WardDef* wd = d.active == ItemActive::Ward ? (d.ward ? ward_def_of(d.ward) : &ward_def(WardId::Watcher)) : nullptr;
         if (!wd || !beat) continue;
-        const std::int32_t reach = d.prange > 0 ? d.prange : kWardRange;
+        const std::int32_t reach = classic510::extend(d.prange > 0 ? d.prange : kWardRange, d.group == ItemGroup::Special ? u.classic_state.extras.trinket_pct : 0);
         if (reach > 2'000) {  // a far-eye: a look far ahead toward the enemy base (every charge)
             const std::int64_t dd = std::max<std::int64_t>(1, isqrt(dist2(ex, ey, u.ux(), u.uy())));
             const std::int32_t px = u.ux() + std::int32_t((ex - u.ux()) * std::min<std::int64_t>(reach - 200, dd) / dd), py = u.uy() + std::int32_t((ey - u.uy()) * std::min<std::int64_t>(reach - 200, dd) / dd);

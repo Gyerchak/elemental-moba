@@ -27,6 +27,8 @@
 namespace em {
 
 struct Loadout;
+struct StatMod;
+struct KeystoneDef;
 
 enum class Level : std::uint8_t { Game, Map, Version, Mode, Rules, Patch, Count };
 inline constexpr const char* kLevelKeys[] = {"game", "map", "version", "mode", "rules", "patch"};
@@ -49,6 +51,9 @@ enum class GK : std::uint8_t {
     PartTurret, PartFountain, PartNexus, PartHomeguard, PartSpawns, PartMinions,  // turret fountain nexus homeguard spawns minions
     Talents,       // talents         [U-732] the systems whose matches start with the talent tree on: core league dota smite (all / none);
                    //                 the lobby owner still switches it per match (Features → Talents)
+    PartAttackDistance,  // attack_distance   range checks during a basic attack's windup
+    QChoices, RuneEra,
+    CombatProfile,       // combat.profile    league selects physical, magic and true damage without bending
     Count
 };
 struct GameKeyInfo {
@@ -63,6 +68,9 @@ inline constexpr GameKeyInfo kGameKeys[] = {
     {"turret", "Turret behaviour"}, {"fountain", "Fountain"}, {"nexus", "Nexus / ancient / titan"},          // [U-742]
     {"homeguard", "Homeguard"}, {"spawns", "Spawn times of minions and camps"}, {"minions", "Minion behaviour"},
     {"talents", "Systems with the talent tree on"},  // [U-732]
+    {"attack_distance", "Autoattacks"},
+    {"q.choices", "Choose alternative Q"}, {"runes.era", "Rune page rules"},
+    {"combat.profile", "Combat profile"},
 };
 static_assert(std::size(kGameKeys) == std::size_t(GK::Count));
 struct GameKeys {
@@ -81,6 +89,11 @@ bool set_pick_loadout(GameKeys& g, std::string_view bits);
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> game_key_lines(const GameKeys& g);
 // [U-742] a game key as the levels set it, without the defaults (the setup parts: "" = auto; safe while the allow lists are built)
 [[nodiscard]] std::string picked_game_key(GK k);
+[[nodiscard]] bool league_combat();
+[[nodiscard]] bool q_choices_enabled();
+[[nodiscard]] std::uint8_t rune_era();
+[[nodiscard]] bool sky_enabled();
+[[nodiscard]] bool match_key_visible(std::string_view key);
 // "" = fine, else the bad word ([U-769] names are not checked against the roster: pack champions join after the version and rules)
 [[nodiscard]] std::string check_champion_list(std::string_view value);
 
@@ -107,6 +120,10 @@ inline constexpr const char* kTooltipStatKeys[] = {"elemental_power", "attack", 
     return loadout_part_on(P::Runes) && loadout_part_on(P::Quints) && loadout_part_on(P::Masteries) &&
            !loadout_part_on(P::Keystone) && !loadout_part_on(P::Tree) && !loadout_part_on(P::Shards) && !loadout_part_on(P::Aspects);
 }
+// Shared by received loadouts, bots and the client view of a saved page.
+[[nodiscard]] bool allowed_bonus(const StatMod& mod);
+[[nodiscard]] bool allowed_keystone(const KeystoneDef& key);
+[[nodiscard]] Loadout allowed_loadout(Loadout page);
 [[nodiscard]] Loadout match_loadout(Loadout l);  // the parts this match does not use are cleared (the server and the world use it)
 [[nodiscard]] bool champion_available(int champ);
 [[nodiscard]] std::uint8_t match_ruleset();      // the lobby's rule set (RuleSet), as set_match_ruleset got it
@@ -158,6 +175,8 @@ struct GameLoadout {
     std::uint16_t features = 0;
     std::string parts{};  // [U-742] the setup parts ("turret league_s9; …": setup_parts.hpp; "" = every part as the game has it)
     bool own = false;  // the player's (it can be deleted)
+    int pick = -1;  // older loadouts keep the lobby pick style
+    std::uint64_t blocks = 0;
     bool operator==(const GameLoadout&) const = default;
 };
 [[nodiscard]] std::vector<GameLoadout> builtin_game_loadouts();

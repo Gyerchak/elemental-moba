@@ -190,6 +190,19 @@ void restore_setup();
 std::string_view keep_setup_name(std::string_view s);
 
 // ---------------------------------------------------------------- the loadout a champion plays with
+// The page belongs to a ruleset. Network input is validated again using the
+// server's active era before it can affect a unit or any lookup table.
+struct LeaguePage {
+    std::uint8_t era = 0;
+    std::array<std::uint8_t, 30> stones{};    // 0 empty, 1-based choice by colour
+    std::array<std::uint8_t, 72> ranks{};     // tree * 24 + tier * 4 + column
+    std::uint8_t primary = 0, secondary = 1;
+    std::array<std::uint8_t, 4> major{};
+    std::array<std::uint8_t, 3> minor{0, 0, 255}; // 255 skips a lesser row
+    std::array<std::uint8_t, 3> shards{};
+    friend constexpr bool operator==(const LeaguePage&, const LeaguePage&) = default;
+};
+
 struct Loadout {
     std::int8_t keystone = -1;               // index into kKeystones
     std::int8_t tree = -1;                   // index into kSpecTrees
@@ -203,6 +216,7 @@ struct Loadout {
     // [U-680] [fin-aspects] the champion's aspects picked: bit i = its aspect place i (game/loadout/aspects.hpp), 2 at most.
     // Per champion (settings: ChampPrefs), so a saved setup never carries them; the server checks them with the champion
     std::uint8_t aspects = 0;
+    LeaguePage league{};
     friend constexpr bool operator==(const Loadout&, const Loadout&) = default;
 };
 

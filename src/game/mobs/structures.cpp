@@ -122,7 +122,8 @@ void World::step_turret(Unit& u) {
     if (u.kind == UnitKind::Inhibitor && !allows(Mech::SmiteStructures)) return;  // ([U-690] (sec-smite) a phoenix shoots)
     if (u.kind == UnitKind::Nexus && !rule_value(RuleKey::NexusShoots)) return;   // [U-742] League's nexus, Dota's ancient: no attack
     Unit* cur = find(u.order.target);
-    const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur) && edge_gap(u, *cur) <= u.attack_range &&
+    const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur) &&
+                    (edge_gap(u, *cur) <= u.attack_range || committed_swing(u, *cur)) &&
                     visible_to(u.team, *cur);
     if (u.aggro && u.aggro_until && now_ms > u.aggro_until) u.aggro = 0;  // [U-742] a call for help that holds turret.help_ms
     Unit* ag = find(u.aggro);
@@ -153,6 +154,7 @@ void World::step_turret(Unit& u) {
         }
         u.order = best ? Order{OrderKind::Attack, best} : Order{};
     }
+    if (u.order.kind != OrderKind::Attack) u.windup_end_ms = 0;
     if (tower && m.at(ML::TurretHelpVictim, u.tier, 0)) {
         if (!ag || u.order.target != ag->id) u.aggro = 0;
         if (u.order.target != u.windup_target) u.windup_end_ms = 0;

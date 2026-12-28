@@ -55,6 +55,7 @@ struct Clip {
     std::string name;
     float duration = 0;       // seconds
     std::vector<Channel> channels;
+    Vec3 preview_lo{}, preview_hi{};  // optional bounds for a looping lobby take only
     float travel_m = -1;     // metres covered by the complete clip, 0 for hovering, negative to measure
 };
 
@@ -64,11 +65,13 @@ struct ModelData {
     std::vector<std::uint32_t> indices;
     std::vector<Part> parts;
     std::vector<std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>> images;  // RGBA32
+    int form_image = -1;          // optional alternate atlas for the same rig and UVs
     std::vector<Joint> joints;     // empty = a still model
     Mat4 skeleton_root;            // what stands above the first joints in the file (the armature object)
     std::vector<Clip> clips;
     Vec3 lo, hi;                   // the rest pose's box (metres)
     float floor_offset = 0;        // rig origin correction, metres along the up axis
+    bool stance_clips = false;     // locomotion or strikes keyed to the last completed basic skill
     [[nodiscard]] bool skinned() const { return !joints.empty(); }
     [[nodiscard]] int clip(std::string_view name) const {
         for (std::size_t i = 0; i < clips.size(); ++i)

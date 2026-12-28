@@ -1,7 +1,6 @@
 #pragma once
-// [U-742] SETUP PARTS: six parts of a match, each picked in the lobby (the Game loadout tab) from named HISTORICAL VERSIONS — the turret
-// behaviour, the fountain, the nexus (ancient, titan), the homeguard, the spawn times (minion waves, every kind of camp), the minion
-// behaviour. A part is a game key (pipeline.hpp: "turret league_s9", any level: a version, a map file, a mode preset, the lobby owner's
+// [U-742] SETUP PARTS: the lobby's Game loadout tab offers historical versions of structures, spawns and minions,
+// plus the distance rule for autoattacks. A part is a game key (pipeline.hpp: "turret league_s9", any level: a version, a map file, a mode preset, the lobby owner's
 // pick, the server's rules, a patch); "auto" (the default) = the game as before: its own rules plus what each section on already adds.
 // A version, like an epic era (rule.epic_era), only sets DEFAULTS: its rule values (rule.turret.*, rule.minion.* …, game_rules.hpp) and
 // its allow lines sit under every level, so a single `rule.<key>` line anywhere still wins (key by key). The numbers and their sources:
@@ -18,9 +17,17 @@
 
 namespace em {
 
-enum class Part : std::uint8_t { Turret, Fountain, Nexus, Homeguard, Spawns, Minions, Count };
-inline constexpr const char* kPartKeys[] = {"turret", "fountain", "nexus", "homeguard", "spawns", "minions"};
-inline constexpr const char* kPartTitles[] = {"Turrets", "Fountain", "Nexus", "Homeguard", "Spawn times", "Minions"};
+enum class Part : std::uint8_t { Turret, Fountain, Nexus, Homeguard, Spawns, Minions, AttackDistance, QChoices, RuneEra, Count };
+// Game keys and setup parts grow independently. Keep the existing indices in both lists.
+inline constexpr GK kPartGameKeys[] = {GK::PartTurret, GK::PartFountain, GK::PartNexus, GK::PartHomeguard, GK::PartSpawns, GK::PartMinions, GK::PartAttackDistance, GK::QChoices, GK::RuneEra};
+static_assert(std::size(kPartGameKeys) == std::size_t(Part::Count));
+[[nodiscard]] constexpr Part part_for_key(GK key) {
+    for (std::size_t p = 0; p < std::size(kPartGameKeys); ++p)
+        if (kPartGameKeys[p] == key) return Part(p);
+    return Part::Count;
+}
+inline constexpr const char* kPartKeys[] = {"turret", "fountain", "nexus", "homeguard", "spawns", "minions", "attack_distance", "q.choices", "runes.era"};
+inline constexpr const char* kPartTitles[] = {"Turrets", "Fountain", "Nexus", "Homeguard", "Spawn times", "Minions", "Autoattacks", "Q choices", "Runes"};
 static_assert(std::size(kPartKeys) == std::size_t(Part::Count) && std::size(kPartTitles) == std::size_t(Part::Count));
 
 struct PartSet {

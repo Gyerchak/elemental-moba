@@ -89,6 +89,7 @@ private:
     static std::unique_ptr<Sound> load_vorbis(const std::string& path);
     const Sound* load_sound(const std::string& path);
     SDL_Renderer* r_ = nullptr;
+    std::vector<std::string> imported_;  // local skin caches for this game
     std::vector<std::string> order_;  // [U-478] the chosen packs, first = strongest
     std::vector<std::string> lobby_;  // [U-698]
     std::string lobby_text_;
@@ -117,6 +118,11 @@ private:
     bool async_ = false;                                            // [U-721]
     std::map<std::string, std::future<SDL_Surface*>> decoding_;     // [U-721] (by path)
     std::map<std::string, SDL_Texture*> textures_;
+    struct NetworkImage {
+        std::vector<std::uint8_t> bytes;
+        std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture{nullptr, &SDL_DestroyTexture};
+    };
+    std::unordered_map<std::uint32_t, NetworkImage> network_images_;
     std::map<std::string, std::unique_ptr<Sound>> sounds_;
     mutable std::unordered_map<std::string, const Sound*> resolved_sounds_;  // [U-784] stems for the current search order
     std::vector<std::string> to_preload_;  // [U-721] relative stems

@@ -2,7 +2,9 @@
 #include "client/item_browser.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
+#include <type_traits>
 #include <format>
 #include <unordered_map>
 #include <vector>
@@ -20,42 +22,91 @@ namespace em {
 
 using namespace gfx;
 
+bool held_item_visible(int item) {
+    if (item < 0 || std::size_t(item) >= kItems.size()) return false;
+    // Resolving a strict entry can walk the entire recipe. Keep the verdict
+    // across repeated scoreboard, HUD and shop icons for this catalogue only.
+    static std::uint64_t revision = 0;
+    static unsigned gen = 0;
+    static std::vector<std::int8_t> visible;
+    if (revision != item_revision || gen != rules_gen() || visible.size() != kItems.size()) {
+        revision = item_revision;
+        gen = rules_gen();
+        visible.assign(kItems.size(), -1);
+    }
+    auto& result = visible[std::size_t(item)];
+    if (result < 0) {
+        const auto& d = kItems[std::size_t(item)];
+        result = league_combat() ? league_inventory_item(d) :
+            item_allowed(d) && mode_item_allowed(d) && (!d.section || allowed().any_section(d.section)) &&
+            !(d.replaced_in && allowed().any_section(d.replaced_in)) &&
+            (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech))) &&
+            (d.not_with >= std::uint8_t(Mech::Count) || !allows(Mech(d.not_with)));
+    }
+    return result != 0;
+}
+
+int shop_price(int item) {
+    if (item < 0 || std::size_t(item) >= kItems.size()) return 0;
+    const auto& d = kItems[std::size_t(item)];
+    return dota_item_price(d, d.cost);
+}
+
+void ItemBrowser::use_menu_profile() {
+    ruleset = match_ruleset();
+    classic = classic_rules(ruleset);
+    const int own = games::active().version.features;
+    features = games::active().enabled() && own >= 0 ? std::uint16_t(own) : default_features(std::max(0, map_index(cur_map().id)), ruleset);
+}
+
 namespace {
 const char* kCatNames[] = {"All", "Attack", "Elemental power", "Attack speed", "Health", "Defence", "Elemental defence",
                            "Move speed", "Haste", "Skill size", "Element resist", "Slow resist", "Actives"};
 static_assert(std::size(kCatNames) == std::size_t(ItemCategory::Count));
-// [U-626] the stat icon of each category ("" for All / Actives)
-std::string cat_icon(int c) {
+StatKey category_stat(int c) {
     switch (ItemCategory(c)) {
-        case ItemCategory::Attack: return stat_icon(StatKey::Attack);
-        case ItemCategory::ElementalPower: return stat_icon(StatKey::ElementalPower);
-        case ItemCategory::AttackSpeed: return stat_icon(StatKey::AttackSpeed);
-        case ItemCategory::Health: return stat_icon(StatKey::Health);
-        case ItemCategory::Defence: return stat_icon(StatKey::Defence);
-        case ItemCategory::ElementalDefence: return stat_icon(StatKey::ElementalDefence);
-        case ItemCategory::MoveSpeed: return stat_icon(StatKey::MoveSpeed);
-        case ItemCategory::Haste: return stat_icon(StatKey::Haste);
-        case ItemCategory::SkillSize: return stat_icon(StatKey::SkillRadius);
-        case ItemCategory::ElementResist: return stat_icon(StatIcon::ResistFire);
-        case ItemCategory::SlowResist: return stat_icon(StatKey::SlowResist);
-        default: return {};
+        case ItemCategory::Attack: return StatKey::Attack;
+        case ItemCategory::ElementalPower: return league_combat() ? StatKey::AbilityPower : StatKey::ElementalPower;
+        case ItemCategory::AttackSpeed: return StatKey::AttackSpeed;
+        case ItemCategory::Health: return StatKey::Health;
+        case ItemCategory::Defence: return StatKey::Defence;
+        case ItemCategory::ElementalDefence: return StatKey::ElementalDefence;
+        case ItemCategory::MoveSpeed: return StatKey::MoveSpeed;
+        case ItemCategory::Haste: return StatKey::Haste;
+        case ItemCategory::SkillSize: return StatKey::SkillRadius;
+        case ItemCategory::SlowResist: return StatKey::SlowResist;
+        default: return StatKey::Count;
     }
 }
 
+std::string category_label(int c) {
+    const auto k = category_stat(c);
+    if (k != StatKey::Count) return stat_icon(k) + " " + tr(combat_stat_name(k, kCatNames[c]));
+    return (c == int(ItemCategory::ElementResist) ? stat_icon(StatIcon::ResistFire) + " " : "") + tr(kCatNames[c]);
+}
+
 bool in_category(const ItemDef& d, ItemCategory c) {
+    const auto has = [&](StatKey key, int base = 0) {
+        return allows(key) && (base > 0 || std::ranges::any_of(d.more, [&](const auto& m) { return m.key == key && m.value > 0; }));
+    };
+    using enum StatKey;
     switch (c) {
         case ItemCategory::All: return true;
-        case ItemCategory::Attack: return d.attack > 0;
-        case ItemCategory::ElementalPower: return d.elemental_power > 0 || d.elemental_penetration > 0;
-        case ItemCategory::AttackSpeed: return d.attack_speed > 0;
-        case ItemCategory::Health: return d.health > 0;
-        case ItemCategory::Defence: return d.defence > 0;
-        case ItemCategory::ElementalDefence: return d.elemental_defence > 0;
-        case ItemCategory::MoveSpeed: return d.move_speed > 0 || d.move_speed_pct > 0;
-        case ItemCategory::Haste: return d.elemental_haste > 0 || d.non_elemental_haste > 0 || d.cast_speed > 0;
-        case ItemCategory::SkillSize: return d.skill_range || d.skill_width || d.skill_length || d.skill_radius || d.skill_speed;
-        case ItemCategory::ElementResist: return d.resist_fire || d.resist_water || d.resist_air || d.resist_earth;
-        case ItemCategory::SlowResist: return d.slow_resist || d.slow_resist_ice || d.tenacity;
+        case ItemCategory::Attack: return has(Attack, d.attack);
+        case ItemCategory::ElementalPower: return has(AbilityPower) || has(MagicPen) || has(MagicPenPct) ||
+            has(ElementalPower, d.elemental_power) || has(ElementalPenetration, d.elemental_penetration);
+        case ItemCategory::AttackSpeed: return has(AttackSpeed, d.attack_speed);
+        case ItemCategory::Health: return has(Health, d.health);
+        case ItemCategory::Defence: return has(Defence, d.defence);
+        case ItemCategory::ElementalDefence: return has(ElementalDefence, d.elemental_defence);
+        case ItemCategory::MoveSpeed: return has(MoveSpeed, d.move_speed) || has(MoveSpeedPct, d.move_speed_pct);
+        case ItemCategory::Haste: return has(Haste) || has(UltimateHaste) || has(BasicHaste) ||
+            has(ElementalHaste, d.elemental_haste) || has(NonElementalHaste, d.non_elemental_haste) || has(CastSpeed, d.cast_speed);
+        case ItemCategory::SkillSize: return has(SkillRange, d.skill_range) || has(SkillWidth, d.skill_width) ||
+            has(SkillLength, d.skill_length) || has(SkillRadius, d.skill_radius) || has(SkillSpeed, d.skill_speed);
+        case ItemCategory::ElementResist: return has(ResistFire, d.resist_fire) || has(ResistWater, d.resist_water) ||
+            has(ResistAir, d.resist_air) || has(ResistEarth, d.resist_earth);
+        case ItemCategory::SlowResist: return has(SlowResist, d.slow_resist) || (!league_combat() && d.slow_resist_ice) || has(Tenacity, d.tenacity);
         case ItemCategory::Actives: return d.active != ItemActive::None || d.unique;
         case ItemCategory::Count: break;
     }
@@ -67,7 +118,6 @@ std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish 
 struct Meta {
     ItemTier tier = ItemTier::Basic;
     bool starter = false;                            // item_starter (League's Starter tier)
-    std::uint8_t classes = 0;                        // bit = a Role whose stats are most of it (in_class)
     std::array<std::int16_t, 3> parts{-1, -1, -1};
     std::vector<std::int16_t> into;                  // the items it is a part of ("Builds into")
 };
@@ -78,11 +128,11 @@ const std::vector<Meta>& metas();
 static std::string item_set_bonus_text(const ItemSetRule& r) {
     std::string out;
     for (const ItemDef::More& b : r.bonus) {
-        if (b.key == StatKey::Count) continue;
+        if (b.key == StatKey::Count || !allows(b.key)) continue;
         std::string nm(kStatKeyNames[int(b.key)]);
         std::ranges::replace(nm, '_', ' ');
         const bool pct = b.pct || stat_is_pct(b.key);
-        out += std::format("{}{}{:+g}{} {}", out.empty() ? "" : ", ", stat_icon(b.key), b.value / 100.0, pct ? "%" : "", tr(nm));
+        out += std::format("{}{}{:+g}{} {}", out.empty() ? "" : ", ", stat_icon(b.key), b.value / 100.0, pct ? "%" : "", tr(combat_stat_name(b.key, nm)));
     }
     return out;
 }
@@ -90,9 +140,17 @@ static std::string item_set_bonus_text(const ItemSetRule& r) {
 std::vector<std::string> item_lines(const ItemDef& d) {
     std::vector<std::string> L;
     // [U-626] icon: the stat's icon, left of the value
-    auto add = [&](auto icon, std::int32_t v, std::string_view what, std::string_view stack, bool pct = false, StatKey k = StatKey::Count) {
-        if (!v || (k != StatKey::Count && !allows(k))) return;  // [U-591] a stat not allowed here is not shown
-        L.push_back(std::format("{}{:+}{} {}   ({})", stat_icon(icon), v / 100, pct ? "%" : "", tr(what), tr(stacking_text(stack))));
+    if (league_combat() ? !league_inventory_item(d) : !item_allowed(d)) return L;
+    auto add = [&](auto icon, std::int32_t v, std::string_view what, std::string_view stack, bool pct = false) {
+        if (!v) return;
+        if constexpr (std::is_same_v<decltype(icon), StatKey>) {
+            if (!allows(icon)) return;
+            what = combat_stat_name(icon, what);
+        } else if (league_combat()) return;
+        const auto tip = league_combat() && stack == "defence" ? tr("Physical damage × 100 / (100 + armor)") :
+                         league_combat() && stack == "elemental defence" ? tr("Magic damage × 100 / (100 + magic resistance)") :
+                         tr(stacking_text(stack));
+        L.push_back(std::format("{}{:+g}{} {}   ({})", stat_icon(icon), v / 100.0, pct ? "%" : "", tr(what), tip));
     };
     add(StatKey::Health, d.health, "health", "health");
     add(StatKey::Attack, d.attack, "attack", "attack");
@@ -121,34 +179,35 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     add(StatKey::ModelSize, d.model_size, "model size (bigger hitbox)", "model size", true);
     add(StatKey::SlowResist, d.slow_resist, "resistance to non-ice slows", "slow resist", true);
     add(StatIcon::SlowResistIce, d.slow_resist_ice, "resistance to ice slows", "slow resist", true);
-    if (d.resist_fire) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistFire), d.resist_fire / 100, tr("fire damage taken")));
-    if (d.resist_water) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistWater), d.resist_water / 100, tr("water damage taken")));
-    if (d.resist_air) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistAir), d.resist_air / 100, tr("air damage taken")));
-    if (d.resist_earth) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistEarth), d.resist_earth / 100, tr("earth damage taken")));
+    if (allows(StatKey::ResistFire) && d.resist_fire) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistFire), d.resist_fire / 100, tr("fire damage taken")));
+    if (allows(StatKey::ResistWater) && d.resist_water) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistWater), d.resist_water / 100, tr("water damage taken")));
+    if (allows(StatKey::ResistAir) && d.resist_air) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistAir), d.resist_air / 100, tr("air damage taken")));
+    if (allows(StatKey::ResistEarth) && d.resist_earth) L.push_back(std::format("{}−{}% {}", stat_icon(StatIcon::ResistEarth), d.resist_earth / 100, tr("earth damage taken")));
     if (d.unit_collision) L.push_back(tr("Your body blocks other units (unit collision)."));
-    if (d.active == ItemActive::LotusTile) L.push_back(tr("Active: +40 cast speed for 5 s. Cooldown 60 s."));
+    if (d.active == ItemActive::LotusTile && allows(StatKey::CastSpeed)) L.push_back(tr("Active: +40 cast speed for 5 s. Cooldown 60 s."));
     if (d.active == ItemActive::SpiritFlask)
         L.push_back(tr("Active: 60 s strong healing + you cannot die; if you would, 3 s down, then 5 × 5 % max HP. Cooldown 6 min."));
     // [U-416..U-482] the newer numbers: vamp, crits, powers, on-hit, ANY stat by name (flat or +%)
-    add(StatKey::Lifesteal, d.lifesteal, "lifesteal", "", true, StatKey::Lifesteal);
-    add(StatKey::Omnivamp, d.omnivamp, "omnivamp", "", true, StatKey::Omnivamp);
-    add(StatKey::Spellvamp, d.spellvamp, "spellvamp", "", true, StatKey::Spellvamp);
-    add(StatKey::GrievousOnHit, d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true, StatKey::GrievousOnHit);
-    add(StatKey::CritChance, d.crit_chance, "crit chance (champions that crit)", "", true, StatKey::CritChance);
-    add(StatKey::CritDamage, d.crit_damage, "crit damage", "", true, StatKey::CritDamage);
+    add(StatKey::Lifesteal, d.lifesteal, "lifesteal", "", true);
+    add(StatKey::Omnivamp, d.omnivamp, "omnivamp", "", true);
+    add(StatKey::Spellvamp, d.spellvamp, "spellvamp", "", true);
+    add(StatKey::GrievousOnHit, d.grievous_on_hit, "grievous wounds on hit (less healing)", "", true);
+    add(StatKey::CritChance, d.crit_chance, "crit chance (champions that crit)", "", true);
+    add(StatKey::CritDamage, d.crit_damage, "crit damage", "", true);
     add(StatKey::ArcanePower, d.arcane_power, "arcane skill damage", "", true);
     add(StatKey::MartialPower, d.martial_power, "martial skill damage", "", true);
     add(StatKey::SkillAmp, d.skill_amp, "skill damage (all)", "", true);
-    add(StatKey::OnHitDamage, d.on_hit_dmg, "on-hit damage", "", false, StatKey::OnHitDamage);
-    add(StatKey::OnHitMaxHp, d.on_hit_max_hp, "on-hit % of the target's max HP", "", true, StatKey::OnHitMaxHp);
+    add(StatKey::OnHitDamage, d.on_hit_dmg, "on-hit damage", "", false);
+    add(StatKey::OnHitMaxHp, d.on_hit_max_hp, "on-hit % of the target's max HP", "", true);
     for (const ItemDef::More& m : d.more) {
         if (m.key == StatKey::Count || !allows(m.key)) continue;  // ([U-591])
         std::string nm(kStatKeyNames[int(m.key)]);
         std::ranges::replace(nm, '_', ' ');
-        L.push_back(m.pct ? std::format("{}+{:g}% {}", stat_icon(m.key), m.value / 100.0, nm) : std::format("{}{:+g} {}", stat_icon(m.key), m.value / 100.0, nm));
+        L.push_back(std::format("{}{:+g}{} {}", stat_icon(m.key), m.value / 100.0, m.pct || stat_is_pct(m.key) ? "%" : "",
+                                tr(combat_stat_name(m.key, nm))));
     }
     if (d.stack != StackRule{}) L.push_back(stack_line(d.stack, d.use_shield ? int(StatusKind::Shield) : d.use_haste ? int(StatusKind::Haste) : kStackStat));  // [U-739]
-    if (d.scepter) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
+    if (d.scepter && allows(Mech::Scepter)) L.push_back(tr("Upgrades your ultimate: +30% damage, -20% cooldown, +15% size."));
     if (d.scepter && allows(Mech::Scepter)) L.push_back(tr("Some ultimates also turn into another skill, or one is added (see the skill)."));  // [fin-sections] [U-657]
     if (d.for_range) L.push_back(stat_icon(StatIcon::AttackRange) + tr(d.for_range == 1 ? "Its stats count only for melee champions." : "Its stats count only for ranged champions."));  // [U-614]
     if (d.quiet_ms > 0) L.push_back(trf("Its stats count only while {}.", not_been_text(Quiet(d.quiet_event), d.quiet_ms, false)));  // [U-740]
@@ -167,12 +226,13 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.active == ItemActive::BossStrike)
         L.push_back(trf("Active: execute a neutral boss at or below {}% health within {} units.", d.pv, d.prange) + cd);
     if (d.active == ItemActive::Cleanse) L.push_back(tr("Active: removes every crowd control, then none can land for 2 s.") + cd);
-    if (d.active == ItemActive::Sprint) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
+    if (d.active == ItemActive::Sprint && allows(StatKey::MoveSpeed)) L.push_back(stat_icon(StatKey::MoveSpeed) + tr("Active: +40% move speed for 5 s.") + cd);
     if (d.consumed) L.push_back(tr("Used up when used."));
     if (d.aura) L.push_back(trf("Aura: its other stats also go to allied champions within {}.", d.aura));
     if (d.active == ItemActive::Stasis && allows(Mech::Stasis))  // [U-589]
         L.push_back(trf("Active: you become a golden statue for 2.5 s: nothing can target or hurt you, you cannot act. Cooldown {} s.", d.active_cd_ms / 1000));
-    if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) L.push_back(tr(d.info) + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
+    if (!d.info.empty() && (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech))))
+        if (auto info = combat_description(d.info); !info.empty()) L.push_back(info + (d.active == ItemActive::Use ? cd : std::string()));  // [U-656]
     if (allows(Mech::OnAttack)) {  // [U-694] League section: which of its autoattack effects fire as the attack leaves, which need it to land
         const bool counted = item_more(d, StatKey::DoubleHit) || item_more(d, StatKey::ChainDamage);  // (counted on-attack, dealt on-hit)
         if (d.bolts || d.stack_on == 5 || d.phantom_every || counted)
@@ -181,7 +241,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
             d.vs_minion || d.vs_monster || d.monster_burn || d.stack_on == 1 || d.phantom_every || counted)
             L.push_back(tr("On-hit: only when the autoattack lands (a miss, a blind or a dodge: nothing)."));
     }
-    if (!d.upgrade.empty() && allows(Mech::Forging)) L.push_back(trf("A forging skill turns it into its masterwork: {}", tr(d.upgrade)));  // [U-614]
+    if (!d.upgrade.empty() && allows(Mech::Forging) && held_item_visible(item_index(d.upgrade))) L.push_back(trf("A forging skill turns it into its masterwork: {}", tr(d.upgrade)));  // [U-614]
     if (d.masterwork) L.push_back(tr("Masterwork: never sold, only forged."));
     // [U-656][U-657] the Dota-like items: where sold, charges, drops, the active, the passive (dota.cpp)
     if (d.secret && allows(Mech::SecretShop)) L.push_back(tr("Sold only at a secret shop."));
@@ -191,7 +251,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     const auto s1000 = [](std::int32_t ms) { return std::format("{:g}", ms / 1000.0); };
     switch (d.active) {
         case ItemActive::Skill:
-            if (const SkillDef* k = item_skill(d.skill)) L.push_back(std::format("{}: {}{}", tr("Active"), tr(k->desc), cd));
+            if (const SkillDef* k = item_skill(d.skill)) L.push_back(std::format("{}: {}{}", tr("Active"), skill_description(*k), cd));
             break;
         case ItemActive::Teleport: L.push_back(trf(d.pv ? "Active: after {} s you appear at the own building or ally nearest the cursor." : "Active: after {} s you appear at the own building nearest the cursor.", s1000(d.pms)) + cd); break;
         case ItemActive::EatTree: L.push_back(trf("Use on a tree: +{} HP a second for {} s (on an ally: gives them one).", d.pv, s1000(d.pms))); break;
@@ -250,8 +310,10 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     if (d.limit == BuyLimit::One || d.unique) L.push_back(tr("Limit: only one."));
     if (d.limit == BuyLimit::OnePerGroup) L.push_back(tr("Limit: one item of this kind (e.g. one pair of boots)."));
     if (d.mythic) L.push_back(tr("Mythic: you can carry only one mythic item."));  // [fin-sections] [U-321]
+    if (league_combat()) return L;
     for (const ItemSetRule& r : kItemSets)  // [fin-sections] [U-320] the sets it belongs to and what they give
-        if (in_item_set(r, d)) L.push_back(trf("Set \"{}\": {} different items of it give {}", tr(r.name), r.need, item_set_bonus_text(r)));
+        if (in_item_set(r, d))
+            if (const auto bonus = item_set_bonus_text(r); !bonus.empty()) L.push_back(trf("Set \"{}\": {} different items of it give {}", tr(r.name), r.need, bonus));
     return L;
 }
 
@@ -261,7 +323,7 @@ std::function<SDL_Texture*(int)> g_item_icon;
 void set_item_icon_source(std::function<SDL_Texture*(int)> f) { g_item_icon = std::move(f); }
 
 void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float s) {
-    if (item < 0 || item >= int(kItems.size())) return;
+    if (!held_item_visible(item)) return;
     const ItemDef& d = kItems[std::size_t(item)];
     if (SDL_Texture* t = g_item_icon ? g_item_icon(item) : nullptr) {  // [U-257]
         const SDL_FRect dst{x, y, s, s};
@@ -272,17 +334,19 @@ void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float s) {
         return;
     }
     Rgba c{120, 120, 130, 255};
-    if (d.elemental_power) c = {150, 90, 230, 255};
-    if (d.attack) c = {230, 120, 60, 255};
-    if (d.health || d.defence) c = {80, 170, 90, 255};
-    if (d.elemental_defence) c = {70, 140, 220, 255};
-    if (d.move_speed || d.move_speed_pct) c = {230, 220, 120, 255};
-    if (d.resist_fire || d.resist_water || d.resist_air || d.resist_earth) c = {90, 200, 200, 255};
+    if (in_category(d, ItemCategory::ElementalPower)) c = {150, 90, 230, 255};
+    if (in_category(d, ItemCategory::Attack)) c = {230, 120, 60, 255};
+    if (in_category(d, ItemCategory::Health) || in_category(d, ItemCategory::Defence)) c = {80, 170, 90, 255};
+    if (in_category(d, ItemCategory::ElementalDefence)) c = {70, 140, 220, 255};
+    if (in_category(d, ItemCategory::MoveSpeed)) c = {230, 220, 120, 255};
+    if (in_category(d, ItemCategory::ElementResist)) c = {90, 200, 200, 255};
     fill_rect(r, x, y, s, s, mixc(c, {0, 0, 0, 255}, 55));
     fill_rect(r, x + 3, y + 3, s - 6, s - 6, mixc(c, {0, 0, 0, 255}, 15));
     std::string ini;
-    for (std::size_t i = 0; i < d.name.size() && ini.size() < 2; ++i)
-        if (i == 0 || d.name[i - 1] == ' ') ini += d.name[i];
+    const std::string_view display = tr(d.name);
+    int letters = 0;
+    for (std::size_t i = 0; i < display.size() && letters < 2; ++i)
+        if ((i == 0 || display[i - 1] == ' ') && display[i] != ' ') ini += utf8_cut(display.substr(i), 1), ++letters;
     const float sc = s >= 44 ? 2.f : 1.f;
     text(r, x + s / 2 - text_w(ini, sc) / 2, y + s / 2 - 4 * sc, ini, {255, 255, 255}, sc);
     if (d.active != ItemActive::None) fill_rect(r, x + s - 9, y + 3, 6, 6, {255, 230, 90, 255});
@@ -303,111 +367,149 @@ constexpr ItemStat kItemStats[] = {
     {"skill length", &ItemDef::skill_length, ic(StatKey::SkillLength)}, {"skill range", &ItemDef::skill_range, ic(StatKey::SkillRange)}, {"skill radius", &ItemDef::skill_radius, ic(StatKey::SkillRadius)},
     {"elemental lethality", &ItemDef::elemental_lethality, ic(StatKey::Lethality)}, {"elemental penetration", &ItemDef::elemental_penetration, ic(StatKey::ElementalPenetration)},
     {"tenacity", &ItemDef::tenacity, ic(StatKey::Tenacity)}, {"crowd-control duration", &ItemDef::cc_amplify, ic(StatKey::CcAmplify)},
-    {"fire damage taken", &ItemDef::resist_fire, ic(StatIcon::ResistFire)}, {"water damage taken", &ItemDef::resist_water, ic(StatIcon::ResistWater)},
-    {"air damage taken", &ItemDef::resist_air, ic(StatIcon::ResistAir)}, {"earth damage taken", &ItemDef::resist_earth, ic(StatIcon::ResistEarth)},
+    {"fire damage taken", &ItemDef::resist_fire, ic(StatKey::ResistFire)}, {"water damage taken", &ItemDef::resist_water, ic(StatKey::ResistWater)},
+    {"air damage taken", &ItemDef::resist_air, ic(StatKey::ResistAir)}, {"earth damage taken", &ItemDef::resist_earth, ic(StatKey::ResistEarth)},
     {"resistance to slows", &ItemDef::slow_resist, ic(StatKey::SlowResist)}, {"damage to walls", &ItemDef::wall_damage, ic(StatIcon::WallDamage)},
     {"lifesteal", &ItemDef::lifesteal, ic(StatKey::Lifesteal)}, {"omnivamp", &ItemDef::omnivamp, ic(StatKey::Omnivamp)}, {"spellvamp", &ItemDef::spellvamp, ic(StatKey::Spellvamp)},
     {"crit chance", &ItemDef::crit_chance, ic(StatKey::CritChance)}, {"crit damage", &ItemDef::crit_damage, ic(StatKey::CritDamage)},
+    {"grievous wounds on hit", &ItemDef::grievous_on_hit, ic(StatKey::GrievousOnHit)}, {"on-hit max hp", &ItemDef::on_hit_max_hp, ic(StatKey::OnHitMaxHp)},
+    {"arcane power", &ItemDef::arcane_power, ic(StatKey::ArcanePower)}, {"martial power", &ItemDef::martial_power, ic(StatKey::MartialPower)},
+    {"model size", &ItemDef::model_size, ic(StatKey::ModelSize)}, {"resistance to ice slows", &ItemDef::slow_resist_ice, ic(StatIcon::SlowResistIce)},
     {"on-hit damage", &ItemDef::on_hit_dmg, ic(StatKey::OnHitDamage)}, {"skill damage (all)", &ItemDef::skill_amp, ic(StatKey::SkillAmp)},
 };
-// [U-626] the icon of a stat by its name in stats_of ("" = none)
-std::string icon_of(const std::string& name) {
+// Keep stable keys for sorting and role scoring. Localize only the label.
+std::string stat_label(const std::string& name) {
     for (const ItemStat& st : kItemStats)
-        if (name == st.name) return st.icon < std::uint16_t(StatKey::Count) ? stat_icon(StatKey(st.icon)) : stat_icon(StatIcon(st.icon));
-    std::string key = name.ends_with(" %") ? name.substr(0, name.size() - 2) : name;
+        if (name == st.name) {
+            if (st.icon >= std::uint16_t(StatKey::Count)) return stat_icon(StatIcon(st.icon)) + tr(name);
+            const auto key = StatKey(st.icon);
+            return stat_icon(key) + tr(combat_stat_name(key, name));
+        }
+    const bool pct = name.ends_with(" %");
+    std::string key = pct ? name.substr(0, name.size() - 2) : name;
     std::ranges::replace(key, ' ', '_');
     for (int k = 0; k < int(StatKey::Count); ++k)
-        if (key == kStatKeyNames[k]) return stat_icon(StatKey(k));
-    return {};
+        if (key == kStatKeyNames[k]) {
+            const auto label = combat_stat_name(StatKey(k), name);
+            return stat_icon(StatKey(k)) + tr(label) + ((pct && label != name) || StatKey(k) == StatKey::MagicPenPct ? " %" : "");
+        }
+    return tr(name);
 }
-struct StatAmount { std::string name; double points; };
+struct StatAmount { std::string name; double points; double worth = 0; };
 [[nodiscard]] std::vector<StatAmount> stats_of(const ItemDef& d) {
     std::vector<StatAmount> out;
-    for (const ItemStat& st : kItemStats)
-        if (const std::int32_t v = d.*st.field; v > 0) out.push_back({st.name, v / 100.0});
+    for (const ItemStat& st : kItemStats) {
+        const auto v = d.*st.field;
+        if (v > 0 && (st.icon < ic(StatKey::Count) ? allows(StatKey(st.icon)) : !league_combat()))
+            out.push_back({st.name, v / 100.0});
+    }
     for (const ItemDef::More& m : d.more)
-        if (m.key != StatKey::Count && m.value > 0) {
+        if (m.key != StatKey::Count && allows(m.key) && m.value > 0) {
             std::string n(kStatKeyNames[int(m.key)]);
             std::ranges::replace(n, '_', ' ');
-            out.push_back({m.pct ? n + " %" : n, m.value / 100.0});
+            if (m.pct) n += " %";
+            const auto i = std::ranges::find(out, n, &StatAmount::name);
+            if (i == out.end()) out.push_back({n, m.value / 100.0});
+            else i->points += m.value / 100.0;
         }
     return out;
-}
-// What one point of a stat costs: the cheapest item that gives ONLY that stat sets the price, as in every game with an item shop.
-// A stat no such item gives is priced by what is left over in items that give it among stats with a known price.
-[[nodiscard]] double stat_price(const std::string& name) {
-    static std::vector<std::pair<std::string, double>> prices;
-    static std::uint64_t revision = 0;
-    if (revision != item_revision) {
-        revision = item_revision;
-        prices.clear();
-        auto find = [&](const std::string& n) { return std::ranges::find_if(prices, [&](const auto& p) { return p.first == n; }); };
-        for (const ItemDef& d : kItems) {
-            const auto st = stats_of(d);
-            if (st.size() != 1 || d.cost <= 0 || st[0].points <= 0) continue;
-            const double each = double(d.cost) / st[0].points;
-            if (auto it = find(st[0].name); it == prices.end()) prices.push_back({st[0].name, each});
-            else it->second = std::min(it->second, each);
-        }
-        for (int pass = 0; pass < 2; ++pass)
-            for (const ItemDef& d : kItems) {
-                const auto st = stats_of(d);
-                double known = 0;
-                const StatAmount* unknown = nullptr;
-                int missing = 0;
-                for (const StatAmount& a : st)
-                    if (auto it = find(a.name); it != prices.end()) known += it->second * a.points;
-                    else unknown = &a, ++missing;
-                if (missing == 1 && d.cost > known && unknown->points > 0) prices.push_back({unknown->name, (double(d.cost) - known) / unknown->points});
-            }
-    }
-    const auto it = std::ranges::find_if(prices, [&](const auto& p) { return p.first == name; });
-    return it != prices.end() ? it->second : 0.0;
-}
-[[nodiscard]] bool counts(const std::vector<std::string>& chosen, const std::string& name) { return chosen.empty() || std::ranges::find(chosen, name) != chosen.end(); }
-[[nodiscard]] double stat_amount(const ItemDef& d, const std::vector<std::string>& chosen) {
-    double sum = 0;
-    for (const StatAmount& a : stats_of(d))
-        if (counts(chosen, a.name)) sum += chosen.empty() ? a.points * stat_price(a.name) / 30.0 : a.points;  // (all stats together: on one scale)
-    return sum;
-}
-[[nodiscard]] double gold_efficiency(const ItemDef& d, const std::vector<std::string>& chosen) {  // % of the price the chosen stats are worth
-    if (d.cost <= 0) return 0;
-    double worth = 0;
-    for (const StatAmount& a : stats_of(d))
-        if (counts(chosen, a.name)) worth += a.points * stat_price(a.name);
-    return worth * 100.0 / double(d.cost);
 }
 
 // ---------------------------------------------------------------- [U-619] classes (League: Mage, Marksman …) and "Recommended"
 // The stats a class cares about (names as in kItemStats). An item belongs to a class when those stats are most of what it gives (by worth).
 const std::vector<const char*>& class_stats(int role) {
     static const std::vector<const char*> k[] = {
-        {"elemental power", "elemental penetration", "elemental haste", "cast speed", "skill damage (all)", "spellvamp"},                    // Mage
+        {"ability power", "magic pen", "magic pen pct", "haste", "elemental power", "elemental penetration", "elemental haste", "cast speed", "skill damage (all)", "spellvamp"},                    // Mage
         {"attack", "attack speed", "crit chance", "crit damage", "lifesteal", "on-hit damage"},                                              // Marksman
-        {"attack", "health", "non-elemental haste", "omnivamp", "lifesteal"},                                                               // Fighter
+        {"attack", "health", "haste", "non-elemental haste", "omnivamp", "lifesteal"},                                                               // Fighter
         {"health", "defence", "elemental defence", "tenacity", "resistance to slows"},                                                       // Tank
-        {"attack", "elemental lethality", "elemental penetration", "move speed", "non-elemental haste"},                                      // Assassin
-        {"elemental haste", "health", "elemental defence", "move speed", "skill range"},                                                     // Support
+        {"attack", "physical lethality", "physical pen", "haste", "elemental lethality", "elemental penetration", "move speed", "non-elemental haste"},                                      // Assassin
+        {"haste", "heal shield power", "elemental haste", "health", "elemental defence", "move speed", "skill range"},                                                     // Support
     };
     return k[std::clamp(role, 0, 5)];
 }
-[[nodiscard]] double class_worth(const ItemDef& d, int role, double& total) {  // worth (gold) of the class's stats / of all stats
-    double mine = 0;
-    total = 0;
-    for (const StatAmount& a : stats_of(d)) {
-        const double w = a.points * stat_price(a.name);
-        total += w;
-        for (const char* n : class_stats(role))
-            if (a.name == n) mine += w;
+// Stat prices, visible filters, recommendations and role scores use the same
+// purchasable catalogue. A lobby can change feature bits without editing items.
+struct Market {
+    std::uint64_t revision = 0;
+    unsigned gen = 0;
+    std::uint16_t features = 0;
+    int ruleset = -1;
+    std::uint32_t categories = 0;
+    std::vector<std::string> names;
+    struct Row {
+        bool available = false;
+        int cost = 0;
+        std::vector<StatAmount> stats;
+        std::array<double, 6> scores{};
+        unsigned classes = 0;
+        double amount(const std::vector<std::string>& chosen, bool efficiency) const {
+            double total = 0;
+            for (const auto& a : stats)
+                if (chosen.empty() || std::ranges::find(chosen, a.name) != chosen.end())
+                    total += efficiency ? a.worth : chosen.empty() ? a.worth / 30.0 : a.points;
+            if (efficiency) return cost > 0 ? total * 100.0 / cost : 0;
+            return total;
+        }
+    };
+    std::vector<Row> rows;
+};
+
+const Market& market(std::uint16_t features, std::uint8_t ruleset) {
+    static Market table;
+    if (table.revision == item_revision && table.gen == rules_gen() && table.features == features && table.ruleset == ruleset) return table;
+    table = {};
+    table.revision = item_revision;
+    table.gen = rules_gen();
+    table.features = features;
+    table.ruleset = ruleset;
+    table.rows.resize(kItems.size());
+    std::unordered_map<std::string, double> prices;
+    for (std::size_t i = 0; i < kItems.size(); ++i) {
+        const auto& d = kItems[i];
+        auto& row = table.rows[i];
+        if (!item_available(d, features, ruleset)) continue;
+        row.available = true;
+        row.cost = shop_price(int(i));
+        row.stats = stats_of(d);
+        for (int c = 1; c < int(ItemCategory::Count); ++c)
+            if (in_category(d, ItemCategory(c))) table.categories |= 1u << c;
+        for (const auto& stat : row.stats)
+            if (std::ranges::find(table.names, stat.name) == table.names.end()) table.names.push_back(stat.name);
+        if (row.stats.size() == 1 && row.cost > 0) {
+            const auto& a = row.stats.front();
+            const double each = row.cost / a.points;
+            auto [price, inserted] = prices.try_emplace(a.name, each);
+            if (!inserted) price->second = std::min(price->second, each);
+        }
     }
-    return mine;
-}
-[[nodiscard]] bool in_class(const ItemDef& d, int role) {
-    double total = 0;
-    const double mine = class_worth(d, role, total);
-    if (total <= 0) return role == int(Role::Support) && d.active != ItemActive::None;
-    return mine * 100 >= total * 55;
+    std::ranges::sort(table.names);
+    // Infer a missing price only if the other stats all have known prices.
+    for (int pass = 0; pass < 2; ++pass)
+        for (const auto& row : table.rows) {
+            double known = 0;
+            const StatAmount* unknown = nullptr;
+            int missing = 0;
+            for (const auto& a : row.stats)
+                if (auto it = prices.find(a.name); it != prices.end()) known += it->second * a.points;
+                else unknown = &a, ++missing;
+            if (missing == 1 && row.cost > known) prices.emplace(unknown->name, (row.cost - known) / unknown->points);
+        }
+    for (std::size_t i = 0; i < table.rows.size(); ++i) {
+        auto& row = table.rows[i];
+        if (!row.available) continue;
+        double total = 0;
+        for (auto& a : row.stats) {
+            a.worth = a.points * prices[a.name];
+            total += a.worth;
+            for (int role = 0; role < 6; ++role)
+                if (std::ranges::find(class_stats(role), a.name) != class_stats(role).end()) row.scores[std::size_t(role)] += a.worth;
+        }
+        for (int role = 0; role < 6; ++role)
+            if (total > 0 ? row.scores[std::size_t(role)] * 100 >= total * 55 :
+                role == int(Role::Support) && kItems[i].active != ItemActive::None) row.classes |= 1u << role;
+    }
+    return table;
 }
 
 // [U-745] the cache (see Meta above); built again when the item table changes (another game version, a mod)
@@ -421,8 +523,6 @@ const std::vector<Meta>& metas() {
         const ItemDef& d = kItems[i];
         m[i].tier = item_tier(d);
         m[i].starter = item_starter(d);
-        for (int role = 0; role < 6; ++role)
-            if (in_class(d, role)) m[i].classes |= std::uint8_t(1u << role);
         for (std::size_t k = 0; k < d.from.size(); ++k) {
             const int part = d.from[k].empty() ? -1 : item_index(d.from[k]);
             if (part < 0) continue;
@@ -461,6 +561,7 @@ const std::string& search_text(int i, std::uint8_t ruleset) {
         };
         const ItemDef& d = kItems[std::size_t(i)];
         std::string s = std::format("{}\n{}\n{}\n{}", d.name, tr(d.name), initials(d.name), initials(tr(d.name)));
+        if (d.league_id) s += "\n" + std::to_string(d.league_id);
         for (const std::string& l : item_lines(d)) s += "\n" + l;
         entry = lower(s);
     }
@@ -484,15 +585,15 @@ std::string group_name(int g, std::uint8_t ruleset) {
 }
 
 // [U-745] some part `item` lacks can be paid now (World::buy_parts' walk: the parts I carry are counted, a part too dear is opened)
-bool part_affordable(const Bag& bag, int item, int gold) {
+bool part_affordable(const Bag& bag, int item, int gold, const Market& table) {
     std::array<bool, kItemSlots> mine{};
     const auto walk = [&](const auto& self, int it) -> bool {
         for (const std::int16_t p : metas()[std::size_t(it)].parts) {
-            if (p < 0) continue;
+            if (p < 0 || !table.rows[std::size_t(p)].available) continue;
             bool have = false;
             for (std::size_t s = 0; s < bag.size() && !have; ++s)
                 if (!mine[s] && bag[s] == p) mine[s] = have = true;
-            if (!have && (gold >= plan_buy(bag, p).price || self(self, p))) return true;
+            if (!have && (gold >= dota_item_price(kItems[std::size_t(p)], plan_buy(bag, p).price) || self(self, p))) return true;
         }
         return false;
     };
@@ -506,6 +607,11 @@ void draw_lock(SDL_Renderer* r, float x, float y) {
     fill_rect(r, x + 4, y + 6, 2, 3, {40, 40, 50, 255});
 }
 }  // namespace
+
+bool ItemBrowser::available(int item) const {
+    return std::size_t(item) < kItems.size() && (classic || !kItems[std::size_t(item)].classic_only) &&
+           market(features, ruleset).rows[std::size_t(item)].available;
+}
 
 std::vector<int> recommended_items(int role, std::uint16_t features, bool classic, std::uint8_t ruleset) {
     // [U-745] like League's tab: starters, consumables and boots first, then the class's best items of each tier (the grid groups them)
@@ -522,15 +628,16 @@ std::vector<int> recommended_items(int role, std::uint16_t features, bool classi
     auto& choice = choices[std::size_t(role)];
     if (choice.revision == item_revision && choice.gen == rules_gen() && choice.features == features &&
         choice.classic == classic && choice.ruleset == ruleset) return choice.items;
+    const auto& table = market(features, ruleset);
     constexpr int kTake[kGCount] = {2, 3, 2, 3, 4, 6, 3};
     std::array<std::vector<std::pair<double, int>>, kGCount> by;
     for (int i = 0; i < int(kItems.size()); ++i) {
         const ItemDef& d = kItems[std::size_t(i)];
-        if ((!classic && d.classic_only) || !item_available(d, features, 0) || d.cost <= 0) continue;
+        const auto& row = table.rows[std::size_t(i)];
+        if ((!classic && d.classic_only) || !row.available || row.cost <= 0) continue;
         const int g = shop_group(i, ruleset);
-        if (g != kGConsumable && !(metas()[std::size_t(i)].classes & (1u << role))) continue;  // (consumables: for every class)
-        double total = 0;
-        by[std::size_t(g)].push_back({g == kGConsumable ? -double(d.cost) : class_worth(d, role, total), i});  // (consumables: the cheapest)
+        if (g != kGConsumable && !(row.classes & (1u << role))) continue;  // (consumables: for every class)
+        by[std::size_t(g)].push_back({g == kGConsumable ? -double(row.cost) : row.scores[std::size_t(role)], i});  // (consumables: the cheapest)
     }
     std::vector<int> out;
     for (int g = 0; g < kGCount; ++g) {
@@ -544,7 +651,7 @@ std::vector<int> recommended_items(int role, std::uint16_t features, bool classi
 
 void ItemBrowser::step_queue(const Bag& b) {
     if (queued < 0) return;
-    if (queued >= int(kItems.size())) { queued = -1; return; }
+    if (!available(queued)) { queued = -1; return; }
     const int n = int(std::ranges::count(b, std::int16_t(queued)));
     if (n > queued_have_) queued = -1;  // bought: League empties the queue
     else queued_have_ = n;
@@ -585,16 +692,16 @@ std::string ItemBrowser::lock_why(int item, const BuyPlan& plan, int place) cons
 
 ItemBrowser::Act ItemBrowser::act_for(int item, int gold, std::string_view action, const std::function<bool(int)>& can) const {
     Act a;
+    if (!available(item)) {
+        a.label = tr("Item unavailable"), a.locked = true;
+        return a;
+    }
     if (!bag) {  // (the menus: the caller's own button)
         a.label = std::string(action);
         a.on = !action.empty() && (!can || can(item));
         return a;
     }
     const ItemDef& d = kItems[std::size_t(item)];
-    if ((!classic && d.classic_only) || !item_available(d, features, 0)) {
-        a.label = tr("Item unavailable"), a.locked = true;
-        return a;
-    }
     const BuyPlan plan = plan_buy(*bag, item);
     const int price = dota_item_price(d, plan.price);
     const bool secret = d.secret && allows(Mech::SecretShop);
@@ -609,12 +716,13 @@ ItemBrowser::Act ItemBrowser::act_for(int item, int gold, std::string_view actio
         a.label = tr(place == 1 ? "Buy into the stash" : "Buy"), a.on = true;
         return a;
     }
-    if (place >= 0 && has_parts(d) && part_affordable(*bag, item, gold)) {
+    const bool recipe = std::ranges::any_of(metas()[std::size_t(item)].parts, [&](int p) { return available(p); });
+    if (place >= 0 && recipe && part_affordable(*bag, item, gold, market(features, ruleset))) {
         a.label = tr("Buy parts"), a.why = tr("Buys the parts you can pay for, dearest first."), a.on = a.parts = true;
         return a;
     }
     a.why = tr(place < 0 ? where : "not enough gold");
-    if (!has_parts(d)) {
+    if (!recipe) {
         a.label = tr(place >= 0 ? "Not enough gold" : (shop_at & kShopAtClosed) ? "Shop closed" : secret ? "Only at a secret shop" : "Too far from the shop");
         return a;
     }
@@ -650,11 +758,20 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     sell_slot = -1, undo = false, buy_parts = false, buy_now_ = -1;
     const bool match = bag != nullptr;
     const std::vector<Meta>& M = metas();
+    const auto& table = market(features, ruleset);
     const auto avail = [&](int i) {
-        const ItemDef& d = kItems[std::size_t(i)];
-        return (classic || !d.classic_only) && item_available(d, features, 0);
+        return i >= 0 && std::size_t(i) < table.rows.size() && table.rows[std::size_t(i)].available && (classic || !kItems[std::size_t(i)].classic_only);
     };
-    if (match && queued >= 0 && (queued >= int(kItems.size()) || !avail(queued))) queued = -1;
+    const auto can_inspect = [&](int i) {
+        return avail(i) || (match && held_item_visible(i) &&
+            (std::ranges::find(*bag, i) != bag->end() || std::ranges::find(stash, i) != stash.end()));
+    };
+    if (!can_inspect(selected)) selected = tree_root = -1, details_open_ = false;
+    if (!can_inspect(tree_root)) tree_root = selected;
+    if (!avail(queued)) queued = -1;
+    if (match && (std::size_t(bag_sel) >= bag->size() || !held_item_visible((*bag)[std::size_t(bag_sel)]))) bag_sel = -1;
+    cats &= table.categories;
+    std::erase_if(sort_stats, [&](const auto& name) { return !std::ranges::binary_search(table.names, name); });
     const bool narrow = w < 820, single = w < 520;
     int hovered = -1;
     if (focus_search) ui.focus = kSearchId, focus_search = false, filters_open_ = details_open_ = false;
@@ -722,11 +839,12 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
     float fy = search_y + 36;
     if (match && show_filters && h >= 300) {
         auto& shelf = shelf_;
-        if (shelf.revision != item_revision || shelf.rules != rules_gen() || shelf.features != features || shelf.classic != classic) {
+        if (shelf.revision != item_revision || shelf.rules != rules_gen() || shelf.features != features || shelf.classic != classic || shelf.ruleset != ruleset) {
             shelf = {};
             shelf.revision = item_revision;
             shelf.rules = rules_gen();
             shelf.features = features;
+            shelf.ruleset = ruleset;
             shelf.classic = classic;
             for (int i = 0; i < int(kItems.size()); ++i) {
                 const int g = shop_group(i, ruleset);
@@ -734,7 +852,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     shelf.rows[std::size_t(g-kGConsumable)].push_back(i);
             }
             for (auto& items : shelf.rows)
-                std::ranges::stable_sort(items, {}, [](int i) { return kItems[std::size_t(i)].cost; });
+                std::ranges::stable_sort(items, {}, [](int i) { return shop_price(i); });
         }
         const int rows = int(!shelf.rows[0].empty()) + int(!shelf.rows[1].empty());
         if (rows > 0) {
@@ -779,7 +897,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         }
     }
     const float fh = std::max(1.f, y+h-fy-8);
-    const float filter_height = 22.f * (float(ItemCategory::Count)-1 + 6) + (narrow ? 8*26.f+12 : 4.f);
+    const float filter_height = 22.f * (float(std::popcount(table.categories)) + 6) + (narrow ? 8*26.f+12 : 4.f);
     if (show_filters) {
         if (hover(ui, fx, fy, fw, fh)) filter_scroll_ -= ui.wheel*48;
         filter_scroll_ = std::clamp(filter_scroll_, 0.f, std::max(0.f, filter_height-fh));
@@ -843,11 +961,12 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         cy += 22;
         for (int c = 1; c < int(ItemCategory::Count); ++c) {
             const std::uint32_t bit = 1u << c;
+            if (!(table.categories & bit)) continue;
             const bool checked = !recommended_on && (cats & bit) != 0;
             const bool hot = hover(ui, fx, fy, fw, fh) && hover(ui, fx, cy, filter_w, 20);
             fill_rect(r, fx, cy, filter_w, 20, checked ? mixc(surface, accent, 24) : hot ? mixc(surface, edge, 54) : surface);
             if (checked) fill_rect(r, fx, cy, 3, 20, accent);
-            text_fit(r, fx+7, cy+5, cat_icon(c)+" "+tr(kCatNames[c]), filter_w-14, checked ? ivory : muted, 1.08f);
+            text_fit(r, fx+7, cy+5, category_label(c), filter_w-14, checked ? ivory : muted, 1.08f);
             if (control(r, ui, fx, cy, filter_w, 20)) cats ^= bit, recommended_on = false;
             cy += 22;
         }
@@ -924,7 +1043,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         } else {
             for (int i = 0; i < int(kItems.size()); ++i) {
                 const ItemDef& d = kItems[std::size_t(i)];
-                if ((role >= 0 && !(M[std::size_t(i)].classes & (1u << role))) || !avail(i) || (tier >= 0 && int(M[std::size_t(i)].tier) != tier)) continue;
+                if ((role >= 0 && !(table.rows[std::size_t(i)].classes & (1u << role))) || !avail(i) || (tier >= 0 && int(M[std::size_t(i)].tier) != tier)) continue;
                 if (group_ >= 0 && shop_group(i, ruleset) != group_) continue;
                 bool all = true;  // [U-745] every stat filter that is on (League: combined)
                 for (int c = 1; c < int(ItemCategory::Count) && all; ++c)
@@ -932,13 +1051,13 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 if (all && found(i)) list.push_back(i);
             }
         }
-        if (grouped) std::ranges::stable_sort(list, {}, [&](int i) { return std::pair(shop_group(i, ruleset), kItems[std::size_t(i)].cost); });
+        if (grouped) std::ranges::stable_sort(list, {}, [&](int i) { return std::pair(shop_group(i, ruleset), shop_price(i)); });
         else if (!recommended_on) {
             if (sort == 1) std::ranges::sort(list, {}, [](int i) { return tr(kItems[std::size_t(i)].name); });  // [fin-lang] by the shown name
-            if (sort == 2) std::ranges::sort(list, {}, [](int i) { return kItems[std::size_t(i)].cost; });
-            if (sort == 3) std::ranges::sort(list, std::greater<>{}, [](int i) { return kItems[std::size_t(i)].cost; });
-            if (sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return stat_amount(kItems[std::size_t(i)], sort_stats); });
-            if (sort == 5) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return gold_efficiency(kItems[std::size_t(i)], sort_stats); });
+            if (sort == 2) std::ranges::sort(list, {}, [](int i) { return shop_price(i); });
+            if (sort == 3) std::ranges::sort(list, std::greater<>{}, [](int i) { return shop_price(i); });
+            if (sort == 4) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return table.rows[std::size_t(i)].amount(sort_stats, false); });
+            if (sort == 5) std::ranges::stable_sort(list, std::greater<>{}, [&](int i) { return table.rows[std::size_t(i)].amount(sort_stats, true); });
         }
         if (reverse && !recommended_on) std::ranges::reverse(list);
         // Enter acts on the first visible result. In the default view, favour a named item
@@ -1033,8 +1152,8 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 const int price = dota_item_price(d, d.cost);
                 caption(55, std::format("{}", price), gold < 0 || gold >= price ? amber : muted);
             }
-            if (!recommended_on && sort == 4) caption(68, std::format("{:.0f}", stat_amount(d, sort_stats)), {170, 230, 255});  // [U-547]
-            if (!recommended_on && sort == 5) caption(68, std::format("{:.0f} %", gold_efficiency(d, sort_stats)), {170, 230, 255});
+            if (!recommended_on && sort == 4) caption(68, std::format("{:.0f}", table.rows[std::size_t(i)].amount(sort_stats, false)), {170, 230, 255});  // [U-547]
+            if (!recommended_on && sort == 5) caption(68, std::format("{:.0f} %", table.rows[std::size_t(i)].amount(sort_stats, true)), {170, 230, 255});
             if (selected == i || hot) rect(r, ix - 2, iy - 2, cell_w+4, 56, selected == i ? amber : ivory);
             if (choosing_stats) continue;
             if (hot) hovered = i;
@@ -1046,11 +1165,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
         SDL_SetRenderClipRect(r, nullptr);
         scroll_bar(gx+gw, gy, gh, rows_h, scroll);
         if (choosing_stats) {  // [U-547] the stats that count for both sorts
-            std::vector<std::string> names;
-            for (const ItemDef& d : kItems)
-                for (const StatAmount& a2 : stats_of(d))
-                    if (std::ranges::find(names, a2.name) == names.end()) names.push_back(a2.name);
-            std::ranges::sort(names);
+            const auto& names = table.names;
             fill_rect(r, gx, gy, gw, gh, ink);
             rect(r, gx, gy, gw, gh, edge);
             const float half = (gw-20)/2;
@@ -1067,7 +1182,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             for (std::size_t k = 0; k < names.size(); ++k) {
                 const float bx = gx+8 + float(int(k)%ncol)*pitch_stat, by = gy+36-stat_scroll_ + float(int(k)/ncol)*27;
                 const bool on = std::ranges::find(sort_stats, names[k]) != sort_stats.end();
-                if (button(r, ui, bx, by, pitch_stat-4, 24, icon_of(names[k])+tr(names[k]), on)) {
+                if (button(r, ui, bx, by, pitch_stat-4, 24, stat_label(names[k]), on)) {
                     if (on) std::erase(sort_stats, names[k]);
                     else sort_stats.push_back(names[k]);
                 }
@@ -1085,7 +1200,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 float px = gx + text_w(sl) + 8;
                 for (const std::int16_t it : stash) {
                     rect(r, px, ty2, 22, 22, {70, 70, 90});
-                    if (it >= 0) {
+                    if (held_item_visible(it)) {
                         draw_item_icon(r, it, px + 1, ty2 + 1, 20);
                         if (picked(r, ui, it, px, ty2, 22)) selected = tree_root = it, bag_sel = -1;
                     }
@@ -1099,7 +1214,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 const float ix = gx + float(s%columns) * (isz + 4), iy = sy + float(s/columns)*26;
                 const int it = (*bag)[std::size_t(s)];
                 rect(r, ix, iy, isz, isz, bag_sel == s ? amber : edge);
-                if (it < 0) continue;
+                if (!held_item_visible(it)) continue;
                 draw_item_icon(r, it, ix + 1, iy + 1, isz - 2);
                 const int pay = sell_gold ? sell_gold[s] : -1;
                 if (pay >= 0 && columns == kItemSlots) text_fit(r, ix, iy + isz + 3, std::format("{}", pay), isz, muted);
@@ -1153,7 +1268,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 if (control(r, ui, tx, qy, qw-29, 27)) selected = tree_root = queued, bag_sel = -1, into_open_ = false;
                 if (button(r, ui, tx+qw-25, qy, 25, 26, "X") || (ui.rclicked && hover(ui, tx, qy, qw, 27)))
                     queued = -1, ui.rclicked = false;
-            } else if (selected >= 0 && selected < int(kItems.size()) && has_parts(kItems[std::size_t(selected)])) {
+            } else if (avail(selected) && std::ranges::any_of(M[std::size_t(selected)].parts, avail)) {
                 if (button(r, ui, tx, qy, qw-4, 26, tr("Queue item"), false, !act_for(selected, gold, action, can).locked))
                     queued = selected, queued_have_ = int(std::ranges::count(*bag, std::int16_t(queued)));
             } else {
@@ -1179,7 +1294,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             const float d_top = ty+59, d_bot = y+h-80-(a.why.empty() ? 0.f : 16.f), dh = std::max(1.f, d_bot-d_top);
             draw_item_icon(r, sel, tx+9, ty+7, 44);
             text_fit(r, tx+62, ty+9, tr(d.name), tip_w-72, amber, 1.4f);
-            text_fit(r, tx+62, ty+32, trf("Gold efficiency: {:.0f} %", gold_efficiency(d, {})), tip_w-72, mint);
+            if (avail(sel)) text_fit(r, tx+62, ty+32, trf("Gold efficiency: {:.0f} %", table.rows[std::size_t(sel)].amount({}, true)), tip_w-72, mint);
             line(r, tx+8, d_top-5, tx+tip_w-8, d_top-5, edge);
             // Keep the buy action fixed. The recipe and description share one scroll pane.
             if (desc_for_ != sel) desc_for_ = sel, desc_scroll_ = desc_height_ = 0;
@@ -1217,7 +1332,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                 }
                 ly += 36*float((shown+int(many)+per_row-1)/per_row);
             }
-            if (has_parts(kItems[std::size_t(root)])) {
+            if (std::ranges::any_of(M[std::size_t(root)].parts, avail)) {
                 const bool back = sel != root;
                 text_fit(r, tx+8, ly+4, tr("Recipe components"), tip_w-(back ? 91 : 16), accent);
                 if (back && button(r, ui, tx+tip_w-78, ly, 70, 18, tr("Back")))
@@ -1235,7 +1350,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     int n = 0;
                     if (depth < 3)
                         for (const std::int16_t p : M[std::size_t(it)].parts)
-                            if (p >= 0) n += self(self, p, depth + 1);
+                            if (avail(p)) n += self(self, p, depth + 1);
                     return std::max(1, n);
                 };
                 const int all = leaves(leaves, root, 0);
@@ -1250,7 +1365,7 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
                     const int at = int(nodes.size()) - 1;
                     if (depth >= 3) return;
                     for (const std::int16_t p : M[std::size_t(it)].parts)
-                        if (p >= 0) self(self, p, depth + 1, at, left, covered || n.owned), left += float(leaves(leaves, p, depth + 1)) * cw;
+                        if (avail(p)) self(self, p, depth + 1, at, left, covered || n.owned), left += float(leaves(leaves, p, depth + 1)) * cw;
                 };
                 add(add, root, 0, -1, 0.f, false);
                 const float left0 = tx + 8 + (tip_w - 16 - float(all) * cw) / 2;
@@ -1293,20 +1408,20 @@ int ItemBrowser::draw(SDL_Renderer* r, Ui& ui, float x, float y, float w, float 
             std::vector<std::pair<std::string, Rgba>> lines;
             for (const std::string& l : item_lines(d))
                 for (std::string& wl : wrap_lines(l, tip_w - 16)) lines.push_back({std::move(wl), {225, 225, 235}});
-            if (match)  // [fin-sections] [U-320] how far my bag is in each set of this item
+            if (match && !league_combat())  // [fin-sections] [U-320] how far my bag is in each set of this item
                 for (const ItemSetRule& sr : kItemSets)
-                    if (in_item_set(sr, d)) {
+                    if (in_item_set(sr, d) && !item_set_bonus_text(sr).empty()) {
                         const int n = item_set_count(sr, *bag);
                         lines.push_back({fit_text(trf("\"{}\": you carry {} of {}", tr(sr.name), n, sr.need), tip_w - 16), n >= sr.need ? Rgba{120, 255, 140} : Rgba{200, 200, 160}});
                     }
             if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-520] Alt: the parts in words, with what each one gives
                 for (const std::int16_t pi : M[std::size_t(sel)].parts) {
-                    if (pi < 0) continue;
-                    lines.push_back({fit_text(std::format("{} ({})", tr(kItems[std::size_t(pi)].name), kItems[std::size_t(pi)].cost), tip_w - 16), {255, 215, 120}});
+                    if (!avail(pi)) continue;
+                    lines.push_back({fit_text(std::format("{} ({})", tr(kItems[std::size_t(pi)].name), shop_price(pi)), tip_w - 16), {255, 215, 120}});
                     for (const std::string& l : item_lines(kItems[std::size_t(pi)]))
                         for (std::string& wl : wrap_lines(l, tip_w - 24)) lines.push_back({"  " + wl, {190, 190, 200}});
                 }
-            } else if (has_parts(d)) {
+            } else if (std::ranges::any_of(M[std::size_t(sel)].parts, avail)) {
                 lines.push_back({tr("hold Alt: what the parts give"), {150, 150, 170}});
             }
             ly += 6;

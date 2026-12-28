@@ -1,4 +1,5 @@
 // [U-178][U-187][U-210][U-220] Collection: items + own builds, loadout setups, champion wiki, own champions.
+#include "game/match/pipeline.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -86,6 +87,7 @@ void App::items_screen() {
     });
     // Take the pointer only after New build has finished growing the vector.
     Build* b = build_selected_ >= 0 && build_selected_ < int(set_.builds.size()) ? &set_.builds[std::size_t(build_selected_)] : nullptr;
+    shop_.use_menu_profile();
     const int added = shop_.draw(ren_, ui_, 20, 56, bx - 44, H - 120, b ? tr("Add to the build") : "", [&](int) {
         return b && std::ranges::find(b->items, std::int16_t(-1)) != b->items.end();
     });
@@ -97,7 +99,7 @@ void App::items_screen() {
         text_field(ren_, ui_, 80, bx, y, side, b->name, tr("Name"));
         if (b->name != old) set_.save();
         y += 42;
-        int total = 0;
+        std::int64_t total = 0;
         const float size = std::clamp(H * .066f, 32.f, side / 4 - 6);
         for (int i = 0; i < int(b->items.size()); ++i) {
             const float ix = bx + float(i % 4) * side / 4, iy = y + float(i / 4) * (size + 5);
@@ -106,9 +108,9 @@ void App::items_screen() {
             auto& item = b->items[std::size_t(i)];
             if (item < 0) text(ren_, ix + 6, iy + 6, std::to_string(i + 1), kSoftText);
             else {
-                if (std::size_t(item) < kItems.size()) {
+                if (shop_.available(item)) {
                     draw_item_icon(ren_, item, ix, iy, size);
-                    total += kItems[std::size_t(item)].cost;
+                    total += shop_price(item);
                 } else text(ren_, ix + 6, iy + 6, "?", kGoldText);
                 if (hover(ui_, ix, iy, size, size) && ui_.rclicked) item = -1, ui_.rclicked = false, set_.save();
             }
@@ -305,7 +307,7 @@ void App::champion_info() {
         SDL_RenderTexture(ren_, portrait, nullptr, &dst);
     } else view_->draw_icon(info_champ_, 246, 66 - sc, 64, false);
     text_fit(ren_, 324, 69 - sc, tr(role_name(c.role)), col2 - 342, kGoldText, 1.65f);
-    text_fit(ren_, 324, 98 - sc, tr(element_name(c.element)), col2 - 342, kSelection, 1.45f);
+    if (!league_combat()) text_fit(ren_, 324, 98 - sc, tr(element_name(c.element)), col2 - 342, kSelection, 1.45f);
     float y = 146 - sc;
     for (const std::string& l : champion_lines(c))
         for (const std::string& part : wrap_lines(l, col2 - 266)) text(ren_, 246, y, part, kPaper), y += 17;
@@ -343,7 +345,7 @@ void App::champion_info() {
                                         out ? ", " + tr(k.meet.outcome == 1 ? "its own skill replaces them" : "its own skill appears") : std::string()), col2 - 260),
              {150, 230, 255});
         y += 13;
-        if (out && !out->desc.empty()) text(ren_, 240, y, fit_text("    " + tr(out->desc), col2 - 260), {200, 215, 225}), y += 13;
+        if (out && !out->desc.empty()) text(ren_, 240, y, fit_text("    " + combat_description(out->desc), col2 - 260), {200, 215, 225}), y += 13;
     }
     y += 6;
     {  // [U-743] the model: a drag turns it to any side and up / down within limits, the wheel zooms, the numbers glide to a side
@@ -372,7 +374,7 @@ void App::champion_info() {
         y2 += mh + 12;
     }
     // [U-325] a non-bender has tabs per element: the magic stance it can get from the planetary alignment (60:00)
-    const bool tabs = c.element == Element::None && !c.avatar;
+    const bool tabs = sky_enabled() && (cur_rules().sky_events & kSkyAlignment) && c.element == Element::None && !c.avatar;
     if (!tabs) info_tab_ = 0;
     if (tabs) {  // ([U-743] under the model)
         const char* kTab[] = {"Kit", "Water", "Earth", "Fire", "Air"};
@@ -397,16 +399,20 @@ void App::champion_info() {
     block(col2, y2, c.r, "R");
     block(col2, y2, c.t, "T");
     block(col2, y2, c.y, "Y");  // [U-289]
-    text(ren_, col2, y2, tr("Q options of this element:"), {255, 220, 140});
-    y2 += 15;
-    for (int q = 0; q < int(q_options().size()); ++q)
-        if (q_allowed(info_champ_, q)) block(col2, y2, q_options()[std::size_t(q)], "Q");
+    if (q_choices_enabled()) {
+        text(ren_, col2, y2, tr("Q options of this element:"), {255, 220, 140});
+        y2 += 15;
+        for (int q = 0; q < int(q_options().size()); ++q)
+            if (q_allowed(info_champ_, q)) block(col2, y2, q_options()[std::size_t(q)], "Q");
+    } else if (const int q = default_q(info_champ_); q >= 0) {
+        block(col2, y2, q_options()[std::size_t(q)], "Q");
+    }
     {
-        text(ren_, col2, y2, tr("Special skills (F / G) of this element:"), {255, 220, 140});
+        text(ren_, col2, y2, league_combat() ? trf("Summoner spells ({}/{}):", set_.key_name(Action::F), set_.key_name(Action::G)) : tr("Special skills (F / G) of this element:"), {255, 220, 140});
         y2 += 15;
         for (int s = 0; s < int(specials().size()); ++s)
             if (special_allowed(s, c))
-                for (const std::string& part : wrap_lines(std::format("{} — {}", tr(specials()[std::size_t(s)].name), tr(specials()[std::size_t(s)].desc)), W - col2 - 10))
+                for (const std::string& part : wrap_lines(std::format("{} — {}", tr(specials()[std::size_t(s)].name), skill_description(specials()[std::size_t(s)])), W - col2 - 10))
                     text(ren_, col2, y2, part, {200, 200, 215}), y2 += 13;
     }
     }
@@ -799,6 +805,26 @@ struct RuleRow {
 std::vector<RuleRow> rule_rows(int tab) {
     std::vector<RuleRow> rows;
     const auto head = [&](const std::string& s) { rows.push_back({{s}, {255, 210, 120}, 0, true}); };
+    if (league_combat()) {
+        // This profile has no elemental combinations. Use the same rule sources as the lobby.
+        if (tab == 0) {
+            head(tr("All stats"));
+            for (std::size_t i = 0; i < std::size_t(StatKey::Count); ++i) {
+                const auto stat = StatKey(i);
+                if (!allows(stat)) continue;
+                std::string name(kStatKeyNames[i]);
+                std::ranges::replace(name, '_', ' ');
+                rows.push_back({{stat_icon(stat) + " " + tr(combat_stat_name(stat, name))}});
+            }
+        } else {
+            head(tr("Active values"));
+            for (const auto& r : pipeline_trace()) {
+                if (!match_key_visible(r.key) || r.key == "hud.stats" || r.key == "tooltip.stats" || r.key == "talents") continue;
+                rows.push_back({{r.key, r.value, tr(kLevelTitles[std::size_t(r.level)])}});
+            }
+        }
+        return rows;
+    }
     if (tab == 0) {
         const auto line = [&](const std::string& s, Rgba c = {225, 225, 235}) { rows.push_back({{s}, c}); };
         const auto cells = [&](std::vector<std::string> values, Rgba c, std::uint32_t sample = 0) {
@@ -920,9 +946,10 @@ void App::interactions() {
     const float tab_w = std::min(240.f, (W - tab_x - 30) / 2);
     display_text(ren_, 20, 12, tr("Game rules"), narrow ? W - 40 : tab_x - 32, kPaper, 28);
     for (int t = 0; t < 2; ++t)
-        if (chrome::tab(ren_, ui_, tab_x + (tab_w + 10) * t, tab_y, tab_w, 30, tr(t == 0 ? "Combined abilities" : "Every rule"), interactions_tab_ == t))
+        if (chrome::tab(ren_, ui_, tab_x + (tab_w + 10) * t, tab_y, tab_w, 30, tr(league_combat() ? (t == 0 ? "All stats" : "Active values") :
+                           (t == 0 ? "Combined abilities" : "Every rule")), interactions_tab_ == t))
             interactions_tab_ = t, interactions_scroll_ = 0;
-    const auto& hint = tr(interactions_tab_ == 0 ? "How skills combine and clash, straight from the game's tables. Mouse wheel = scroll."
+    const auto& hint = tr(!league_combat() && interactions_tab_ == 0 ? "How skills combine and clash, straight from the game's tables. Mouse wheel = scroll."
                                                 : "Every rule of the systems, straight from the game's tables. Mouse wheel = scroll.");
     float top = tab_y + 36;
     for (const auto& part : wrap_lines(hint, W - 40)) {

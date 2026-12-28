@@ -1,6 +1,7 @@
 // Languages. See locale.hpp.
 #include "client/locale.hpp"
 #include "game/own_games.hpp"
+#include "game/versions.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -25,6 +26,11 @@ Table g_table, g_feed, g_server, g_rules;
 std::unordered_set<std::string, TextHash, std::equal_to<>> g_misses;  // keeps English refs alive
 }  // namespace
 
+std::string version_label(const games::Version& v) {
+    if (v.patch.empty()) return v.name;
+    return trf("Patch {}",v.patch) + "  ·  " + tr("Base version") + " " + v.base;
+}
+
 void load(const std::string& code) {
     g_code = code.empty() ? "en" : code;
     g_table.clear();
@@ -46,8 +52,13 @@ void load(const std::string& code) {
     const auto file = std::filesystem::path("lang") / (g_code + ".txt");
     if (games::active().enabled()) read(games::home() / file);
     read(file);
-    if (const auto& profile = games::active(); profile.enabled())
-        read(std::filesystem::path("versions") / profile.version.id / file);
+    games::Version version;
+    const auto& active=games::active();
+    if (games::resolve("versions",active.enabled() ? active.version.id : current_version(),version).empty()) {
+        std::error_code ec;
+        for (const auto& layer : version.layers)
+            if (!std::filesystem::is_symlink(layer / file,ec)) read(layer / file);
+    }
 }
 
 const std::string& tr(std::string_view english) {

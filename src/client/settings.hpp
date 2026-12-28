@@ -121,6 +121,7 @@ inline constexpr int kMaxBuildSteps = 12;
 struct SavedSetup {     // [U-178] everything prepared before a game: runes, masteries, keystone, build, levelling
     std::string name;
     Loadout loadout;
+    std::array<LeaguePage,3> pages{};  // classic, 9.22 and modern saved independently
     std::vector<BuildStep> build;  // [U-323] in buying order (≤ kMaxBuildSteps)
     // [U-324] auto-levelling: 0 = priority list (the ultimate whenever allowed, then these skills), 1 = exact order
     int level_mode = 0;
@@ -380,6 +381,7 @@ struct Settings {
 
     Settings();
     void default_keys();
+    [[nodiscard]] const char* key_name(Action a) const { return SDL_GetScancodeName(keys[std::size_t(a)]); }
     void default_pad();  // [U-771]
     bool load(const std::string& path = "settings.cfg");
     void save(const std::string& path = "settings.cfg") const;

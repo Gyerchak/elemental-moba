@@ -22,5 +22,5 @@ std::string save(Kind kind, std::string_view name, const std::vector<Entry>& ent
 std::vector<Set> list();
 // With no base, make a new game. Otherwise fork a new version of that base.
 std::string compose(const std::vector<Set>& sets, std::string_view name, const games::Game* base,
-                    const games::Version* from, games::Launch& result);
+                    const games::Version* from, games::Launch& result, bool patch = false);
 }  // namespace em::creator

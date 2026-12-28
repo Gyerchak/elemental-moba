@@ -173,25 +173,34 @@ void main() {
     } else if (pat == 11) {  // a storm's shadow: dark, soft at its edge
         c.a = d.fill.a * clamp(-sd / (R * 0.4), 0.0, 1.0);
     } else if (pat == 12) { // inlaid altar. The outside arc is the actual lock or claim timer.
-        float radius = max(R - 6.0, 1.0);
+        // d.box includes the antialias margin. The server's radius is the
+        // circle primitive itself, regardless of camera zoom or pack art.
+        float radius = max(d.pts[0].z, 1.0);
         float h = rr / radius;
         float turn = fract(atan(p.x, -p.y + .001) / 6.2831853 + 1.0);
         float facet = abs(fract(8.0 * turn + .5) - .5);
         float lock = step(.0001, d.q.y);
         float arc = step(turn, mix(d.q.x, d.q.y, lock));
-        float course = band_px(rr - radius * .95, 2.4, fw);
-        float tracery = band_px(rr - radius * (.57 + .25 * facet), 1.1, fw);
-        float teeth = band_px(rr - radius * .81, 2.0, fw) * smoothstep(.14, .25, facet);
-        float seal = band_px(rr - radius * .45, 1.4, fw) * lock;
-        float pulse = .07 * sin(t * 2.4) * (1.0 - lock);
-        vec3 metal = mix(vec3(.46,.40,.32), d.fill.rgb, .48 + .44 * d.q.z);
-        vec3 ink = mix(metal, mix(d.edge.rgb,vec3(.91,.70,.40),lock), course * arc);
-        float alpha = max(max(course*(.48+.52*arc),tracery*.83),max(teeth,seal));
-        c = vec4(ink,inside*max(alpha, (.12+pulse+.07*d.q.z) * (1.0 - smoothstep(.2,.85,h))));
+        float course = band_px(rr - radius, max(4.0, .016*radius), fw);
+        float bevel = band_px(rr - radius*.932, 2.3, fw);
+        float tracery = band_px(rr - radius * (.78 - .40 * facet), 2.0, fw);
+        float teeth = band_px(rr - radius * .86, 3.0, fw) * smoothstep(.105, .17, facet);
+        float jewel = band_px((abs(h - .85) + .75 * facet - .088)*radius, 2.2, fw);
+        float petals = band_px(rr - radius * (.23 + .60 * facet), 1.6, fw);
+        float seal = band_px(rr - radius * .48, 2.0, fw) * lock;
+        float pulse = .04 * sin(t * 2.4) * (1.0 - lock);
+        vec3 metal = mix(vec3(.68,.55,.35), d.fill.rgb, .27 + .50 * d.q.z);
+        float inlay = max(max(tracery,petals), max(seal,bevel));
+        float gold = max(teeth,jewel);
+        vec3 ink = mix(d.fill.rgb, metal, max(inlay,gold));
+        vec3 trim = mix(d.fill.rgb, mix(d.edge.rgb,vec3(.99,.79,.44),lock), arc);
+        ink = mix(ink, trim, course);
+        float alpha = max(max(course, inlay*.7), gold*.94);
+        c = vec4(ink,inside*max(alpha, .095 + pulse + .12*d.q.z + .08*(1.0-h)));
     } else if (pat == 13) { // a tightening web. The perimeter is the server's pull radius.
         float q = d.q.x;
         float a = atan(p.y, p.x + .001);
-        float h = rr / max(R - 6.0,1.0);
+        float h = rr / max(d.pts[0].z,1.0);
         float rib = abs(fract(a * 2.546479 + .5) - .5);
         float cords = band_px(rib * rr * .3927, .85, fw);
         float loop = fract(h * 6.0 + .22 * sin(rib * 3.14159) + q * .84);

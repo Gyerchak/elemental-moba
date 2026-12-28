@@ -723,10 +723,11 @@ void Renderer::add(int model, const Instance& in, std::uint32_t joint_base, bool
     gi.joint_base = joint_base;
     // [U-778] The batch list persists and only grows. Keep the first-seen
     // order, but do not search every earlier batch for every visible instance.
-    int& index = models_[std::size_t(model)].batch[skinned];
+    const bool form = skinned && in.form && g.data->form_image >= 0;
+    int& index = models_[std::size_t(model)].batch[form ? 2 : int(skinned)];
     if (index < 0) {
         index = int(batches_.size());
-        batches_.push_back({model, skinned, {}});
+        batches_.push_back({model, skinned, form, {}});
     }
     batches_[std::size_t(index)].inst.push_back(gi);
     ++stats_.instances;
@@ -821,7 +822,12 @@ void Renderer::draw_batches(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* rp, bo
                 if (p != bound) SDL_BindGPUGraphicsPipeline(rp, p), bound = p;
                 SDL_BindGPUVertexBuffers(rp, 0, vbs, 2);
                 SDL_BindGPUIndexBuffer(rp, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-                SDL_GPUTexture* t = part.texture >= 0 && g.tex[std::size_t(part.texture)] ? g.tex[std::size_t(part.texture)] : white_;
+                int atlas = part.texture;
+                if (b.form && atlas == 0) {
+                    const auto alternate = std::size_t(g.data->form_image);
+                    if (alternate < g.tex.size() && g.tex[alternate]) atlas = g.data->form_image;
+                }
+                SDL_GPUTexture* t = atlas >= 0 && g.tex[std::size_t(atlas)] ? g.tex[std::size_t(atlas)] : white_;
                 const SDL_GPUTextureSamplerBinding tsb[3] = {{t, s_repeat_}, {lightmap_, s_clamp_}, {shadow_ ? shadow_ : white_, s_nearest_}};
                 SDL_BindGPUFragmentSamplers(rp, 0, tsb, shadow ? 1 : 3);
                 // [U-777] Stage models and animated figures use character lighting.

@@ -8,6 +8,15 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/turrets.hpp"
 #include "game/world.hpp"
+#include "game/loadout/insight.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/sorcery.hpp"
+#include "game/loadout/ward_runes.hpp"
+#include "game/loadout/resolve.hpp"
+#include "game/loadout/classic_hooks.hpp"
+#include "game/loadout/reforged.hpp"
+#include "game/loadout/inspiration.hpp"
+#include "game/loadout/rune_page.hpp"
 
 namespace em {
 
@@ -15,7 +24,10 @@ void World::heal(Unit& u, std::int32_t hundredths, const Unit* from) {
     if (!u.alive) return;
     // [U-484] the giver's heal power first, then [U-481] what the receiver gets (lol.cpp); [sec-modes] the mode's healing rules
     const std::int32_t before = u.hp;
-    u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + lol_healing(u, mode_heal(from, u, lol_given_heal(from, u, hundredths)))));
+    const auto restored = lol_healing(u, mode_heal(from, u, lol_given_heal(from, u, hundredths)));
+    u.hp = std::int32_t(std::min<std::int64_t>(u.stats.health.total(), u.hp + restored));
+    if (u.loadout.league.era == 2 && restored > u.hp - before)
+        reforged::excess(*this,u,int(std::min<std::int64_t>(restored - (u.hp - before), 200000000)));
     if (u.hp > before) u.last_heal_ms = now_ms;  // [U-740]
     mode_healed(u, from, u.hp - before);
     if (u.attached_to) dota_share_heal(u, hundredths);  // [U-614] attached: a part goes to the ally (dota.cpp)
@@ -50,7 +62,7 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if ((k == StatusKind::ShieldBreak || k == StatusKind::Charm) && !lol_rules(cfg.ruleset)) return;  // [U-612][U-605] League section only
     if (const Mech m = status_mech(k); m != Mech::Count && !allows(m)) return;  // [U-591] not allowed in this match
     // [U-344] a wet unit does not catch fire (the hit that dried it counts as wet too)
-    if (k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
+    if (!league_combat() && k == StatusKind::Burn && (dst.st.has(StatusKind::Wet) || dst.dried_ms == now_ms)) return;
     if (const StatusKind was = k; !bending_cc(dst, src_id, k, ms, value) || (k != was && blocks_effect(dst, Block::Cc, true, k))) return;  // [fin-bending] [U-59] (bending_cc.cpp)
     if (dst.kind == UnitKind::Boss && is_cc(k) && k != StatusKind::Slow && !is_cold_slow(k)) return;
     if (is_cc(k) && src_id != dst.id) {  // [U-588] an enemy's crowd control: CC evasion, then critical CC and "very" (chances.cpp)
@@ -68,6 +80,11 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (!dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule)) return;  // [U-127] ([U-739] a "never" rule: it did not land)
     if (is_cc(k) && src_id != dst.id) dst.last_cc_ms = now_ms;  // [U-740] (each tick it stays on: movement.cpp)
     if (is_cc(k) && squad_cleanse(dst, src_id, k)) return;  // [avl-b4] [U-719] an ally's passive (proc 8) cleansed it at once (legends.cpp)
+    if (is_cc(k) && dst.kind == UnitKind::Champion) {
+        auto* from=find(src_id);
+        resolve_path::landed(*this,from,dst,k);
+        insight::landed(*this,from,dst,k);
+    }
     bending_cc_landed(dst, k);  // [fin-bending] [U-59]
     smite_hard_cc(dst, k);  // [U-614]
     if (dst.kind == UnitKind::Champion && is_cc(k)) {  // [U-343] the death recap lists crowd control too
@@ -249,13 +266,19 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         if (!is_auto || !src || (src->team == dst.team && wd && wd->ally_safe) || (!wd && src->kind != UnitKind::Champion)) return;
         if (wd && wd->early_gold && src->kind == UnitKind::Champion && src->team != dst.team && now_ms - dst.ward_born <= kWardEarlyMs && dst.bounty == wd->bounty)
             reward(*src, dst, wd->early_gold, 0), dst.bounty = std::int32_t(std::max(0, dst.bounty - wd->early_gold));
-        apply_hit(src, dst, 100, SubElement::Physical, true, true);
+        apply_hit(src, dst, 100, SubElement::Physical, true, true, src_stats);
         return;
     }
     if (mode_object_hit(src, dst, points)) return;  // [U-691] [sec-modes] a mode object (lotus, cone, pillar, dummy) takes hits its own way
     // [sec-modes] bouts: only the two teams of one fight hurt each other ([merge] other teams only: an own team's damage — a deny, own
     // lava, a backfire — stays as it was; hostile() says no to the own team, so every deny had stopped)
     if (src && src->team != dst.team && !hostile(*src, dst)) return;
+    if (league_combat() && dmg_type_) {
+        if (zone_protects(src, dst) || guarded(src, dst)) return;
+        last_pre_ = last_pre_pen_ = points;
+        apply_hit(src, dst, std::min(points, 20'000'000) * 100, SubElement::Physical, false, is_auto, src_stats);
+        return;
+    }
     points = mode_damage(src, dst, points);          // [sec-modes] the mode aura, marks, charms
     // [U-614] League: more / less damage dealt (an Exhaust-like weakness); [U-764] with League's rules for damage modifiers my
     // post_mitigation_pct joins it here, on the raw damage (lol.cpp)
@@ -269,12 +292,12 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
     last_pre_ = points, last_pre_pen_ = points;  // [U-492] pre-mitigation; pre-penetration below
     if (dmg_type_ >= 1) {  // [U-492] TRUE / ABSOLUTE: no defensive stat counts ([U-614] true damage still meets damage reduction)
         if (dmg_type_ == 1) dmg = reduce_damage(src, dst, dmg, physical, is_auto);
-        apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto);  // [U-764]
+        apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto, src_stats);  // [U-764]
         return;
     }
     if (physical) {  // [X-15] same formula with defence; [U-317] physical penetration (%, then lethality) in smite_pierce
         std::int64_t def = dst.stats.defence.total();
-        if (def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+        if (!league_combat() && def > 0 && dst.stats.range == Range::Melee && dst.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
         const std::int64_t pierced = smite_pierce(as, def);  // [U-317] physical penetration; [U-657] Smite section: the elemental ones too
         // [U-624] a shredded (negative) defence: more damage ([sec-dota] [U-693] an older Dota armour formula: rule dota.armour_formula)
         const std::int64_t old_dota = allowed().section[std::size_t(Section::Dota)] ? dota_armour_mitigate(dmg, pierced, dota_rule(RuleKey::DotaArmourFormula)) : -1;
@@ -282,6 +305,15 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         if (is_auto) dmg = dota_block(dst, dmg);  // [U-476] damage block
         last_pre_pen_ = pierced == def ? std::int32_t(dmg) : std::int32_t(is_auto ? dota_block(dst, mitigate(points, def)) : mitigate(points, def));  // (without the attacker's physical penetration)
     } else {
+        if (league_combat()) {
+            std::int64_t mr = dst.stats.elemental_defence.total();
+            last_pre_pen_ = std::int32_t(mitigate(dmg, mr));
+            if (mr > 0) mr = std::max<std::int64_t>(0, mr * std::clamp(10'000 - as.magic_pen_pct, 0, 10'000) / 10'000 - as.magic_pen);
+            dmg = mitigate(dmg, mr);
+            dmg = reduce_damage(src, dst, dmg, false, is_auto);
+            apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), SubElement::Physical, false, is_auto, src_stats);
+            return;
+        }
         {  // [U-492] what it would have dealt without the attacker's penetration (elemental / magic, flat and %)
             Stats nopen = as;
             nopen.elemental_penetration = nopen.elemental_lethality = nopen.magic_pen = nopen.magic_pen_pct = 0;
@@ -302,7 +334,7 @@ void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement su
         }
     }
     dmg = reduce_damage(src, dst, dmg, physical, is_auto);  // [U-614]
-    apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto);  // [U-764]
+    apply_hit(src, dst, std::int32_t(post_mitigation(src, dst, dmg * 100, false)), sub, physical, is_auto, src_stats);  // [U-764]
 }
 
 // [U-614] zones (Field skills with `zone`): my team inside cannot be hit from outside (1) / at all (2)
@@ -346,9 +378,10 @@ std::int64_t World::post_mitigation(const Unit* src, const Unit& dst, std::int64
     return std::min<std::int64_t>(hund, 2'000'000'000);
 }
 
-void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto) {
+void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto, const Stats* src_stats) {
     // [U-658] own / allied lava: its maker shows in the death recap, but is no attacker (no kill, assist, gold, statistics,
     // vamp, calls for help …). (What this hit sets off is not own lava.)
+    if (league_combat()) sub = SubElement::Physical;
     const bool own_lava = std::exchange(own_lava_, false);
     Unit* const by = src;
     if (own_lava) src = nullptr;
@@ -373,9 +406,24 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         dst.dried_ms = now_ms;  // [U-344] this same hit cannot set it on fire
     }
     if (dmg_tag_.from != DmgFrom::Burn) lol_break_shields(src, dst);  // [U-612] before the shields soak it
-    hund = obj_hit_scale(src, dst, hund, is_auto);  // [U-689] [sec-epic] Drake's Grudge, the Herald's eye, the Mire soul … (lol_objectives.cpp)
+    if (!league_combat() || !dmg_type_) hund = obj_hit_scale(src, dst, hund, is_auto);  // [U-689] [sec-epic] Drake's Grudge, the Herald's eye, the Mire soul … (lol_objectives.cpp)
+    if (src && (src->loadout.league.era == 1 || dst.loadout.league.era == 1)) {
+        hund = classic510::hit(*this, src, dst, hund, physical, is_auto);
+        if (hund <= 0) return;
+    }
+    if (src && (src->loadout.league.era>=2 || dst.loadout.league.era>=2))
+        hund=inspiration::damage(*this,*src,dst,hund,is_auto);
+    if (dst.loadout.league.era >= 2 || (src && src->loadout.league.era >= 2))
+    {
+        hund = reforged::hit(*this, src, dst, hund, is_auto);
+        hund = domination::hit(*this, src, dst, hund, is_auto);
+        hund = sorcery::hit(*this, src, dst, hund, physical, is_auto);
+        hund = resolve_path::hit(*this, src, dst, hund, is_auto);
+    }
     const std::int32_t before_shield = hund;
     hund = dst.st.soak(hund);
+    if (dst.loadout.league.era >= 2)
+        resolve_path::soaked(*this, dst, src && src->kind == UnitKind::Champion && src->team != dst.team ? hund : 0);
     // [U-254][U-262] what dealt it: set by the caller, else guessed from the source
     DmgTag tag = dmg_tag_;
     if (tag.from == DmgFrom::Other && src) {
@@ -467,7 +515,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         for (Echo& ec : echoes_)
             if (ec.src == src->id && ec.dst == dst.id && ec.until > now_ms) ec.sum += hund;
     lol_after_damage(src, dst, hund, is_auto, physical);  // [U-416][U-473] vamp + grievous wounds (lol.cpp)
-    obj_after_hit(src, dst, hund, is_auto);               // [U-689] [sec-epic] objectives: breath, Elder, souls, Touch / Hunger (lol_objectives.cpp)
+    obj_after_hit(src, dst, hund, is_auto, src_stats);    // [U-689] keep the projectile's attack type through impact
     mode_damage_dealt(src, dst, hund);                    // [U-691] [sec-modes] the Great Spirit Core's strike, charms
     if (dst.kind == UnitKind::Champion && dst.hp > 0) passive_proc(dst, src, 4);  // [U-416] low-HP passives
     // [U-268] rage fills by fighting
@@ -585,15 +633,20 @@ void World::update_attack(Unit& u) {
     if (t && t->alive && ((t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t))) t = nullptr;  // ends at once ([U-614] a zone: not from outside)
     if (!follow_target(u, t, t && t->alive && targetable(*t) && (u.team == Team::Neutral || visible_to(u.team, *t)))) return;  // [U-628]
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
-    // [U-133] edge of my hitbox to the closest edge of the target
-    if (u.auto_acquired && edge_gap(u, *t) > u.attack_range) {  // auto-acquired targets are not chased [X-99]
+    // A replacement target needs its own windup. Reissuing the same order keeps the original strike time.
+    if (u.windup_target != t->id) u.windup_end_ms = 0;
+    const bool swinging = u.windup_end_ms != 0;
+    const std::int32_t buffer = swinging ? swing_hold(u) : 0;
+    const bool committed = buffer == kUnlimitedSwingHold;
+    const std::int64_t gap = edge_gap(u, *t);  // [U-133] closest edges
+    if (!committed && u.auto_acquired && gap > u.attack_range) {  // [X-99] finish a committed attack, never chase
         u.auto_acquired = false;
         end_target_order(u);
         return;
     }
     // [sec-vision] [U-688] an ambush (SkillDef stealth_leap): from my stealth — a passive's also from a bush — my autoattack reaches farther:
     // I leap at the target (the leap ends the stealth, like Rengar's), then strike
-    if (const std::int64_t gap = edge_gap(u, *t); gap > u.attack_range && !u.pulled && u.kind == UnitKind::Champion) {
+    if (!committed && gap > u.attack_range && !u.pulled && u.kind == UnitKind::Champion) {
         const int bx = u.ux() / kCellUnits, by = u.uy() / kCellUnits;
         const bool bush = Grid::in_bounds(bx, by) && grid.at(bx, by).bush() == Bush::Alive;
         std::int32_t leap = u.stealth_def && stealthed(u) ? u.stealth_def->stealth_leap : 0;
@@ -603,6 +656,7 @@ void World::update_attack(Unit& u) {
             const Dir dd = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
             const std::int64_t go = gap - u.attack_range / 2;
             const Order keep = u.order;
+            domination::mobility(*this, u);
             reveal(u, kStealthKeepAutos);
             start_pull(u, u.x + std::int32_t(dd.x * go / kOne) * kSub, u.y + std::int32_t(dd.y * go / kOne) * kSub, 1'600);
             u.order = keep;
@@ -611,17 +665,13 @@ void World::update_attack(Unit& u) {
     }
     // [U-712] Dota-like: a swing that has started holds up to 250 beyond the range (the attack range buffer, npc_units.txt); [U-758] in the
     // other systems 16 (the bodies' sway and turning moved the edge in and out of range by a few units: the swing started over);
-    // [U-765] rule values (attack.swing_hold, dota.swing_hold, smite_swing_hold: swing_hold)
-    const bool swinging = u.windup_end_ms != 0 && u.windup_target == t->id;
-    const std::int32_t buffer = !swinging ? 0 : swing_hold(u);
-    const std::int64_t gap = edge_gap(u, *t);
     // [U-758] in range, the next swing not ready yet: a chaser that was walking closes in to close_in inside its range (League: it "may
     // finish its movement at a slightly closer distance"), so the target's next step does not take it out of range again (it stood and
     // walked every other tick)
     const std::int32_t close_in = std::min(16, u.attack_range / 4);
     const bool closing = !swinging && now_ms < u.attack_ready_ms && now_ms - u.last_move_ms <= 2 * 1'000 / std::int64_t(cfg.tick_hz) &&
                          gap > u.attack_range - close_in;
-    if (gap > u.attack_range + buffer || closing) {
+    if ((!committed && gap > u.attack_range + buffer) || closing) {
         u.windup_end_ms = 0;
         if (u.kind == UnitKind::Minion)
             chase_step(u, *t);  // [U-724] round the others, not into their backs
@@ -655,6 +705,7 @@ void World::update_attack(Unit& u) {
         if (now_ms < u.attack_ready_ms) return;
         // [U-715] Dota-like: the swing starts only once the attacker faces the target (within 11.5°)
         if (turn_sys_ == StatSystem::Dota && (std::int64_t(u.face.x) * want.x + std::int64_t(u.face.y) * want.y) / kOne < face_min()) return;
+        domination::windup(*this, u, *t);
         u.attack_motion.begin(now_ms);
         u.windup_end_ms = now_ms + std::max(1, attack_windup_ms(u));  // [U-765] (it was 30 % of the attack time for everyone)
         u.windup_target = t->id;
@@ -708,9 +759,110 @@ void World::update_attack_wall(Unit& u) {
     damage_wall(cx, cy, std::int32_t(std::max<std::int64_t>(1, dmg)), dir_of(std::int64_t(wx) - u.ux(), std::int64_t(wy) - u.uy()));
 }
 
+namespace {
+int learned_target_pct(const Unit& target, const SkillDef& d) {
+    return d.monster_pct && d.kind == SkillKind::Passive && (target.kind == UnitKind::Monster || target.kind == UnitKind::Boss)
+               ? d.monster_pct : 100;
+}
+}  // namespace
+
+AttackBonus World::attack_bonus(const Unit& u, const Unit& t, const SkillDef& d) const {
+    for (std::size_t s = 0; s <= std::size_t(Slot::R); ++s) {
+        if (u.skill[s] != &d) continue;
+        const auto rank = std::max<int>(1, u.ab[s].rank);
+        const auto percent = std::min(10'000, d.proc_pct_max_hp + (rank - 1) * d.proc_pct_max_hp_rank);
+        const auto floor = resolved(u, Slot(s)).damage;
+        const auto health = std::int64_t(t.stats.health.total()) * percent / 1'000'000;
+        // proc_pct_max_hp is the percentage alternative to a flat minimum. Ordinary pct_* fields are additive.
+        const auto amount = (std::max(floor, health) + pct_hp_part(d, t) / 100) * learned_target_pct(t, d) / 100;
+        return {std::int32_t(std::clamp<std::int64_t>(amount, 0, 1'000'000)), std::uint8_t(s), d.dmg_type, d.arcane};
+    }
+    return {};
+}
+
+namespace {
+// A learned attack effect can share a key with a temporary buff. Its active uses stat1/2,
+// leaving the damage formula for the passive. Keep the two counters independent of P.
+const SkillDef* learned_hit(const Unit& u, std::size_t s) {
+    const auto* d = u.skill[s];
+    if (!d || d->proc != 1 || !u.ab[s].rank) return nullptr;
+    return d->kind == SkillKind::Passive || d->kind == SkillKind::Haste ? d : nullptr;
+}
+
+bool restart_hits(const Unit& u, const Unit& t, const SkillDef& d, std::size_t i, std::int64_t now) {
+    return (d.proc_same_target && u.learned_on[i] != t.id) ||
+           (d.proc_window_ms > 0 && now - u.learned_time[i] > d.proc_window_ms);
+}
+}  // namespace
+
+void World::league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats* src) {
+    if (!league_combat()) return;
+    const auto apply = [&](AttackBonus hit, const Stats* snapshot) {
+        if (hit.damage <= 0 || !t.alive) return;
+        const auto saved = dmg_tag_;
+        const auto previous = dmg_type_;
+        dmg_tag_ = {hit.slot ? DmgFrom::Skill : DmgFrom::Passive, hit.slot};
+        dmg_type_ = hit.type;
+        deal_damage(&u, t, hit.damage, SubElement::Physical, !hit.magic, false, snapshot);
+        dmg_type_ = previous;
+        dmg_tag_ = saved;
+    };
+    apply(bonus, src);
+    if (t.is_structure() || u.st.has(StatusKind::Break)) return;
+    for (std::size_t i = 0; i < u.learned_hits.size() && t.alive; ++i) {
+        const auto s = i + std::size_t(Slot::Q);
+        const auto* d = learned_hit(u, s);
+        if (!d) continue;
+        if (restart_hits(u, t, *d, i, now_ms)) u.learned_hits[i] = 0;
+        u.learned_on[i] = t.id;
+        u.learned_time[i] = now_ms;
+        if (++u.learned_hits[i] < d->proc_every) continue;
+        u.learned_hits[i] = 0;
+        apply(attack_bonus(u, t, *d), &u.stats);
+        if (t.alive && d->proc_dot > 0 && d->tick_ms > 0 && d->dur_ms >= d->tick_ms) {
+            // Snapshot rank and offensive ratios on contact. One timer per attacker and slot
+            // means rapid attacks extend the effect without suppressing or multiplying ticks.
+            const auto base = d->proc_dot + std::int64_t(d->proc_dot_rank) * (u.ab[s].rank - 1);
+            const auto scaling = std::int64_t(u.stats.attack.bonus) * d->proc_dot_bonus_ad_bp +
+                                 std::int64_t(u.stats.ability_power) * d->proc_dot_ap_bp;
+            const auto raw = (base * 1'000'000 + scaling) * learned_target_pct(t, *d) / 100'000'000;
+            const auto amount = std::int32_t(std::clamp<std::int64_t>(raw, 0, 1'000'000));
+            const auto found = std::ranges::find_if(t.learned_dots, [&](const Unit::LearnedDot& dot) {
+                return dot.source == u.id && dot.slot == s;
+            });
+            auto& dot = found == t.learned_dots.end() ? t.learned_dots.emplace_back() : *found;
+            const auto next = dot.next && dot.until >= now_ms ? dot.next : now_ms + d->tick_ms;
+            dot = {u.id, std::uint8_t(s), d->dmg_type, d->arcane, amount, d->tick_ms, next, now_ms + d->dur_ms};
+        }
+        if (t.alive && d->proc_cc != StatusKind::Count && d->proc_cc_ms > 0)
+            apply_cc(u.stats, u.id, t, d->proc_cc, d->proc_cc_ms, d->cc_val, SubElement::Physical);
+    }
+}
+
+void World::tick_learned_dots(Unit& target) {
+    if (!league_combat() || !target.alive) return;
+    for (auto& dot : target.learned_dots) {
+        while (dot.next <= now_ms && dot.next <= dot.until) {
+            dot.next += dot.interval;
+            Unit* source = find(dot.source);
+            if (!source || source->team == target.team) continue;
+            const auto tag = dmg_tag_;
+            const auto type = dmg_type_;
+            dmg_tag_ = {DmgFrom::Burn, dot.slot};
+            dmg_type_ = dot.type;
+            deal_damage(source, target, dot.amount, SubElement::Physical, !dot.magic, false);
+            dmg_type_ = type;
+            dmg_tag_ = tag;
+            if (!target.alive || target.hp <= 0) return;
+        }
+    }
+    std::erase_if(target.learned_dots, [&](const auto& dot) { return now_ms >= dot.until; });
+}
+
 // One autoattack leaves now: damage, then melee hit at once or a projectile [U-41][U-55][U-56][U-186].
 void World::fire_auto(Unit& u, Unit& target) {
     Unit* t = &target;
+    domination::fired(*this, u, target);
     u.last_auto_ms = now_ms;       // [U-740]
     reveal(u, kStealthKeepAutos);  // [U-478] attacking ends invisibility ([sec-vision] unless the stealth keeps through autoattacks)
     attack_reveal(u, target);      // [sec-vision] [U-688] League: from fog / a bush the attacker is seen 2 s
@@ -764,7 +916,9 @@ void World::fire_auto(Unit& u, Unit& target) {
     }
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
-    if (emp) dmg = dmg * (100 + emp->empower_pct) / 100;
+    const bool separate = emp && emp->empower_skill && league_combat();
+    const auto bonus = separate ? attack_bonus(u, *t, *emp) : AttackBonus{};
+    if (emp && !separate) dmg = dmg * (100 + emp->empower_pct) / 100;
     // [sec-roles] [U-614] an empowered one's own crit chance, its % on monsters, its heal (kit mechanics, SkillDef empower_*)
     const std::int32_t emp_crit = emp ? emp->empower_crit * 100 : 0;
     if (emp && emp->monster_pct && (t->kind == UnitKind::Monster || t->kind == UnitKind::Boss)) dmg = dmg * emp->monster_pct / 100;
@@ -775,7 +929,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     const bool crit = roll_very(u, dmg) > 10'000 || crit_roll;
     u.attack_motion.release(now_ms, u.attack_ready_ms, crit);
     if (emp) {
-        dmg += emp->empower_dmg;
+        if (!separate) dmg += emp->empower_dmg;
         if (emp->empower_cc && emp->cc != StatusKind::Count) next_auto_cc_ = {emp->cc, emp->cc_ms, emp->cc_val};
         if (emp->drop_ms > 0 && allows(Mech::GroundDrops))  // [U-614] a held thing: the hit throws it up, it lands by the target (catch it to hold it again)
             drop_thing(*emp, u.team, u.id, t->x, t->y, dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y), emp->sub, u.stats);
@@ -785,7 +939,7 @@ void World::fire_auto(Unit& u, Unit& target) {
     const std::int32_t each = dmg * a.hit_pct / 100;
     // [U-694] League section: the on-attack effects fire now, as it leaves (a miss too); what their counting armed goes with its first hit
     next_auto_arm_ = allows(Mech::OnAttack) ? lol_on_attack(u, *t, dmg, crit, nullptr) : 0;
-    release_auto(u, *t, each, sub, crit);
+    release_auto(u, *t, each, sub, crit, bonus);
     for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
     if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
         if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
@@ -821,37 +975,58 @@ std::int64_t World::auto_damage_preview(const Unit& a, const Unit& t) const {
         dmg = dmg * sky_boost(base_element(sub), sky_for(a)).power_pm() / 1000;
     }
     if (c && a.overheat_until > now_ms) dmg = dmg * (100 + c->own.full_pct) / 100;
+    AttackBonus bonus;
     if (const SkillDef* emp = a.emp_hits && now_ms < a.emp_until ? a.emp_def : nullptr) {
-        dmg = dmg * (100 + emp->empower_pct) / 100;
+        const bool separate = emp->empower_skill && league_combat();
+        if (separate) bonus = attack_bonus(a, t, *emp);
+        else dmg = dmg * (100 + emp->empower_pct) / 100;
         if (emp->monster_pct && (t.kind == UnitKind::Monster || t.kind == UnitKind::Boss)) dmg = dmg * emp->monster_pct / 100;
-        dmg += emp->empower_dmg;
+        if (!separate) dmg += emp->empower_dmg;
     }
     const std::int64_t each = dmg * ad.hit_pct / 100;
     // one hit's part of one element after the defences (deal_damage with dmg_type_ 0, then apply_hit's sleep and wet-against-fire)
-    const auto landed = [&](std::int64_t points, SubElement s) -> std::int64_t {
+    const auto landed = [&](std::int64_t points, SubElement s, bool spell = false, bool magic = false) -> std::int64_t {
         if (points <= 0) return 0;
-        const bool physical = s == SubElement::Physical;
+        const bool physical = s == SubElement::Physical && !magic;
         points = mode_damage(&a, t, std::int32_t(points));
         if (const std::int32_t dd = lol_damage_dealt(a)) points = points * std::max(0, 10'000 + dd) / 10'000;
         points = lol_monster_damage(&a, t, std::int32_t(points));
         std::int64_t d = points;
         if (physical) {
             std::int64_t def = t.stats.defence.total();
-            if (def > 0 && t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
+            if (!league_combat() && def > 0 && t.stats.range == Range::Melee && t.kind == UnitKind::Champion) def = def * (100 + kMeleeDefenceBonusPct) / 100;
             const std::int64_t pierced = smite_pierce(a.stats, def);
             const std::int64_t old_dota = allowed().section[std::size_t(Section::Dota)] ? dota_armour_mitigate(d, pierced, dota_rule(RuleKey::DotaArmourFormula)) : -1;
             d = old_dota >= 0 ? old_dota : mitigate(d, pierced);
-            if (t.stats.damage_block > 0 && !t.st.has(StatusKind::Break) && t.stats.block_chance <= 0) d = std::max<std::int64_t>(0, d - t.stats.damage_block / 100);
+            if (!spell && t.stats.damage_block > 0 && !t.st.has(StatusKind::Break) && t.stats.block_chance <= 0) d = std::max<std::int64_t>(0, d - t.stats.damage_block / 100);
+        } else if (league_combat()) {
+            std::int64_t mr = t.stats.elemental_defence.total();
+            if (mr > 0) mr = std::max<std::int64_t>(0, mr * std::clamp(10'000 - a.stats.magic_pen_pct, 0, 10'000) / 10'000 - a.stats.magic_pen);
+            d = mitigate(d, mr);
         } else {
             d = after_element_resist(std::int32_t(dota_magic_resist(elemental_damage(std::int32_t(d), a.stats, t.stats), t)), base_element(s), t.stats);
         }
-        std::int64_t hund = post_mitigation(&a, t, reduce_damage(&a, t, d, physical, true) * 100, false);
+        std::int64_t hund = post_mitigation(&a, t, reduce_damage(&a, t, d, physical, !spell) * 100, false);
         if (t.st.has(StatusKind::Sleep)) hund = hund * (100 + t.st.value(StatusKind::Sleep)) / 100;
         if (fire_family(s) && s != SubElement::Lightning && t.st.has(StatusKind::Wet)) hund = hund * (100 - elements::kWetVsFirePct) / 100;
         return hund;
     };
     const std::int64_t part = ad.sub2 != 255 && ad.sub2_pct > 0 ? each * std::clamp<int>(ad.sub2_pct, 0, 100) / 100 : 0;
-    return (landed(part, SubElement(ad.sub2)) + landed(each - part, sub)) * std::max<int>(1, ad.hits);
+    auto total = (landed(part, SubElement(ad.sub2)) + landed(each - part, sub)) * std::max<int>(1, ad.hits);
+    const auto value = [&](AttackBonus hit) {
+        return hit.type ? std::int64_t(hit.damage) * 100 : landed(hit.damage, SubElement::Physical, true, hit.magic);
+    };
+    total += value(bonus);
+    if (c && league_combat() && !t.is_structure() && !a.st.has(StatusKind::Break)) {
+        for (std::size_t i = 0; i < a.learned_hits.size(); ++i) {
+            const auto s = i + std::size_t(Slot::Q);
+            const auto* d = learned_hit(a, s);
+            if (!d) continue;
+            const bool reset = restart_hits(a, t, *d, i, now_ms);
+            if ((reset ? 0 : a.learned_hits[i]) + 1 >= d->proc_every) total += value(attack_bonus(a, t, *d));
+        }
+    }
+    return total;
 }
 
 // [U-217] the special shapes of an autoattack, after the main hit: splash around the target, a line behind it,
@@ -877,14 +1052,14 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         const DmgTag saved = dmg_tag_;
         dmg_tag_ = {DmgFrom::Passive};
         dmg_type_ = p->dmg_type;  // [fin-kits] a true-damage passive (a third-stack burst)
-        deal_damage(&u, *target, std::int32_t(dmg), p->sub, p->sub == SubElement::Physical, /*is_auto=*/false);
+        deal_damage(&u, *target, std::int32_t(dmg), p->sub, p->sub == SubElement::Physical && !(league_combat() && p->arcane), /*is_auto=*/false);
         dmg_type_ = 0;
         dmg_tag_ = saved;
         dealt = std::max<std::int64_t>(0, before - target->hp);
-        if (target->alive && p->proc_cc != StatusKind::Count) {
-            apply_cc(u.stats, u.id, *target, p->proc_cc, p->proc_cc_ms, p->cc_val, p->sub);
-            lol_brittle(u, *target, p->brittle_pct, p->proc_cc_ms);  // [U-614] its crowd control makes it brittle
-        }
+    }
+    if (target && target->alive && target->team != u.team && p->proc_cc != StatusKind::Count) {
+        apply_cc(u.stats, u.id, *target, p->proc_cc, p->proc_cc_ms, p->cc_val, p->sub);
+        lol_brittle(u, *target, p->brittle_pct, p->proc_cc_ms);
     }
     const std::int64_t h = dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
@@ -897,7 +1072,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         const auto give = [&](Unit& a) {
             if (p->proc_heal_ally > 0) heal(a, std::int32_t(std::int64_t(a.stats.health.total()) * p->proc_heal_ally / 10'000), &u);
             if (p->proc_shield_ally > 0)  // [avl-b5] its shield (Gyatso's gift)
-                a.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield_ally, 30'000)), u.id), a.shield_sub = std::uint8_t(p->sub);
+                a.st.add(StatusKind::Shield, now_ms + 3'000, lol_given_shield(&u, std::min(p->proc_shield_ally, 30'000), &a), u.id), a.shield_sub = std::uint8_t(p->sub);
         };
         if (p->radius > 0 && trigger != 8) {  // [avl-b6] [U-719] with a radius: every ally champion within it (Appa's warm fur)
             for (Unit& o : units)
@@ -923,6 +1098,10 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
 }
 
 void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {
+    if (u.terrain_blade()) {
+        blade_reveal(u);
+        blade_hit(u, primary, u.blade.edge, u.blade.edge != Unit::Edge::None);
+    }
     if (u.mob >= 0 && std::size_t(u.mob) < std::size(kMonsters)) {  // [U-564] a monster's attack: slow, dimmed sight, life steal
         const MonsterDef& m = kMonsters[std::size_t(u.mob)];
         if (primary.alive && m.hit_slow > 0) apply_cc(u.stats, u.id, primary, StatusKind::Slow, m.hit_ms, m.hit_slow);
@@ -998,6 +1177,7 @@ void World::attack_on_the_move(Unit& u) {
             if (g < bg) bg = g, best = &o;
         }
     if (!best) return;
+    domination::windup(*this, u, *best);
     u.attack_ready_ms = now_ms + attack_period_ms(u);
     fire_auto(u, *best);
 }
@@ -1034,6 +1214,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     Unit* const deny_xp = killer && killer->kind == UnitKind::Champion && killer->team == dead.team && killer != &dead ? hero_deny_by(dead) : nullptr;
     lol_on_death(dead, killer);  // [U-614] League: what ends, the berserk kill's credit, stacks (lol.cpp)
     items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
+    resolve_path::death(*this, dead);
     dead.alive = false;
     dead.hp = 0;
     dead.casting = false;
@@ -1060,6 +1241,9 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     }
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
+    if (dead.kind != UnitKind::Champion && k && k->loadout.league.era >= 2) reforged::takedown(*this, *k, dead, true);
+    if (dead.kind != UnitKind::Champion && k && k->loadout.league.era == 1) classic510::slain(*this, k, dead);
+    dead.classic_state.bleed_at = 0;
     if (k && k->kind == UnitKind::Champion) item_stack_event(*k, 2);  // [U-657] item stacks per kill
     // (nobody killed it: with two teams the other one; with more, nobody's — "the other team" is not one team there)
     Team kt = k ? k->team : (modes.teams != 2 ? Team::Neutral : dead.team == Team::FireNation ? Team::EarthNation : dead.team == Team::EarthNation ? Team::FireNation : Team::Neutral);
@@ -1104,6 +1288,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             if (k && k->team != Team::Neutral) kt = k->team;  // [U-383] the credited champion's team (also after a monster finished it)
             if (kt == Team::Neutral && modes.teams == 2) kt = dead.team == Team::FireNation ? Team::EarthNation : Team::FireNation;  // ([U-695] more teams: nobody's)
+            if (dead.loadout.league.era == 1 || (k && k->loadout.league.era == 1)) classic510::slain(*this, k, dead);
             ++dead.deaths;
             smite_champion_died(dead, k, kt);  // [U-690] (sec-smite) the curse's bounty, fallen buffs, tickets, points
             dota_champion_died(dead);  // [U-657] urns fill, items that fall where it died (dota.cpp)
@@ -1111,6 +1296,8 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             dead.respawn_ms = now_ms + mode_respawn_ms(dead, respawn_time_ms(dead));  // [sec-dota] (the game's 8 s + 2 s per level, or the Dota-like table of its patch; [sec-modes] the mode's timers)
             try_revive(dead);  // [U-614] a revive shortens it
             if (kt != Team::Neutral && !own_lava) ++team_kills[team_slot(kt)];
+            if (dead.loadout.league.era == 1)
+                dead.respawn_ms -= (dead.respawn_ms - now_ms) * dead.classic_state.extras.respawn_pct / 10'000;
             std::vector<Unit*> helpers;
             for (const auto& [id, ms] : dead.assist_by)
                 if (id && now_ms - ms <= 10'000 && (!k || id != k->id) && !own_lava)
@@ -1156,6 +1343,14 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (k && k->kind == UnitKind::Champion) gain_charge(*k, 8), own_gain(*k, champions()[std::size_t(k->champ)].own.per_takedown);
             for (Unit* x : helpers) x->coins += champions()[std::size_t(x->champ)].coin_takedown;  // … the own currency by takedowns
             if (k && k->kind == UnitKind::Champion) k->coins += champions()[std::size_t(k->champ)].coin_takedown;
+            for (Unit* helper : helpers)
+                if (helper->loadout.league.era == 1) classic510::assist(*this, *helper);
+            if (k && k->team != dead.team) reforged::takedown(*this, *k, dead, true);
+            for (auto* a : helpers) if (a != k) reforged::takedown(*this, *a, dead, false);
+            if (k && k->team != dead.team) domination::takedown(*this, *k);
+            for (auto* a : helpers) domination::takedown(*this, *a);
+            if (k && k->team != dead.team) sorcery::takedown(*this, *k);
+            for (auto* a : helpers) sorcery::takedown(*this, *a);
             lol_takedown(k, helpers, dead);  // [U-594] takedown passives, saved allies, avenging (lol.cpp)
             if (k && k->kind == UnitKind::Champion && !hero_denied) {
                 ++k->kills;
@@ -1201,6 +1396,10 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 if (all_dead) announce(AnnounceKind::Ace, 0, 0, kt);
             }
             for (Unit* h : helpers) ++h->assists;  // [U-410] assisters share half of the bounty (the XP was shared above)
+            if (!hero_denied) {
+                if (k && k->kind==UnitKind::Champion) ward_runes::takedown(*this,*k);
+                for (Unit* helper:helpers) ward_runes::takedown(*this,*helper);
+            }
             if (!hero_denied) assist_gold(k, dead, helpers, bounty);  // ([sec-dota] D6: Dota-like: the net-worth share of everyone near)
             dead.assist_by = {};
             break;
@@ -1333,7 +1532,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             if (boss) announce(AnnounceKind::BossSlain, kc ? kc->id : 0, dead.id, kt);  // [U-263] objective taken
             if (md && md->buff != JungleBuff::None && kc) {  // [U-366] the killer carries the buff
                 kc->jbuff = std::uint8_t(md->buff);
-                kc->jbuff_until = now_ms + md->buff_ms;
+                kc->jbuff_until = now_ms + md->buff_ms + md->buff_ms * kc->classic_state.extras.buff_pct / 10'000;
             }
             if (!kc && near.empty()) kt = Team::Neutral;  // [U-383] nobody killed it (e.g. a minion): no team reward
             if (md && kt != Team::Neutral && md->team_reward == TeamReward::LionTurtleStack) {  // [U-364] permanent team stack

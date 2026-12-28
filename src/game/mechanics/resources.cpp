@@ -3,6 +3,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/world.hpp"
+#include "game/loadout/classic_hooks.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mechanics/element_rules.hpp"
 
@@ -14,6 +15,8 @@ void World::regen(Unit& u) {
     const std::int32_t max_hp = u.stats.health.total();
     std::int64_t hp_rate = u.stats.hp_regen;  // hundredths / s: base [X-11] + Strength, items … [U-476][U-613] (recompute_stats)
     std::int64_t fount_hp = 0, fount_res = 0;
+    std::int64_t mastery_mana = 0;
+    if (u.loadout.league.era == 1) classic510::regen_rates(u, hp_rate, mastery_mana);
     fountain_regen(u, fount_hp, fount_res);  // fountain [X-12] ([sec-modes] shop.fountain_regen; [U-710] a section's own: fountains.cpp)
     hp_rate += fount_hp;
     if (u.flask_until > now_ms) {  // [U-81] intense flat heal; [U-209] counted on the flask
@@ -43,7 +46,7 @@ void World::regen(Unit& u) {
         if (o.decay > 0 && now_ms - u.own_gain_ms >= o.decay_ms) u.res = std::int32_t(std::max<std::int64_t>(0, u.res - per_tick(o.decay, tick, cfg.tick_hz)));
         return;
     }
-    std::int64_t r = u.res_regen + (u.stats.resource == ResourceKind::Mana ? fount_res : 0);  // ([U-710] a section fountain's mana)
+    std::int64_t r = u.res_regen + mastery_mana + (u.stats.resource == ResourceKind::Mana ? fount_res : 0);  // ([U-710] a section fountain's mana)
     if (u.jbuff == std::uint8_t(JungleBuff::Wisdom) && u.jbuff_until > now_ms) r = r * (100 + lol_buff(&u, kWisdomRegenPct - 100)) / 100;  // [U-366][U-484]
     if (!u.sbuffs.empty()) r = r * smite_regen_pct(u) / 100;  // [U-690] (sec-smite) Smite buffs
     switch (u.stats.resource) {

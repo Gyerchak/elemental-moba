@@ -2,10 +2,13 @@
 
 ### What’s new
 
-- **[Collection → OwnGames](@SOURCE@/docs/own-games.md)** lets you create games with separate maps, rules, packs and versions. Pick a default or choose a version for practice, hosting or a dedicated server. Your private games stay on your machine.
-- **[Options → Controls](@SOURCE@/docs/playing.md#desktop-controls)** adds a WASD layout alongside click-to-move. You can tune joystick dead zones, targeting and aim sensitivity.
-- **Shop** adds a pinnable quick-buy shelf, recommendation cards, multiword search and a queue that shows the gold you still need.
-- **Battlefield** improves ground contrast, character shading and projectile trails. Four team combinations now use the available Air Blade skill.
+- **[Seasons and patches](@SOURCE@/docs/season-patches.md)** let you group builds by season and change just the settings that differ from a parent version. This works with the base game, OwnGames and creator sets.
+- **[Match rules](@SOURCE@/docs/own-games.md#match-settings-and-combat-profiles)** can isolate the shop, stats and damage types, hide celestial effects, fix a champion’s Q, and let an attack finish when its target moves out of range. Empty abilities leave no blank buttons. Ranked passives accept skill points.
+- **[Rune pages](@SOURCE@/docs/rune-pages.md)** support three selectable eras, with separate saved choices. See the guide for supported mechanics and remaining approximations.
+- **[Custom skins](@SOURCE@/docs/skin-import.md)** can be supplied locally and cached for the main game or an OwnGame. The renderer supports a second texture for transformed characters.
+- **Map tools** share objective positions with the simulation. They also support mirrored camps, terrain clearance, stationary encounters and timed pickups.
+
+Update the server and every client together to **protocol 47**. Private OwnGames and local skins stay outside these installers.
 
 ### Downloads
 

@@ -1,4 +1,5 @@
 #include "game/match/pipeline.hpp"
+#include "game/match/setup_parts.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/packs.hpp"
 #include "game/world.hpp"
@@ -75,6 +76,96 @@ void skill_shapes() {
     const Shape disc = script_shape(sc, 270);
     check(disc.n == 1 && disc.c[0].r == 100, "explicit circle keeps its radius");
     std::println("Beam, rotated rectangle, fan, arc, custom and circle passed");
+}
+
+void attack_distance() {
+    MatchConfig cfg;
+    cfg.ruleset = std::uint8_t(RuleSet::LeagueLike);
+    auto storage = std::make_unique<World>(cfg);
+    auto& w = *storage;
+    const auto roster = champions();
+    const auto plain = std::ranges::find_if(roster, [](const ChampionDef& c) {
+        return c.element == Element::None && c.auto_projectile && c.autos.hits == 1 && !c.autos.land_ms && !c.autos.pellets;
+    });
+    check(plain != roster.end(), "plain autoattack fixture");
+    const auto a = w.add_champion(Team::FireNation, int(plain - roster.begin()), 0, -1, -1, false, 0, "Attacker");
+    const auto b = w.add_champion(Team::EarthNation, 0, 0, -1, -1, false, 1, "Target");
+    const auto c = w.add_champion(Team::FireNation, 0, 0, -1, -1, false, 2, "Observer");
+    Unit& me = *w.find(a);
+    Unit& enemy = *w.find(b);
+    Unit& observer = *w.find(c);
+    w.now_ms = 300'000;
+    me.x = 2'048 * kSub;
+    me.y = enemy.y = observer.y = 2'048 * kSub;
+    observer.x = me.x + 600 * kSub;
+    me.stats.range = Range::Melee;
+    me.stats.true_strike = 1;
+    me.attack_range = 150;
+    w.step_vision();
+    const auto start = [&] {
+        enemy.x = me.x + 80 * kSub;
+        w.command(a, {.kind = CmdKind::Attack, .target = b});
+        w.update_attack(me);
+        check(me.windup_end_ms > w.now_ms && me.windup_target == b, "windup starts in range");
+        enemy.x = observer.x;
+        check(w.visible_to(me.team, enemy) && w.edge_gap(me, enemy) > me.attack_range + 250, "visible target left attack range");
+        w.now_ms = me.windup_end_ms;
+    };
+    const auto hp = enemy.hp;
+    check(w.swing_hold(me) == 16, "finite base swing buffer");
+    start();
+    me.auto_acquired = true;
+    w.update_attack(me);
+    check(me.order.kind == OrderKind::None && !me.windup_end_ms && enemy.hp == hp, "idle attacker drops a distant target by default");
+
+    const std::string prior = "turret league_s9; minions league_2019";
+    const auto parts = lobby_parts_with(prior, Part::AttackDistance, "unlimited");
+    check(lobby_parts_with(parts, Part::AttackDistance, "auto") == prior, "removing distance override preserves old setup parts");
+    GameLoadout choice, saved;
+    choice.name = "Distance";
+    choice.parts = parts;
+    check(parse_game_loadout(game_loadout_line(choice), saved) && saved.parts == parts,
+          "preset round trip keeps the lobby distance setting");
+    set_lobby_parts(saved.parts);
+    check(w.swing_hold(me) == kUnlimitedSwingHold && rule_value(RuleKey::DotaSwingHold) == 100 * kUnlimitedSwingHold &&
+          rule_value(RuleKey::SmiteSwingHold) == 100 * kUnlimitedSwingHold, "unlimited distance across hitbox systems");
+    set_server_rules("rule.attack.swing_hold = 25");
+    check(w.swing_hold(me) == 25, "explicit server range rule wins over a lobby default");
+    set_server_rules("");
+    check(w.swing_hold(me) == kUnlimitedSwingHold, "setup selects unlimited swing distance");
+    start();
+    enemy.vanish_until = w.now_ms + 1;
+    w.update_attack(me);
+    check(!me.windup_end_ms && enemy.hp == hp, "lost sight still cancels the windup");
+    ++w.now_ms;
+    start();
+    w.command(a, {.kind = CmdKind::Stop});
+    check(!me.windup_end_ms && enemy.hp == hp, "stop still cancels the windup");
+    start();
+    me.auto_acquired = true;
+    w.update_attack(me);
+    check(enemy.hp < hp && me.attack_ready_ms > w.now_ms, "committed melee hit lands beyond range");
+    w.now_ms = me.attack_ready_ms;
+    w.update_attack(me);
+    check(me.order.kind == OrderKind::None && !me.windup_end_ms, "no second swing or idle chase out of range");
+
+    me.stats.range = Range::Ranged;
+    start();
+    const auto before = enemy.hp;
+    w.update_attack(me);
+    check(enemy.hp == before && std::ranges::any_of(w.fx, [&](const Effect& e) {
+        return e.kind == FxKind::Auto && e.owner == a && e.target == b;
+    }), "committed ranged attack launches at the original target");
+    enemy.x += 6'000 * kSub;
+    w.command(a, {.kind = CmdKind::Stop});
+    for (unsigned i = 0; i < 5 * cfg.tick_hz && enemy.hp == before; ++i) {
+        w.now_ms += 1'000 / cfg.tick_hz;
+        w.step_effects();
+    }
+    check(enemy.hp < before, "homing shot follows a long blink after launch");
+    set_lobby_parts("");
+    check(w.swing_hold(me) == 16, "old recording without the distance part retains the default");
+    std::println("Attack distance, sight, stop, melee and projectile checks passed");
 }
 
 void doubles() {
@@ -191,6 +282,7 @@ int main() try {
     check(join_pack_champions(packs) > 0, "default champion pack");
     skill_shapes();
     combat();
+    attack_distance();
     doubles();
 } catch (const std::exception& e) {
     std::println(stderr, "Combat check failed at {}", e.what());

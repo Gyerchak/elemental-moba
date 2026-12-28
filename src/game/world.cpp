@@ -12,6 +12,14 @@
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
+#include "game/loadout/insight.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/sorcery.hpp"
+#include "game/loadout/resolve.hpp"
+#include "game/loadout/classic_hooks.hpp"
+#include "game/loadout/reforged.hpp"
+#include "game/loadout/inspiration.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/hitbox_systems.hpp"  // [U-712]
 #include "game/mechanics/element_rules.hpp"
@@ -562,7 +570,7 @@ bool World::hit_seen(Team t, const HitEvent& h) const {
 ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d) return {};
-    SkyBoost b = sky_boost(base_element(skill_sub(u, *d)), sky_for(u));  // [U-123][U-264] ([avl-b4] [U-719] E9 with my own comet)
+    SkyBoost b = sky_enabled() ? sky_boost(base_element(skill_sub(u, *d)), sky_for(u)) : SkyBoost{};  // [U-123][U-264] ([avl-b4] [U-719] E9 with my own comet)
     if (u.avatar_until > now_ms) {  // [U-279] Avatar State
         b.power_pct += 50;
         b.size_pct += 25, b.width_pct += 25, b.radius_pct += 25;
@@ -615,7 +623,15 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         water_skill(*d) && std::size_t(u.q_pick) < std::size(data::kQOptions) && d == &q_options()[std::size_t(u.q_pick)] &&
         d->cost == data::kQOptions[std::size_t(u.q_pick)].def.cost)
         res.cost = 0;
+    if (u.terrain_blade() && s == Slot::Q && u.blade.edge != Unit::Edge::None) {
+        res.range = 865;
+        res.width = 250;
+    }
     mode_ability(u, *d, res);  // [U-691] [sec-modes] the mode aura's costs and cooldowns, the Ice Seeker's numbers
+    if (u.loadout.league.era >= 2)
+        res.cooldown_ms = reforged::ability_ms(u, d->summoner, d->ultimate, res.cooldown_ms);
+    if (d->summoner && u.loadout.league.era == 1)
+        res.cooldown_ms -= res.cooldown_ms * u.classic_state.extras.summon_cdr / 10'000;
     if (const int era = u.duelist_era()) {
         if (era < 813 && s == Slot::W) res.cooldown_ms = 500, res.cast_time_ms = 0, res.cost = 0;
         if (era == 705 && s == Slot::Q && rank <= 5) {
@@ -753,8 +769,11 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
             return std::int32_t(std::clamp<std::int64_t>(ms * 10'000 / std::max<std::int64_t>(1, 10'000 + bonus), 200, 5'000));
     if (u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None)
         bonus += u.stats.elemental_haste * kEAutoHastePct / 100;  // [U-55]
+    const int hail = domination::speed(*this, u);
+    bonus += hail;
     const std::int64_t per_s100 = std::max<std::int64_t>(20, u.as100 * (10'000 + bonus) / 10'000);
-    return std::int32_t(std::max<std::int64_t>(200, 100'000 / std::min<std::int64_t>(per_s100, 500)) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
+    const bool tempo = u.loadout.league.era == 2 && u.rune_state.stacks_end > now_ms && u.rune_state.tempo_ready;
+    return std::int32_t(std::max<std::int64_t>(hail || tempo ? 1 : 200, 100'000 / per_s100) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
 }
 
 // [U-765] champions (and their copies) by their AutoAttackDef's windup_pct, else the rule's melee / ranged default (20 / 15 % of the
@@ -772,8 +791,7 @@ std::int32_t World::attack_windup_ms(const Unit& u) const {
 // attack range buffer (250); Smite-like: the core's. 10 000 = it always completes.
 std::int32_t World::swing_hold(const Unit& u) const {
     const RuleKey k = hitbox_sys_ == StatSystem::Dota ? RuleKey::DotaSwingHold : hitbox_sys_ == StatSystem::Smite ? RuleKey::SmiteSwingHold : RuleKey::AttackSwingHold;
-    const std::int32_t hold = rule_value(k, u.champ) / 100;
-    return hold >= 10'000 ? 1'000'000'000 : hold;
+    return rule_value(k, u.champ) / 100;
 }
 
 bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t sx, std::int32_t sy) const {
@@ -892,6 +910,8 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if (league_combat() && d.summoner == std::uint8_t(Summoner::Ignite) &&
+        (t.kind != UnitKind::Champion || t.team == caster.team || !targetable(t))) return false;
     if (blocks_effect(t, Block::EnemyTarget, t.team != caster.team)) return false;  // [U-614] spell immunity: no enemy targeted skills ([U-695] D10)
     if (t.team != caster.team && zone_protects(&caster, t)) return false;  // [U-614]
     if (visible_to(caster.team, t)) return true;
@@ -961,7 +981,7 @@ void World::recompute_stats(Unit& u) {
     s.health.base = std::int32_t(b.hp + b.hp_lvl * gl / 100);
     s.attack.base = std::int32_t(b.attack + b.attack_lvl * gl / 100);
     if (d.stance && u.stance_b) s.attack.base = s.attack.base * 80 / 100;  // [U-72] knives stance: weaker hits ([U-624] before any % bonus)
-    s.elemental_power.base = std::int32_t(b.ep_lvl * gl / 100);
+    s.elemental_power.base = league_combat() ? 0 : std::int32_t(b.ep_lvl * gl / 100);
     s.defence.base = std::int32_t(b.def + b.def_lvl * gl / 100);
     s.elemental_defence.base = std::int32_t(b.edef + b.edef_lvl * gl / 100);
     s.attack_speed.base = b.as;
@@ -975,7 +995,7 @@ void World::recompute_stats(Unit& u) {
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
     s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
-    s.elemental_strength = d.avatar ? 110 : 100;  // [fin-bending] [U-314] 1.00 the standard; the Avatar a little stronger
+    s.elemental_strength = league_combat() ? 0 : d.avatar ? 110 : 100;  // [fin-bending] [U-314] 1.00 the standard; the Avatar a little stronger
     s.very_damage = rule_value(RuleKey::VeryDamage, u.champ), s.cc_crit_damage = rule_value(RuleKey::CcCritDamage, u.champ);
     const Stats base = s;  // [U-591] what a disallowed stat goes back to
     u.collide = kCollDefault;
@@ -992,6 +1012,7 @@ void World::recompute_stats(Unit& u) {
         add_item(s, neutral_items()[std::size_t(u.neutral)].item);
         item_pct_bonuses(pcts, neutral_items()[std::size_t(u.neutral)].item);
     }
+    if (u.loadout.league.era==3) insight::item_stats(u,base,pcts,s);
     dota_item_stats(u, s, pcts);  // [U-657] switched / used-up items, the Dota-like stacking rules (dota.cpp)
     if (has_passive(u, PassiveId::MistForm)) u.collide &= std::uint8_t(~kCollUnit);
     if (has_passive(u, PassiveId::Rooted)) s.tenacity += 2'000;
@@ -1031,10 +1052,22 @@ void World::recompute_stats(Unit& u) {
     obj_stats(u, s, pcts);                                         // [U-689] [sec-epic] objectives: Drake Slayer, souls, the Gloom's Hand, petals
     mode_stats(u, s, pcts);                                        // [U-691] [sec-modes] the mode aura, charms, forges, the Mantle
     apply_adaptive(s, &pcts, d.element != Element::None, d.mage);  // [fin-sections] [U-317] adaptive stats: the last flat bonus
+    if (u.loadout.league.era>=2) inspiration::stats(u,s);
+    if (u.loadout.league.era >= 2) reforged::refresh(*this, u, s);
+    if (u.loadout.league.era >= 2) sorcery::refresh(*this, u, s);
+    if (u.loadout.league.era >= 2) resolve_path::refresh(*this, u, s, pcts);
+    if (u.loadout.league.era == 1) classic510::refresh(*this, u, s, pcts);
     apply_pcts(s, pcts);                                           // [U-624] step 3: every "+x %" once
     const Allowed& allow = allowed();                              // [U-591] a stat not allowed here gets nothing from steps 2 and 3
     for (int k = 0; k < int(StatKey::Count); ++k)
-        if (!allow.stat(StatKey(k))) reset_stat(s, base, StatKey(k));
+        if (!allow.stat(StatKey(k))) {
+            // Haste is a single modifier stored in the two legacy fields.
+            // Suppressing their names must not remove the allowed modifier.
+            if (league_combat() && allow.stat(StatKey::Haste) &&
+                (StatKey(k) == StatKey::ElementalHaste || StatKey(k) == StatKey::NonElementalHaste)) continue;
+            reset_stat(s, base, StatKey(k));
+        }
+    if (league_combat()) s.elemental_haste = s.non_elemental_haste;
     u.scepter = false;
     for (std::int16_t it : u.items)
         if (it >= 0 && kItems[std::size_t(it)].scepter && feature(kFeatScepter)) u.scepter = true;
@@ -1061,6 +1094,12 @@ void World::recompute_stats(Unit& u) {
         u.attack_range = 630 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // ([U-766] ranged + 50 %: was 420)
     }
     u.as100 = b.as;  // [U-698]
+    if (u.terrain_blade() && u.blade.edge != Unit::Edge::None && u.ab[std::size_t(Slot::W)].rank) {
+        const int rank = u.ab[std::size_t(Slot::W)].rank;
+        u.attack_range += 25;
+        if (allow.stat(StatKey::AttackSpeed)) s.attack_speed.bonus += (10 + 5 * rank) * 100;
+        if (u.blade.nearby && allow.stat(StatKey::MoveSpeedPct)) s.move_speed_pct += (1 + 2 * rank) * 100;
+    }
     if (u.duelist_era()) duel_stats(u, s);
     u.stats = s;
     u.res_max = d.res_max;
@@ -1071,6 +1110,7 @@ void World::recompute_stats(Unit& u) {
         u.res_max += s.intelligence * dota_rule(RuleKey::DotaIntMana) + s.mana;  // ([U-656] + max mana from items)
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
+    if (u.loadout.league.era == 1) classic510::resources(u);
     u.water_max = d.avatar && d.resource != ResourceKind::Water ? elements::kAvatarWaterMax : 0;  // [U-339]
     if (const std::int64_t ar = s.adaptive_resource) {  // [fin-sections] [U-317] adaptive resource: every resource, its regeneration too
         u.res_max = std::int32_t(std::max<std::int64_t>(0, u.res_max * (10'000 + ar) / 10'000));
@@ -1125,9 +1165,10 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     if (u.f_pick >= 0) u.skill[std::size_t(Slot::F)] = &specials()[std::size_t(u.f_pick)];
     if (u.g_pick >= 0) u.skill[std::size_t(Slot::G)] = &specials()[std::size_t(u.g_pick)];
     // [U-71] special skills are ready from level 1
-    u.ab[std::size_t(Slot::F)].rank = 1;
-    u.ab[std::size_t(Slot::G)].rank = 1;
-    if (d.innate > std::uint8_t(Slot::Q) && d.innate < std::uint8_t(Slot::F) && allows(Mech::Innates) && dota_rule(RuleKey::DotaInnates))
+    for (Slot slot : {Slot::F, Slot::G})
+        if (const auto* skill = u.skill[std::size_t(slot)]; skill && skill->kind != SkillKind::None) u.ab[std::size_t(slot)].rank = 1;
+    if (d.innate > std::uint8_t(Slot::Q) && d.innate < std::uint8_t(Slot::F) && u.skill[d.innate]->kind != SkillKind::None &&
+        allows(Mech::Innates) && dota_rule(RuleKey::DotaInnates))
         u.ab[d.innate].rank = 1;  // [sec-dota] [U-692] a Birthright skill on a key: learned from the start (a free point)
     u.bot = bot;
     u.player = player;
@@ -1151,6 +1192,8 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.hp = u.stats.health.total();
     u.res = u.stats.resource == ResourceKind::Rage || d.own.on() ? 0 : u.res_max;  // [U-268] rage starts empty ([U-614] an own bar too)
     mode_new_champion(u);  // [U-691] [sec-modes] start gold and level, treats, redraws, the Ice Seeker
+    if (u.loadout.league.era == 1) classic510::spawn(*this, u, true);
+    if (u.loadout.league.era>=2) inspiration::tick(*this,u);
     // count champions per team → bot lane: 0 top, 1 mid, 2 bot, 2 bot (duo), 0 top …
     int n = 0;
     for (const Unit& o : units) n += o.kind == UnitKind::Champion && o.team == team;
@@ -1191,6 +1234,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     if (u.riding && c.kind != CmdKind::Ping && c.kind != CmdKind::Emote && c.kind != CmdKind::SetCompanion &&
         c.kind != CmdKind::SetAutoAttack)
         return;
+    if ((u.loadout.league.era>=2 || (c.kind==CmdKind::Cast && c.item>=inspiration::swap_order)) && inspiration::command(*this,u,c)) return;
     // [X-24] the server validates everything; bad input is ignored
     switch (c.kind) {
         case CmdKind::Buy: shop_step(u, [&] { buy(u, c.item); }); return;
@@ -1489,7 +1533,8 @@ void World::command(std::uint32_t id, const Cmd& c) {
             if (!u.alive || u.kind != UnitKind::Champion || u.channel_end_ms) break;  // [U-574] a second press does nothing
             if (in_base(u)) return refuse(u, "you are already at home");
             // [U-574] League's 8 s, home ([sec-dota] D1: the one teleport; [U-689] [sec-epic] empowered: 4 s; [sec-modes] a mode's own)
-            start_teleport(u, -1, -1, (mode_recall_ms() > 0 ? mode_recall_ms() : kClassicRecallMs) * obj_recall_pct(u) / 100, kIntRecall);
+            start_teleport(u, -1, -1, std::max<std::int64_t>(1, (mode_recall_ms() > 0 ? mode_recall_ms() : kClassicRecallMs) * obj_recall_pct(u) / 100
+                - (u.loadout.league.era == 1 ? u.classic_state.extras.recall_ms : 0)), kIntRecall);
             obj_recall_used(u);
             lol_recalled(u);  // [sec-roles] [U-687] the Heart Bender's empowered recall (lol_roles.cpp)
             break;
@@ -1745,6 +1790,7 @@ void World::step() {
     lap(12);
     step_storms();
     step_eruptions();  // [U-638]
+    if (!blade_waves.empty()) step_blade_waves();
     step_effects();
     step_ground_marks();  // [U-603]
     lap(4);
@@ -1841,7 +1887,12 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
             return true;
         case Summoner::Ignite:  // a burn of `value` over 5 s (a burn is dealt after defences) + 40 % less healing
             if (!t || !t->alive || t->team == u.team) return true;
-            apply_cc(u.stats, u.id, *t, StatusKind::Burn, 5'000, value * 100 / 5, SubElement::Fire);
+            if (league_combat()) {
+                if (t->kind != UnitKind::Champion) return true;
+                // Five independent true-damage ticks. Refresh rather than
+                // stacking two casts. Normal vision still respects stealth.
+                t->ignite = {u.id, now_ms + 500, value * 100 / 5, 5};
+            } else apply_cc(u.stats, u.id, *t, StatusKind::Burn, 5'000, value * 100 / 5, SubElement::Fire);
             apply_cc(u.stats, u.id, *t, StatusKind::Grievous, 5'000, 40);
             return true;
         case Summoner::Heal: {  // me and the ally nearest the cursor within its radius
@@ -1872,6 +1923,7 @@ bool World::cast_summoner(Unit& u, const SkillDef& d, Slot slot, std::int32_t tx
                                  StatusKind::Blind, StatusKind::Charm, StatusKind::Fear, StatusKind::Terrify, StatusKind::Taunt, StatusKind::Sleep,
                                  StatusKind::Drowsy, StatusKind::Frozen, StatusKind::Burn, StatusKind::Grievous, StatusKind::Nearsight, StatusKind::Subdue})
                 u.st.remove(k);
+            u.ignite = {};
             u.sleep_at = 0, u.flee = {0, 0}, u.frenzy_on = 0;
             if (std::erase_if(u.tstats, [&](const Unit::TimedStat& s) { const Unit* by = find(s.source); return s.value < 0 && (!by || by->team != u.team); }))
                 recompute_stats(u);
@@ -2025,7 +2077,7 @@ void World::scepter_skills(Unit& u) {
 
 // [U-320] item set bonuses (core/item_sets.hpp); [U-614] Smite-like god passives: a stat for every item carried (SkillDef item_stat)
 void World::section_stats(const Unit& u, Stats& s, StatPcts& pcts) const {
-    item_set_bonuses(s, pcts, u.items);
+    if (!league_combat()) item_set_bonuses(s, pcts, u.items);
     smite_stats(u, s, pcts);  // [U-690] (sec-smite) imps, moon shards, the moon queen
     if (!allows(Mech::ItemCountStats) || u.st.has(StatusKind::Break)) return;
     const std::int32_t n = std::int32_t(std::ranges::count_if(u.items, [](std::int16_t i) { return i >= 0; }));

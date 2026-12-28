@@ -8,6 +8,12 @@
 #include "game/mechanics/pathfind.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/loadout/insight.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/sorcery.hpp"
+#include "game/loadout/resolve.hpp"
+#include "game/loadout/classic_hooks.hpp"
+#include "game/loadout/reforged.hpp"
 
 namespace em {
 
@@ -18,6 +24,8 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
     ms100 = ms100 * (10'000 + u.stats.move_speed_pct) / 10'000;
     ms100 = ms100 * u.st.move_speed_pct() / 100;
     if (const std::int32_t hg = homeguard_pct(u); hg > 0) ms100 = ms100 * (10'000 + hg) / 10'000;  // [U-742] the homeguard, the Deathguard
+    if (u.inspiration_state.predator_until > now_ms) ms100 = ms100 * 145 / 100;
+    if (u.loadout.league.era >= 2) ms100 = sorcery::speed(*this, u, ms100);
     if (u.surf_until > now_ms) ms100 = ms100 * 165 / 100;  // [U-556] on your own ice
     if (const int cx = u.ux() / kCellUnits, cy = u.uy() / kCellUnits;  // [U-527] the mud of a swamp
         Grid::in_bounds(cx, cy) && grid.at(cx, cy).surface() == Surface::Mud && !u.flying() && !u.st.has(StatusKind::WaterRide))
@@ -119,7 +127,19 @@ bool World::sidestep(Unit& u, std::int32_t tx, std::int32_t ty) {
             const std::int64_t rr = mine + move_reach(o);
             free = dist2(px, py, o.ux(), o.uy()) >= rr * rr;
         }
-        if (free && walkable_at(u, px * kSub, py * kSub) && keeps_dry(u, px * kSub, py * kSub)) {
+        // A free endpoint can lie beyond a projecting corner. Check the
+        // intervening ground from the actual sub-cell position before
+        // committing to this direction for 400 ms. Units can move meanwhile.
+        if (!free || !walkable_at(u, px * kSub, py * kSub) || !keeps_dry(u, px * kSub, py * kSub)) continue;
+        for (std::int64_t along = 2; along < 2 * mine; along += kCellUnits / 4) {
+            const auto x = u.x + std::int32_t(d.x * along * kSub / kOne);
+            const auto y = u.y + std::int32_t(d.y * along * kSub / kOne);
+            if (!walkable_at(u, x, y, kCollUnit) || !keeps_dry(u, x, y)) {
+                free = false;
+                break;
+            }
+        }
+        if (free) {
             u.side_dir = std::uint8_t((base + off) & 63), u.side_until = now_ms + 400;
             go();
             return true;
@@ -142,6 +162,7 @@ void World::move_towards(Unit& u, std::int32_t tx, std::int32_t ty, std::int32_t
     const std::int64_t dx = std::int64_t(tx) - u.x, dy = std::int64_t(ty) - u.y;
     const std::int64_t d = isqrt(dx * dx + dy * dy);
     if (d == 0 || speed <= 0) return;
+    if (u.loadout.league.era>=2) speed=insight::approach(*this,u,tx,ty,speed);
     const Dir want = dir_of(dx, dy);
     // [U-758] headway: a walk that starts now, or that got kHeadwayUnits on, counts again from here (World::no_headway)
     if ((u.walk_tick != tick && u.walk_tick + 1 != tick) || dist2(u.ux(), u.uy(), u.way_x, u.way_y) > std::int64_t(kHeadwayUnits) * kHeadwayUnits)
@@ -454,6 +475,24 @@ bool World::next_waypoint(Unit& u) {
     return true;
 }
 
+void World::tick_ignite(Unit& u) {
+    auto& dot = u.ignite;
+    if (!dot.left || !u.alive) return;
+    if (Unit* src = find(dot.source); src && src->team != Team::Neutral && !stealthed(u))
+        u.shown_until[team_slot(src->team)] = std::max(u.shown_until[team_slot(src->team)], now_ms + 50);
+    if (now_ms < dot.next) return;
+    const auto tag = dmg_tag_;
+    const auto type = dmg_type_;
+    dot.next += 1'000;
+    --dot.left;
+    dmg_type_ = 1;
+    dmg_tag_ = {DmgFrom::Burn};
+    last_pre_ = last_pre_pen_ = dot.per_tick / 100;
+    apply_hit(find(dot.source), u, dot.per_tick, SubElement::Physical, false, false);
+    dmg_tag_ = tag;
+    dmg_type_ = type;
+}
+
 void World::step_units() {
     const std::int32_t tick_ms = std::int32_t(1'000 / cfg.tick_hz);
     rock_bodies_.clear();  // [U-386]
@@ -474,6 +513,12 @@ void World::step_units() {
     };
     for (std::size_t i = 0; i < units.size(); ++i) {
         const UnitTimer timer(*this, units[i].id);
+        if (units[i].loadout.league.era >= 2) domination::tick(*this, units[i]);
+        if (units[i].loadout.league.era >= 2) reforged::tick(*this, units[i]);
+        if (units[i].loadout.league.era >= 2) sorcery::tick(*this, units[i]);
+        if (units[i].loadout.league.era >= 2) resolve_path::tick(*this, units[i]);
+        if (units[i].loadout.league.era >= 2) insight::tick(*this,units[i]);
+        if (units[i].loadout.league.era == 1 || units[i].classic_state.bleed_at) classic510::tick(*this, units[i]);
         Unit& u = units[i];
         if (!u.alive) {
             if (u.kind == UnitKind::Champion && now_ms >= u.respawn_ms && u.revive_mode) {  // [U-614] revived
@@ -523,6 +568,15 @@ void World::step_units() {
         if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
             if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
+        if (u.terrain_blade()) blade_step(u);
+        if (u.ignite.left) {
+            tick_ignite(u);
+            if (!u.alive || u.hp <= 0) continue;
+        }
+        if (!u.learned_dots.empty()) {
+            tick_learned_dots(u);
+            if (!u.alive || u.hp <= 0) continue;
+        }
         for (int i = 0; i < u.st.size(); ++i)  // [U-740] crowd control from another unit is on (not been cc'd for a time)
             if (is_cc(u.st[i].kind) && u.st[i].source != u.id) {
                 u.last_cc_ms = now_ms;
@@ -569,7 +623,7 @@ void World::step_units() {
         resolve_overlaps(u);  // [X-94]
         // [U-188][U-189] water: riding needs water under you; otherwise deep water = swimming
         if (u.st.has(StatusKind::WaterRide) && !on_any_water(u)) u.st.remove(StatusKind::WaterRide);
-        if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !elevated(u) && on_deep_water(u))
+        if (!league_combat() && !u.is_structure() && u.kind != UnitKind::Inhibitor && !elevated(u) && on_deep_water(u))
         {
             u.st.add(StatusKind::Swimming, now_ms + 150, 0, u.id);
             const bool waterbender = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element == Element::Water;
@@ -579,7 +633,7 @@ void World::step_units() {
             u.st.remove(StatusKind::Swimming);
         // [U-292] standing in shallow water or on a puddle (water on the ground, the body not under water):
         // wet only while there (it keeps being refreshed; a longer wet from a hit is kept)
-        if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && !u.st.has(StatusKind::Swimming) && on_ground_water(u))
+        if (!league_combat() && !u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying() && !u.st.has(StatusKind::Swimming) && on_ground_water(u))
             u.st.add(StatusKind::Wet, now_ms + elements::kWetWhileOnWaterMs, 0, u.id);
         // [U-293] an ice patch is slippery: slower while on it
         if (!u.is_structure() && u.kind != UnitKind::Inhibitor && !u.flying())
@@ -631,6 +685,11 @@ void World::step_units() {
         if (u.hp <= 0) {
             Unit* k = find(u.last_hitter);
             on_kill(k, u);
+            continue;
+        }
+        // A fixed pit's own step handles the attack. Generic orders would run it again during the web windup.
+        if (u.obj == 1 + int(ObjKind::Vilemaw) && ek(EpicKey::VilemawPitRange)) {
+            step_monster(u);
             continue;
         }
         // [U-78] bloodbound: dragged towards the bloodbender
@@ -801,7 +860,7 @@ void World::step_units() {
                 if (!od) t = nullptr;
                 if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
-                if (target_gap(u, *t) <= r.range) {  // ([U-712] League-like: centre to centre)
+                if ((targeted_flip(*od) ? edge_gap(u, *t) : target_gap(u, *t)) <= r.range) {  // ([U-712] League-like: centre to centre)
                     if (cast_order(u, {OrderKind::Cast, t->id, t->ux(), t->uy(), u.order.slot})) u.order = {};  // ([U-654] after a running cast)
                 } else {  // [U-628] walk round walls and bodies to it, not in a straight line into a wall ([U-758] chase)
                     chase(u, *t, hitbox_sys_ == StatSystem::League ? r.range : r.range + reach_of(u) + reach_of(*t));
@@ -905,14 +964,26 @@ bool World::driven_step(Unit& u) {
     return true;
 }
 
-// [U-614] no-dash areas: a Field with no_dash, of the other team (or of anyone with kNoDashAllies), around u's centre
-bool World::grounded(const Unit& u, std::uint8_t moves) const {
-    for (const Effect& e : fx) {
-        if (e.dead || e.kind != FxKind::Field || !e.def || !(e.def->no_dash & moves)) continue;
-        if (e.team == u.team && !(e.def->no_dash & kNoDashAllies)) continue;
-        const std::int64_t r = e.radius + body_reach(*u.body, size_pct(u)) / 2;
-        if (dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= r * r) return true;
+// Delayed adhesive fields use the same contact test for the slow, grounding and landing root.
+bool World::grounding_field(const Effect& e, const Unit& u, std::uint8_t moves) const {
+    if (e.dead || e.kind != FxKind::Field || !e.def || now_ms < e.arm_ms || now_ms >= e.end_ms) return false;
+    // A landing-only field can root the victim of a throw without blocking
+    // normal blinks or dashes across it. A zero mask asks about landing.
+    if (moves ? !(e.def->no_dash & moves) : !e.def->ground_root_ms && !e.def->no_dash) return false;
+    if (e.team == u.team && !(e.def->no_dash & kNoDashAllies)) return false;
+    if (e.def->delay_ms > 0) {
+        if (e.def->hits && !(e.def->hits & cat_bit(u.category()))) return false;
+        const bool inside = geo_is_poly(Geo(e.geo)) ? touches(script_poly(script_of(e)), hitbox(u)) : touches(shape_of(e), hitbox(u));
+        return inside && area_hits(e, u);
     }
+    // [U-614] Preserve the original footprint of instant fields.
+    const std::int64_t r = e.radius + body_reach(*u.body, size_pct(u)) / 2;
+    return dist2(u.ux(), u.uy(), e.ux(), e.uy()) <= r * r;
+}
+
+bool World::grounded(const Unit& u, std::uint8_t moves) const {
+    for (const Effect& e : fx)
+        if (grounding_field(e, u, moves)) return true;
     return false;
 }
 
@@ -957,6 +1028,7 @@ void World::start_pull(Unit& u, std::int32_t to_x, std::int32_t to_y, std::int32
     for (Effect& f : fx)
         if (f.owner == u.id && f.dash) f.dead = true;
     u.casting = false, u.order = {}, u.path.clear(), u.windup_end_ms = 0;
+    u.flip_end = 0;
     u.pulled = true, u.pull_over = 0, u.pend_wall = false;
     u.pull_x = to_x, u.pull_y = to_y;
     u.pull_step = std::max(1, speed) * kSub / std::int32_t(cfg.tick_hz);
@@ -1047,11 +1119,27 @@ void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t 
 
 // [U-614] a flip: thrown over `by` to the other side, landing `dist` behind it (the first free spot from there back toward
 // it); airborne on the way, over units and terrain (a displacement like a pull)
-void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id) {
+void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id, int duration, int root_ms) {
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
     if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
     Dir d = dir_of(std::int64_t(by.ux()) - dst.ux(), std::int64_t(by.uy()) - dst.uy());
     if (d.x == 0 && d.y == 0) d = by.face;
+    if (duration > 0) {
+        for (int travel = dist; travel > 0; travel -= 16) {
+            const auto tx = dst.x + std::int32_t(std::int64_t(d.x) * travel * kSub / kOne);
+            const auto ty = dst.y + std::int32_t(std::int64_t(d.y) * travel * kSub / kOne);
+            if (!walkable_at(dst, tx, ty)) continue;
+            start_pull(dst, tx, ty, speed);
+            dst.pend_cc = StatusKind::Count, dst.pend_dmg = 0;
+            dst.flip_x = dst.x, dst.flip_y = dst.y, dst.flip_source = src_id;
+            dst.flip_ms = duration, dst.flip_end = now_ms + duration, dst.flip_root_ms = root_ms;
+            dst.pull_over = kCollTerrain | kCollTree | kCollWall | kCollUnit;
+            dst.st.add(StatusKind::Airborne, dst.flip_end, 0, src_id);
+            note_displaced(dst, src_id, duration);
+            return;
+        }
+        return;
+    }
     std::int32_t s = dist;
     for (; s > 0; s -= 16)
         if (walkable_at(dst, (by.ux() + std::int32_t(std::int64_t(d.x) * s / kOne)) * kSub, (by.uy() + std::int32_t(std::int64_t(d.y) * s / kOne)) * kSub)) break;
@@ -1111,7 +1199,7 @@ void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
     u.order = {}, u.path.clear();
     if (host && host->alive && host->team != u.team && u.vanish_dmg > 0 && d) {  // bursting out of an enemy
         dmg_tag_ = {DmgFrom::Skill};
-        deal_damage(&u, *host, u.vanish_dmg, d->sub, d->sub == SubElement::Physical, false);
+        deal_damage(&u, *host, u.vanish_dmg, d->sub, d->sub == SubElement::Physical && !(league_combat() && d->arcane), false);
         dmg_tag_ = {};
         wall_flash(*host, d->sub);
     }
@@ -1248,6 +1336,21 @@ void World::step_kicks() {
 
 bool World::step_pull(Unit& u) {
     if (!u.pulled) return false;
+    if (u.flip_end) {
+        u.x = flip_coordinate(u.flip_x, u.pull_x, now_ms, u.flip_end, u.flip_ms);
+        u.y = flip_coordinate(u.flip_y, u.pull_y, now_ms, u.flip_end, u.flip_ms);
+        u.moving = true;
+        if (now_ms < u.flip_end) return true;
+        u.pulled = false, u.pull_over = 0, u.flip_end = 0;
+        if (!walkable_at(u, u.x, u.y)) place_on_walkable(u);
+        if (u.flip_root_ms > 0)
+            for (const Effect& f : fx) {
+                if (f.owner != u.flip_source || !grounding_field(f, u, 0)) continue;
+                apply_cc(f.src, f.owner, u, StatusKind::Root, u.flip_root_ms, 0, f.sub);
+                break;
+            }
+        return true;
+    }
     const std::int64_t dx = u.pull_x - u.x, dy = u.pull_y - u.y, d = isqrt(dx * dx + dy * dy);
     bool done = d <= u.pull_step, walled = false;
     if (!done) {
@@ -1374,16 +1477,22 @@ void World::respawn(Unit& u) {
     u.pulled = false, u.sleep_at = 0, u.pend_cc = StatusKind::Count;  // [U-524]
     u.walked.clear(), u.emp_hits = 0, u.emp_def = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
+    u.ignite = {};
+    u.learned_dots.clear();
+    u.blade = {};
+    u.learned_hits = {}, u.learned_on = {}, u.learned_time = {};
     u.burn_acc = 0, u.transform_until = 0, u.tmp_size_until = 0, u.lotus_until = 0, u.flask_until = 0, u.magic_until = 0, u.chirush_until = 0;
     recompute_stats(u);
     u.hp = u.stats.health.total();
     u.res = u.stats.resource == ResourceKind::Rage ? 0 : u.res_max;  // [U-268] rage starts empty
     u.duel = {};
+    u.flip_end = 0;
     u.respawn_guard = false;
     dota_respawn_guard(u, true);  // [U-695] Dota-like: an enemy in my base: unhurt until I act (dota_economy.cpp)
     u.x += std::int32_t(kDirs[u.id % 64].x * 40 / kOne * kSub);  // spread around the fountain
     u.y += std::int32_t(kDirs[u.id % 64].y * 40 / kOne * kSub);
     place_on_walkable(u);
+    if (u.loadout.league.era == 1) classic510::spawn(*this, u, false);
     mode_respawned(u);  // [U-691] [sec-modes] the shop opens again (shop.buy 1), channels end
     homeguard_respawn(u);  // [U-742] the Deathguard (fountains.cpp)
 }

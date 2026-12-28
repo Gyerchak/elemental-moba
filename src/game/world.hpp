@@ -22,6 +22,12 @@
 #include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
+#include "game/loadout/classic510_state.hpp"
+#include "game/loadout/inspiration_state.hpp"
+#include "game/loadout/resolve_state.hpp"
+#include "game/loadout/sorcery_state.hpp"
+#include "game/loadout/domination_state.hpp"
+#include "game/loadout/reforged_state.hpp"
 #include "game/mobs/objectives.hpp"  // [sec-epic]
 #include "game/mobs/rules.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
@@ -373,6 +379,37 @@ struct Unit {
 
     std::array<AbilityRt, std::size_t(Slot::Count)> ab{};
     std::array<const SkillDef*, std::size_t(Slot::Count)> skill{};
+    std::array<std::uint8_t, 4> learned_hits{};
+    std::array<std::uint32_t, 4> learned_on{};
+    std::array<std::int64_t, 4> learned_time{};
+    struct LearnedDot {
+        std::uint32_t source = 0;
+        std::uint8_t slot = 0, type = 0;
+        bool magic = false;
+        std::int32_t amount = 0, interval = 0;
+        std::int64_t next = 0, until = 0;
+    };
+    std::vector<LearnedDot> learned_dots;
+    struct Ignite {
+        std::uint32_t source = 0;
+        std::int64_t next = 0;
+        std::int32_t per_tick = 0;
+        int left = 0;
+    } ignite;
+    enum class Edge : std::uint8_t { None, Brush, River, Wall };
+    struct Blade {
+        Edge edge = Edge::None;
+        std::int64_t trail_until = 0, dash_until = 0;
+        std::int32_t trail_x = 0, trail_y = 0;
+        Dir trail_dir;
+        std::uint32_t dash_target = 0;
+        bool concealed = false, nearby = false;
+        struct Mark { std::uint32_t target; Edge edge; std::int64_t until; };
+        std::vector<Mark> marks;
+    } blade;
+    [[nodiscard]] bool terrain_blade() const {
+        return kind == UnitKind::Champion && skill[0] && skill[0]->terrain_blade;
+    }
     [[nodiscard]] int duelist_era() const {
         return kind == UnitKind::Champion && skill[0] ? skill[0]->duelist_era : 0;
     }
@@ -426,6 +463,9 @@ struct Unit {
     std::int64_t lotus_until = 0;
     // [U-524] thrown / pulled somewhere (grapple, grab, pin): nothing else moves it until it arrives; then pend_cc
     bool pulled = false;
+    std::int64_t flip_end = 0;
+    std::int32_t flip_x = 0, flip_y = 0, flip_ms = 0, flip_root_ms = 0;
+    std::uint32_t flip_source = 0;
     std::int32_t pull_x = 0, pull_y = 0, pull_step = 0;  // sub, sub per tick
     std::uint8_t pull_over = 0;                          // [U-614] collision layers it flies over (a flip)
     StatusKind pend_cc = StatusKind::Count;
@@ -500,6 +540,12 @@ struct Unit {
     std::int32_t redirect_x = 0, redirect_y = 0;  // [U-185] where redirected lightning goes (cursor at cast)
     // ---- loadout [U-177] and its keystone state
     Loadout loadout;
+    classic510::State classic_state{};
+    resolve_path::State resolve_state{};
+    sorcery::State sorcery_state{};
+    domination::State domination_state{};
+    reforged::State rune_state{};
+    inspiration::State inspiration_state{};
     std::uint32_t surge_target = 0;
     std::int8_t surge_count = 0;
     std::int64_t surge_ms = 0, stoneheart_ready_ms = 0, chirush_until = 0;
@@ -862,7 +908,7 @@ struct Unit {
     std::int64_t cap_block_until = 0;      // … a broken channel: not again until then
     std::int64_t mark_until = 0;           // Mark of Resolve (+ damage) until then (−1 until death)
     std::int64_t core_until = 0, core_next_ms = 0;  // the Great Spirit Core's strike until then / the next one possible
-    std::int64_t crest_until = 0;          // a minion under the Crest of Wrath until then
+    std::int64_t crest_until = 0;          // Crest of Wrath recipient or minion empowered by one
     bool crest_feared = false;             // [tune-3v3] … its first contact feared the enemy minions (boss.fear_ms)
     std::uint8_t pup_treats = 0;           // Pup Treats held ([merge] not treats: the roles' hatchling offerings)
     std::int16_t shells = 0;               // Tide Shells
@@ -938,6 +984,13 @@ struct Unit {
 
 // ([U-726] FxKind, the shape helpers fx_shape … hit_pose: game/fx_script.hpp, the shape script shared by the sim and the client)
 
+// Snapshot the bonus on release. A later cast or stance swap cannot alter a flying attack.
+struct AttackBonus {
+    std::int32_t damage = 0;
+    std::uint8_t slot = 0, type = 0;
+    bool magic = false;
+};
+
 struct Effect {
     std::uint32_t id = 0;
     FxKind kind = FxKind::Bolt;
@@ -947,6 +1000,7 @@ struct Effect {
     const SkillDef* def = nullptr;
     bool crit = false;        // [U-463] a critical autoattack on its way
     bool missed = false;      // [U-696] an autoattack shot that misses (an uphill miss rolled when it left: World::uphill_miss)
+    std::uint8_t rank_steps = 0;  // learned ranks above one at launch
     std::uint8_t heat = 0, sweet_heat = 0;  // [U-523]
     std::uint8_t geo = 0, sweet_zone = 0, sweet_size = 0;  // [U-461][U-462] Geo / SweetZone of this cast (0 = Auto)
     std::int32_t inner = 0;   // [U-462] Ring / Arc hole
@@ -1003,10 +1057,12 @@ struct Effect {
     std::int64_t wait_from_ms = 0;  // ScaleBy::Waited counts from then (0 = born_ms)
     bool piece = false;             // a piece of a split projectile (it does not split again)
     std::uint8_t jumps = 0;         // the bounces it already made (SkillDef bounce)
+    bool visual_only = false;  // timing and shape only, no second collision pass
     bool back = false;              // a returning projectile on its way back (SkillDef returns)
 
     [[nodiscard]] std::int32_t ux() const { return x / kSub; }
     [[nodiscard]] std::int32_t uy() const { return y / kSub; }
+    AttackBonus attack_bonus{};
 };
 
 struct LightOut {
@@ -1193,6 +1249,9 @@ inline constexpr int kFeatureCount = 7;
 // [U-478] an item can be bought in this match: its feature is on, its version mod is active, its rule set allows it.
 // features = 0xFFFF in menus (show everything the version has).
 [[nodiscard]] bool item_available(const ItemDef& d, std::uint16_t features, std::uint8_t ruleset);
+// Inventory also includes explicitly granted starters and the forged versions of sold items.
+[[nodiscard]] bool league_inventory_item(const ItemDef& d);
+[[nodiscard]] bool league_inventory_item(int index);  // cached for repeated passive checks
 [[nodiscard]] bool item_allowed(const ItemDef& d);  // [U-591] false: it gives stats and every one of them is disallowed here
 [[nodiscard]] WardEra current_ward_era();           // [sec-vision] [U-693] the League ward era now (the rule value ward_era)
 [[nodiscard]] bool lol_item_era_ok(const ItemDef& d);  // [sec-roles] [U-693] an old era's item: sold in this era (lol_roles.cpp)
@@ -1362,6 +1421,9 @@ public:
     // [U-765] the windup of u's autoattack (ms) and how far out of range its started swing still lands (units; the hitbox system's rule)
     [[nodiscard]] std::int32_t attack_windup_ms(const Unit& u) const;
     [[nodiscard]] std::int32_t swing_hold(const Unit& u) const;
+    [[nodiscard]] bool committed_swing(const Unit& u, const Unit& target) const {
+        return u.windup_end_ms && u.windup_target == target.id && swing_hold(u) == kUnlimitedSwingHold;
+    }
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
     // [U-426] a skill that only acts on something in the world (lava, water, a lifted stone…) is refused when there is
     // nothing — it is never "burned" on nothing (no cooldown, no cost). Returns the reason, or "" when it may be cast.
@@ -1403,7 +1465,8 @@ public:
     // [U-600] THE pull: up to `dist` units toward (x, y) (units), stopping `stop` short of it, at `speed` units / s
     void pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t dist, std::int32_t stop, std::int32_t speed, std::uint32_t src_id);
     void note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms);  // [U-343][U-600] a displacement in the death recap
-    void flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id);  // [U-614] thrown over `by`
+    void flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id, int duration = 0, int root_ms = 0);  // [U-614] thrown over `by`
+    [[nodiscard]] bool grounding_field(const Effect& e, const Unit& u, std::uint8_t moves) const;
     [[nodiscard]] bool grounded(const Unit& u, std::uint8_t moves) const;  // [U-614] u stands in a field that forbids these kMove… skills
     // [U-614] carried along (SkillDef carry_ms); kicked units and bodies (SkillDef kick)
     void carry(Unit& dst, const Unit& by, std::int32_t ms);
@@ -1692,7 +1755,7 @@ public:
     void deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement sub, bool physical, bool is_auto,
                      const Stats* src_stats = nullptr);
     // after defence: shields, HP, statistics, hit events, death [U-254] (burns come in here directly)
-    void apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto);
+    void apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, bool physical, bool is_auto, const Stats* src_stats = nullptr);
     void announce(AnnounceKind k, std::uint32_t a, std::uint32_t b, Team t);
     Unit make_monster(std::string_view name, std::int32_t x_sub, std::int32_t y_sub);  // [U-308]
     // [U-302] index of a monster's name in kMobNameList (0 = not a named monster)
@@ -1703,9 +1766,32 @@ public:
     }
     // [U-264] the element a skill really has now (a non-bender in a magic stance turns physical into magic)
     [[nodiscard]] SubElement skill_sub(const Unit& u, const SkillDef& d) const {
+        if (league_combat()) return SubElement::Physical;
         if (u.magic_until > now_ms && d.sub == SubElement::Physical && d.kind != SkillKind::MagicStance) return SubElement(u.magic_sub);
         return d.sub;
     }
+    void tick_ignite(Unit& u);
+    void blade_cast(Unit& u, Slot slot, Effect e, std::int32_t x, std::int32_t y, std::uint32_t target);
+    void blade_hit(Unit& u, Unit& victim, Unit::Edge edge, bool empowered);
+    void blade_step(Unit& u);
+    [[nodiscard]] Unit::Edge blade_terrain(int x, int y, int search) const;
+    void blade_reveal(Unit& u);
+    // Each front has one hit list, including where two branches of a wall meet.
+    struct BladeWave {
+        struct Point { int x, y, arrival_ms; };
+        std::uint32_t owner = 0;
+        Slot slot = Slot::Q;
+        Unit::Edge edge = Unit::Edge::None;
+        std::int64_t start = 0;
+        int x = 0, y = 0, range = 0, damage = 0, front = 0;
+        Dir dir;
+        bool burst = false;
+        std::vector<std::uint32_t> contacts, exploded;
+        std::vector<Point> rim;
+        std::size_t next = 0;
+    };
+    std::vector<BladeWave> blade_waves;
+    void step_blade_waves();
     void heal(Unit& u, std::int32_t hundredths, const Unit* from = nullptr);  // [U-484] from = who gives it
     void apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
                   std::int32_t value, SubElement sub = SubElement::Physical, StackRule rule = {});  // ([U-739] its stacking rule)
@@ -1728,8 +1814,11 @@ public:
     // ---- [U-614] attacks / states / resources worker (coreB): mechanics/kit.cpp
     [[nodiscard]] const AutoAttackDef& auto_def(const Unit& u) const;  // the autoattack mode in use
     void set_auto_mode(Unit& u, int mode);
-    void release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit);  // one hit leaves: melee lands, else a projectile / pellets / a landing shot
-    bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src);  // an autoattack hit arrives (false: evaded)
+    void release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit, AttackBonus bonus = {});
+    bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src, AttackBonus bonus = {});
+    [[nodiscard]] AttackBonus attack_bonus(const Unit& u, const Unit& t, const SkillDef& d) const;
+    void league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats* src);
+    void tick_learned_dots(Unit& target);
     struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
     std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
     struct Echo { std::uint32_t src = 0, dst = 0; std::int64_t until = 0; std::int16_t pct = 0; std::int64_t sum = 0; const SkillDef* def = nullptr; SubElement sub = SubElement::Physical; };
@@ -1861,7 +1950,7 @@ public:
     }
     // [U-484] what a GIVER adds: heal & shield power, self-healing, buff power (from = nullptr: no giver, e.g. regen)
     [[nodiscard]] std::int64_t lol_given_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const;
-    [[nodiscard]] std::int32_t lol_given_shield(const Unit* from, std::int32_t hundredths) const;
+    [[nodiscard]] std::int32_t lol_given_shield(const Unit* from, std::int32_t hundredths, const Unit* to = nullptr) const;
     [[nodiscard]] std::int32_t lol_buff(const Unit* from, std::int32_t value) const;  // any other buff: × (1 + buff power)  // [U-481] any healing → what lands
     // [U-614][U-764] League: the damage-dealt modifier of src's hits on the raw damage (100 = 1 %); what a flat post-mitigation block takes of a hit
     [[nodiscard]] std::int32_t lol_damage_dealt(const Unit& src) const;
@@ -2279,7 +2368,7 @@ public:
     void obj_champion_died(Unit& dead, Unit* killer, const std::vector<Unit*>& helpers);  // on_kill: buffs end, Atakhan, bounties
     void obj_structure_died(Unit& dead, Team kt);                  // on_kill: a turret's bounty
     std::int32_t obj_hit_scale(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);  // apply_hit before the shields: grudge, the eye, souls
-    void obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto);          // apply_hit after: burns, executes, procs, the score
+    void obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, const Stats* src_stats = nullptr);
     void obj_stats(const Unit& u, Stats& s, StatPcts& pcts) const;  // recompute_stats: slayer stacks, souls, the Gloom's buff, petals
     void obj_monster_step(Unit& u, Unit& target);                   // step_monster: a fighting objective's own abilities
     bool obj_unit_step(Unit& u);                                    // step_minion: a summoned mite / the Spirit Charger (true: done)
@@ -2415,7 +2504,7 @@ public:
     [[nodiscard]] bool in_backpack(int slot) const { return slot >= backpack_from() && slot < kBootsSlot; }
     // [U-692] An equipped item's stats and passives wait for the same backpack delay as its active.
     [[nodiscard]] bool item_equipped(const Unit& u, std::size_t slot) const {
-        return u.items[slot] >= 0 && u.bag_ready[slot] <= now_ms && !in_backpack(int(slot));
+        return u.items[slot] >= 0 && u.bag_ready[slot] <= now_ms && !in_backpack(int(slot)) && league_inventory_item(u.items[slot]);
     }
     void move_item(Unit& u, int from, int to);
     void neutral_pick(Unit& u, int choice);
@@ -2570,10 +2659,22 @@ inline void mark_hit(Effect& e, std::uint32_t id) {
     if (e.nhit < e.hit.size()) e.hit[e.nhit++] = id;
 }
 
-// [U-313] a skill's % of the unit's current / max / missing health (100 = 1 %), in hundredths of HP
-[[nodiscard]] inline std::int64_t pct_hp_part(const SkillDef& d, const Unit& o) {
+// Interpolate in subunits, clamping the last simulation tick to the landing point.
+[[nodiscard]] constexpr int flip_coordinate(int start, int end, std::int64_t now, std::int64_t landing, int duration) {
+    if (duration <= 0 || now >= landing) return end;
+    const auto elapsed = std::max<std::int64_t>(0, now - (landing - duration));
+    return start + int((std::int64_t(end) - start) * elapsed / duration);
+}
+// [U-313] Keep the numerator unrounded until the three health terms are combined.
+[[nodiscard]] constexpr std::int64_t ranked_max_hp(std::int64_t mx, int pct, int step, int extra_ranks, int mob_cap) {
+    const auto amount = mx * std::min(10'000, pct + step * extra_ranks);
+    return mob_cap > 0 ? std::min(amount, std::int64_t(mob_cap) * 1'000'000) : amount;
+}
+[[nodiscard]] inline std::int64_t pct_hp_part(const SkillDef& d, const Unit& o, int extra_ranks = 0) {
     const std::int64_t mx = o.stats.health.total(), cur = std::max(0, o.hp);
-    return (cur * d.pct_current_hp + mx * d.pct_max_hp + (mx - cur) * d.pct_missing_hp) / 10'000;
+    const bool mob = o.kind == UnitKind::Minion || o.kind == UnitKind::Monster || o.kind == UnitKind::Boss;
+    const auto max_part = ranked_max_hp(mx, d.pct_max_hp, d.pct_max_hp_rank, extra_ranks, mob ? d.pct_max_hp_mob_cap : 0);
+    return (cur * d.pct_current_hp + max_part + (mx - cur) * d.pct_missing_hp) / 10'000;
 }
 
 // [X-58] mark every connected shallow-water cell from (sx, sy) (mechanics/interactions.cpp)

@@ -34,11 +34,11 @@ void prepare_match_grid(Grid& g) {
     };
     for (CellPt c : cur_map().camps) {
         clear_disc(c, 7, Surface::Land, false);
-        clear_disc(mirror(c), 7, Surface::Land, false);
+        clear_disc(opposite_camp(c), 7, Surface::Land, false);
     }
     for (CellPt c : cur_map().aggro_camps) {  // [X-97]
         clear_disc(c, 8, Surface::Land, false);
-        clear_disc(mirror(c), 8, Surface::Land, false);
+        clear_disc(opposite_camp(c), 8, Surface::Land, false);
     }
     if (cur_map().spirit_island.first >= 0) clear_disc(cur_map().spirit_island, 30, Surface::Land, true);  // [X-86]
     if (allows(Mech::SecretShop))  // [U-678] a secret shop (solid now) stands in its own clearing: no trees through its walls
@@ -59,7 +59,7 @@ void prepare_match_grid(Grid& g) {
         for (const CellPt c : cur_map().teleporters) clear_disc(c, 3, Surface::Land, false), clear_disc(mirror(c), 3, Surface::Land, false);
     for (CellPt c : cur_map().buff_camps) {  // [U-366]
         clear_disc(c, 7, Surface::Land, false);
-        clear_disc(mirror(c), 7, Surface::Land, false);
+        clear_disc(opposite_camp(c), 7, Surface::Land, false);
     }
     // [U-364] epic islands in the sea + a shallow ford across the sea to each (wade, no swimming)
     for (const EpicSpot& e : cur_map().epics) {

@@ -164,7 +164,7 @@ std::vector<Set> list() {
 }
 
 std::string compose(const std::vector<Set>& sets, std::string_view name, const games::Game* base,
-                    const games::Version* from, games::Launch& result) {
+                    const games::Version* from, games::Launch& result, bool patch) {
     if (!library_exists()) return "Cannot open the sets folder.";
     if (base && (!from || !games::valid_id(base->id) || !games::valid_id(from->id))) return "Choose a game and version.";
     std::map<std::pair<Kind,std::string>,std::string> merged;
@@ -182,7 +182,8 @@ std::string compose(const std::vector<Set>& sets, std::string_view name, const g
     }
     if (merged.empty()) return "Select at least one entry.";
     std::string lines;
-    auto version = base ? *from : games::Version{};
+    auto version = from ? *from : games::Version{};
+    version.patch=patch && base ? std::string(name) : "";
     const auto existing = base ? games::library() / base->id : fs::path{};
     if (base && (!directory(existing) || !directory(existing / "versions"))) return "Cannot open the game folder.";
     bool maps = false, champions = false;
@@ -217,7 +218,8 @@ std::string compose(const std::vector<Set>& sets, std::string_view name, const g
     games::Launch launch;
     if (base) {
         launch.game = base->id;
-        if (auto error = games::add_version(*base,*from,name,launch.version); !error.empty()) return error;
+        const auto fork=patch ? games::add_patch : games::add_version;
+        if (auto error = fork(*base,*from,name,launch.version); !error.empty()) return error;
         version.name = name;
     } else {
         if (auto error = games::create(name,version,launch.game); !error.empty()) return error;

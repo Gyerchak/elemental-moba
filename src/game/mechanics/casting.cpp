@@ -6,6 +6,11 @@
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/loadout/insight.hpp"
+#include "game/loadout/domination.hpp"
+#include "game/loadout/sorcery.hpp"
+#include "game/loadout/resolve.hpp"
+#include "game/loadout/inspiration.hpp"
 
 namespace em {
 
@@ -182,6 +187,8 @@ void World::start_cast(Unit& u, const Order& o) {
     if (!can_cast_now(u, s, nullptr, o.sx, o.sy)) return;
     // A stance toggle is independent of the swing already winding up.
     // In particular it must not cancel the hit that consumes the counter.
+    if (u.terrain_blade() && s == Slot::W && blade_terrain(o.x, o.y, 100) == Unit::Edge::None)
+        return refuse(u, "Target a wall, brush or river");
     if (s == Slot::W && !o.combo && u.duelist_era() && u.duelist_era() < 813) {
         duel_cast(u, s);
         auto& rt = u.ab[o.slot];
@@ -273,6 +280,12 @@ void World::finish_cast(Unit& u) {
     if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
+    if (targeted_flip(d)) {
+        const Unit* t = find(u.cast.target);
+        if (!t || !targetable(*t) || t->team == u.team || t->is_structure() || t->ward ||
+            (d.hits && !(d.hits & cat_bit(t->category()))) || !can_target(u, d, *t) || edge_gap(u, *t) > r.range) return;
+        u.cast.x = t->ux(), u.cast.y = t->uy();
+    }
     // [U-339] water as numbers: from a source = no carried water; the Avatar pays from its small pool
     const bool water_free = water_skill(d) && water_sourced(u, d, u.cast.sx, u.cast.sy);
     const int src_pct = water_free ? water_source_pct(u, u.cast.sx, u.cast.sy) : 100;  // [U-513] half a source: half the water is still paid ([U-638] rain: more)
@@ -367,11 +380,16 @@ void World::finish_cast(Unit& u) {
     if (keystone_on(u, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
     lol_finished(u, std::size_t(s), d);  // [U-614] a borrowed one-cast skill goes back
     mode_cast(u, d, s);                  // [U-691] [sec-modes] charms that act on a cast
+    if (d.summoner && u.inspiration_state.swapped_slot==int(s)) inspiration::finish_swap(u,int(s),now_ms);
     if (u.steal_slot == std::size_t(s) && u.steal_once && u.skill[std::size_t(s)] == &d) u.steal_until = std::max<std::int64_t>(1, now_ms);  // [U-614] one cast: back at the next tick (dota.cpp)
 }
 
 void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target) {
     const SkillDef& d = *u.skill[std::size_t(slot)];
+    if (targeted_flip(d) && !target) return;  // scripted casts cannot turn a grab into an area attack
+    if (u.loadout.league.era >= 2) sorcery::cast(*this, u, d);
+    if (u.loadout.league.era >= 2) resolve_path::cast(*this, u, d, target);
+    if (!d.summoner && slot>=Slot::Q && slot<Slot::F && u.loadout.league.era==2) insight::cast(u,now_ms);
     if (d.summoner && cast_summoner(u, d, slot, tx, ty, target)) return;  // [fin-sections] [U-575] League-like summoner spells (world.cpp)
     if (d.targeted && target && ally_cast(u, d, target)) return;           // [sec-vision] [U-688] on an ally: its ally effect (lol_vision.cpp)
     ResolvedAbility r = resolved(u, slot);
@@ -439,6 +457,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     reveal(u, kStealthKeepCasts);  // [U-478] casting ends invisibility ([sec-vision] unless the stealth keeps through casts)
     if (d.targeted && target)       // [sec-vision] [U-688] League: a targeted skill from fog / a bush shows the caster 2 s
         if (const Unit* tu = find(target)) attack_reveal(u, *tu);
+    if (d.aa_reset && u.attack_ready_ms > now_ms) domination::reset(*this, u);
     if (d.aa_reset) u.attack_ready_ms = std::min(u.attack_ready_ms, now_ms);  // [U-465]
     if (d.dispel && allows(Mech::Dispel)) dota_dispel(u, d.dispel >= 2, true);  // [U-476] the caster is cleaned ([U-591])
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
@@ -510,6 +529,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.stealth && d.kind != SkillKind::Passive)  // [sec-vision] [U-688] its own stealth (invisible / camouflaged)
         stealth_from(u, d, d.stealth_ms > 0 ? d.stealth_ms : dur_ms > 0 ? dur_ms : 3'000);
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
+    if (d.empower_skill && d.empower_hits && league_combat()) r.damage = 0;  // Defer this payload until a basic attack lands.
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
     if (d.elem_all >= 2) u.elem_all_until = now_ms + std::max(dur_ms, 1'000), u.elem_all_def = &d;  // [avl-b3] [U-719] E10 all elements at once
     // [U-184] aim: at the cursor (normal) or where the champion faces
@@ -525,7 +545,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.base_dirs) tx = ox + std::int32_t(std::int64_t(dir.x) * dist / kOne), ty = oy + std::int32_t(std::int64_t(dir.y) * dist / kOne);  // the point too
     // point casts are clamped to range
     std::int32_t px = tx, py = ty;
-    if (r.range > 0 && dist > r.range) {
+    if (r.range > 0 && dist > r.range && !targeted_flip(d)) {
         px = ox + std::int32_t(std::int64_t(dir.x) * r.range / kOne);
         py = oy + std::int32_t(std::int64_t(dir.y) * r.range / kOne);
     }
@@ -552,6 +572,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.team = u.team;
     e.owner = u.id;
     e.def = &d;
+    e.rank_steps = std::uint8_t(rk);
+    if (targeted_flip(d)) e.target = target;
     e.geo = std::uint8_t(d.geo), e.inner = d.inner;  // [U-461][U-462] the shape rule + the sweet spot
     e.heat = d.heat, e.sweet_heat = d.sweet_heat;    // [U-523]
     e.sweet_zone = std::uint8_t(d.sweet_zone), e.sweet_size = std::uint8_t(d.sweet_size);
@@ -606,7 +628,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         if (u.taken_sub != 255 && u.taken_until > now_ms) e.sub = SubElement(u.taken_sub), e.flow = flow_of(e.sub), ground_fx = elem_fx(e.sub);
         u.taken_next = false;
     }
-    e.physical = e.sub == SubElement::Physical;
+    e.physical = e.sub == SubElement::Physical && !(league_combat() && d.arcane);
     e.cc = d.charge_cc_full && charged < 1'000 ? StatusKind::Count : d.cc;  // [U-614]
     e.cc_ms = d.cc == StatusKind::Burn ? std::int32_t(std::int64_t(cc_ms) * r.dot_pct / 100) : cc_ms;  // [U-264]
     e.cc_val = status_value(d.cc, cc_val, d.cc_groups);  // [U-614]
@@ -682,6 +704,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
         u.ab[std::size_t(slot)].cd_end_ms = now_ms + 1'000;
         return;
     }
+    if (u.terrain_blade() && slot >= Slot::Q && slot <= Slot::R && !u.cast.combo) {
+        blade_cast(u, slot, e, px, py, target);
+        return;
+    }
     if (!lol_cast(u, d, slot, px, py, target, std::int32_t(r.range), dur_ms, e.damage)) return;  // [U-594][U-614] League (lol.cpp)
     const std::int32_t from_x = u.ux(), from_y = u.uy();  // [U-614] (a team teleport)
     if (d.summon > 0 && d.summon_ms > 0) {  // [U-614] own minions (spirits, animals) or clones
@@ -715,6 +741,11 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(r.range * kSub);
+            if (league_combat() && kind == SkillKind::Bolt && d.targeted && !d.ally && target) {
+                e.target = target;
+                e.travel_left = 2 * kMapUnits * kSub;
+                e.pierce = false;
+            }
             e.end_ms = now_ms + 10'000;
             if (d.control == 1 && d.draw_speed) {  // [U-686] drawn: its head follows the mouse's way from now (World::follow_drawn)
                 u.steer_path.clear();
@@ -733,6 +764,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Dash: {  // the effect drags its owner [U-51] fire jets / charges
+            domination::mobility(*this, u);
             const CastShape cs = cast_shape(kind, r.range, r.width, r.radius);  // [U-720]
             e.kind = cs.kind;
             e.dash = true;
@@ -788,8 +820,12 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.radius = cs.radius;
             std::int32_t dur = kind == SkillKind::Heal ? 450 : dur_ms;
             if (has_passive(u, PassiveId::Molten) && d.sub == SubElement::Lava) dur += 1'000;
-            e.end_ms = now_ms + dur;
-            e.next_tick_ms = now_ms;
+            e.arm_ms = now_ms + (d.no_dash || d.ground_root_ms ? d.delay_ms : 0);
+            e.end_ms = e.arm_ms + dur;
+            e.next_tick_ms = e.arm_ms;
+            // A continuous slow must refresh before expiry, even when a server tick straddles the interval.
+            if (d.no_dash && d.delay_ms && e.cc == StatusKind::Slow && e.cc_ms == e.tick_ms && !e.damage)
+                e.tick_ms = std::max(1, e.tick_ms / 2);
             Effect& f = spawn_fx(e);
             if (d.sub == SubElement::Lava) lava_pool(px, py, f.radius, dur, u.id);  // [X-56]
             if (kind == SkillKind::Field) scorch(f);                        // [U-227][U-244]
@@ -805,7 +841,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
                 for (Unit& o : units)
                     if (o.alive && o.team == u.team && o.kind == UnitKind::Champion &&
                         (geo_is_poly(Geo(f.geo)) ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
-                        const std::int32_t heal_here = amount + std::int32_t(pct_hp_part(d, o));  // [U-313] + % of the ally's health
+                        const std::int32_t heal_here = sorcery::support(*this, u, o, d, amount + std::int32_t(pct_hp_part(d, o)));  // [U-313] + % of the ally's health
                         u.stat_healing += std::max(0, std::min(heal_here, o.stats.health.total() - o.hp)) / 100;
                         heal(o, heal_here, &u);  // [U-484] my heal power
                         if (d.dispel && allows(Mech::Dispel)) dota_dispel(o, d.dispel >= 2, true);  // [fin-kits] a heal that cleanses the allies it reaches
@@ -912,8 +948,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Shield: {
-            const std::int32_t sh = lol_given_shield(&u, std::int32_t(r.damage * 100));  // [U-484]
             auto give = [&](Unit& o) {
+                const std::int32_t sh = lol_given_shield(&u, sorcery::support(*this, u, o, d, std::int32_t(r.damage * 100)), &o);  // [U-484]
                 if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id, status_rule(d));  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally; [U-739])
                 if (d.bailout_ms > 0 && allows(Mech::Bailout)) o.bailout_until = now_ms + std::max(dur_ms, 500);  // [U-614] saved from death
                 if (d.gold_give && &o != &u) give_gold(u, o, d);  // [U-614]
@@ -950,6 +986,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (d.self_cc != StatusKind::Haste || d.self_cc_ms <= 0) haste();
             break;
         case SkillKind::Blink: {
+            domination::mobility(*this, u);
             if (!d.teleport) {  // [U-229] no dash teleports for now: a very fast dash instead
                 e.kind = FxKind::Bolt;
                 e.radius = 20;

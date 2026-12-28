@@ -91,7 +91,7 @@ enum class MK : std::uint16_t {
     PickSummonersOnly,  // [U-784] keep earlier key indices stable
     CampRadius, MinionFocus, CampRespawnMs,
     CapDamageInterrupt, CapNoStealth, CapFixedRevert, CapVisionRadius, CapTrueSight, CapBuffStats,
-    MinionGoldFlat,
+    MinionGoldFlat, CampMirrorX, WispEnergy, WispFury,
     Count
 };
 // which block a key belongs to (its Mech switch)
@@ -187,6 +187,7 @@ struct ModeRules {
     std::string shop_extra, shop_start; // [U-699] the mode's own items (ItemDef::mode_only: sold only where listed) / what everyone starts with
                                         // instead of the era's trinket (Twisted Treeline: no wards, a sweeper)
     std::string boss;                   // the monster whose kill gives the boss buff (Vilemaw-like)
+    std::string wisp_fury_users;        // which Rage meters represent fury
     std::vector<ModeObject> objects;    // what the map / preset places ("object" lines)
     ModeRules();
     [[nodiscard]] std::int32_t operator[](MK k) const { return v[std::size_t(k)]; }
@@ -230,6 +231,9 @@ void apply_preset_lines(MapRules& r);  // the preset's lines over a map's rules 
 [[nodiscard]] std::string_view mode_balance_line(std::string_view champion);
 // the current rules of the mode blocks (the map, the preset, the version): cached per rules change
 [[nodiscard]] const ModeRules& mode_rules();
+[[nodiscard]] inline CellPt opposite_camp(CellPt cell) {
+    return mode_on(MB::Match) && mode_rules()[MK::CampMirrorX] ? CellPt{511 - cell.first, cell.second} : mirror(cell);
+}
 // [U-695] the teams of a match with these rules (match.teams where the match block is on, else the usual two): the World, the lobby
 [[nodiscard]] int mode_team_count();
 // [U-699] whether a summoner spell (its Summoner value) may be picked (the list pick.summoners); [leftovers] the loadout parts a mode allows

@@ -1,4 +1,5 @@
 // [U-179][U-199] Loading screen with splash arts, and the post-game statistics.
+#include "game/match/pipeline.hpp"
 #include "net/ranking.hpp"
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,7 @@
 #include "client/item_browser.hpp"  // [U-721] (item_lines)
 #include "client/locale.hpp"
 #include "client/skill_text.hpp"
+#include "client/loadout_view.hpp"
 #include "game/loadout/aspects.hpp"  // [U-721] (aspect_slot)
 
 namespace em {
@@ -27,13 +29,14 @@ namespace {
 constexpr auto ink = with_alpha(chrome::ink, 244), surface = with_alpha(chrome::panel, 240), edge = chrome::line;
 constexpr auto ivory = chrome::paper, muted = chrome::soft, amber = chrome::brass, mint = chrome::jade;
 // [U-587] a player's loadout in one line: Q option · specials · keystone · tree (its nodes) · runes (· classic runes / masteries)
-std::string loadout_line(const net::FinalRow& r) {
+std::string loadout_line(const net::FinalRow& r, const Settings& set) {
     auto skill = [](std::span<const SkillDef> list, int i) { return i >= 0 && i < int(list.size()) ? tr(list[std::size_t(i)].name) : std::string("-"); };
-    const Loadout& lo = r.loadout;
+    const auto lo = visible_loadout(r.loadout);
     // [U-626] the keystone, tree, nodes and shards each with their icon
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
-    std::string s = std::format("Q: {} · G: {} · H: {} · {}", skill(q_options(), r.q), skill(specials(), r.f), skill(specials(), r.g),
-                                ks ? loadout_icon("keystones", ks->name, ks->mod.key) + loc::tr(ks->name) : loc::tr("no keystone"));
+    std::string s = std::format("Q: {} · {}: {} · {}: {}", skill(q_options(), r.q), set.key_name(Action::F), skill(specials(), r.f),
+                                set.key_name(Action::G), skill(specials(), r.g));
+    if (loadout_part_on(LoadoutPart::Keystone)) s += " · " + (ks ? loadout_icon("keystones", ks->name, ks->mod.key) + tr(ks->name) : tr("no keystone"));
     if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
         const auto& tree = spec_trees()[std::size_t(lo.tree)];
@@ -56,7 +59,8 @@ std::string loadout_line(const net::FinalRow& r) {
     for (const auto& sec : lo.classic)
         for (std::uint8_t n : sec) classic += n;
     for (std::uint8_t m : lo.masteries) mastery += m;
-    if (classic || mastery) s += " · " + loc::trf("classic runes {}, mastery points {}", classic, mastery);
+    if (classic) s += std::format(" · {} {}", tr("Classic runes"), classic);
+    if (mastery) s += std::format(" · {} {}", tr("Masteries"), mastery);
     return s;
 }
 }  // namespace
@@ -73,13 +77,13 @@ std::vector<std::string> special_tip(const SkillDef& d, std::string_view key) {
 }
 std::vector<std::string> keystone_tip(const KeystoneDef& k, float wrap) {
     std::vector<std::string> L{std::format("{}  ·  {}", tr(k.name), tr("keystone"))};
-    add_wrapped(L, tr(k.desc), wrap);
+    if (auto desc = combat_description(k.desc); !desc.empty()) add_wrapped(L, desc, wrap);
     if (k.mod.key < StatKey::Count) L.push_back(fmt_mod(k.mod));
     return L;
 }
 std::vector<std::string> tree_tip(const Loadout& lo) {
     const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
-    std::vector<std::string> L{std::format("{}  ·  {} ({})", tr(t.name), tr("Tree"), tr(t.theme))};
+    std::vector<std::string> L{std::format("{}  ·  {} ({})", tr(t.name), tr("Tree"), combat_description(t.theme))};
     for (std::size_t i = 0; i < 3; ++i)
         if (lo.nodes[i] >= 0) {
             const SpecNode& n = t.tiers[i][std::size_t(lo.nodes[i])];
@@ -195,7 +199,7 @@ void App::loading_card(const RosterEntry& e, SDL_FRect card, float footer, bool 
 void App::loading_details(const RosterEntry& e, SDL_FRect area) {
     const auto [ax, ay, aw, ah] = area;
     const auto& cd = champions()[std::size_t(e.champ)];
-    const Loadout& lo = e.loadout;
+    const auto lo = visible_loadout(e.loadout);
     const float pad = std::clamp(ah * .03f, 7.f, 20.f);
     const float footer = std::clamp(ah * .105f, 34.f, 62.f);
     const float pic_w = std::min(std::max(0.f, (ah - footer - 2 * pad) * loading_aspect_), aw * .48f);
@@ -212,7 +216,7 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
         ui_.clicked = ui_.rclicked = false;
         return;
     }
-    display_text(ren_, x, y + 2, std::format("{}  ·  {}", tr(role_name(cd.role)), tr(element_name(cd.element))), w - 96, ivory, 24);
+    display_text(ren_, x, y + 2, league_combat() ? tr(role_name(cd.role)) : std::format("{}  ·  {}", tr(role_name(cd.role)), tr(element_name(cd.element))), w - 96, ivory, 24);
     float ly = y + 40;
     const float ts = std::clamp(w / 385, .85f, 1.22f);
     const float chip = std::round(22 * ts);
@@ -282,7 +286,7 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
         const SkillDef* list[] = {e.q >= 0 && e.q < int(q_options().size()) ? &q_options()[std::size_t(e.q)] : nullptr,
                                   e.f >= 0 && e.f < int(specials().size()) ? &specials()[std::size_t(e.f)] : nullptr,
                                   e.g >= 0 && e.g < int(specials().size()) ? &specials()[std::size_t(e.g)] : nullptr};
-        static constexpr const char* kKey[] = {"Q", "G", "H"};
+        const char* kKey[] = {"Q", set_.key_name(Action::F), set_.key_name(Action::G)};
         for (int i = 0; i < 3; ++i)
             if (list[i]) icon_tip(ix + float(i) * (icon + 6), special_tip(*list[i], kKey[i]));
         ix += 3 * (icon + 6) + 2;
@@ -324,13 +328,19 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
     if (e.id == net_.my_unit && view_->match_setup_champ == e.champ && !view_->match_setup.build.empty()) {  // my build (only mine is known here)
         const std::vector<BuildStep>& b = view_->match_setup.build;
         std::vector<std::string> details{std::format("{}  ({})", tr("My build"), view_->match_setup.auto_buy ? tr("auto-buy ON") : tr("auto-buy OFF"))};
-        for (std::size_t i = 0; i < b.size(); ++i)
-            if (b[i].item >= 0 && std::size_t(b[i].item) < kItems.size()) details.push_back(std::format("{}. {}", i + 1, tr(kItems[std::size_t(b[i].item)].name)));
-        if (b[0].item >= 0 && std::size_t(b[0].item) < kItems.size()) {
-            const ItemDef& first = kItems[std::size_t(b[0].item)];
+        const ItemDef* opening = nullptr;
+        for (const auto& step : b) {
+            if (std::size_t(step.item) >= kItems.size()) continue;
+            const auto& d = kItems[std::size_t(step.item)];
+            if (!item_available(d, net_.features, net_.ruleset)) continue;
+            if (!opening) opening = &d;
+            details.push_back(std::format("{}. {}", details.size(), tr(d.name)));
+        }
+        if (opening) {
+            const ItemDef& first = *opening;
             for (const std::string& l : item_lines(first)) add_wrapped(details, l, wrap);
             fill_rect(ren_, ix - 1, ly - 1, icon + 2, icon + 2, {10, 10, 16, 230});
-            if (SDL_Texture* t = res_.item_icon(first.name)) {
+            if (SDL_Texture* t = res_.item_icon(first.icon.empty() ? first.name : first.icon)) {
                 const SDL_FRect d{ix, ly, icon, icon};
                 SDL_RenderTexture(ren_, t, nullptr, &d);
             }
@@ -708,20 +718,22 @@ void App::postgame() {
             }
             label(x+portrait+13, cy, player_w-portrait-17-report_w, player_label(who), mine ? mint : ivory, false);
             if (hot && ui_.mx < x+player_w) hover_text = who;
-            const KeystoneDef* k = r.keystone >= 0 && std::size_t(r.keystone) < keystones().size() ? &keystones()[std::size_t(r.keystone)] : nullptr;
+            const bool show_key = loadout_part_on(LoadoutPart::Keystone);
+            const KeystoneDef* k = show_key && std::size_t(r.keystone) < keystones().size() && visible_keystone(keystones()[std::size_t(r.keystone)])
+                ? &keystones()[std::size_t(r.keystone)] : nullptr;
             if (loadouts) {
-                const std::string loadout = loadout_line(r);
+                const std::string loadout = loadout_line(r, set_);
                 const std::string impact = k ? trf("{}: {} {} · best {} · {} times · {} gold · {} XP", tr(k->name), r.keystone_impact, tr(k->impact),
                                                     r.ks_best, r.ks_uses, r.ks_gold, r.ks_xp) : tr("no keystone");
-                label(content_x, cy-8, content_w, loadout, ivory, false);
-                label(content_x, cy+8, content_w, impact, mint, false);
+                label(content_x, show_key ? cy-8 : cy, content_w, loadout, ivory, false);
+                if (show_key) label(content_x, cy+8, content_w, impact, mint, false);
             } else {
                 stats(&r, cy, k ? std::format("{}{} ({} {})", loadout_icon("keystones", k->name, k->mod.key), tr(k->name), r.keystone_impact, tr(k->impact)) : "—");
             }
             float ix = stacked ? content_x : x+stats_w;
             const float iy = stacked ? y+line_h : y+(row_h-pic)/2;
             for (std::int16_t it : r.items) {
-                if (it >= 0 && std::size_t(it) < kItems.size()) {
+                if (held_item_visible(it)) {
                     draw_item_icon(ren_, it, ix, iy, pic);
                     if (hover(ui_, ix, iy, pic, pic)) hover_text = tr(kItems[std::size_t(it)].name);
                 }

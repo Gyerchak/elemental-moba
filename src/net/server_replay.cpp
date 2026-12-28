@@ -239,7 +239,9 @@ namespace {
 // [leftovers] a row written before the picks (q, f, g) were int16: the same fields, q / f / g + one pad byte instead (protocol 37, and
 // protocol 38 until then). Everything before q is the same; the loadout follows the 4 bytes. In a protocol 37 row the champion was an
 // int8 at byte 5 and the keystone at byte 6 (roster16 moved them).
-constexpr std::size_t kOldRowSize = (offsetof(FinalRow, q) + 4 + sizeof(Loadout) + alignof(FinalRow) - 1) / alignof(FinalRow) * alignof(FinalRow);
+constexpr std::size_t kLoadout46 = offsetof(Loadout, league);
+constexpr std::size_t kRow46 = (offsetof(FinalRow, loadout) + kLoadout46 + alignof(FinalRow) - 1) / alignof(FinalRow) * alignof(FinalRow);
+constexpr std::size_t kOldRowSize = (offsetof(FinalRow, q) + 4 + kLoadout46 + alignof(FinalRow) - 1) / alignof(FinalRow) * alignof(FinalRow);
 static_assert(kOldRowSize != sizeof(FinalRow), "the old and the new row must differ in size: the size in the file tells them apart");
 static_assert(offsetof(FinalRow, keystone) == 5 && offsetof(FinalRow, champ) == 6);
 FinalRow read_old_row(Reader& r, bool proto37) {
@@ -249,7 +251,7 @@ FinalRow read_old_row(Reader& r, bool proto37) {
     std::memcpy(static_cast<void*>(&row), raw.data(), offsetof(FinalRow, q));  // (the plain fields before the picks; FinalRow has default member initialisers, so GCC wants the void* cast)
     constexpr std::size_t kPicks = offsetof(FinalRow, q);
     row.q = std::int8_t(raw[kPicks]), row.f = std::int8_t(raw[kPicks + 1]), row.g = std::int8_t(raw[kPicks + 2]);
-    std::memcpy(&row.loadout, raw.data() + kPicks + 4, sizeof(Loadout));
+    std::memcpy(static_cast<void*>(&row.loadout), raw.data() + kPicks + 4, kLoadout46);
     if (proto37) row.champ = std::int8_t(raw[5]), row.keystone = std::int8_t(raw[6]);
     return row;
 }
@@ -268,12 +270,22 @@ bool read_match_history(const std::string& path, MatchHistory& h, std::string* e
     const std::uint16_t proto = r.get<std::uint16_t>();
     const std::uint16_t row_size = r.get<std::uint16_t>();
     const bool old_rows = row_size == kOldRowSize;
-    if (proto < 37 || proto > kProtocol || (row_size != sizeof(FinalRow) && !old_rows)) return fail("recorded with another build of the game");
+    if (proto < 37 || proto > kProtocol || (row_size != sizeof(FinalRow) && row_size != kRow46 && !old_rows)) return fail("recorded with another build of the game");
     h.version = r.str(), h.map_id = r.str(), h.server = r.str();
     h.mode = r.get<std::uint8_t>(), h.ruleset = r.get<std::uint8_t>(), h.practice = r.get<std::uint8_t>(), h.winner = r.get<std::uint8_t>();
     h.ms = r.get<std::int64_t>();
     const std::uint8_t n = r.get<std::uint8_t>();
-    for (int i = 0; i < n && !r.bad(); ++i) h.rows.push_back(old_rows ? read_old_row(r, proto == 37) : r.get<FinalRow>()), h.names.push_back(r.str());
+    for (int i = 0; i < n && !r.bad(); ++i) {
+        FinalRow row{};
+        if (old_rows) row = read_old_row(r, proto == 37);
+        else if (row_size == kRow46) {
+            std::array<std::uint8_t, kRow46> raw{};
+            r.bytes(raw.data(), raw.size());
+            std::memcpy(static_cast<void*>(&row), raw.data(), offsetof(FinalRow, loadout) + kLoadout46);
+        } else row = r.get<FinalRow>();
+        h.rows.push_back(row);
+        h.names.push_back(r.str());
+    }
     h.timeline.resize(std::min<std::uint32_t>(r.get<std::uint32_t>(), 200'000));
     for (NetTimeline& q : h.timeline) q = r.get<NetTimeline>();
     // [U-769] the champions by name; a record from before has only indices of the roster with the generic champions first: no champion shown
@@ -321,7 +333,8 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
         c.team = r.get<std::uint8_t>(), c.champ = r.get<std::int32_t>(), c.q = r.get<std::int32_t>(), c.f = r.get<std::int32_t>(), c.g = r.get<std::int32_t>();
         c.bot = r.get<std::uint8_t>(), c.slot_id = r.get<std::int32_t>();
         c.name = r.str();
-        c.loadout = r.get<Loadout>();
+        c.loadout = {};
+        r.bytes(reinterpret_cast<std::uint8_t*>(&c.loadout), proto < 47 ? kLoadout46 : sizeof(Loadout));
         c.position = r.get<std::uint8_t>();  // [sec-roles]
     }
     // [U-744] Browsing only needs the final event for the duration. Validate

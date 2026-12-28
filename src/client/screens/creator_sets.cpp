@@ -54,6 +54,7 @@ void App::refresh_sets() {
 void App::open_creators(bool guide_view) {
     creator_guide_ = guide_view;
     creator_page_ = 0;
+    creator_patch_ = false;
     creator_sets_.clear();
     if (!guide_view) refresh_sets();
     games_name_.clear();
@@ -128,22 +129,24 @@ void App::game_creators() {
                 open_maker_ = i+1;
         chrome::rule(ren_,rx,y+189,rw);
         const auto* base = games_index_ < 0 ? nullptr : &games_[std::size_t(games_index_)];
-        const auto* from = base ? &base->versions[std::size_t(games_version_)] : nullptr;
-        const auto target = base ? tr("New version") + "  ·  " + base->name : tr("New game");
-        if (button(ren_,ui_,rx,y+204,rw,36,target,false,!games_.empty())) {
+        const auto& versions=base ? base->versions : standard_game_.versions;
+        const auto* from=base || !games::active().enabled() ? &versions[std::size_t(games_version_)] : nullptr;
+        if (base && button(ren_,ui_,rx+half+8,y+204,half,36,tr("Patch"),creator_patch_))
+            creator_patch_=!creator_patch_;
+        if (button(ren_,ui_,rx,y+204,base ? half : rw,36,base ? base->name : tr("New game"),false,!games_.empty())) {
             if (++games_index_ >= int(games_.size())) games_index_ = -1;
             games_version_ = 0;
             games_note_.clear();
             return;
         }
-        if (from && button(ren_,ui_,rx,y+248,rw,34,tr("Base version") + "  ·  " + from->name,false,base->versions.size()>1))
-            games_version_ = (games_version_+1)%int(base->versions.size());
-        text_field(ren_,ui_,844,rx,y+322,rw,games_name_,base ? tr("Version name") : tr("Game name"),false,64);
+        if (from && button(ren_,ui_,rx,y+248,rw,34,trf("Season {}",from->season) + "  ·  " + loc::version_label(*from),false,versions.size()>1))
+            games_version_ = (games_version_+1)%int(versions.size());
+        text_field(ren_,ui_,844,rx,y+322,rw,games_name_,base ? creator_patch_ ? tr("Patch name") : tr("Version name") : tr("Game name"),false,64);
         text_fit(ren_,rx,bottom-105,tr("Maps are shared across versions. The first map becomes the default."),rw,muted);
         text_fit(ren_,rx,bottom-80,tr("Review mode, packs and rules in OwnGames after saving."),rw,muted);
-        if (button(ren_,ui_,rx,bottom-56,rw,41,tr(base ? "Create version" : "Create game"),true,count && !games_name_.empty() && !server_)) {
+        if (button(ren_,ui_,rx,bottom-56,rw,41,tr(base ? creator_patch_ ? "Create patch" : "Create version" : "Create game"),true,count && !games_name_.empty() && !server_)) {
             games::Launch launch;
-            const auto error = creator::compose(creator_sets_,games_name_,base,from,launch);
+            const auto error = creator::compose(creator_sets_,games_name_,base,from,launch,base && creator_patch_);
             if (error.empty()) {
                 games_route_ = games::Route::Menu;
                 games_scroll_ = 0;

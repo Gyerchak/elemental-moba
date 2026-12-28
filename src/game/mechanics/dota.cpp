@@ -565,6 +565,7 @@ int World::bag_slot(const Bag& bag, const ItemDef& d) {
 }
 
 void World::put_in_bag(Unit& u, int slot, std::int16_t item, std::uint8_t charges) {
+    if (item >= 0 && (std::size_t(item) >= kItems.size() || !league_inventory_item(kItems[std::size_t(item)]))) return;
     const std::size_t s = std::size_t(slot);
     u.bag_ready[s] = 0;
     u.items[s] = item, u.item_charges[s] = charges, u.item_state[s] = 0, u.item_impact[s] = 0, u.bought_ms[s] = 0;  // ([U-745] buy() sets it)
@@ -749,6 +750,8 @@ void World::dota_drop_item(Unit& u, int slot, std::int32_t x, std::int32_t y, st
 void World::dota_pick_up(Unit& u, std::uint32_t id) {
     const auto it = std::ranges::find(pickups, id, &Pickup::id);
     if (it == pickups.end() || !u.alive || u.kind != UnitKind::Champion || it->kind > 2) return;  // ([U-695] items, neutral items, runes only)
+    if (league_combat() && (it->kind != 0 || it->what < 0 || std::size_t(it->what) >= kItems.size() ||
+                            !league_inventory_item(kItems[std::size_t(it->what)]))) return;
     if (dist2(it->x, it->y, u.ux(), u.uy()) > sq(kPickupReach + 40)) {  // walk there first
         u.order = {OrderKind::Move, 0, it->x, it->y};
         path_to(u, it->x, it->y);

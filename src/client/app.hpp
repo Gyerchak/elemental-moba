@@ -114,6 +114,9 @@ private:
     void refresh_games(std::string_view game, std::string_view version = {});
     std::optional<games::Launch> next_game_;
     std::vector<games::Game> games_;
+    games::Game standard_game_;
+    bool games_modified_ = false, creator_patch_ = false;
+    std::string locale_version_;
     games::Route games_route_ = games::Route::Menu;
     int games_index_ = -1, games_version_ = 0, games_form_ = 0;
     float games_scroll_ = 0;
@@ -123,7 +126,7 @@ private:
     void home_versions();
     int home_group_ = 0;
     float version_scroll_ = 0;
-    std::vector<std::pair<std::string, std::string>> home_versions_;
+    std::vector<games::Version> home_versions_;
     bool choosing_version_ = false;
 
     void start_practice(bool watch, bool tutorial = false, std::string_view preset = {}, int map = -1);
@@ -244,6 +247,7 @@ private:
     void setups_screen();
     void setup_editor(float x, float y, float w, float h, SavedSetup& s);  // [U-318][U-319][U-323][U-324] tabs + summary
     int setup_tab_ = 0, mastery_tree_ = 0, build_sel_ = -1;
+    int rune_group_ = 0, rune_replace_ = 0;
     int aspect_champ_ = -1;            // [U-680] [fin-aspects] the champion of the setup editor's Aspects tab (champion select: mine)
     std::string aspect_note_;          // [U-680] [fin-aspects] … and its last note (a swap, "already 2 picked")
     bool build_adding_ = false;

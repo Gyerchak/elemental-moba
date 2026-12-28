@@ -99,6 +99,7 @@ inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, 
 // [U-656] the sections (game_rules.hpp kSec…, checked in economy.cpp) an item may be sold in / hidden in (ItemDef section / replaced_in)
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
+enum class RuneGift : std::uint8_t { None, Biscuit, Watch, Absorb, Avarice, Force, Skill };
 struct ItemDef {
     std::string_view name;
     std::int32_t cost = 0;
@@ -254,6 +255,8 @@ struct ItemDef {
     // quiet_ms (0 = always): out-of-combat boots. Item key quiet = <event> [ms]
     std::uint8_t quiet_event = 0;
     std::int32_t quiet_ms = 0;
+    RuneGift gift = RuneGift::None;
+    std::uint16_t league_id = 0;  // Optional edition catalogue ID. Network slots still use the stable item index.
 };
 // [U-739] the stacking rule of what this item puts on a unit, with its number (for "one source = the item")
 [[nodiscard]] constexpr StackRule item_rule(const ItemDef& d) {
@@ -451,6 +454,16 @@ namespace em {
     v.insert(v.end(), kItemsEpic.begin(), kItemsEpic.end());  // [U-689] [sec-epic]
     v.insert(v.end(), kItemsDotaMap.begin(), kItemsDotaMap.end());  // [sec-dota]
     v.insert(v.end(), kItemsSmiteLegacy.begin(), kItemsSmiteLegacy.end());  // [U-693] append to keep earlier item IDs stable
+    // Granted only by the selected Inspiration page. Kept out of purchase catalogues.
+    const auto grant=[&](RuneGift gift,std::string_view name,std::string_view info) {
+        v.push_back({.name=name,.active=ItemActive::Use,.consumed=true,.section=kItemSecLeague,.info=info,.charges=1,.gift=gift});
+    };
+    grant(RuneGift::Biscuit,"Inspiration Biscuit","Use for recovery. Use or sell for a permanent resource bonus.");
+    grant(RuneGift::Watch,"Inspiration Stopwatch","One use after ten minutes. Enter stasis for 2.5 seconds.");
+    grant(RuneGift::Absorb,"Minion Absorber","Consume an enemy lane minion and increase damage to its type.");
+    grant(RuneGift::Avarice,"Tonic of Avarice","Bonus minion damage for 60 seconds, then 40 gold.");
+    grant(RuneGift::Force,"Tonic of Force","Gain adaptive force for 60 seconds.");
+    grant(RuneGift::Skill,"Tonic of Skill","Gain one skill point.");
     return v;
 }
 [[nodiscard]] inline std::vector<ItemDef>& item_store() {

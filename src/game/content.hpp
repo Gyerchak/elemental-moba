@@ -193,6 +193,10 @@ struct SkillDef {
     std::uint16_t hits = 0;           // [U-311] which categories it can hit at all (0 = every one)
     // [U-313] + % of the TARGET's current / max / missing health (100 = 1 %), added to the damage (or the heal)
     std::int16_t pct_current_hp = 0, pct_max_hp = 0, pct_missing_hp = 0;
+    std::int16_t pct_max_hp_rank = 0; // hundredths of one percent per additional rank
+    std::int32_t pct_max_hp_mob_cap = 0; // points, only the maximum-health component
+    // A timed flip travels pull units from the victim. An optional root checks the caster's grounding fields at landing.
+    std::int16_t flip_ms = 0, ground_root_ms = 0, ground_root_ms_rank = 0;
     // [U-340] source first, then destination: first click picks the water (later: rock) source, second the target.
     // −1 = default (water bolts / waves / cones / walls yes), 0 no, 1 yes
     std::int8_t source_first = -1;
@@ -340,6 +344,7 @@ struct SkillDef {
     // Optional historical rules for a health-spending or transformed duelist.
     // Set on the passive, independent of the champion's name or appearance.
     std::uint16_t duelist_era = 0;
+    bool terrain_blade = false;  // the weapon borrows a terrain effect until the next slash
     std::uint16_t cd_reset_slots = 0;           // which skills (bit per key like lock_slots); 0 = this one
     std::int32_t cd_reset_window_ms = 3'000;
     // ---- [U-599 … U-624] mechanics worker
@@ -650,6 +655,12 @@ struct SkillDef {
     // `bounce` more times further along its way (each jump half as far as the one before, 0.3 s later)
     std::uint8_t bounce = 0;
     std::int16_t bounce_range = 600;
+    bool empower_skill = false;  // the empowered strike carries the learned skill's damage type and ratios
+    std::int16_t proc_pct_max_hp_rank = 0;  // ranked on-hit passives, hundredths of one percent per additional rank
+    // Per tick of a learned attack passive. Reapplying refreshes dur_ms without restarting tick_ms.
+    std::int32_t proc_dot = 0, proc_dot_rank = 0;
+    std::int32_t proc_dot_bonus_ad_bp = 0, proc_dot_ap_bp = 0;  // basis points (250 = 2.5%)
+    bool return_true = false;  // A returning bolt switches to true damage on the homeward leg.
     bool returns = false;       // a Bolt flies back to me at the end of its way (it can hit everything again on the way back)
     bool recall_drops = false;  // calls my things on the ground (drop_ms of my skills) back to me: each flies to me as this skill, hitting
     // summons: how they act. summon_ai 0 follow me (the usual); 1 stand where made and guard: attack what I attack within summon_reach, else
@@ -883,6 +894,10 @@ inline constexpr std::int16_t kAbsorbCapPct = 40;  // [avl-b4] [U-719] the most 
 // [sec-vision] [U-688] stealth_rules bits
 inline constexpr std::uint8_t kStealthKeepCasts = 1, kStealthKeepAutos = 2, kStealthStill = 4, kStealthHurt = 8;
 inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattacks keep it", "Walking ends it (not in a bush)", "Champion damage ends it"};
+// Other flips keep their original cone and landing distance.
+[[nodiscard]] constexpr bool targeted_flip(const SkillDef& d) {
+    return d.targeted && d.pull_to == 3 && d.flip_ms > 0;
+}
 // [sec-vision] [U-688] the side a point-and-click skill may be cast on (target_side −1: by its kind)
 [[nodiscard]] constexpr int target_side_of(const SkillDef& d) {
     if (d.target_side >= 0) return d.target_side;
@@ -1062,6 +1077,13 @@ inline constexpr std::uint8_t kMoveDash = 1, kMoveBlink = 2, kMoveFlight = 4, kM
     }
 }
 
+// Q through Y may include a learned passive with explicit ranks. Innate passives stay free.
+[[nodiscard]] constexpr bool skill_rankable(const SkillDef& d) {
+    return d.kind != SkillKind::None && (d.kind != SkillKind::Passive || d.rank_limit > 0);
+}
+static_assert(!skill_rankable(SkillDef{}) && !skill_rankable(SkillDef{.kind = SkillKind::Passive}) &&
+              skill_rankable(SkillDef{.kind = SkillKind::Passive, .rank_limit = 5}) && skill_rankable(SkillDef{.kind = SkillKind::Bolt}));
+
 // [U-291] the highest rank a skill may have at this champion level
 [[nodiscard]] constexpr int skill_max_rank(const SkillDef& d, int level) {
     const int step = d.rank_step ? d.rank_step : 6;
@@ -1183,6 +1205,7 @@ struct ChampionDef {
     Range range = Range::Melee;
     ResourceKind resource = ResourceKind::None;
     bool mage = true;           // [U-110] non-mages scale with attack
+    bool league_kit = false;    // uses authored targeting and ratios, independent of the roster load order
     std::int32_t ep_lvl = 0;
     std::int32_t hp = 58'000, hp_lvl = 9'500;           // hundredths
     std::int32_t attack = 6'000, attack_lvl = 350;

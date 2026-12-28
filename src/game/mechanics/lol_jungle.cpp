@@ -18,7 +18,7 @@ using lol::SmiteVariant;
 namespace {
 template <class F> void each_item(const Unit& u, F&& f) {
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] >= 0) f(s, kItems[std::size_t(u.items[s])]);
+        if (u.items[s] >= 0 && league_inventory_item(u.items[s])) f(s, kItems[std::size_t(u.items[s])]);
 }
 [[nodiscard]] const MonsterDef* monster_of(const Unit& u) { return u.mob >= 0 && std::size_t(u.mob) < kMonsters.size() ? &kMonsters[std::size_t(u.mob)] : nullptr; }
 [[nodiscard]] bool epic_monster(const Unit& u) {  // ([merge] not epic(): World::epic() is sec-epic's numbers)
@@ -104,6 +104,8 @@ bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t targe
         }
     } else {
         std::int32_t dmg = era.lvl_from > 0 ? lol::by_level(era.lvl_from, era.lvl_to, u.level) : st.monster;
+        if (u.loadout.league.era==3 && u.inspiration_state.swaps>=2 && u.inspiration_state.swapped_slot==int(slot))
+            dmg=std::max(dmg,era.stage[1].monster);
         if (var && era_i == 2) dmg = lol::kUpgradedMonster;  // (V11.10: an upgraded one 900)
         const bool monster = t->kind == UnitKind::Monster || t->kind == UnitKind::Boss;
         const std::int32_t tx_ = t->ux(), ty_ = t->uy();

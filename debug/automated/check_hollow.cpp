@@ -15,6 +15,7 @@
 #include "game/match/pipeline.hpp"
 #include "game/packs.hpp"
 #include "game/world.hpp"
+#include "game/skills/summoners.hpp"
 
 using namespace em;
 
@@ -130,6 +131,228 @@ void check_preset(std::string_view id, bool early, bool old_spells) {
     ItemDef ward{};
     ward.ward = true;
     assert(!mode_item_allowed(ward));
+}
+
+void check_relic() {
+    // Restrict fury to one actual roster entry. Other Rage meters must stay unchanged.
+    const auto rules = std::string("pad.wisp_energy 25\npad.wisp_fury 10\npad.wisp_fury_users ") + std::string(champions()[0].name) + "\n";
+    set_server_rules(rules);
+    World world(config("crescent_hollow", "hollow_altars", true));
+    const auto first = world.add_champion(Team::FireNation, 0, 0, -1, -1, false, 0, "First");
+    const auto second = world.add_champion(Team::EarthNation, 1, 0, -1, -1, false, 1, "Second");
+    world.mode_setup();
+    const auto relic = std::ranges::find(world.modes.objs, ModeObjKind::Wisp, &ModeObj::kind);
+    assert(relic != world.modes.objs.end() && relic->ready_at == 150'000);
+    auto& pad = *world.find(relic->unit);
+    auto& a = *world.find(first);
+    auto& b = *world.find(second);
+    const auto at = [&](std::int64_t ms) {
+        world.now_ms = ms;
+        a.st.expire(ms);
+        b.st.expire(ms);
+        world.step_pads();
+    };
+    for (auto* u : {&a, &b}) {
+        u->stats = {};
+        u->stats.health.base = u->res_max = 100'000;
+        u->stats.resource = ResourceKind::Mana;
+        u->hp = 10'000;
+        u->res = 0;
+        u->st.clear();
+        u->x = relic->x * kSub;
+        u->y = relic->y * kSub;
+    }
+    a.level = 1;
+    b.level = 18;
+    at(149'999);
+    assert(!pad.alive && !relic->by && a.hp == 10'000 && !a.res && !b.res);
+    at(150'000);
+    assert(!pad.alive && relic->by == first && relic->ready_at == 240'000);
+    assert(a.hp == 19'400 && a.res == 9'000 && b.hp == 10'000 && !b.res);
+    assert(a.st.size() == 1 && a.st.has_from(StatusKind::Haste, pad.id, 20) && a.st.move_speed_pct() == 120);
+    at(150'000);  // repeated processing must neither stack nor award the other contestant
+    assert(a.hp == 19'400 && !b.res && a.st.size() == 1);
+    at(152'500);
+    assert(a.st.move_speed_pct() == 110);
+    at(154'999);
+    assert(a.st.move_speed_pct() == 101);
+    at(155'000);
+    assert(!a.st.has(StatusKind::Haste));
+
+    a.x += 1'000 * kSub;
+    at(239'999);
+    assert(!pad.alive && !b.res);
+    at(240'000);
+    assert(relic->by == second && !pad.alive && b.hp == 41'500 && b.res == 32'800);
+    b.st.remove(StatusKind::Haste);
+    at(241'000);
+    assert(!b.st.has(StatusKind::Haste));  // a dispelled speed bonus never reappears
+    b.x = (relic->x + kPickupReach + 61) * kSub;
+    at(330'000);
+    assert(pad.alive);
+    b.x -= kSub;  // exactly on the pickup boundary
+    b.level = 25;  // custom level cap, restoration still stops scaling at 18
+    b.stats.resource = ResourceKind::Energy;
+    b.res = 0;
+    at(330'400);
+    assert(!pad.alive && relic->ready_at == 420'400 && b.hp == 73'000 && b.res == 2'500);
+    b.stats.resource = ResourceKind::Rage;
+    at(420'400);
+    assert(relic->by == second && b.hp == b.stats.health.total() && b.res == 2'500);
+    a.x = relic->x * kSub;
+    b.x += 1'000 * kSub;
+    a.stats.resource = ResourceKind::Rage;
+    a.res = 0;
+    at(510'400);
+    assert(a.res == 1'000);
+    a.res = a.res_max - 1;
+    at(600'400);
+    assert(a.res == a.res_max);
+
+    // With a short respawn two fading bonuses from the same pad can coexist on different players.
+    set_server_rules(rules + "pad.wisp_respawn_ms 1000\n");
+    a.st.add(StatusKind::Haste, 694'900, 12, a.id);
+    at(690'400);
+    assert(a.st.has_from(StatusKind::Haste, a.id, 12) && a.st.has_from(StatusKind::Haste, pad.id, 20));
+    a.x += 1'000 * kSub;
+    b.x = relic->x * kSub;
+    at(691'400);
+    assert(relic->by == second);
+    b.x += 1'000 * kSub;
+    at(692'900);
+    assert(a.st.has_from(StatusKind::Haste, pad.id, 10) && a.st.move_speed_pct() == 112);
+    assert(b.st.has_from(StatusKind::Haste, pad.id, 14));
+    at(695'400);
+    assert(!a.st.has(StatusKind::Haste) && b.st.move_speed_pct() == 104);
+    b.x = relic->x * kSub;
+    at(695'500);
+    assert(b.st.size() == 1 && b.st.move_speed_pct() == 120);
+    at(696'500);
+    assert(b.st.size() == 1 && b.st.move_speed_pct() == 120);  // refresh, not a second curve
+    b.x += 1'000 * kSub;
+    at(701'500);
+    assert(!b.st.has(StatusKind::Haste));
+    set_server_rules("");
+}
+
+void check_combat_profile() {
+    set_server_rules("combat.profile league\nstats.system league\nallow.elemental_power 1\nallow.dota 1\n");
+    {
+        World world(config("crescent_hollow", "hollow_altars", true));
+        assert(league_combat() && !sky_enabled());
+        assert(!allows(StatKey::ElementalPower) && !allows(StatKey::ElementalHaste) && !allows(StatKey::Lethality));
+        assert(allows(StatKey::AbilityPower) && allows(StatKey::Haste) && allows(StatKey::PhysicalLethality));
+        assert(!allows(StatKey::Strength) && !allows(Mech::Talents) && !allows(Mech::Combos));
+        assert(!match_key_visible("sky_events") && !match_key_visible("allow.resist_fire"));
+        assert(combat_stat_name(StatKey::ElementalDefence, "unused") == "Magic resistance");
+        const auto noon = map_sky(61 * 60 * 1000);
+        assert(noon.is_day && !noon.planetary_alignment && !noon.full_moon && !noon.comet_landed);
+        ItemDef foreign{.name="Foreign", .cost=100, .attack=1000};
+        assert(!item_allowed(foreign));
+        foreign.section=kItemSecLeague;
+        assert(item_allowed(foreign));
+        foreign.elemental_power=200;
+        assert(!item_allowed(foreign));
+        const auto a=world.add_champion(Team::FireNation,0,default_q(0),-1,-1,false,0,"Caster");
+        const auto b=world.add_champion(Team::EarthNation,1,default_q(1),-1,-1,false,1,"Victim");
+        auto& caster=*world.find(a);
+        auto& target=*world.find(b);
+        world.now_ms=45'000;
+        target.stats.health.base=target.hp=100'000;
+        target.stats.range=Range::Melee;
+        target.stats.defence={};
+        target.stats.defence.base=10'000;
+        target.stats.elemental_defence={};
+        target.stats.elemental_defence.base=30'000;
+        target.stats.resist_fire=9000;
+        target.st.add(StatusKind::Wet, world.now_ms+6000,0,target.id);
+        caster.level=18;
+        caster.stats.magic_pen=caster.stats.magic_pen_pct=0;
+        world.deal_damage(&caster,target,100,SubElement::Physical,true,false);
+        assert(target.hp==95'000);
+        world.deal_damage(&caster,target,100,SubElement::Physical,false,false);
+        assert(target.hp==92'500);
+        const auto* ignite=data::summoner_row(std::uint8_t(Summoner::Ignite));
+        assert(ignite && world.cast_summoner(caster,ignite->def,Slot::F,target.ux(),target.uy(),b));
+        assert(target.st.has(StatusKind::Grievous) && !target.st.has(StatusKind::Burn));
+        for (int i=0;i<5;++i) {
+            world.now_ms+=1'000;
+            world.tick_ignite(target);
+            assert(target.ignite.left==4-i && target.taken.back().dtype==1);
+        }
+        assert(target.hp==51'500 && target.st.has(StatusKind::Wet));
+    }
+    set_server_rules("");
+    assert(!league_combat());
+}
+
+void check_camp_mirror() {
+    const auto original = custom_map_blobs();
+    auto doc = doc_of(map_at(map_index("crescent_hollow")));
+    doc.camps = {{176, 231}};
+    doc.spots = {{{176, 231}, "Cairn Golem"}, {{173, 238}, "Cairn Shard"}, {{154, 216}, "Briar Pup", false}};
+    doc.buff_camps = {{147, 215}};
+    set_custom_maps({doc_to_blob(doc)});
+    for (bool x_only : {false, true}) {
+        set_server_rules(x_only ? "match.camp_mirror_x 1\n" : "");
+        World world(config("crescent_hollow", "hollow_altars", true));
+        const auto count = [&](std::string_view name, int x, int y) {
+            return std::ranges::count_if(world.units, [&](const Unit& u) {
+                return u.name == name && u.home_x / kSub / kCellUnits == x && u.home_y / kSub / kCellUnits == y;
+            });
+        };
+        const auto pair = [&](std::string_view name, int x, int y) {
+            assert(count(name, x, y) == 1);
+            assert(count(name, 511 - x, x_only ? y : 511 - y) == 1);
+            assert(!count(name, 511 - x, x_only ? 511 - y : y));
+        };
+        pair("Cairn Golem", 176, 231);
+        pair("Cairn Shard", 173, 238);
+        pair("Platypus Bear", 147, 215);
+        assert(count("Briar Pup", 154, 216) == 1 && std::ranges::count(world.units, "Briar Pup", &Unit::name) == 1);
+    }
+    set_server_rules("");
+    set_custom_maps(original);
+}
+
+// A lane creep pressed into a one-cell ledge. The first proposed
+// detour ends on open ground but its initial steps intersect the corner.
+void check_corner_exit() {
+    World w(config("crescent_hollow", "hollow_altars", true));
+    constexpr int x = 245, y = 247;
+    for (int j = -8; j <= 8; ++j)
+        for (int i = -8; i <= 8; ++i) {
+            Cell c;
+            if (i <= -2 || (i == -1 && j == 0)) {
+                c.set_walk(Walk::Blocked);
+                c.set_wall(Wall::Stone);
+                c.set_elevation(2);
+            }
+            w.grid.at(x + i, y + j) = c;
+        }
+    Unit creep;
+    creep.kind = UnitKind::Minion;
+    creep.mtype = MinionType::Ranged;
+    creep.team = Team::EarthNation;
+    creep.body = &kMinionBody;
+    creep.stats.move_speed.base = 32'500;
+    creep.stats.turn_rate.base = 600;
+    creep.x = (x * kCellUnits + 27) * kSub + 212;
+    creep.y = (y * kCellUnits + 29) * kSub + 187;
+    creep.stuck_ms = 1'600;
+    creep.slide_side = -1;
+    w.apply_hitbox_system(creep);
+    const auto start_x = creep.ux(), start_y = creep.uy();
+    w.tick = 256;
+    w.now_ms = 2'000;
+    assert(w.move_reach(creep) == 36 && !w.body_violations(creep, creep.x, creep.y));
+    for (int i = 0; i < 32; ++i) {
+        ++w.tick;
+        w.now_ms = std::int64_t(w.tick) * 1'000 / w.cfg.tick_hz;
+        assert(w.sidestep(creep, (x - 80) * kCellUnits * kSub, (y - 46) * kCellUnits * kSub));
+        assert(!w.body_violations(creep, creep.x, creep.y));
+    }
+    assert(dist2(start_x, start_y, creep.ux(), creep.uy()) > 32 * 32);
 }
 
 void check_individual_focus() {
@@ -499,6 +722,10 @@ int main() {
     check_swamp("");
     check_swamp("twin_altars");
     check_swamp("old_altars");
+    check_relic();
+    check_combat_profile();
+    check_camp_mirror();
+    check_corner_exit();
     check_individual_focus();
     check_camps();
     check_minion_focus();
@@ -507,5 +734,5 @@ int main() {
     check_capture_buffs(false);
     check_capture_buffs(true);
     check_hollow();
-    std::puts("PASS Hollow Altars loadouts, summoners, shop, objectives and Swamp variants");
+    std::puts("PASS Hollow Altars loadouts, summoners, shop, relics, camp mirroring, minion corner exit, objectives and Swamp variants");
 }

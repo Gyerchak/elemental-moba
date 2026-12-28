@@ -118,17 +118,26 @@ void Server::receive(int pid, Reader& r) {
             break;
         }
         case Msg::LobbyConfig: {  // [U-422] the owner chooses the map + rule set (before the match; not in queue mode)
-            if (games::active().enabled()) break;  // A different build must be chosen before joining.
+            const bool own_game = games::active().enabled();
             std::uint8_t m = r.get<std::uint8_t>();
             const std::uint8_t rs = r.get<std::uint8_t>(), md = r.get<std::uint8_t>();
             const std::uint16_t ft = r.get<std::uint16_t>();  // [U-478]
-            if (r.bad() || world_ || cfg_.queue_mode || pid != owner_) break;
+            if (r.bad() || world_ || cfg_.queue_mode || pid != owner_ || (own_game && p.spectator)) break;
             bool loadout_pick = false;  // [U-700] a game loadout was clicked: its features count even on a new map
             {  // [U-691] [sec-modes] the mode preset and the switched blocks (at the end: an older client sends none); a new preset made
                // for one map brings that map
                 const std::uint8_t pr = r.get<std::uint8_t>();
                 const std::uint64_t bl = r.get<std::uint64_t>();
                 const bool got_preset = !r.bad();
+                // Validate the entire packet before touching any shared version, packs or setup parts.
+                const std::string ver = r.str(), pack_list = r.str(), gl = r.str().substr(0, 60);
+                const bool got_setup = !r.bad();
+                const std::string parts = r.str();
+                const bool strict = own_game && league_combat();
+                if (own_game && (r.bad() || cfg_.own_game != games::active().game.id || m != cfg_.map || pr != cfg_.preset ||
+                                 (!ver.empty() && ver != cfg_.version) || pack_list != cfg_.packs || !games::valid_parts(parts, strict) ||
+                                 md >= int(GameMode::Count) || rs >= int(RuleSet::Count) || (strict && rs != cfg_.ruleset) ||
+                                 !games::valid_blocks(cfg_.blocks, bl, strict))) break;
                 // [U-784] Refuse before applying any version, pack, map or rules from this request.
                 if (got_preset && !hollow_fits(pr, &p)) {
                     send_lobby();
@@ -137,8 +146,8 @@ void Server::receive(int pid, Reader& r) {
                 // [U-698][U-700] (at the end) step 1 the version, step 3 the resource packs, the game loadout's name. The version comes first:
                 // the map, the mode and the patches are resolved in it
                 if (got_preset) {
-                    const std::string ver = r.str(), packs = r.str().substr(0, 300), gl = r.str().substr(0, 60);
-                    if (!r.bad()) {
+                    const std::string packs = own_game ? pack_list : pack_list.substr(0, 300);
+                    if (got_setup) {
                         if (!ver.empty() && ver != cfg_.version) {
                             const auto all = list_versions();
                             if (!cfg_.lobby_versions) send_chat(Chat::System, "server", "this server keeps its game version", nullptr, &p);
@@ -161,8 +170,8 @@ void Server::receive(int pid, Reader& r) {
                         cfg_.packs = packs, cfg_.game_loadout = gl, loadout_pick = !gl.empty();
                         if (new_packs) lobby_pack_champions();  // [U-719] the champions the packs carry come and go with them
                         // [U-742] (at the end) the setup parts: the turret, the fountain … versions (an older client sends none: kept)
-                        if (const std::string parts = r.str().substr(0, 300); !r.bad() && parts != cfg_.parts) {
-                            set_lobby_parts(parts);
+                        if (!r.bad() && parts != cfg_.parts) {
+                            set_lobby_parts(parts.substr(0, 300));
                             cfg_.parts = lobby_parts();  // (what was understood: bad lines left out)
                             send_chat(Chat::System, "server", std::format("Setup parts: {}", cfg_.parts.empty() ? "as the game has them" : cfg_.parts), nullptr, nullptr);
                         }
@@ -186,6 +195,7 @@ void Server::receive(int pid, Reader& r) {
                 o.slot.team = std::int8_t(std::clamp<int>(o.slot.team, 0, mode_team_count() - 1));
             // a new map ([U-695] or rule set): its defaults ([U-700] a game loadout's own features count)
             cfg_.features = (new_map || new_rules) && !loadout_pick ? default_features(cfg_.map, cfg_.ruleset) : std::uint16_t(ft & ((1u << kFeatureCount) - 1));
+            if (own_game) cfg_.features &= allowed_features();
             std::string fs;
             for (int f = 0; f < kFeatureCount; ++f)
                 if (cfg_.features & (1u << f)) fs += (fs.empty() ? "" : ", ") + std::string(kFeatureNames[f]);
@@ -696,9 +706,9 @@ void Server::on_pick(Player& p, Reader& r) {
             *it = p.slot.champ;
             p.slot.champ = champ;
         }
-        p.slot.q = q, p.slot.f = f, p.slot.g = g, p.slot.ready = ready;  // (the rest of the message: for the champion I hold now)
-        p.slot.loadout = validated(lo);
-        p.slot.loadout.aspects = validated_aspects(p.slot.champ, lo.aspects);
+        p.slot.q = q_choices_enabled() ? q : PickId(default_q(p.slot.champ)), p.slot.f = f, p.slot.g = g, p.slot.ready = ready;  // (the rest of the message: for the champion I hold now)
+        p.slot.loadout = match_loadout(validated(lo));
+        p.slot.loadout.aspects = validated_aspects(p.slot.champ, p.slot.loadout.aspects);
         lobby_dirty_ = true;
         return;
     }
@@ -719,12 +729,12 @@ void Server::on_pick(Player& p, Reader& r) {
     // (its Q / specials / runes / ready went onto the champion I still held); the lobby goes out anyway: the sender learns the truth
     if (free || champ < 0) {
         p.slot.champ = champ;
-        p.slot.q = q;  // checked against the champion when the match starts [U-178]
+        p.slot.q = q_choices_enabled() ? q : PickId(default_q(champ));
         p.slot.f = f;
         p.slot.g = g;
         p.slot.ready = ready;
-        p.slot.loadout = validated(lo);  // [U-177][X-24]
-        p.slot.loadout.aspects = validated_aspects(champ, lo.aspects);  // [U-680] [fin-aspects] the ones this champion has
+        p.slot.loadout = match_loadout(validated(lo));  // [U-177][X-24]
+        p.slot.loadout.aspects = validated_aspects(champ, p.slot.loadout.aspects);  // [U-680] [fin-aspects] the ones this champion has
     }
     lobby_dirty_ = true;  // [U-636]
 }

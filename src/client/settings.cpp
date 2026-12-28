@@ -1,6 +1,8 @@
 // Settings file + default key bindings. See settings.hpp.
 #include "client/settings.hpp"
 #include "game/world.hpp"
+#include "game/own_games.hpp"
+#include "game/loadout/rune_page.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -122,7 +124,13 @@ void clamp_cam_tune(CamTune& t, std::uint8_t bit) {
     t.pitch_hi = std::max(t.pitch_hi, t.pitch_lo + 5);
 }
 
-const char* action_name(Action a) { return kInfo[int(a)].name; }
+const char* action_name(Action a) {
+    if (games::active().game.summoner_df) {
+        if (a == Action::F) return "Summoner spell 1";
+        if (a == Action::G) return "Summoner spell 2";
+    }
+    return kInfo[int(a)].name;
+}
 
 // [U-704][U-705] what a gesture or a sound does
 namespace {
@@ -139,7 +147,7 @@ constexpr std::uint8_t kDoChoices[] = {
     std::uint8_t(Action::Shop), std::uint8_t(Action::ToggleAutoAttack), kDoPingWay, kDoPingDanger, kDoPingAssist, kDoNothing};
 }  // namespace
 const char* do_name(std::uint8_t d) {
-    if (d < kActions) return kInfo[d].name;
+    if (d < kActions) return action_name(Action(d));
     for (const DoInfo& i : kDoSpecial)
         if (i.d == d) return i.name;
     return "nothing";
@@ -175,6 +183,29 @@ Settings::Settings() {
     servers.push_back({"My computer", "127.0.0.1:7777"});
 }
 
+namespace {
+// A legacy layout may already have the spells on D/F but still have the original attack-move and
+// talent bindings. Move those conflicting defaults without taking a key from a customized action.
+void summoner_keys(std::array<SDL_Scancode, kActions>& bindings, const std::array<SDL_Scancode, 4>* walk = nullptr) {
+    if (!games::active().game.summoner_df) return;
+    const auto migrate = [&](Action spell, Action displaced) {
+        auto& first = bindings[std::size_t(spell)];
+        auto& second = bindings[std::size_t(displaced)];
+        const auto old = kInfo[int(spell)].key, target = kInfo[int(displaced)].key;
+        if (first != old && first != target) return;
+        if (walk && std::ranges::contains(*walk, target)) return;
+        for (int i = 0; i < kActions; ++i) {
+            if (Action(i) == spell || Action(i) == displaced || (i >= int(Action::PracticeNoCooldowns) && i <= int(Action::WatchPanels))) continue;
+            if (bindings[std::size_t(i)] == target) return;
+        }
+        if (second == target) second = old;
+        first = target;
+    };
+    if (!walk) migrate(Action::F, Action::AttackMoveAny);
+    migrate(Action::G, Action::TalentTree);
+}
+}  // namespace
+
 void Settings::default_keys() {
     wasd = false;
     movement = {};
@@ -185,6 +216,8 @@ void Settings::default_keys() {
     other_keys[std::size_t(Action::AttackMoveChamp)] = SDL_SCANCODE_O;
     other_keys[std::size_t(Action::AttackMoveAny)] = SDL_SCANCODE_BACKSLASH;
     other_keys[std::size_t(Action::WaypointQueue)] = SDL_SCANCODE_RALT;
+    summoner_keys(keys);
+    summoner_keys(other_keys, &movement.key);
 }
 
 void Settings::use_wasd(bool enable) {
@@ -208,6 +241,16 @@ void Settings::bind_key(int index, SDL_Scancode sc) {
             for (int i = 0; i < kActions; ++i)
                 if (keys[std::size_t(i)] == sc && !(i >= int(Action::PracticeNoCooldowns) && i <= int(Action::WatchPanels)))
                     keys[std::size_t(i)] = binding;
+    }
+    // Keep both spells reachable if the player exchanges them or reclaims G/H.
+    const auto context_key = [](int i) { return i >= int(Action::PracticeNoCooldowns) && i <= int(Action::WatchPanels); };
+    const auto spell = [](int i) { return i == int(Action::F) || i == int(Action::G); };
+    if (games::active().game.summoner_df && index < kActions && !context_key(index)) {
+        for (int i = 0; i < kActions; ++i) {
+            if (context_key(i) || (!spell(index) && !spell(i)) || keys[std::size_t(i)] != sc) continue;
+            if (binding == SDL_SCANCODE_UNKNOWN) return;
+            keys[std::size_t(i)] = binding;
+        }
     }
     binding = sc;
 }
@@ -283,6 +326,16 @@ bool Settings::load(const std::string& path) {
     if (!in) return false;
     bool directional = wasd;
     use_wasd(false);
+    // Reconstruct the old pairs before reading a partial file. The layout marker
+    // distinguishes deliberately rebound keys from defaults on subsequent loads.
+    if (games::active().game.summoner_df) {
+        for (const auto action : {Action::F, Action::G, Action::AttackMoveAny, Action::TalentTree}) {
+            const auto i = std::size_t(action);
+            keys[i] = kInfo[i].key;
+            if (action != Action::AttackMoveAny) other_keys[i] = kInfo[i].key;
+        }
+    }
+    bool has_summoner_layout = false;
     bool lists_cleared = false;
     int file_version = 1;
     std::string line;
@@ -298,6 +351,7 @@ bool Settings::load(const std::string& path) {
             servers.clear();
         };
         if (k == "settings_version") file_version = to_int(v, 1);
+        else if (k == "summoner_layout") has_summoner_layout = v == "DF";
         else if (k == "name") name = v;
         else if (k == "game_version" && !v.empty() && v != "." && v != ".." && v.find_first_of("/\\:\r\n") == std::string::npos)
             version = v;  // [U-775] the version selected in the menu or a maker
@@ -505,6 +559,26 @@ bool Settings::load(const std::string& path) {
                 s.loadout = validated(s.loadout);
                 setups.push_back(s);
             }
+        } else if (k == "setup_page") {
+            const auto v2 = split(v, '|');
+            if (v2.size() < 2) continue;
+            const int i = to_int(v2[0]), era = to_int(v2[1]);
+            if (i < 0 || i >= int(setups.size()) || era < 1 || era > 3 || v2.size() != (era == 1 ? 104 : 14)) continue;
+            LeaguePage page;
+            page.era = std::uint8_t(era);
+            std::size_t next = 2;
+            auto read = [&]() { return std::uint8_t(std::clamp(to_int(v2[next++], 0), 0, 255)); };
+            if (era == 1) {
+                for (auto& value : page.stones) value = read();
+                for (auto& value : page.ranks) value = read();
+            } else {
+                page.primary = read();
+                page.secondary = read();
+                for (auto& value : page.major) value = read();
+                for (auto& value : page.minor) value = read();
+                for (auto& value : page.shards) value = read();
+            }
+            setups[std::size_t(i)].pages[era - 1] = rune_page::canonical(page, page.era);
         } else if (k == "setup_runes") {  // [U-318] idx | 15 counts | 3 quintessences
             const auto p = split(v, '|');
             const int i = p.empty() ? -1 : to_int(p[0]);
@@ -616,6 +690,10 @@ bool Settings::load(const std::string& path) {
     for (std::size_t i = 0; i < movement.key.size(); ++i)
         for (std::size_t j = 0; j < i; ++j)
             if (movement.key[i] == movement.key[j]) movement.key = Movement{}.key;
+    if (!has_summoner_layout) {
+        summoner_keys(keys);
+        summoner_keys(other_keys, &movement.key);
+    }
     use_wasd(directional);
     return true;
 }
@@ -633,6 +711,7 @@ void Settings::save(const std::string& path) const {
     std::ofstream out(path + ".tmp");
     if (!out) return;
     out << "# elemental-moba settings (key=value). Delete this file to get the defaults back.\n";
+    if (games::active().game.summoner_df) out << "summoner_layout=DF\n";
     out << "settings_version=5\n# ---- player\nname=" << name << '\n';
     out << "game_version=" << version << '\n';
     if (player_secret) out << "player_secret=" << player_secret << '\n';  // [U-592] (made once, see settings.hpp)
@@ -714,6 +793,21 @@ void Settings::save(const std::string& path) const {
     }
     for (std::size_t i = 0; i < setups.size(); ++i) {  // [U-318][U-319][U-323][U-324]
         const SavedSetup& s = setups[i];
+        for (const auto& page : s.pages) {
+            if (!page.era) continue;
+            out << "setup_page=" << i << '|' << int(page.era);
+            auto emit = [&](const auto& values) { for (auto value : values) out << '|' << int(value); };
+            if (page.era == 1) {
+                emit(page.stones);
+                emit(page.ranks);
+            } else {
+                out << '|' << int(page.primary) << '|' << int(page.secondary);
+                emit(page.major);
+                emit(page.minor);
+                emit(page.shards);
+            }
+            out << '\n';
+        }
         out << "setup_runes=" << i;
         for (const auto& sec : s.loadout.classic)
             for (auto n : sec) out << '|' << int(n);

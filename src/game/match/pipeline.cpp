@@ -9,6 +9,7 @@
 
 #include "game/content.hpp"
 #include "game/loadout/loadout.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
 #include "game/match/modes.hpp"
@@ -61,11 +62,15 @@ bool set_game_key(GameKeys& g, std::string_view key, std::string_view value) {
             case GK::HudStats: ok = one_of(w, kHudStatKeys); break;
             case GK::TooltipStats: ok = one_of(w, kTooltipStatKeys); break;
             case GK::StatSystems: ok = one_of(w, kSystems); break;
+            case GK::QChoices: ok = (w == "on" || w == "off") && words.size() == 1; break;
+            case GK::RuneEra: ok = (w == "standard" || w == "classic" || w == "reforged" || w == "modern") && words.size() == 1; break;
+            case GK::CombatProfile: ok = (w == "standard" || w == "league") && words.size() == 1; break;
             case GK::HitboxSystem: case GK::TurnSystem: ok = one_of(w, kSystems) && words.size() == 1; break;  // [U-712][U-715] one system
             case GK::HitboxCollision: ok = (w == "on" || w == "off") && words.size() == 1; break;               // [U-761]
             case GK::Talents: ok = (one_of(w, kSystems) && w != "auto") || ((w == "all" || w == "none") && words.size() == 1); break;  // [U-732]
             case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
-                ok = words.size() == 1 && (w == "auto" || part_version_index(Part(i - int(GK::PartTurret)), w) >= 0);  // [U-742] one version
+            case GK::PartAttackDistance:
+                ok = words.size() == 1 && (w == "auto" || part_version_index(part_for_key(GK(i)), w) >= 0);  // [U-742] one version
                 break;
             case GK::Champions: case GK::Count: break;  // (names: check_champion_list where the roster is known)
         }
@@ -218,7 +223,11 @@ std::string default_key(GK k) {
     switch (k) {
         case GK::LoadoutParts: return "keystone, tree, shards, runes, quints, masteries, aspects";
         case GK::Champions: return "all";
+        case GK::QChoices: return league_combat() ? "off" : "on";
+        case GK::RuneEra:
+        case GK::CombatProfile: return "standard";
         case GK::TooltipStats: {
+            if (league_combat()) return "attack, bonus_attack, ability_power, health";
             std::string s = "elemental_power, attack, bonus_attack";
             if (a.section[std::size_t(Section::League)] || a.section[std::size_t(Section::Smite)] || allows(StatKey::AbilityPower)) s += ", ability_power";
             return s + ", health";
@@ -226,9 +235,12 @@ std::string default_key(GK k) {
         case GK::StatSystems: case GK::HitboxSystem: case GK::TurnSystem: return "auto";  // ([U-712][U-715] stat_systems.cpp reads it)
         case GK::HitboxCollision: return "on";                                             // [U-761]
         case GK::PartTurret: case GK::PartFountain: case GK::PartNexus: case GK::PartHomeguard: case GK::PartSpawns: case GK::PartMinions:
+        case GK::PartAttackDistance:
             return "auto";  // [U-742] as before
-        case GK::Talents: return "dota";  // [U-732] the Dota-like system (as before)
+        case GK::Talents: return league_combat() ? "none" : "dota";  // [U-732] the Dota-like system (as before)
         case GK::HudStats: {
+            if (league_combat()) return "attack, ability_power, defence, elemental_defence, attack_speed, move_speed, attack_range, haste, "
+                                        "crit_chance, crit_damage, magic_pen, tenacity, omnivamp, hp_regen, heal_shield_power";
             // the first six: the system's own main stats; then everything the sections that are on use
             std::string s = rs == 1   ? "attack, ability_power, defence, elemental_defence, attack_speed, move_speed"
                             : rs == 2 ? "attack, defence, attack_speed, move_speed, strength, agility"
@@ -306,6 +318,7 @@ KeyCache& key_cache() {
     for (const std::string& w : pl)
         for (std::size_t p = 0; p < c.parts.size(); ++p)
             if (w == "all" || w == kLoadoutPartKeys[p]) c.parts[p] = true;
+    if (c.value[std::size_t(GK::RuneEra)] != "standard") c.parts.fill(false);
     return c;
 }
 const std::pair<std::string, Level>& key_for(GK k, int champ) {
@@ -327,6 +340,54 @@ std::string picked_game_key(GK k) {  // [U-742] (no default_key: it asks the all
     return {};
 }
 
+bool league_combat() {
+    // Avoid game_key's defaults here. Those query the resolved allow list
+    // which itself needs the combat profile during initialisation.
+    static unsigned gen = 0;
+    static const MapDef* map = nullptr;
+    static bool league = false;
+    if (gen != rules_gen() || map != &cur_map()) {
+        gen = rules_gen();
+        map = &cur_map();
+        league = picked_game_key(GK::CombatProfile) == "league";
+    }
+    return league;
+}
+
+bool q_choices_enabled() { return game_key(GK::QChoices) == "on"; }
+
+std::uint8_t rune_era() {
+    const auto& era = game_key(GK::RuneEra);
+    return era == "classic" ? 1 : era == "reforged" ? 2 : era == "modern" ? 3 : 0;
+}
+
+bool sky_enabled() {
+    if (league_combat()) return false;
+    static unsigned gen = 0;
+    static const MapDef* map = nullptr;
+    static bool enabled = false;
+    if (gen != rules_gen() || map != &cur_map()) {
+        gen = rules_gen();
+        map = &cur_map();
+        const auto rules = cur_rules();
+        enabled = rules.day_night || rules.sky_events;
+    }
+    return enabled;
+}
+
+bool match_key_visible(std::string_view key) {
+    if (!sky_enabled() && (key == "day_night" || key == "day_seconds" || key == "sky_events" ||
+        key.find("moon") != key.npos || key.find("comet") != key.npos || key.find("eclipse") != key.npos)) return false;
+    for (const auto prefix : {"allow.", "stat."}) if (key.starts_with(prefix)) key.remove_prefix(std::string_view(prefix).size());
+    const auto field = key.substr(key.rfind('.') + 1);
+    for (std::size_t i = 0; i < std::size_t(StatKey::Count); ++i)
+        if (field == kStatKeyNames[i] || (field == "bonus_attack" && StatKey(i) == StatKey::Attack)) return allows(StatKey(i));
+    if (!league_combat()) return true;
+    for (const auto other : {"dota", "smite_", "margonem", "bending", "elemental_", "night_haste", "tree_burn", "fuel", "avatar"})
+        if (key.find(other) != key.npos) return false;
+    return key != "core" && key != "smite" && key != "hitbox.collision";
+}
+
 const std::string& game_key(GK k, int champ) {
     if (champ >= 0 && patch_rules_for(champ)) return key_for(k, champ).first;
     return key_cache().value[std::size_t(k)];
@@ -345,12 +406,56 @@ bool list_has(GK k, std::string_view item, int champ) {
 }
 bool loadout_part_on(LoadoutPart p) { return key_cache().parts[std::size_t(p)]; }
 bool talents_in_system(std::uint8_t ruleset) {  // [U-732]
+    if (league_combat()) return false;
     static constexpr const char* kSys[] = {"core", "league", "dota", "smite"};  // (as when.systems names them)
     return list_has(GK::Talents, "all") || list_has(GK::Talents, kSys[std::min<std::size_t>(ruleset, std::size(kSys) - 1)]);
 }
 bool champion_available(int champ) { return champ >= 0 && champ < int(kMaxChampions) && key_cache().champs[std::size_t(champ)]; }
 
+bool allowed_bonus(const StatMod& mod) {
+    return mod.key == StatKey::Count || (mod.key < StatKey::Count && allows(mod.key));
+}
+
+bool allowed_keystone(const KeystoneDef& key) {
+    return !key.name.empty() && allowed_bonus(key.mod) &&
+           (key.id != KeystoneId::ElementalSurge || allows(StatKey::ElementalPower));
+}
+
+Loadout allowed_loadout(Loadout page) {
+    page = validated(page);
+    if (page.keystone >= 0 && !allowed_keystone(keystones()[std::size_t(page.keystone)])) page.keystone = -1;
+    if (page.tree >= 0) {
+        const auto& tree = spec_trees()[std::size_t(page.tree)];
+        for (std::size_t t = 0; t < page.nodes.size(); ++t) {
+            auto& n = page.nodes[t];
+            if (n >= 0 && !allowed_bonus(tree.tiers[t][std::size_t(n)].mod)) n = -1;
+        }
+    }
+    for (std::size_t t = 0; t < page.runes.size(); ++t) {
+        auto& n = page.runes[t];
+        if (n >= 0 && !allowed_bonus(shards()[t][std::size_t(n)].mod)) n = -1;
+    }
+    for (std::size_t s = 0; s < page.classic.size(); ++s)
+        for (std::size_t k = 0; k < page.classic[s].size(); ++k)
+            if (page.classic[s][k] && !allowed_bonus(classic_runes()[s][k].mod)) page.classic[s][k] = 0;
+    for (auto& q : page.quints)
+        if (q >= 0 && !allowed_bonus(quints()[std::size_t(q)].mod)) q = -1;
+    for (int tree = 0; tree < kMasteryTrees; ++tree)
+        for (int tier = 0; tier < kMasteryTiers; ++tier)
+            for (int col = 0; col < kMasteryPerTier; ++col) {
+                auto& rank = page.masteries[std::size_t(mastery_index(tree, tier, col))];
+                if (rank && !allowed_bonus(mastery_trees()[std::size_t(tree)].tiers[std::size_t(tier)][std::size_t(col)].mod)) rank = 0;
+            }
+    return validated(page);  // removing an unavailable mastery may lock a higher tier
+}
+
 Loadout match_loadout(Loadout l) {
+    if (const auto era = rune_era()) {
+        Loadout live{};
+        live.league = rune_page::canonical(l.league, era);
+        return live;
+    }
+    l.league = {};
     const KeyCache& c = key_cache();
     auto on = [&](LoadoutPart p) { return c.parts[std::size_t(p)]; };
     if (!on(LoadoutPart::Keystone)) l.keystone = -1;
@@ -360,7 +465,7 @@ Loadout match_loadout(Loadout l) {
     if (!on(LoadoutPart::Quints)) l.quints = {-1, -1, -1};
     if (!on(LoadoutPart::Masteries)) l.masteries = {};
     if (!on(LoadoutPart::Aspects)) l.aspects = 0;
-    return l;
+    return league_combat() ? allowed_loadout(l) : l;
 }
 
 // ================================================================ [U-700] game loadouts
@@ -407,8 +512,10 @@ std::string game_loadout_line(const GameLoadout& g) {
         std::ranges::replace(s, '|', '/'), std::ranges::replace(s, '\n', ' ');
         return s;
     };
-    return std::format("{} | {} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
-                       g.features, clean(g.desc), clean(g.parts));  // ([U-742] the setup parts last: an older game reads the rest)
+    auto line = std::format("{} | {} | {} | {} | {} | {} | {} | {} | {}", clean(g.name), clean(g.version), clean(g.map), clean(g.packs), clean(g.mode), int(g.systems),
+                       g.features, clean(g.desc), clean(g.parts));
+    if (g.pick >= 0) line += std::format(" | {} | {}", g.pick, g.blocks);
+    return line;
 }
 
 bool parse_game_loadout(std::string_view line, GameLoadout& out) {
@@ -425,6 +532,14 @@ bool parse_game_loadout(std::string_view line, GameLoadout& out) {
     g.features = std::uint16_t(std::clamp(std::atoi(f[6].c_str()), 0, 127));
     if (f.size() > 7) g.desc = f[7];
     if (f.size() > 8) g.parts = f[8];  // [U-742]
+    if (f.size() > 10) {
+        const auto read = [](const std::string& field, auto& value) {
+            const auto end = field.data() + field.size();
+            const auto parsed = std::from_chars(field.data(), end, value);
+            return parsed.ec == std::errc{} && parsed.ptr == end;
+        };
+        if (!read(f[9], g.pick) || !read(f[10], g.blocks)) return false;
+    }
     g.own = true;
     out = std::move(g);
     return true;

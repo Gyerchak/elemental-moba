@@ -6,12 +6,14 @@
 //   - the TOP layer: what stands or flies in 2D (effects in the air, bars, names, damage numbers …): a picture laid over the 3D one.
 // Per frame: camera → ground layer → renderer begin → top layer (the models go to the renderer meanwhile) → the 3D picture → the
 // top layer over it.
+#include "game/match/pipeline.hpp"
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 #include <span>
 
 #include "client/game_view.hpp"
@@ -274,14 +276,19 @@ std::string GameView::skin3d(const NetClient& net, const net::NetUnit& u) {
                                         champions()[std::size_t(u.champ)].name);
     if (policy == 2) return chosen;
     const auto sent = net.skins.find(u.id);
-    if (policy == 0 || sent == net.skins.end()) return {};
-    auto& [size, skin] = skin3d_[u.id];
-    if (size != sent->second.size()) {  // a new picture: which of my skins of this champion it is (the same splash file)
-        size = sent->second.size(), skin.clear();
-        for (const std::string& s : res_.skins_of(u.champ))
-            if (res_.skin_upload(u.champ, s) == sent->second) skin = s;
+    // A GLB-only selection has no network portrait. Never match an empty
+    // upload against the first local model that also lacks a splash.
+    if (policy == 0 || sent == net.skins.end() || sent->second.empty()) return {};
+    auto& match = skin3d_[u.id];
+    if (match.champ != u.champ || match.splash != sent->second) {
+        match = {u.champ, sent->second, {}};
+        for (const auto& skin : res_.skins_of(u.champ))
+            if (res_.skin_upload(u.champ, skin) == match.splash) {
+                match.skin = skin;
+                break;
+            }
     }
-    return skin;
+    return match.skin;
 }
 
 int GameView::placeholder3d(Ph p) {
@@ -367,7 +374,7 @@ bool GameView::drawn_fx() {
     if (key != fx_style_pack_) {
         fx_style_pack_ = key;
         fx_style_drawn_ = true;
-        fx_surfaces_ = ground_altars_ = painted_minions_ = false;
+        fx_surfaces_ = ground_altars_ = anchored_nest_ = painted_minions_ = false;
         if (const std::string path = res_.file("fx/style.txt"); !path.empty()) {
             std::ifstream in(path);
             std::string w;
@@ -377,6 +384,7 @@ bool GameView::drawn_fx() {
                     continue;
                 }
                 if (w == "ground_altars") ground_altars_ = true;
+                else if (w == "anchored_nest") anchored_nest_ = true;
                 else if (w == "painted_minions") painted_minions_ = true;
                 else if (w == "soft" || w == "drawn" || w == "animated") {
                     fx_style_drawn_ = w != "soft";
@@ -393,7 +401,7 @@ bool GameView::drawn_fx() {
 float GameView::comet_update(std::int64_t real_ms) {
     constexpr std::int64_t kApproach = 3 * 60'000, kFade = 60'000;
     comet_q_ = 0;
-    if (!(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
+    if (!sky_enabled() || !(cur_rules().sky_events & kSkyComet)) return 0;  // [U-578] this map has no comet
     const std::int64_t land = WorldClock::kCometMs, gone = WorldClock::kCometMs + kCometBuffMs;
     if (real_ms < land - kApproach || real_ms > gone + kFade) return 0;
     const float q = real_ms < land ? 0.25f + 0.75f * float(real_ms - (land - kApproach)) / float(kApproach)
@@ -405,6 +413,7 @@ float GameView::comet_update(std::int64_t real_ms) {
 // [U-558] while the comet is near, everything is washed red: one rect over the screen after the world, before the panels
 // ([avl-b4] [U-719] E9 own_comet: my own comet, % of its strength: only my screen)
 void GameView::draw_comet_tint(std::uint8_t own_comet) {
+    if (!sky_enabled()) return;
     const float q = std::max(comet_q_, own_comet > 0 ? 0.5f + 0.5f * float(own_comet) / 100.f : 0.f);
     if (q > 0) fill_rect(r_, 0, 0, float(view_.sw), float(view_.sh), hex(0x6C1901, std::uint8_t(25.5f * q)));
 }
@@ -553,12 +562,22 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     light.comet = cam3_.ortho ? 0.f : comet_q_;
     // [U-777] A director can bypass post-processing. The stage and map maker have no bloom pass.
     light.bloom = screen && dir_.post && post_.ready() && !set_.dev_mode && set_.fx_bloom;
-    web_caster_ = -1;
-    for (const auto& camp : net.cur.camps)
-        if (camp.epic == 2 + int(ObjKind::Vilemaw) && camp.form && camp.extra_s && !camp.respawn_s) {
+    web_caster_ = nest_boss_ = -1;
+    CellPt pit{-1, -1};
+    if (anchored_nest_)
+        for (const auto& slot : cur_map().objective_slots)
+            if (slot.slot == ObjSlot::VilemawPit) pit = slot.cell;
+    for (const auto& camp : net.cur.camps) {
+        if (camp.epic != 2 + int(ObjKind::Vilemaw)) continue;
+        if (anchored_nest_) {
+            pit = {camp.x, camp.y};
+            nest_boss_ = camp.name_id;
+        }
+        if (camp.form && camp.extra_s && !camp.respawn_s) {
             web_caster_ = camp.name_id;
             web_phase_ = float(camp.form - 1) / 254.f;
         }
+    }
     r3d_->effects().set_animation_style(fx_surfaces_ || set_.fx_style == 3, dir_.particles && set_.fx_particles > 0 && !set_.dev_mode);
     r3d_->begin(rc, light, now_s);
     r3d_->set_models_hidden(set_.dev_mode);  // [U-685] the developer view draws no models: the hitboxes on the ground layer are all of it
@@ -567,6 +586,14 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
     hands3d_.clear();
     if (terrain_dirty3d || cells3d_trees_ != set_.tree_models) cells3d_update(net);  // [U-667] D3
     statics3d(net, now_s);
+    // The ledge belongs to the terrain even before the monster spawns or
+    // while it is out of sight. Its model origin is the centre of the pit.
+    if (Grid::in_bounds(pit.first, pit.second)) {
+        const int nest = model3d("web_nest");
+        if (nest >= 0 && r3d_->model(nest))
+            stand3d(nest, Ph::Lump, {}, (float(pit.first) + .5f) * kCellUnits, (float(pit.second) + .5f) * kCellUnits,
+                    0, 0, 1, 100.f / kUnitsPerMetre);
+    }
     draw_units(net, now_s);
     view_ = keep;
     draw_corpses(now_s);  // [U-713]
@@ -679,6 +706,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const UnitKind kind = UnitKind(u.kind);
     const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
     const bool form = (u.anim_flags & 1) != 0;
+    const bool anchored = kind == UnitKind::Boss && u.name_id == nest_boss_;
+    if (anchored) size = 184.f / kUnitsPerMetre;
     // [avl-b6] [U-719] a spirit champion (ChampionDef spirit_return) is never shown killed: no death pose, it sinks away fading into a
     // glow of water (anim_key keeps it idle)
     const bool spirit_home = !u.alive && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()) &&
@@ -720,10 +749,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const bool stepping = k.walking && !mounted;
     const bool was_stepping = s.gait.walking;
     if (!stepping) s.gait.walking = s.gait.grounded = false;
-    const float want = building ? r3d::yaw_to(building_turn(), building_turn()) :
+    const float want = anchored ? 0.f : building ? r3d::yaw_to(building_turn(), building_turn()) :
                        stepping && travel >= .25f ? r3d::yaw_to(move_x, move_z) :
                        (u.fx || u.fy) ? r3d::yaw_to(float(u.fx), float(u.fy)) : s.yaw;
-    if (!s.turned || building) s.yaw = want, s.turned = true;
+    if (!s.turned || building || anchored) s.yaw = want, s.turned = true;
     else s.yaw += std::remainder(want - s.yaw, 6.2831853f) * (1 - std::exp(-dt / 0.06f));
     const bool attacking = !mounted && am.attack.active() && (k.name.ends_with("attack") || k.name.ends_with("attack2") ||
                             k.name.ends_with("attack_empowered") || k.name.ends_with("crit"));
@@ -748,6 +777,22 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
                 // A consumed empowerment disappears at contact. Keep its
                 // follow-through until the recovery for this strike ends.
                 if (special >= 0 && ((u.anim_flags & 8) || special == s.st.clip)) key = empowered;
+            }
+            if (md->stance_clips && !u.casting && (u.cast_stage & net::kLastAction) && (attacking || stepping || key.ends_with("idle"))) {
+                const int slot = u.cast_stage & ~net::kLastAction;
+                if (slot >= int(Slot::Q) && slot <= int(Slot::R) && !key.ends_with("dash")) {
+                    std::string prefix = form ? "form_stance_" : "stance_";
+                    prefix += "qwer"[slot - int(Slot::Q)];
+                    prefix += '_';
+                    std::string next = prefix + (attacking ? (key.ends_with("attack2") ? "attack2" : "attack") : stepping ? "walk" : "idle");
+                    if (attacking) {
+                        const auto special = prefix + "attack_empowered";
+                        const int boosted = md->clip(special);
+                        if (boosted >= 0 && ((u.anim_flags & 8) || key.ends_with("attack_empowered") ||
+                            (s.attacking && am.attack.released && s.st.clip == boosted))) next = special;
+                    }
+                    if (md->clip(next) >= 0) key = std::move(next);
+                }
             }
             if (key.ends_with("attack_empowered") && md->clip(key) < 0 && md->clip("attack_empowered") < 0) key = "attack";
             int clip = clip_for(*md, key);
@@ -851,7 +896,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         r3d::evaluate(*md, st, at, rows3d_);
     }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);
-    if (lean != 0) q = r3d::mul(q, r3d::axis_angle({1, 0, 0}, lean));
+    if (lean != 0 && !anchored) q = r3d::mul(q, r3d::axis_angle({1, 0, 0}, lean));
     if (tilt != 0) q = r3d::mul(q, r3d::axis_angle({0, 0, 1}, tilt * 3.14159f / 180.f));  // [U-508] the tumble of a unit thrown up
     if (building && fall > 0) q = r3d::mul(q, r3d::axis_angle({0, 0, 1}, 0.12f * fall));
     const float reach = float(body_reach(body_by_index(u.body), u.size_pct));
@@ -868,6 +913,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         if (kind == UnitKind::Champion && u.champ >= 0 && u.alive) tint = mulc(tint, mixc({255, 255, 255, 255}, hex(champions()[std::size_t(u.champ)].colour), 70));
     }
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
+    in.form = form;
     if (md && md->skinned()) r3d_->draw_skinned(model, in, rows3d_);
     else r3d_->draw(model, in);
     // [U-310] a destroyed structure leaves its rubble (<kind>_rubble_<nation>, else structure_rubble): it rises out of the ground as the
@@ -1126,6 +1172,26 @@ void GameView::cell3d(NetClient& net, int x, int y, std::vector<Static3D>& out, 
     }
 }
 
+// Optional pack scenery on solid cliffs. The map alone defines collision
+// and sight. Load local model IDs, never paths supplied by the map.
+void GameView::load_landmarks() {
+    landmarks_.clear();
+    const auto path = res_.file("fx/landmarks.txt");
+    if (path.empty()) return;
+    std::ifstream file(path);
+    std::string line, map, model;
+    for (int n = 0; n < 512 && std::getline(file, line); ++n) {
+        if (line.empty() || line[0] == '#' || line.size() > 192) continue;
+        std::istringstream row(line);
+        int x, y, angle, scale;
+        if (!(row >> map >> x >> y >> model >> angle >> scale) || map != cur_map().id || !Grid::in_bounds(x, y) ||
+            scale < 1 || scale > 300 || angle < -360 || angle > 360 || model.size() > 64 ||
+            model.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) continue;
+        if (int id = model3d(model); id >= 0)
+            landmarks_.push_back({x, y, id, float(angle) * (3.14159265f / 180.f), float(scale)});
+    }
+}
+
 void GameView::cells3d_chunk(NetClient& net, int chunk) {
     constexpr int n = r3d::kChunks, cells = r3d::kChunkCells;
     auto& objects = cells3d_[std::size_t(chunk)];
@@ -1137,10 +1203,18 @@ void GameView::cells3d_chunk(NetClient& net, int chunk) {
     for (int y = top; y < top + cells; ++y)
         for (int x = left; x < left + cells; ++x)
             cell3d(net, x, y, objects, walls);
+    for (const auto& p : landmarks_) {
+        if (p.x / cells + n * (p.y / cells) != chunk || !r3d::cliff_cell(net.seen.at(p.x, p.y))) continue;
+        const float x = (float(p.x) + .5f) * kCellUnits, y = (float(p.y) + .5f) * kCellUnits;
+        Static3D st{p.model, {}, kTreesFade};
+        st.in.world = r3d::place({x, r3d_->terrain().height(x, y), y}, p.yaw, p.scale);
+        objects.push_back(st);
+    }
 }
 
 bool GameView::preload_scenery(NetClient& net) {
     constexpr int count = r3d::kChunks * r3d::kChunks;
+    if (cells3d_.empty()) load_landmarks();
     if (scenery_next_ == 0 || cells3d_trees_ != set_.tree_models) {
         cells3d_.resize(count);
         walls3d_.resize(count);
@@ -1157,6 +1231,7 @@ bool GameView::preload_scenery(NetClient& net) {
 
 void GameView::cells3d_update(NetClient& net) {
     constexpr int count = r3d::kChunks * r3d::kChunks;
+    if (cells3d_.empty()) load_landmarks();
     const bool all = cells3d_.size() != count || cells3d_trees_ != set_.tree_models;
     cells3d_.resize(count);
     walls3d_.resize(count);
@@ -1319,8 +1394,17 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     if (!md) return {};
     // Frame the projected bounds. A long tail pointing away from the viewer
     // should contribute to the depth of the shot, not dictate its width.
-    const auto span = md->hi - md->lo;
-    const auto mid = (md->hi + md->lo) * .5f;
+    auto lo = md->lo, hi = md->hi;
+    // A take can leave the bind box (for example a flying transformation).
+    // Frame the entire take once, without chasing individual animation keys.
+    if (anim.starts_with('@')) {
+        if (const int take = md->clip(anim.substr(1)); take >= 0) {
+            const auto& clip = md->clips[std::size_t(take)];
+            if (clip.preview_hi.y > clip.preview_lo.y) lo = clip.preview_lo, hi = clip.preview_hi;
+        }
+    }
+    const auto span = hi - lo;
+    const auto mid = (hi + lo) * .5f;
     const float ct = std::cos(turn), sturn = std::sin(turn);
     const float wide = std::max(.3f, span.x * std::abs(ct) + span.z * std::abs(sturn));
     const float depth = span.x * std::abs(sturn) + span.z * std::abs(ct);
@@ -1351,6 +1435,7 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
         // '@' requests a looping stage preview. Normal cast and lock-in cues still play once.
         if (!anim.starts_with('@') || !lobby_takes_.evaluate(*md, anim.substr(1), now_s - anim_at, rows3d_))
             r3d::evaluate(*md, st, now_s, rows3d_);
+        in.form = anim.starts_with("@form_") || (st.clip >= 0 && md->clips[std::size_t(st.clip)].name.starts_with("form_"));
         lobby3d_->draw_skinned(model, in, rows3d_);
     } else {
         lobby3d_->draw(model, in);

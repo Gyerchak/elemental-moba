@@ -10,6 +10,7 @@
 
 #include "game/content.hpp"
 #include "game/world.hpp"
+#include "game/loadout/resolve.hpp"
 
 namespace em {
 
@@ -18,7 +19,7 @@ namespace {
 [[nodiscard]] bool item_fx(const Unit& u) { return u.kind == UnitKind::Champion && u.alive && allows(Mech::ItemEffects); }
 template <class F> void each_item(const Unit& u, F&& f) {  // (slot, definition) of every carried item
     for (std::size_t s = 0; s < u.items.size(); ++s)
-        if (u.items[s] >= 0) f(s, kItems[std::size_t(u.items[s])]);
+        if (u.items[s] >= 0 && league_inventory_item(u.items[s])) f(s, kItems[std::size_t(u.items[s])]);
 }
 }  // namespace
 
@@ -79,7 +80,8 @@ void World::lol_on_hit(Unit& u, Unit& target, std::int32_t dmg, SubElement sub, 
             if (d.on_hit_shred > 0 && !target.is_structure()) add_timed_stat(target, StatKey::Defence, -d.on_hit_shred, true, 6'000, 6, u.id, item_rule(d));
             if ((d.blade_dmg || d.blade_atk || d.blade_ap) && u.blade_until > now_ms && u.item_cd_ms[s] <= now_ms) {
                 u.item_cd_ms[s] = now_ms + d.blade_cd_ms, u.blade_until = 0;
-                if (const std::int64_t b = d.blade_dmg / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.blade_atk / 10'000 + std::int64_t(u.stats.elemental_power.total()) / 100 * d.blade_ap / 10'000; b > 0) {
+                const std::int64_t power = league_combat() ? u.stats.ability_power : u.stats.elemental_power.total();
+                if (const std::int64_t b = d.blade_dmg / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.blade_atk / 10'000 + power / 100 * d.blade_ap / 10'000; b > 0) {
                     const DmgTag keep = dmg_tag_;
                     dmg_tag_ = {DmgFrom::Item, 0, u.items[s]};
                     deal_damage(&u, target, std::int32_t(b), d.blade_magic ? champions()[std::size_t(u.champ)].sub : SubElement::Physical, !d.blade_magic, false);
@@ -241,11 +243,14 @@ void World::lol_modified_power(Stats& s, const ChampionDef& c) { s.ability_power
 //   shield × (1 + heal & shield power + buff power)
 //   any other buff I give (hastes, form bonuses, item active buffs, my jungle buff's effects) × (1 + buff power)
 std::int64_t World::lol_given_heal(const Unit* from, const Unit& to, std::int64_t hundredths) const {
+    if (hundredths > 0) hundredths = hundredths * (10000 + resolve_path::revitalize(from, to)) / 10000;
     if (!from || hundredths <= 0) return hundredths;
     const std::int64_t pct = from->stats.heal_shield_power + from->stats.buff_power + (from == &to ? from->stats.self_heal : 0);
     return hundredths * std::max<std::int64_t>(0, 10'000 + pct) / 10'000;
 }
-std::int32_t World::lol_given_shield(const Unit* from, std::int32_t hundredths) const {
+std::int32_t World::lol_given_shield(const Unit* from, std::int32_t hundredths, const Unit* to) const {
+    if (from && hundredths > 0)
+        hundredths = std::int32_t(std::int64_t(hundredths) * (10000 + resolve_path::revitalize(from, to ? *to : *from)) / 10000);
     hundredths = mode_shield(hundredths);  // [U-691] [sec-modes] the mode aura's shields %
     if (!from || hundredths <= 0) return hundredths;
     return std::int32_t(std::int64_t(hundredths) * std::max(0, 10'000 + from->stats.heal_shield_power + from->stats.buff_power) / 10'000);
@@ -409,7 +414,7 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
         if (!o) return fail("nobody to devour there");
         if (o->team != u.team && dmg > 0) {
             dmg_tag_ = {DmgFrom::Skill, std::uint8_t(slot)};
-            deal_damage(&u, *o, dmg, d.sub, d.sub == SubElement::Physical, false);
+            deal_damage(&u, *o, dmg, d.sub, d.sub == SubElement::Physical && !(league_combat() && d.arcane), false);
             dmg_tag_ = {};
         }
         if (o->alive) lol_devour(u, *o, d, std::int32_t(std::int64_t(d.devour_ms > 0 ? d.devour_ms : 3'000)));
@@ -442,6 +447,7 @@ bool World::lol_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t px, std
                 (o.id == u.id || dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(std::max(d.radius, 600)) * std::max(d.radius, 600)))
                 for (std::size_t sl = 0; sl < o.items.size(); ++sl)
                     if (const int up = o.items[sl] >= 0 ? item_index(kItems[std::size_t(o.items[sl])].upgrade) : -1; up >= 0) {
+                        if (!league_inventory_item(kItems[std::size_t(up)])) continue;
                         put_in_bag(o, int(sl), std::int16_t(up), kItems[std::size_t(up)].charges);  // ([U-657] its charges / state too)
                         recompute_stats(o);
                         add_feed(std::format("{} forged {}", u.name, kItems[std::size_t(up)].name));
@@ -535,11 +541,11 @@ void World::lol_play_card(Unit& u, Unit& target) {
         const std::int64_t rad = std::max<std::int64_t>(120, r.radius);
         for (Unit& o : units)
             if (o.alive && o.team != u.team && targetable(o) && dist2(o.ux(), o.uy(), target.ux(), target.uy()) <= rad * rad) {
-                deal_damage(&u, o, dmg, d.sub, d.sub == SubElement::Physical, false);
+                deal_damage(&u, o, dmg, d.sub, d.sub == SubElement::Physical && !(league_combat() && d.arcane), false);
                 if (o.alive) apply_cc(u.stats, u.id, o, d.cc2, d.cc2_ms, 30, d.sub);
             }
     } else {
-        deal_damage(&u, target, dmg, d.sub, d.sub == SubElement::Physical, false);
+        deal_damage(&u, target, dmg, d.sub, d.sub == SubElement::Physical && !(league_combat() && d.arcane), false);
         if (card == 1) u.res = std::min(u.res_max, u.res + std::int32_t(r.cost * 100));
         if (card == 3 && target.alive) apply_cc(u.stats, u.id, target, d.cc, d.cc_ms, d.cc_val, d.sub);
     }

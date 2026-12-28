@@ -36,6 +36,7 @@ App::App(AppOptions o) : opt_(std::move(o)) {
         if ((set_.resource_pack.empty() || set_.resource_pack == "default") && game.version.packs != "none")
             set_.resource_pack = game.version.packs;
     }
+    if (!games::active().enabled() && !opt_.launch.version.empty()) set_.version=opt_.launch.version;
     if (set_.player_secret == 0) {  // [U-592] made once on this computer; kept even when this run does not save other settings
         std::random_device rd;
         while (set_.player_secret == 0) set_.player_secret = (std::uint64_t(rd()) << 32) ^ rd();
@@ -60,10 +61,11 @@ App::App(AppOptions o) : opt_(std::move(o)) {
     if (SDL_getenv("EM_VOICE_KEYS_WAV")) set_.voice_keys_on = true, set_.hold_saves = true;  // [U-705] (a test: a sound file instead of the microphone)
     if (opt_.quality >= 0) set_.render_quality = std::min(opt_.quality, 3);  // [U-502]
     if (opt_.effects >= 0) set_.apply_fx_preset(std::min(opt_.effects, 4));
-    loc::load(set_.language);  // [U-239]
     load_custom_maps();  // [U-775] resolve when.map before applying the selected version
     if (games::active().enabled()) set_.map = std::max(0, map_index(games::active().version.map));
     if (!apply_version(set_.version).empty()) set_.version = kOfficialVersion;  // [U-95] own version (bad file → official)
+    locale_version_ = current_version();
+    loc::load(set_.language);  // [U-239] include inherited language overrides
     if (!opt_.practice_file.empty() && std::ranges::find(set_.custom_champions, opt_.practice_file) == set_.custom_champions.end())
         set_.custom_champions.push_back(opt_.practice_file);  // [U-510] the champion maker's test run (saved too, so it stays on)
     practice_with_ = opt_.practice_file;  // [U-707]
@@ -930,6 +932,10 @@ void App::run_maker() {
 }
 
 void App::frame(double now_s) {
+    if (locale_version_ != current_version()) {
+        locale_version_ = current_version();
+        loc::load(set_.language);
+    }
     if (net_.reload_own_champions) {  // [U-415] back from a server that brought its own champions: mine again
         net_.reload_own_champions = false;
         reset_custom_champions();

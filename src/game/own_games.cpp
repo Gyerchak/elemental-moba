@@ -1,4 +1,7 @@
 #include "game/own_games.hpp"
+#include "game/versions.hpp"
+#include "game/match/modes.hpp"
+#include "game/match/setup_parts.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -143,6 +146,46 @@ bool copy_data(const fs::path& src, const fs::path& dest) {
     }
     return !ec && regular(dest / "version.txt");
 }
+bool version_id_ok(std::string_view id) {
+    return valid_id(id) && id != "own_games" && id != kOfficialVersion && !id.contains('#') && trim(id) == id;
+}
+fs::path game_root(const Game& game) {
+    if (game.id.empty()) return home() / "versions";
+    if (!valid_id(game.id) || !directory(library()) || !directory(library() / game.id)) return {};
+    return library() / game.id / "versions";
+}
+// Keep all balance lines, comments and conditional blocks intact when editing metadata.
+bool edit_metadata(const fs::path& dir, Keys changes) {
+    const auto file = dir / "version.txt", temp = dir / "metadata.writing";
+    if (!regular(file)) return false;
+    std::ifstream in(file);
+    std::error_code ec;
+    if (fs::exists(fs::symlink_status(temp,ec))) return false;
+    std::ofstream out(temp);
+    for (const auto& [key,value] : changes)
+        if (!value.empty()) out << key << " = " << value << '\n';
+    bool conditional = false;
+    for (std::string line; std::getline(in,line);) {
+        const auto syntax = trim(line.substr(0,line.find('#')));
+        if (syntax == "[version]") conditional = false;
+        if (syntax.starts_with("[patch") && syntax.ends_with(']')) conditional = true;
+        if (!conditional && changes.contains(trim(syntax.substr(0,syntax.find('='))))) continue;
+        out << line << '\n';
+    }
+    out.close();
+    if (!out || !in.eof()) return false;
+    in.close();
+    fs::rename(temp,file,ec);
+    return !ec;
+}
+bool snapshot(const Version& v, fs::path dest) {
+    for (auto it=v.layers.rbegin(); it!=v.layers.rend(); ++it) {
+        if (it!=v.layers.rbegin() && !unique_dir(dest)) return false;
+        if (!copy_data(*it,dest)) return false;
+        dest /= "inherited";
+    }
+    return true;
+}
 }  // namespace
 
 const Profile& active() { return selected; }
@@ -151,6 +194,34 @@ const fs::path& home() {
     return root;
 }
 fs::path library() { return home() / "versions" / "own_games"; }
+bool editable_block(int index) {
+    if (index < 0 || index >= int(MB::Count)) return false;
+    const auto block = MB(index);
+    return block != MB::Pick && block != MB::Match && block != MB::Economy && block != MB::Book && block != MB::Snowball;
+}
+bool valid_blocks(std::uint64_t before, std::uint64_t after, bool strict) {
+    for (int i = 0; i < 32; ++i) {
+        const auto mask = std::uint64_t(3) << (2 * i);
+        if (!((before ^ after) & mask)) continue;
+        // A strict game may turn preset mechanics off or restore them, never force a forbidden mechanic on.
+        const auto state = (after & mask) >> (2 * i);
+        if (!editable_block(i) || state > (strict ? 1u : 2u)) return false;
+    }
+    return true;
+}
+bool league_part(std::string_view id) {
+    return id == "auto" || id == "unlimited" || id.starts_with("league_");
+}
+bool valid_parts(std::string_view parts, bool strict) {
+    if (parts.size() > 300) return false;
+    for (const auto& [key, id] : rule_line_pairs(parts)) {
+        const int gi = game_key_index(key);
+        if (gi < 0 || (strict && !league_part(id))) return false;
+        const Part part = part_for_key(GK(gi));
+        if (part == Part::Count || part_version_index(part, id) < 0) return false;
+    }
+    return true;
+}
 bool valid_id(std::string_view s) {
     return !s.empty() && s.size() <= 72 && s != "." && s != ".." && s.front() != '.' &&
            s.find_first_of("/\\:\t\r\n") == s.npos && s.find(char(0)) == s.npos;
@@ -163,6 +234,95 @@ fs::path pack_dir(std::string_view name) {
     }
     return local;
 }
+std::string resolve(const fs::path& root, std::string_view id, Version& out) {
+    Version version;
+    version.id = version.name = id;
+    if (id == kOfficialVersion) {
+        version.description = "the official game";
+        out = std::move(version);
+        return {};
+    }
+    if (!directory(root)) return "Missing versions folder.";
+    std::string current(id), season;
+    fs::path dir;
+    std::error_code ec;
+    while (current != kOfficialVersion) {
+        if (!version_id_ok(current)) return "Invalid version ID: " + current;
+        if (version.layers.size() >= 32) return "Version chain exceeds 32 layers.";
+        // A downloaded or copied chain is self-contained. Never look up a missing
+        // ancestor of such a copy in the recipient's own games or local versions.
+        if (dir.empty() || (dir.parent_path()==root && !fs::exists(fs::symlink_status(dir / "inherited",ec))))
+            dir = root / current;
+        else dir /= "inherited";
+        if (std::ranges::contains(version.layers,dir)) return "Version cycle at " + current;
+        if (!directory(dir) || !regular(dir / "version.txt")) return "Missing or unsafe version: " + current;
+        for (const auto* child : {"match.cfg","lang","pack","patches","inherited"})
+            if (fs::is_symlink(dir / child,ec)) return "Unsafe version link in " + current;
+        std::ifstream file(dir / "version.txt");
+        std::string base = kOfficialVersion, local_season, patch, description, title;
+        bool conditional = false;
+        for (std::string line; std::getline(file,line);) {
+            line = trim(line.substr(0,line.find('#')));
+            if (line=="[version]") conditional=false;
+            if (line.starts_with("[patch") && line.ends_with(']')) conditional=true;
+            const auto eq=line.find('=');
+            if (conditional || eq==line.npos) continue;
+            const auto key=trim(line.substr(0,eq));
+            if (key=="base") base=trim(line.substr(eq+1));
+            if (key=="title") title=trim(line.substr(eq+1));
+            if (key=="season") local_season=trim(line.substr(eq+1));
+            if (key=="patch") patch=trim(line.substr(eq+1));
+            if (key=="description") description=trim(line.substr(eq+1));
+        }
+        if (!file.eof()) return "Cannot read version: " + current;
+        if (version.layers.empty()) {
+            if (!title.empty()) version.name=title;
+            version.base=base;
+            version.patch=patch;
+            version.description=description;
+        }
+        if (season.empty()) season=local_season;
+        version.layers.push_back(dir);
+        current=base;
+    }
+    if (!season.empty()) version.season=season;
+    std::ranges::reverse(version.layers);
+    out=std::move(version);
+    return {};
+}
+
+std::vector<Version> catalog(const fs::path& root, bool official) {
+    std::vector<Version> versions;
+    if (official) resolve(root,kOfficialVersion,versions.emplace_back());
+    if (!directory(root)) return versions;
+    std::error_code ec;
+    for (fs::directory_iterator it(root,ec),end; !ec && it!=end; it.increment(ec)) {
+        const auto id=it->path().filename().string();
+        Version version;
+        if (version_id_ok(id) && resolve(root,id,version).empty()) versions.push_back(std::move(version));
+    }
+    std::ranges::sort(versions,[](const Version& a,const Version& b) {
+        if (a.season!=b.season) return a.season<b.season;
+        if (a.layers.size()!=b.layers.size()) return a.layers.size()<b.layers.size();
+        if (a.patch!=b.patch) return a.patch<b.patch;
+        return a.id<b.id;
+    });
+    return versions;
+}
+
+std::size_t step_version(const std::vector<Version>& versions, std::size_t index, int delta, bool season) {
+    if (index >= versions.size()) return 0;
+    auto i=index;
+    do {
+        i=delta>0 ? (i+1)%versions.size() : (i+versions.size()-1)%versions.size();
+        if ((versions[i].season!=versions[index].season)==season) {
+            if (season) while (i && versions[i-1].season==versions[i].season) --i;
+            return i;
+        }
+    } while (i!=index);
+    return index;
+}
+
 std::vector<Game> list() {
     std::vector<Game> out;
     if (!directory(library())) return out;
@@ -178,19 +338,16 @@ std::vector<Game> list() {
         game.description = meta["description"];
         game.default_version = meta["default_version"];
         game.editions = meta["editions"] == "1";
-        std::error_code error;
-        for (fs::directory_iterator v(dir / "versions", error); !error && v != end; v.increment(error)) {
-            const auto& folder = v->path();
-            Version version;
-            version.id = folder.filename().string();
-            if (!valid_id(version.id) || !directory(folder) || !regular(folder / "version.txt")) continue;
-            apply_version_fields(meta, version);
-            version.name = version.id;
-            if (regular(folder / "match.cfg")) apply_version_fields(read(folder / "match.cfg"),version);
-            game.versions.push_back(std::move(version));
-        }
+        game.summoner_df = meta["summoner_keys"] == "DF";
+        game.versions = catalog(dir / "versions",false);
         if (game.versions.empty()) continue;
-        std::ranges::sort(game.versions, {}, &Version::id);
+        for (auto& version : game.versions) {
+            apply_version_fields(meta,version);
+            for (const auto& layer : version.layers) {
+                if (layer == version.layers.back()) version.name=version.id;
+                if (regular(layer / "match.cfg")) apply_version_fields(read(layer / "match.cfg"),version);
+            }
+        }
         if (std::ranges::find(game.versions,game.default_version,&Version::id) == game.versions.end())
             game.default_version = game.versions.front().id;
         out.push_back(std::move(game));
@@ -226,7 +383,7 @@ std::string activate(std::string_view id, std::string_view version) {
 
 std::string create(std::string_view name, const Version& initial, std::string& id) {
     id = slug(name);
-    if (!valid_id(id) || name.find_first_of("\r\n") != name.npos) return "Enter a game name.";
+    if (!valid_id(id) || name.find_first_of("\r\n") != name.npos || initial.season.find_first_of("#\r\n")!=initial.season.npos || trim(initial.season).empty()) return "Enter a game name.";
     std::error_code ec;
     fs::create_directories(library(),ec);
     if (ec || !directory(library())) return "Cannot create the games folder.";
@@ -238,28 +395,78 @@ std::string create(std::string_view name, const Version& initial, std::string& i
     game["name"] = trim(name);
     game["default_version"] = "v1";
     const auto v1 = path / "versions/v1";
-    if (!initial.id.empty() && initial.id != "official-0.1" && valid_id(initial.id) && regular(fs::path("versions") / initial.id / "version.txt")) {
-        if (!copy_data(fs::path("versions") / initial.id, v1)) return "Cannot copy version data.";
-    } else if (!save(v1 / "version.txt", {{"base","official-0.1"}})) return "Cannot write version data.";
+    if (!initial.id.empty() && initial.id != kOfficialVersion) {
+        Version source;
+        if (auto why=resolve("versions",initial.id,source); !why.empty()) return why;
+        if (!snapshot(source,v1) || !edit_metadata(v1,{{"season",initial.season},{"patch",""}})) return "Cannot copy version data.";
+    } else if (!save(v1 / "version.txt", {{"base",kOfficialVersion},{"season",initial.season}})) return "Cannot write version data.";
     if (!save(v1 / "match.cfg",{{"name","v1"}}) || !save(path / "game.cfg",game)) return "Cannot save the game.";
     return {};
 }
-std::string add_version(const Game& game, const Version& from, std::string_view name, std::string& id) {
+namespace {
+std::string fork_version(const Game& game, const Version& from, std::string_view name, std::string& id, bool patch) {
     id = slug(name);
-    if (!valid_id(id) || id == "official-0.1" || !valid_id(game.id) || !valid_id(from.id)) return "Enter a version name.";
-    const auto root = library() / game.id / "versions";
-    if (!directory(root) || !unique_dir(root / id)) return "Choose another version name.";
-    if (!copy_data(root / from.id, root / id)) return "Cannot copy version data.";
-    auto next = from;
-    next.name = trim(name);
-    if (!save(root / id / "match.cfg", fields(next))) return "Cannot save the version.";
+    if (!version_id_ok(id) || name.find_first_of("#\r\n")!=name.npos) return "Enter a version name.";
+    auto root=game_root(game);
+    if (game.id.empty() && !directory(root) && !unique_dir(root)) return "Cannot create versions folder.";
+    if (!directory(root) || (!game.id.empty() && from.id==kOfficialVersion)) return "Choose a game and version.";
+    Version source;
+    if (auto why=resolve(root,from.id,source); !why.empty()) return why;
+    if (patch && source.layers.size()>=32) return "Version chain exceeds 32 layers.";
+    const auto dest=root / id;
+    if (!unique_dir(dest)) return "Choose another version name.";
+    if (patch || source.layers.empty()) {
+        Keys keys{{"base",source.id},{"season",source.season}};
+        if (patch) keys["patch"]=trim(name);
+        else if (game.id.empty()) keys["title"]=trim(name);
+        if (!save(dest / "version.txt",keys)) return "Cannot save the version.";
+    } else if (!snapshot(source,dest) || !edit_metadata(dest,{{"patch",""},{"title",game.id.empty() ? trim(name) : ""}}))
+        return "Cannot copy version data.";
+    if (!game.id.empty()) {
+        auto keys=patch ? Keys{} : fields(from);
+        keys["name"]=trim(name);
+        if (!save(dest / "match.cfg",keys)) return "Cannot save the version.";
+    }
     return {};
 }
+}  // namespace
+
+std::string add_version(const Game& game, const Version& from, std::string_view name, std::string& id) {
+    return fork_version(game,from,name,id,false);
+}
+std::string add_patch(const Game& game, const Version& from, std::string_view name, std::string& id) {
+    return fork_version(game,from,name,id,true);
+}
 std::string configure(const Game& game, const Version& v) {
-    if (!valid_id(game.id) || !valid_id(v.id)) return "Choose a game and version.";
-    const auto file = library() / game.id / "versions" / v.id / "match.cfg";
+    const auto root=game_root(game);
+    Version saved;
+    if (!directory(root) || !version_id_ok(v.id) || !resolve(root,v.id,saved).empty()) return "Choose a game and version.";
+    if (trim(v.season).empty() || v.season.find_first_of("#\r\n")!=v.season.npos ||
+        v.patch.find_first_of("#\r\n")!=v.patch.npos) return "Check season and patch names.";
+    Keys changes;
+    if (v.season!=saved.season) changes["season"]=trim(v.season);
+    if (v.patch!=saved.patch) changes["patch"]=trim(v.patch);
+    if (game.id.empty() && v.patch.empty() && v.name!=saved.name) {
+        if (v.name.find_first_of("#\r\n")!=v.name.npos) return "Enter a version name.";
+        changes["title"]=trim(v.name);
+    }
+    if (game.id.empty() && v.description!=saved.description) {
+        if (v.description.find_first_of("#\r\n")!=v.description.npos) return "Check description.";
+        changes["description"]=trim(v.description);
+    }
+    if (!changes.empty() && !edit_metadata(root / v.id,changes)) return "Cannot save the version.";
+    if (game.id.empty()) return {};
+    const auto file = root / v.id / "match.cfg";
     auto values = read(file);
-    for (const auto& [k,value] : fields(v)) values[k] = value;
+    Version parent;
+    apply_version_fields(read(root.parent_path() / "game.cfg"),parent);
+    for (const auto& layer : saved.layers)
+        if (layer!=saved.layers.back() && regular(layer / "match.cfg")) apply_version_fields(read(layer / "match.cfg"),parent);
+    const auto inherited=fields(parent);
+    for (const auto& [key,value] : fields(v)) {
+        if (!v.patch.empty() && key!="name" && value==inherited.at(key)) values.erase(key);
+        else values[key]=value;
+    }
     return save(file,values) ? "" : "Cannot save the version.";
 }
 std::string select_default(const Game& game, std::string_view version) {

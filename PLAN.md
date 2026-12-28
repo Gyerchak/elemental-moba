@@ -478,3 +478,15 @@ Options → Controls keeps separate keyboard bindings for click-to-move and WASD
 ## 27 December 2026 · Movement and hit feedback [U-808–809]
 
 Walking follows interpolated ground travel and the full clip's stride. Packs can tune the gait and rig origin and bind a motion from their own take library. Directional hit regions use the cast polygon for both the warning and the strike. Combat sound selection accounts for the attacker's equipment and the target material. Intermediate bots learn active skills across available slots, and boss rallies have a time limit. Skill definitions can opt into a finite rank progression.
+
+## 27 December 2026 · Attack distance and objective alignment [U-810–812]
+
+The [match setup](docs/game-setup.md) controls autoattack distance for all hitbox systems. Map rules support a horizontal camp reflection and resource-aware relics. The client draws capture rings from server points and uses [pack assets](docs/own-games.md) for cliff scenery, fixed lairs, painted materials and stance motions. The simulator applies version overrides before spawning units. A sidestep checks the intervening terrain from the unit’s actual position before committing to a detour. The private roster and map checks stay with the custom game.
+
+## 27 December 2026 · Match profiles and skin import [U-813–816]
+
+The [custom game guide](docs/own-games.md) covers the non-elemental combat profile, shop catalogue, summoner bindings and host controls. The desktop [skin importer](docs/skin-import.md) accepts local packages and records a per-game conversion report. The game-specific ability ledger, video references and data stay separate from the public engine.
+
+## 28 December 2026 · Protocol 47 [U-817–820]
+
+[Season selection](docs/season-patches.md) groups builds by their parent game. [Rune pages](docs/rune-pages.md) are stored separately and checked by the server. An authored kit can lock Q, omit slots and include rankable passives. The renderer supports local alternate-form textures. The release excludes private games.

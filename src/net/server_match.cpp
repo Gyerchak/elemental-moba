@@ -8,6 +8,8 @@
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
 #include "game/versions.hpp"
+#include "game/loadout/rune_page.hpp"
+#include "game/skills/summoners.hpp"
 #include "game/match/map_file.hpp"
 #include "game/match/maps.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -522,6 +524,14 @@ void Server::send_snapshot(Player& p) {
         // [U-486] which animation fits: stage, form, dash. [U-508] while casting: the cast being cast = the casts used so far
         // (u.cast_stage is only set when a cast finishes), unless the window of the last one ran out
         n.cast_stage = 0;
+        if (!u.casting && u.alive && u.kind == UnitKind::Champion && !ghost) {
+            std::int64_t last = -1;
+            for (std::size_t i = std::size_t(Slot::Q); i <= std::size_t(Slot::R); ++i) {
+                if (u.ab[i].last_cast_ms <= last) continue;
+                last = u.ab[i].last_cast_ms;
+                n.cast_stage = std::uint8_t(kLastAction | i);
+            }
+        }
         if (u.casting && u.cast.slot < u.ab.size())
             if (const auto& mc = u.ab[u.cast.slot].mc; mc.casts_used > 0 && W.now_ms <= mc.window_end_ms) n.cast_stage = std::uint8_t(std::min<int>(mc.casts_used, 127));
         if (u.casting && u.cast.slot < u.skill.size() && u.skill[u.cast.slot] && u.skill[u.cast.slot]->casts > 1)  // [U-763] any key's skill (a Q
@@ -793,7 +803,7 @@ void Server::send_snapshot(Player& p) {
                 }
             }
             s.attack = std::int16_t(u.stats.attack.total() / 100);
-            s.ep = std::int16_t(u.stats.elemental_power.total() / 100);
+            s.ep = std::int16_t((league_combat() ? u.stats.ability_power : u.stats.elemental_power.total()) / 100);
             s.def = std::int16_t(u.stats.defence.total() / 100);
             s.edef = std::int16_t(u.stats.elemental_defence.total() / 100);
             s.ms = std::int16_t(u.stats.move_speed.total() / 100);
@@ -910,6 +920,12 @@ void Server::send_snapshot(Player& p) {
         m.rank[i] = a.rank;
         m.cd_left_ms[i] = std::int32_t(std::max<std::int64_t>(0, a.cd_end_ms - W.now_ms));
         m.cd_total_ms[i] = me->skill[std::size_t(i)] ? std::int32_t(W.resolved(*me, Slot(i)).cooldown_ms) : 0;
+        if (m.cd_left_ms[i]>0 && me->skill[i] && me->skill[i]->summoner==std::uint8_t(Summoner::Flash) &&
+            rune_page::has(me->loadout.league,8306)) {
+            const auto ready=std::max(me->inspiration_state.flash_ready,me->inspiration_state.flash_end);
+            m.cd_left_ms[i]=std::min(m.cd_left_ms[i],int(std::max<std::int64_t>(0,ready-W.now_ms)));
+            m.cd_total_ms[i]=20'000;
+        }
         m.recast[i] = a.mc.casts_used;
         if (const SkillDef* md = me->skill[std::size_t(i)]; md && md->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < md->casts &&
                                                              W.now_ms <= a.mc.window_end_ms) {  // [U-458] the next cast is open:
@@ -945,6 +961,7 @@ void Server::send_snapshot(Player& p) {
     m.res = me->res;
     m.res_max = me->res_max;
     m.auto_attack = me->auto_attack;
+    m.blade_edge = std::uint8_t(me->blade.edge);  // formerly padding, only sent to the controlling player
     m.own_comet = me->own_comet_until > W.now_ms ? me->own_comet_pct : 0;  // [avl-b4] [U-719] E9
     m.loadout = me->loadout;
     m.keystone_impact = std::int32_t(std::min<std::int64_t>(me->stat_keystone, 2'000'000'000));
@@ -1048,7 +1065,7 @@ void Server::send_snapshot(Player& p) {
         // like the key's own one went as that one): the evolved skill itself goes, the client puts my aspects on it again (GameView::skill_of)
         if (W.evolve_step(*me, std::size_t(i)) == 1 && on && on == W.own_skill(*me, std::size_t(i)))  // ([U-734] a later evolution goes as it is)
             on = &champions()[std::size_t(me->champ)].evolved[std::size_t(i - int(Slot::Q))];
-        m.lent[i] = std::int16_t(me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ||  // ([fin-sections] a scepter's skill too)
+        m.lent[i] = std::int16_t(me->inspiration_state.swapped_slot==i || me->lent[std::size_t(i)].on || (me->steal_slot && me->steal_slot == i) || me->scepter_slot == i ||  // ([fin-sections] a scepter's skill too)
                                          ((me->evolved >> i) & 1)  // ([fin-kits] evolved)
                                      ? 1 + skill_ref(on) : 0);
     }

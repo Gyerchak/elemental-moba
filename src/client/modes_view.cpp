@@ -9,6 +9,7 @@
 
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
+#include "client/skill_text.hpp"
 #include "core/modifiers.hpp"
 #include "game/content.hpp"
 #include "game/match/maps.hpp"
@@ -209,19 +210,24 @@ void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
     for (int i = 0; i < n; ++i) {
         const float x = x0 + float(i) * (cw + gap);
         const std::int16_t what = m.offer[i];
+        if (m.offer_kind == 3 && !held_item_visible(what)) continue;
         std::string name, desc;
         Rgba col{230, 230, 240, 255};
         if (m.offer_kind == 1 && what >= 0 && std::size_t(what) < augments().size()) {
             const AugmentDef& a = augments()[std::size_t(what)];
-            name = tr(a.name), desc = tr(a.desc), col = kRarity[std::min<int>(a.rarity, 2)];
+            name = tr(a.name), desc = combat_description(a.desc), col = kRarity[std::min<int>(a.rarity, 2)];
         } else if (m.offer_kind == 2 && what >= 0 && std::size_t(what) < forge_stats().size()) {
-            name = tr(forge_stats()[std::size_t(what)].name);
+            const auto& bonus = forge_stats()[std::size_t(what)];
+            const auto stat = StatKey(bonus.stat);
+            if (!allows(stat)) continue;
+            const auto label = combat_stat_name(stat, {});
+            name = label.empty() ? tr(bonus.name) : std::format("{} {:+g}{}", tr(label), bonus.value / 100.0, stat_is_pct(stat) ? "%" : "");
         } else if (m.offer_kind == 3 && what >= 0 && std::size_t(what) < kItems.size()) {
-            name = tr(kItems[std::size_t(what)].name), desc = tr(kItems[std::size_t(what)].info);
+            name = tr(kItems[std::size_t(what)].name), desc = combat_description(kItems[std::size_t(what)].info);
         } else if (m.offer_kind == 4 && what >= 0 && std::size_t(what) < champions().size()) {
             const ChampionDef& c = champions()[std::size_t(what)];
             const SkillDef* u = ultimate_of(c);
-            name = u ? tr(u->name) : tr(c.name), desc = std::format("{} — {}", tr(c.name), u ? tr(u->desc) : std::string());
+            name = u ? tr(u->name) : tr(c.name), desc = std::format("{} — {}", tr(c.name), u ? skill_description(*u) : std::string());
         }
         const bool hov = hover(ui, x, y0, cw, ch);
         fill_rect(r_, x, y0, cw, ch, hov ? Rgba{40, 38, 30, 255} : Rgba{22, 22, 32, 255});

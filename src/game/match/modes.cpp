@@ -306,6 +306,9 @@ const ModeKeyInfo kModeKeys[std::size_t(MK::Count)] = {
     {"capture.true_sight", "Owned point detection radius (units, 0 = off)", 0, 0, 5'000, MB::Capture},
     {"capture.buff_stats", "Gold buff style: increase attack and elemental power instead of all damage", 0, 0, 1, MB::Capture},
     {"economy.minion_gold_flat", "Minion and monster gold adjustment before scaling", 0, -1'000, 1'000, MB::Economy},
+    {"match.camp_mirror_x", "Reflect camps across the vertical centre line", 0, 0, 1, MB::Match},
+    {"pad.wisp_energy", "Energy restored by a relic", 0, 0, 10000, MB::Pads},
+    {"pad.wisp_fury", "Fury restored by a relic", 0, 0, 10000, MB::Pads},
 };
 
 namespace {
@@ -398,6 +401,7 @@ bool set_mode_rule(ModeRules& m, std::string_view key, std::string_view value) {
             return true;
         }
     if (key == "shop.deny") return m.shop_deny = std::string(value), true;
+    if (key == "pad.wisp_fury_users") return m.wisp_fury_users = std::string(value), true;
     if (key == "shop.allow") return m.shop_allow = std::string(value), true;
     if (key == "shop.extra") return m.shop_extra = std::string(value), true;  // [U-699]
     if (key == "shop.start") return m.shop_start = std::string(value), true;
@@ -424,6 +428,7 @@ std::vector<std::pair<std::string, std::string>> mode_rule_lines(const ModeRules
             out.push_back({kModeListKeys[l], s});
         }
     if (!m.shop_deny.empty()) out.push_back({"shop.deny", m.shop_deny});
+    if (!m.wisp_fury_users.empty()) out.push_back({"pad.wisp_fury_users", m.wisp_fury_users});
     if (!m.shop_allow.empty()) out.push_back({"shop.allow", m.shop_allow});
     if (!m.shop_extra.empty()) out.push_back({"shop.extra", m.shop_extra});  // [U-699]
     if (!m.shop_start.empty()) out.push_back({"shop.start", m.shop_start});

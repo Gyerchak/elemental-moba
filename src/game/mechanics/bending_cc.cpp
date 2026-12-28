@@ -78,7 +78,7 @@ bool World::bends_metal(const Unit& u) const {
 // [fin-bending] [U-314] elemental strength works for: earth skills of earthbenders, ice skills of waterbenders, every bending skill of
 // an Avatar (and for those only the stat counts: the others bend with the standard 1.00)
 bool World::strength_covers(const Unit& u, const SkillDef& d) const {
-    if (u.kind != UnitKind::Champion) return false;
+    if (league_combat() || u.kind != UnitKind::Champion) return false;
     const ChampionDef& c = champions()[std::size_t(u.champ)];
     const SubElement s = skill_sub(u, d);
     if (c.avatar) return base_element(s) != Element::None;

@@ -358,7 +358,7 @@ void World::bot_level_up(Unit& u) {
         for (Slot s : {Slot::Q, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y}) {
             const SkillDef* d = u.skill[std::size_t(s)];
             const int rank = u.ab[std::size_t(s)].rank;
-            if (!d || d->kind == SkillKind::None || rank >= skill_max_rank(*d, u.level)) continue;
+            if (!d || !skill_rankable(*d) || rank >= skill_max_rank(*d, u.level)) continue;
             if (!by_gain) {
                 const int score = d->ultimate ? 256 : 255 - rank;
                 if (score > best) best = score, pick = s;
@@ -512,8 +512,11 @@ void World::step_bot(Unit& u) {
                     const int next = next_buy(u.items, u.gold, item);
                     if (!can_carry(next)) continue;
                     const bool tanky = def.role == Role::Tank || def.role == Role::Support;
+                    const bool mage_item = league_combat()
+                        ? std::ranges::any_of(d.more, [](const ItemDef::More& grant) { return grant.key == StatKey::AbilityPower && grant.value > 0; })
+                        : d.elemental_power > 0;
                     const bool fits = tanky ? d.health > 0 || d.defence > 0 || d.elemental_defence > 0
-                                            : def.mage ? d.elemental_power > 0 : d.attack > 0 || d.attack_speed > 0;
+                                            : def.mage ? mage_item : d.attack > 0 || d.attack_speed > 0;
                     const int score = d.cost + (fits ? d.cost / 2 : 0);
                     if (score > best) fallback = next, best = score;
                 }
@@ -712,7 +715,7 @@ void World::step_bot(Unit& u) {
                     const auto i = std::size_t(now_ms / 20'000) % n;
                     const auto buffs = map.buff_camps.size(), aggressive = buffs + map.aggro_camps.size();
                     const auto pt = i < buffs ? map.buff_camps[i] : i < aggressive ? map.aggro_camps[i - buffs] : map.camps[i - aggressive];
-                    const auto [cx, cy] = u.team == Team::FireNation ? pt : mirror(pt);
+                    const auto [cx, cy] = u.team == Team::FireNation ? pt : opposite_camp(pt);
                     if (!vis(u.team).cell(cx, cy)) {
                         u.botm.goal = kGoalJungle;
                         u.botm.goal_x = cx * kCellUnits + kCellUnits / 2;

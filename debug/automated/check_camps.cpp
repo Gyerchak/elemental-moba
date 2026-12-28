@@ -23,6 +23,7 @@ int main() {
     int refused = 0;
     assert(join_pack_champions(packs, &refused) && !refused && champions().size() >= 2);
     auto doc = doc_of(map_at(map_index("crescent_hollow")));
+    doc.objective_slots = {{ObjSlot::VilemawPit, {252, 173}}};
     doc.camps = {{176,231},{151,213},{155,295}};
     // Deliberately put the smaller units first. They cannot steal the leader's spawn or split a pack.
     doc.spots = {{{173,238},"Cairn Shard"},{{145,208},"Briar Pup"},{{157,218},"Briar Pup"},
@@ -68,6 +69,8 @@ int main() {
     auto it = std::ranges::find(w.units, "Web Mother", &Unit::name);
     assert(it != w.units.end() && it->alive && it->camp_group < 0);
     auto& boss = *it;
+    assert(boss.ux() == 252 * kCellUnits + kCellUnits / 2 && boss.uy() == 173 * kCellUnits + kCellUnits / 2);
+    assert(!boss.stats.move_speed.total() && boss.attack_range == 900);
     auto& tank = *w.find(a);
     auto& back = *w.find(b);
     tank.x = boss.x + 200 * kSub;
@@ -78,9 +81,9 @@ int main() {
     w.deal_damage(&back, boss, 10, SubElement::Physical, true, true);
     w.step_monster(boss);
     assert(boss.aggro == a && boss.obj_next_ms == 608'000);
-    const auto stacks = [](const Unit& u) {
+    const auto stacks = [](const Unit& u, StatKey key = StatKey::Defence) {
         for (const auto& st : u.tstats)
-            if (st.key == StatKey::Defence && st.value == -50) return int(st.stacks);
+            if (st.key == key && st.value == -50) return int(st.stacks);
         return 0;
     };
     w.obj_after_hit(&boss, tank, 100, true);
@@ -93,13 +96,50 @@ int main() {
     w.now_ms += 500;
     w.obj_step();
     assert(stacks(tank) == 16 && stacks(back) == 19);
-    w.now_ms = 608'000;
+    // The closest unit changes mid-swing. Restore the authored anchor before choosing it.
+    boss.x += 800 * kSub;
+    boss.moving = true;
+    boss.windup_target = a;
+    boss.windup_end_ms = w.now_ms + 1;
+    tank.x = boss.home_x + 800 * kSub;
     w.step_monster(boss);
+    assert(boss.x == boss.home_x && !boss.moving && boss.aggro == b);
+    assert(boss.windup_target == b && boss.windup_end_ms > w.now_ms + 1 && boss.stats.range == Range::Ranged);
+    const auto shot = boss.stats;
+    tank.x = boss.home_x + 150 * kSub;
+    back.x = boss.home_x + 250 * kSub;
+    w.step_monster(boss);
+    assert(boss.aggro == a && boss.stats.range == Range::Melee);
+    w.deal_damage(&boss, back, 10, SubElement::Physical, true, true, &shot);
+    assert(stacks(back) == 23 && stacks(back, StatKey::ElementalDefence) == 23);
+    for (int i = 0; i < 10; ++i) w.obj_after_hit(&boss, back, 100, true, &shot);
+    assert(stacks(back) == 60 && stacks(back, StatKey::ElementalDefence) == 60);
+    w.now_ms = 608'000;
+    w.step_units();
     assert(boss.obj_form == 1 && boss.obj_next_ms == 609'000 && !tank.pulled);
+    assert(!boss.windup_end_ms);
     back.x = boss.x + 901 * kSub;
     w.now_ms = 609'000;
     w.step_monster(boss);
     assert(!boss.obj_form && tank.pulled && !back.pulled);
-    assert(boss.x == boss.home_x && boss.y == boss.home_y);
-    std::puts("PASS named camps, level scaling, wire names, pit targeting, corrosion, line slam and web dodge");
+    assert(tank.st.has(StatusKind::Stun) && (tank.pull_over & kCollUnit));
+    tank.x = boss.home_x + 920 * kSub;
+    boss.y += 120 * kSub;
+    w.step_monster(boss);
+    assert(boss.x == boss.home_x && boss.y == boss.home_y && !boss.aggro && boss.obj_fight_ms < 0);
+    back.x = boss.home_x + 200 * kSub;
+    w.step_monster(boss);
+    assert(!boss.aggro && !boss.obj_next_ms);
+    const auto boss_id = boss.id;
+    const auto cs = tank.cs;
+    const auto ally = w.add_champion(Team::FireNation, 1, 0, -1, -1, false, 2, "C");
+    w.find(ally)->alive = false;
+    w.on_kill(w.find(a), *w.find(boss_id));
+    assert(w.find(a)->cs == cs + 4 && w.find(a)->crest_until == w.now_ms + 180'000 && !w.find(ally)->crest_until);
+    w.now_ms += 360'000;
+    w.obj_step();
+    const auto& respawn = *w.find(boss_id);
+    assert(respawn.alive && !respawn.aggro && !respawn.obj_form && !respawn.stats.move_speed.total());
+    assert(respawn.ux() == 252 * kCellUnits + kCellUnits / 2 && respawn.uy() == 173 * kCellUnits + kCellUnits / 2);
+    std::puts("PASS named camps, scaling, wire names, pit anchor, retarget, corrosion, slam, web, reset, Crest and respawn");
 }

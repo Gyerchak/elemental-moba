@@ -1,0 +1,6 @@
+# A selectable update. The complete setup and all other numbers come from balance-test.
+base = balance-test
+season = 1
+patch = 1.1
+description = Fire Bolt cooldown drops from 6 to 5.5 seconds. All other balance-test settings carry over.
+skill.Fire Bolt.cooldown_ms = 5500

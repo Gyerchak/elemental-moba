@@ -41,7 +41,6 @@
 #include <utility>
 #include <vector>
 #include <string_view>
-#include <vector>
 
 namespace em {
 
@@ -76,6 +75,7 @@ void version_champion_joined(ChampionDef& c);
 bool store_version_files(const std::string& name, const std::vector<std::pair<std::string, std::string>>& files);
 // [U-478] the active version's mods and assets
 [[nodiscard]] bool mod_enabled(std::string_view mod);
+[[nodiscard]] std::vector<std::string> version_pack_dirs();  // leaf to base
 [[nodiscard]] std::string version_pack_dir();     // "versions/<name>/pack" when it exists, else ""
 [[nodiscard]] const std::string& version_linked_pack();  // `resource_pack = …` of the version ("" = none)
 

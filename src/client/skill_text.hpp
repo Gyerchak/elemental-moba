@@ -10,6 +10,9 @@
 
 namespace em {
 
+std::string combat_description(std::string_view source);
+std::string skill_description(const SkillDef& s);
+std::string skill_effect_name(const SkillDef& s);
 std::vector<std::string> skill_lines(const SkillDef& s);      // all fields that are not default, + the damage formula
 std::string cond_line(const SkillDef::Cond& c);               // [U-602] one "if … then …" row in words ("" = none)
 std::string not_been_text(Quiet e, std::int64_t ms, bool target);  // [U-740] "you have not taken damage for 4 s" (target: "the target has not …")

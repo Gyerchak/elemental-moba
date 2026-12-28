@@ -117,13 +117,16 @@ per champion `rule.<champion>.<key>`; a champion's own `autos.windup_pct` wins o
 Other units (minions, monsters, turrets) keep a 30 % windup. A move order during the windup cancels the attack at no cost
 (the player's own Options can make it wait for the hit instead).
 
-### Setup parts ([U-742]; game keys at any level, or the lobby owner's pick in the Game loadout tab, step 6)
+### Setup parts [U-742, U-810]
 
-Six parts of a match, each set to one historical version: the turrets' behaviour, the fountain, the nexus (ancient, titan),
-the homeguard, the spawn times (minion waves, every camp) and the minions' behaviour. `auto` keeps the game as before (its
-own rules plus what each section that is on adds). A version only sets DEFAULTS (rule values and allow lines), so any
-`rule.<key>` line at any level still wins, key by key. The numbers and their sources:
-`work/20261109-2130-worktrees/research/setup-history.md`.
+The lobby owner can open **Game loadout → Match settings → 6 Setup parts**. Scroll down to **Autoattacks**
+and use the arrows to select **No range limit**. This applies to the current match and can be saved with a preset.
+An attacker still needs to get into range to start each swing. Once a swing starts, moving beyond the original
+range cannot by itself cancel the hit or projectile. A stop order, loss of sight during windup, a new target
+or a disabling effect can still interrupt the attack.
+
+`auto` keeps the active rules. An explicit `rule.<key>` value takes priority over a setup part.
+The history of the six era selectors is in `work/20261109-2130-worktrees/research/setup-history.md`.
 
 | Part key | Versions (`auto` = as before) |
 |---|---|
@@ -133,6 +136,7 @@ own rules plus what each section that is on adds). A version only sets DEFAULTS 
 | `homeguard` | `elemental`, `league_2026`, `league_2025`, `league_2023`, `league_2016`, `league_2014`, `league_2012` |
 | `spawns` | `elemental`, `league_2026`, `league_2022`, `league_2017`, `league_2016`, `league_2015`, `league_2013`, `league_2011`, `dota_7.42`, `dota_7.00`, `dota_6.88`, `smite_s11`, `smite2` |
 | `minions` | `elemental`, `league_2026`, `league_2025`, `league_2019`, `league_2015`, `league_2011`, `dota_7.42`, `dota_7.05`, `smite_s11`, `smite2` |
+| `attack_distance` | `auto`, `unlimited` (sets all three `swing_hold` defaults to 10000) |
 
 As a game key: `turret league_s9` (a version file, a map file, a mode preset, the server's rules, a patch). The lobby owner's
 picks are one line, `turret league_s9; fountain dota_7.42`, kept in `server.cfg` as `parts = …` and in a game loadout as

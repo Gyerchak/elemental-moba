@@ -1,6 +1,7 @@
 // [U-690] (sec-smite) THE SMITE SECTION ON THE CLIENT: the Smite-like mouse control (an option of the Controls menu) and the section's
 // match panel. The aimed autoattack itself is the server's (World::smite_aim_attack, mechanics/smite_rules.cpp, Mech::MouseAttack): the
 // client sends the aim point and the assist level; the cameras behind the champion / first person already aim with the cross (U-552).
+#include "game/match/pipeline.hpp"
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -57,7 +58,7 @@ void GameView::draw_smite_hud(NetClient& net) {
     if (allows(Mech::SmiteModes) && rule_value(RuleKey::Tickets) > 0) pair("Tickets", me.smite_tickets);
     if (allows(Mech::SmiteModes) && rule_value(RuleKey::CaptureSites) > 0) pair("Points", me.smite_points);
     if (allows(Mech::SmiteModes) && rule_value(RuleKey::SiegePoints) > 0) pair("Siege points", me.smite_siege);
-    if (allows(Mech::MoonPhases) && me.moon_phase > 0)
+    if (sky_enabled() && allows(Mech::MoonPhases) && me.moon_phase > 0)
         line += std::format("{}{} {} · {}: {} – {}", line.empty() ? "" : "   ", tr("Moon phase"), int(me.moon_phase), tr("Moon shards"), me.smite_shards[0], me.smite_shards[1]);
     if (allows(Mech::SmiteLegacy) && me.smite_era > 0 && me.smite_era < smite::kNow)
         line += std::format("{}{}: {}", line.empty() ? "" : "   ", tr("Era"), tr(smite::kEraNames[me.smite_era]));

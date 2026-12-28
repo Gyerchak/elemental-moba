@@ -5,6 +5,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/loadout/sorcery.hpp"
 #include "game/skills/summoners.hpp"  // [sec-modes] the Ice Seeker
 
 namespace em {
@@ -125,8 +126,9 @@ bool World::give_ally_cc(const Effect& e, Unit& a) {
     const SkillDef* d = e.def;
     if (!d || d->ally || d->targeted || d->ally_cc == StatusKind::Count || d->ally_cc_ms <= 0) return false;
     if (const Mech m = status_mech(d->ally_cc); m != Mech::Count && !allows(m)) return false;  // (as apply_cc: [U-591])
-    const Unit* by = find(e.owner);
-    const std::int32_t val = d->ally_cc == StatusKind::Shield ? lol_given_shield(by, d->ally_cc_val * 100) : lol_buff(by, d->ally_cc_val);
+    Unit* by = find(e.owner);
+    const int shield = by ? sorcery::support(*this, *by, a, *d, d->ally_cc_val * 100) : d->ally_cc_val * 100;
+    const std::int32_t val = d->ally_cc == StatusKind::Shield ? lol_given_shield(by, shield, &a) : lol_buff(by, d->ally_cc_val);
     a.st.add(d->ally_cc, now_ms + d->ally_cc_ms, status_value(d->ally_cc, val, d->cc_groups), e.owner, status_rule(*d));  // ([U-739])
     return true;
 }
@@ -163,7 +165,9 @@ void World::effect_hits(Effect& e) {
     const FxScript sc = script_of(e);  // [U-726] its shape script now: the polygon
     const bool is_poly = geo_is_poly(Geo(e.geo));  // [U-510] exact polygon hit test
     const Poly pl = script_poly(sc);
-    const auto hits = [&](const auto& target) { return is_poly ? touches(pl, target) : touches(sh, target); };
+    const bool locked_flip = e.def && targeted_flip(*e.def);
+    if (locked_flip && !e.target) return;
+    const auto hits = [&](const auto& target) { return !locked_flip && (is_poly ? touches(pl, target) : touches(sh, target)); };
     if (e.def && e.def->collects && owner)  // [U-599] a collecting skill takes my things off the ground
         for (Effect& d : fx)
             if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
@@ -176,7 +180,7 @@ void World::effect_hits(Effect& e) {
                 mark_hit(e, b.id);
                 kick_unit(b, e);
             }
-    if (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Cone) hit_walls_in(e, sh);  // [U-614]
+    if (!locked_flip && (e.kind == FxKind::Burst || e.kind == FxKind::Field || e.kind == FxKind::Cone)) hit_walls_in(e, sh);  // [U-614]
     // [U-513] fire on mud: at once it is normal ground
     if ((fire_family(e.sub) && e.sub != SubElement::Lightning) || e.sub == SubElement::Lava)
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Mud && hits(Circle{c.x, c.y, c.radius}); });
@@ -186,10 +190,12 @@ void World::effect_hits(Effect& e) {
                 if (c.kind == CloudKind::IcePatch) c.kind = CloudKind::Puddle;
                 else c.kind = CloudKind::Steam, c.until_ms = now_ms + elements::kSteamMs;
             }
-    if (e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
+    if (!locked_flip && e.def && e.def->cuts_bushes) cut_bushes(e.ux(), e.uy(), std::max(e.radius, e.width / 2));  // [U-614]
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& o = units[i];
         if (!o.alive || !targetable(o) || already_hit(e, o.id)) continue;
+        if (locked_flip && (o.id != e.target || o.team == e.team || o.is_structure() || o.ward)) continue;
+        if (e.kind == FxKind::Bolt && e.target && e.def && e.def->targeted && !e.back && o.id != e.target) continue;
         // [U-241][U-286] fire or waterbending touching an ally dries them (no damage to allies, as always)
         if (!e.ally && o.team == e.team && o.st.has(StatusKind::Wet) &&
             ((fire_family(e.sub) && e.sub != SubElement::Lightning) || base_element(e.sub) == Element::Water) && hits(hitbox(o)))
@@ -209,7 +215,7 @@ void World::effect_hits(Effect& e) {
         if (!ally_redirect && !own_lava && (e.ally ? o.team != e.team : o.team == e.team)) continue;
         if (o.is_structure() && (e.kind == FxKind::Field || e.kind == FxKind::Tornado)) continue;
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
-        if (!hits(hitbox(o))) continue;  // ONE rule: any touch = hit
+        if (!locked_flip && !hits(hitbox(o))) continue;
         if (Geo(e.geo) == Geo::Ring && e.inner > 0) {  // [U-462] Ring: a body completely inside the hole is not hit
             const std::int64_t in = std::int64_t(e.inner) - body_reach(*o.body, size_pct(o));
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
@@ -288,13 +294,14 @@ void World::effect_hits(Effect& e) {
         mix_same_target(e, o);  // [U-640] skills of my team that hit it a moment ago meet this one (combined abilities)
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
-        if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o) / 100);  // [U-313] % health parts
+        if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o, e.rank_steps) / 100);  // [U-313] % health parts
         dmg += absorbed_part(e, o) / 100;  // [avl-b4] [U-719] an absorbing skill lets the stored damage go (legends.cpp)
         if (e.ally && e.kind == FxKind::Field) {  // [U-719] an ally zone heals the ally champions in it at every tick (Iroh's tea), hurts nobody
             if (o.kind == UnitKind::Champion && dmg > 0) {
                 Unit* by = find(e.owner);
-                if (by) by->stat_healing += std::max(0, std::min(dmg * 100, o.stats.health.total() - o.hp)) / 100;
-                heal(o, dmg * 100, by);
+                const int amount = by && e.def ? sorcery::support(*this, *by, o, *e.def, dmg * 100) : dmg * 100;
+                if (by) by->stat_healing += std::max(0, std::min(amount, o.stats.health.total() - o.hp)) / 100;
+                heal(o, amount, by);
             }
             continue;
         }
@@ -341,7 +348,12 @@ void World::effect_hits(Effect& e) {
         const std::uint8_t key = dmg_tag_.slot;  // [U-602] for the target's recent hits (after the hit)
         skill_break_ = e.def ? e.def->shield_break : 0;  // [U-612]
         const std::int32_t hp_before = o.hp;              // [U-614] (drain)
-        if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
+        if (e.def && e.back && e.def->return_true) {
+            const auto prior = dmg_type_;
+            dmg_type_ = 1;
+            deal_damage(owner, o, dmg, SubElement::Physical, false, false, &e.src);
+            dmg_type_ = prior;
+        } else if (e.def && e.def->dmg_type) {  // [U-492] this % as true / absolute damage, the rest normal
             const std::int32_t part = dmg * std::clamp<int>(e.def->true_pct, 0, 100) / 100;
             if (dmg - part > 0) deal_damage(owner, o, dmg - part, e.sub, e.physical, false, &e.src);
             dmg_type_ = e.def->dmg_type;
@@ -350,7 +362,8 @@ void World::effect_hits(Effect& e) {
         } else if (e.auto_shot) {  // [U-614] a pellet / landing shot of an autoattack: it hits as an autoattack (kit.cpp)
             dmg_tag_ = {DmgFrom::Auto};
             auto_armed_ = e.armed, e.armed = 0;  // [U-694] (its marks: once)
-            if (!e.missed) land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src);  // ([U-696] an uphill miss rolled when it left)
+            if (!e.missed && land_auto(owner, o, dmg, e.sub, e.physical, e.crit, &e.src, e.attack_bonus))
+                e.attack_bonus = {};  // An area landing spends the empowered hit only once.
             auto_armed_ = 0;
         } else {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
@@ -479,7 +492,8 @@ void World::effect_hits(Effect& e) {
             else if (e.def->pull_to == 2)
                 pull_toward(o, e.ux(), e.uy(), e.def->pull, 0, e.def->grapple_speed, e.owner);
             else if (e.def->pull_to == 3 && owner)  // [U-614]
-                flip_over(o, *owner, e.def->pull, e.def->grapple_speed, e.owner);
+                flip_over(o, *owner, e.def->pull, e.def->grapple_speed, e.owner, e.def->flip_ms,
+                          e.def->ground_root_ms + e.rank_steps * e.def->ground_root_ms_rank);
             if (e.def->pull_to != 3 && o.pulled) wall_stop(o, e, false);  // [U-614]
         }
         // [X-58] lightning chains through the connected shallow water the target stands in
@@ -699,6 +713,10 @@ void World::step_effects() {
     for (std::size_t i = 0; i < n; ++i) {
         Effect& e = fx[i];
         if (e.dead) continue;
+        if (e.visual_only) {
+            e.dead = now_ms >= e.end_ms;
+            continue;
+        }
         if (e.def && e.def->nkeys) animate_hitbox(e);  // [U-510]
         if (now_ms >= e.end_ms) {
             // ([U-508] only one that never went off: a burst that hit nobody could hit a second time when it ended)
@@ -732,7 +750,7 @@ void World::step_effects() {
                     continue;
                 }
                 auto_armed_ = e.armed;  // [U-694] what its on-attack counting armed
-                const bool landed = !e.missed && land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src);  // ([U-696] uphill)
+                const bool landed = !e.missed && land_auto(owner, *t, e.damage, e.sub, e.physical, e.crit, &e.src, e.attack_bonus);
                 auto_armed_ = 0;
                 if (!landed) {  // [U-476] evaded ([U-614] kit.cpp: damage, on-hit, Frostbite)
                     e.dead = true;
@@ -801,6 +819,7 @@ void World::step_effects() {
             if (now_ms >= e.arm_ms && e.nhit == 0 && e.next_tick_ms == 0) {
                 e.next_tick_ms = now_ms;
                 effect_hits(e);
+                if (e.def && targeted_flip(*e.def)) continue;
                 if (e.sub == SubElement::Steam) steam_cloud(e.ux(), e.uy(), e.radius, 3'000);  // [X-57]
                 if (e.sub == SubElement::Ice) freeze_water(e.ux(), e.uy(), e.radius, 6'000);     // [U-188]
                 scorch(e);                                                                       // [U-227][U-244]
@@ -850,6 +869,16 @@ void World::step_effects() {
             e.nhit = 0;
         }
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
+        if (e.kind == FxKind::Bolt && e.target && e.def && e.def->targeted && !e.back) {
+            const Unit* locked = find(e.target);
+            if (!locked || !locked->alive || !targetable(*locked) || locked->team == e.team) {
+                e.dead = true;
+                continue;
+            }
+            e.dir = dir_of(std::int64_t(locked->x) - e.x, std::int64_t(locked->y) - e.y);
+            e.vx = e.dir.x * step / kOne;
+            e.vy = e.dir.y * step / kOne;
+        }
         if (e.back) {  // [fin-kits] a returning projectile flies to its owner (wherever it walks); there it ends
             const Unit* o = find(e.owner);
             const std::int64_t dx = o ? std::int64_t(o->x) - e.x : 0, dy = o ? std::int64_t(o->y) - e.y : 0, dd = isqrt(dx * dx + dy * dy);

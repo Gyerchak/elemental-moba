@@ -1,6 +1,7 @@
 // [X-13][X-59] The champion roster and the special-skill list. [U-769] No champion is built in: every one comes from a file (a pack's
 // champions_data/, an own champion) and registers here.
 #include "game/loadout/loadout.hpp"
+#include "game/match/pipeline.hpp"
 #include "game/champions/custom.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/mobs/unit_tweaks.hpp"
@@ -74,7 +75,7 @@ static_assert(kSpecials.size() + kMaxOwnSkills <= std::size_t(std::numeric_limit
 constexpr bool kit_ok_with(const ChampionDef& c, const SkillDef& q) {
     Kit kit{to_ability(c.p, Slot::P), to_ability(q, Slot::Q), to_ability(c.w, Slot::W),
             to_ability(c.e, Slot::E), to_ability(c.r, Slot::R), to_ability(c.t, Slot::T), to_ability(c.y, Slot::Y)};
-    return kit_ok(kit, c.mage);
+    return c.league_kit || kit_ok(kit, c.mage);
 }
 constexpr bool q_ok(const ChampionDef& c, std::size_t q, bool check_pool = true) {
     if (check_pool && !c.q_pool[0].empty() && std::ranges::find(c.q_pool, data::kQOptions[q].def.name) == c.q_pool.end()) return false;  // [U-270]
@@ -142,7 +143,7 @@ int register_champion(const ChampionDef& c, std::string* why) {
         return refused(c, std::format("the roster is full ({} champions at most)", kMaxChampions), why);
     Kit kit{to_ability(c.p, Slot::P), to_ability(c.w, Slot::W), to_ability(c.e, Slot::E), to_ability(c.r, Slot::R), to_ability(c.t, Slot::T),
             to_ability(c.y, Slot::Y)};
-    if (!kit_ok(kit, c.mage)) return refused(c, "its kit breaks the kit rules (targeted skills, scaling)", why);
+    if (!c.league_kit && !kit_ok(kit, c.mage)) return refused(c, "its kit breaks the kit rules (targeted skills, scaling)", why);
     // [U-520] its own Q / F / G skills join the tables (same order everywhere: the same files in the same order)
     auto add_own = [&] {
         if (c.q_own.kind != SkillKind::None && g_own_q.size() < kMaxOwnSkills) q_store().push_back(c.q_own), g_own_q.push_back(c.name);
@@ -179,17 +180,24 @@ Element q_option_element(int q) {
 bool draft_accepts_q(const ChampionDef& draft, int q) {
     return q >= 0 && q < int(kQ.size()) && q_ok(draft, std::size_t(q), false);
 }
-bool q_allowed(int champ, int q) {
+static bool compatible_q(int champ, int q) {
     if (champ < 0 || champ >= int(roster_vec().size()) || q < 0 || q >= int(q_store().size())) return false;
     if (q >= int(kQ.size())) return g_own_q[std::size_t(q) - kQ.size()] == roster_vec()[std::size_t(champ)].name;  // [U-520] only its owner
     return q_ok(roster_vec()[std::size_t(champ)], std::size_t(q));
 }
 int default_q(int champ) {
+    if (champ < 0 || champ >= int(roster_vec().size())) return -1;
     for (int q = int(kQ.size()); q < int(q_store().size()); ++q)  // [U-520] its own Q first
-        if (q_allowed(champ, q)) return q;
+        if (compatible_q(champ, q)) return q;
+    // A fixed League kit without Q keeps that slot empty. Other kits can use a shared default.
+    if (roster_vec()[std::size_t(champ)].league_kit && !q_choices_enabled()) return -1;
     for (int q = 0; q < int(kQ.size()); ++q)
-        if (q_allowed(champ, q)) return q;
+        if (compatible_q(champ, q)) return q;
     return -1;
+}
+
+bool q_allowed(int champ, int q) {
+    return compatible_q(champ, q) && (q_choices_enabled() || q == default_q(champ));
 }
 
 bool is_summoner_special(int special) { return special >= int(kElementSpecials) && special < int(kSpecials.size()); }  // [fin-sections] [U-575]

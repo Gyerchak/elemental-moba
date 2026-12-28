@@ -146,6 +146,7 @@ struct RuleInfo {
     const char* title;  // what the makers show
     std::int32_t def, lo, hi;  // hundredths
 };
+inline constexpr std::int32_t kUnlimitedSwingHold = 10'000;
 inline constexpr RuleInfo kRules[] = {
     {"crit_damage", "Critical autoattack damage %", 17'500, 10'000, 50'000},
     {"skill_crit_damage", "Critical skill damage %", 15'000, 10'000, 50'000},
@@ -558,9 +559,9 @@ inline constexpr RuleInfo kRules[] = {
     // range … without canceling" (liquipedia.net/dota2/Attack_Range); Smite: aimed basic attacks have no target to leave (the core's 16)
     EM_P("attack.windup_melee_pct", "A melee champion's autoattack windup, % of the attack time (when its autoattack sets none)", 20, 1, 90),
     EM_P("attack.windup_ranged_pct", "A ranged champion's autoattack windup, % of the attack time (when its autoattack sets none)", 15, 1, 90),
-    EM_P("attack.swing_hold", "A started autoattack still lands when the target is this far out of range (units; 10000 = always)", 16, 0, 10'000),
-    EM_P("dota.swing_hold", "Dota-like: a started autoattack still lands this far out of range (units; 10000 = always)", 250, 0, 10'000),
-    EM_P("smite_swing_hold", "Smite-like: a started autoattack still lands this far out of range (units; 10000 = always)", 16, 0, 10'000),
+    EM_P("attack.swing_hold", "A started autoattack still lands when the target is this far out of range (units; 10000 = always)", 16, 0, kUnlimitedSwingHold),
+    EM_P("dota.swing_hold", "Dota-like: a started autoattack still lands this far out of range (units; 10000 = always)", 250, 0, kUnlimitedSwingHold),
+    EM_P("smite_swing_hold", "Smite-like: a started autoattack still lands this far out of range (units; 10000 = always)", 16, 0, kUnlimitedSwingHold),
     // [U-692][U-693] Standard bearers from 7.32 and the old 7.23 economy.
     EM_P("dota.standard_every", "Replace a melee minion with a standard bearer every N waves (0 = off)", 2, 0, 100),
     EM_P("dota.standard_first", "First standard bearer wave", 5, 1, 1000),
@@ -777,6 +778,8 @@ struct Allowed {
     }
 };
 [[nodiscard]] Allowed resolve_allowed(std::span<const AllowList* const> levels);  // after the game's default, lowest first
+[[nodiscard]] std::string_view combat_stat_name(StatKey key, std::string_view fallback);
+[[nodiscard]] bool league_stat(StatKey key);
 [[nodiscard]] const Allowed& allowed();  // now: the current map and game version
 [[nodiscard]] inline bool allows(StatKey k) { return allowed().stat(k); }
 [[nodiscard]] inline bool allows(Mech m) { return allowed().mech(m); }

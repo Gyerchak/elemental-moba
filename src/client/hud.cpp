@@ -14,6 +14,8 @@
 #include "client/modifiers.hpp"
 #include "client/presentation.hpp"
 #include "client/skill_text.hpp"
+#include "client/loadout_view.hpp"
+#include "game/loadout/rune_page.hpp"
 #include "game/match/pipeline.hpp"  // [U-698] hud.stats
 #include "game/match/dota_rules.hpp"
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
@@ -42,7 +44,6 @@ void hud_hint(SDL_Renderer* r, float width, float x, float y, const std::string&
     text(r, x + 9, y + 6, label, colour);
 }
 
-const char* kKeys[] = {"P", "Q", "W", "E", "R", "T", "Y", "G", "H"};  // [U-289] specials (F / G in the code) show as G / H
 std::string sec1(std::int64_t ms) { return std::format("{:.1f}", std::max<std::int64_t>(0, ms) / 1000.0); }
 const char* res_name(ResourceKind k) {
     return k == ResourceKind::Fuel ? "fire fuel" : k == ResourceKind::Rage ? "fire rage" : k == ResourceKind::Water ? "water" : k == ResourceKind::Energy ? "energy" : k == ResourceKind::Mana ? "mana" : "";
@@ -117,7 +118,7 @@ void GameView::draw_icon(int champ, float x, float y, float size, bool dim) {
     fill_circle(r_, x + size / 2, y + size / 2, size * 0.42f, bg, 20);
     const Rgba el = hex(element_colour(c.element));
     const float bx = x + size - size * 0.3f, by = y + size - size * 0.3f, bs = size * 0.26f;
-    switch (c.element) {  // badge: water drop / earth square / fire triangle / air ring / none diamond
+    if (!league_combat()) switch (c.element) {  // badge: water drop / earth square / fire triangle / air ring / none diamond
         case Element::Water: fill_circle(r_, bx + bs / 2, by + bs / 2, bs / 2, el, 12); break;
         case Element::Earth: fill_rect(r_, bx, by, bs, bs, el); break;
         case Element::Fire:
@@ -236,7 +237,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
     std::vector<ModView> mods;
     const auto it = net.roster.find(net.my_unit);
     const Element el = it != net.roster.end() ? champions()[std::size_t(it->second.champ)].element : Element::None;
-    const SkyState sky = map_sky(net.start_ms + net.cur.now_ms + std::int64_t(since * 1000));
+    const SkyState sky = sky_enabled() ? map_sky(net.start_ms + net.cur.now_ms + std::int64_t(since * 1000)) : SkyState{};
     // [U-498] the sky changes every ELEMENT in my kit (the champion's, every skill's, a magic stance's): one chip per
     // effect, its text for each of my elements; a kit without any element only gets the plain information chips
     std::vector<Element> kit_el;
@@ -277,6 +278,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
         auto& mx = status_max_[st.kind];
         mx = std::max(mx, st.left_ms);
         ModView v = wire_modifier(st.kind, st.value, left);
+        if (v.tag.empty()) continue;
         v.value = int(mx);  // full duration, for the curtain
         mods.push_back(std::move(v));
     }
@@ -305,7 +307,7 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
     if (hovered) {  // tooltip: name, what it does, time left; [U-498] Alt = every sky number for each element of my kit
         const TipLayer on_top(*this);  // [U-747]
         std::vector<std::string> L{tr(hovered->name) + (hovered->left_ms >= 0 ? std::format("  {} s", sec1(hovered->left_ms)) : ""), tr(hovered->detail)};
-        if (hovered->environment) {
+        if (hovered->environment && sky_enabled()) {
             if (SDL_GetModState() & SDL_KMOD_ALT) {
                 for (Element ke : kit_el) {
                     const SkyBoost b = sky_boost(ke, sky);
@@ -334,11 +336,22 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     const TipLayer on_top(*this);  // [U-747] (a kill banner came over it in a fight)
     const auto& me = net.cur.me;
     const int rank = std::max<int>(1, me.rank[i]);
+    const auto* passive = skill_of(net, int(Slot::P));
+    const auto effect_name = i == int(Slot::W) && passive && passive->terrain_blade ?
+                             tr("Bonus magic damage on hit") : skill_effect_name(*d);
     std::vector<std::string> L;
     L.push_back(trf("{}  [{}]  {} {}{}", tr(d->name), key_of_slot(i), tr("rank"), me.rank[i], d->ultimate ? "   " + tr("ULTIMATE") : ""));
-    L.push_back(tr(d->desc));
+    if (auto desc = skill_description(*d); !desc.empty()) L.push_back(std::move(desc));
+    if (i == int(Slot::Q) || i == int(Slot::W)) {
+        switch (Unit::Edge(me.blade_edge)) {
+            case Unit::Edge::Brush: L.push_back(tr("Brush · Q leaves a concealing trail")); break;
+            case Unit::Edge::River: L.push_back(tr("River · Q roots and slows")); break;
+            case Unit::Edge::Wall: L.push_back(tr("Wall · Q deals extra damage below half health")); break;
+            default: break;
+        }
+    }
     // [U-291] its own passive, cast stages, rank rule
-    if (!d->passive_desc.empty()) L.push_back(trf("{}: {}", tr("Passive"), tr(d->passive_desc)));
+    if (auto desc = combat_description(d->passive_desc); !desc.empty()) L.push_back(trf("{}: {}", tr("Passive"), desc));
     if (d->casts > 1) L.push_back(trf("{} {} {:.1f} s", d->casts, tr("casts, the next within"), d->recast_ms / 1000.0));
     if (d->kind != SkillKind::Passive && i != int(Slot::P) && i < int(Slot::F)) {
         const int step = d->rank_step ? d->rank_step : 6;
@@ -353,10 +366,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     }
     const auto it = net.roster.find(net.my_unit);
     const ChampionDef* cd = it != net.roster.end() ? &champions()[std::size_t(it->second.champ)] : nullptr;
-    if (cd)  // [U-680] [fin-aspects] my aspects that changed this skill (the numbers below are already the changed ones)
+    if (cd && loadout_part_on(LoadoutPart::Aspects))  // [U-680] [fin-aspects] my aspects that changed this skill (the numbers below are already the changed ones)
         for (int a = 0; a < kAspectOptions; ++a)
-            if ((aspects_on_slot(*cd, i, it->second.loadout.aspects) >> a) & 1)
-                L.push_back(trf("Aspect {}: {}", tr(cd->aspects[std::size_t(a)].name), tr(cd->aspects[std::size_t(a)].desc)));
+            if ((aspects_on_slot(*cd, i, it->second.loadout.aspects) >> a) & 1) {
+                const auto& aspect = cd->aspects[std::size_t(a)];
+                const auto desc = combat_description(aspect.desc);
+                L.push_back(desc.empty() ? tr(aspect.name) : trf("Aspect {}: {}", tr(aspect.name), desc));
+            }
     // [U-470] every number that grows with rank: its value now (rank-scaled)
     const int rk = rank - 1;
     const std::int32_t cc_ms = d->cc_ms + d->cc_ms_rank * rk, cc_val = d->cc_val + d->cc_val_rank * rk, dur_ms = d->dur_ms + d->dur_ms_rank * rk;
@@ -384,8 +400,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                 any = true;
             }
         for (const SkillDef::Learned& l : d->learned)
-            if (l.key != StatKey::Count && l.per_rank) {
-                L.push_back(trf("  {} {:+.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], l.per_rank / 100.0));  // [U-626] with its icon
+            if (l.key != StatKey::Count && allows(l.key) && l.per_rank) {
+                L.push_back(trf("  {} {:+.1f}%", stat_icon(l.key) + tr(combat_stat_name(l.key, kStatKeyNames[int(l.key)])), l.per_rank / 100.0));  // [U-626] with its icon
                 any = true;
             }
         if (!any) L.push_back(tr("  rank counts for scaling only"));
@@ -393,7 +409,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
     } else if (d->kind == SkillKind::Passive) {
         L.push_back(tr("Passive: always on."));
     } else if (!alt) {  // the important numbers, only the ones this skill has
-        const char* what = d->kind == SkillKind::Heal ? "Heal" : d->kind == SkillKind::Shield ? "Shield" : "Damage";
+        const auto& what = effect_name;
         if (me.s_dmg[i] > 0) {  // [U-626] + what it grows with, each ratio with its stat's icon
             const std::string sc = scaling_text(*d);
             L.push_back(trf("{} {}", what, me.s_dmg[i]) + (sc.empty() ? "" : "  (" + sc + ")"));
@@ -416,10 +432,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (knock) L.push_back(trf("Knock back {}", knock));
         if (std::string sl = stack_line(*d); !sl.empty()) L.push_back(std::move(sl));  // [U-739] how its effect stacks (one line)
         // [U-638] where its element comes from on the map: rain for water, mud for mud, lava for lava
-        if (base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)
+        if (!league_combat() && base_element(d->sub) == Element::Water && !cur_map().storms.empty() && cur_rules().rain_water)
             L.push_back(trf("Rain: a water source in the stormy places ({}% of one)", elements::kRainWaterPct));
-        if (d->sub == SubElement::Mud) L.push_back(trf("By mud (a swamp): +{}% damage", elements::kGroundSourceBonusPct));
-        if (d->sub == SubElement::Lava) L.push_back(trf("By lava (a volcano): +{}% damage", elements::kGroundSourceBonusPct));
+        if (!league_combat() && d->sub == SubElement::Mud) L.push_back(trf("By mud (a swamp): +{}% damage", elements::kGroundSourceBonusPct));
+        if (!league_combat() && d->sub == SubElement::Lava) L.push_back(trf("By lava (a volcano): +{}% damage", elements::kGroundSourceBonusPct));
         if (std::string ln = lava_line(*d, it != net.roster.end() ? it->second.champ : -1); !ln.empty()) L.push_back(ln);  // [U-658]
         if (std::string ln = backfire_line(*d, it != net.roster.end() ? it->second.champ : -1); !ln.empty()) L.push_back(ln);  // [U-672]
         if (d->geo != Geo::Auto) L.push_back(trf("Shape: {}{}", kGeoNames[int(d->geo)], d->inner ? trf(" (hole {})", d->inner) : ""));
@@ -458,7 +474,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         for (const SkillDef::StatChange& c : d->stat_changes)  // [U-614]
             if (c.key != StatKey::Count && allows(c.key))  // ([U-591])
                 L.push_back(trf("{} {:+g}{} {} for {} s{}{}", c.how == 1 ? tr("You:") : c.how == 2 ? tr("Steals:") : tr("Target:"), (c.how == 2 ? std::abs(c.value) : c.value) / 100.0,
-                                c.pct ? "%" : "", stat_icon(c.key) + kStatKeyNames[int(c.key)], sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
+                                c.pct ? "%" : "", stat_icon(c.key) + tr(combat_stat_name(c.key, kStatKeyNames[int(c.key)])), sec1(c.ms), c.stacks > 1 ? trf(", up to {} times", c.stacks) : std::string(), ""));
         if (d->zone) L.push_back(tr(d->zone == 1 ? "Your team inside cannot be hit from outside" : "Your team inside takes no damage"));
         if (d->bush_ms) L.push_back(trf("Grows brush for {} s", sec1(d->bush_ms)));
         if (d->trap_ms) L.push_back(trf(d->trap_hidden ? "A hidden trap: waits {} s for an enemy" : "A trap: waits {} s for an enemy", sec1(d->trap_ms)));
@@ -514,7 +530,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                             sec1(d->vanish_ms), d->vanish_range));
         if (d->revive) L.push_back(trf(d->revive == 2 ? "Dying: you come back where you fell after {} s with {}% HP" : "Dying: you come back at your base after {} s with {}% HP",
                                        sec1(d->revive_ms), stat_icon(StatKey::Health) + std::to_string(d->revive_hp_pct)));
-        if (d->ground_elem)
+        if (!league_combat() && d->ground_elem)
             L.push_back(d->ground_elem_ms ? trf("Takes the element of the ground where you aim (kept {} s)", sec1(d->ground_elem_ms)) : tr("Takes the element of the ground where you aim"));
         if (d->trail_ms) L.push_back(trf("Leaves a trail behind you for {} s; each piece stays {} s", sec1(std::max(d->dur_ms, 500)), sec1(d->trail_ms)));
         // [U-614] Dota-like / Smite-like sections (worker dota): only where each is allowed
@@ -540,8 +556,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->aura && allows(Mech::Auras)) L.push_back(trf("Aura: its stats also go to allied champions within {}", d->aura));
         if (const auto [k, add] = data::scepter_of(*d); d->ultimate && !k.empty() && allows(Mech::Scepter))  // [fin-sections] [U-657]
             L.push_back(trf(add ? "With a scepter: {} is added on a free key" : "With a scepter: it becomes {}", tr(k)));
-        if (d->item_stat != StatKey::Count && allows(Mech::ItemCountStats))  // [fin-sections] [U-614]
-            L.push_back(trf("{}{:+g} {} for every item you carry", stat_icon(d->item_stat), d->item_stat_value / 100.0, tr(std::string(kStatKeyNames[int(d->item_stat)]))));
+        if (d->item_stat != StatKey::Count && allows(d->item_stat) && allows(Mech::ItemCountStats))  // [fin-sections] [U-614]
+            L.push_back(trf("{}{:+g} {} for every item you carry", stat_icon(d->item_stat), d->item_stat_value / 100.0, tr(combat_stat_name(d->item_stat, kStatKeyNames[int(d->item_stat)]))));
         if (d->mana_burn && allows(Mech::ManaBurn))
             L.push_back(trf("Burns {} mana", d->mana_burn) + (d->mana_burn_pct ? " " + trf("and deals {}% of it as damage", d->mana_burn_pct) : std::string()));
         if (d->ward && d->summon && allows(Mech::Wards))
@@ -553,7 +569,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             L.push_back(trf("Form: +{}% attack, +{}% ALL healing received, +{}% speed", d->buff_attack_pct, d->buff_heal_pct, cc_val));
         for (const SkillDef::Learned& l : d->learned)  // [U-468]
             if (l.key != StatKey::Count && allows(l.key))  // ([U-591])
-                L.push_back(trf("While learned: {} {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], (l.base + l.per_rank * rk) / 100.0));
+                L.push_back(trf("While learned: {} {:.1f}%", stat_icon(l.key) + tr(combat_stat_name(l.key, kStatKeyNames[int(l.key)])), (l.base + l.per_rank * rk) / 100.0));
         if (d->free_cast) L.push_back(tr("Can be used during another cast"));
         if (d->proc_every > 1) {
             const std::string window = d->proc_window_ms > 0 ? " " + trf("(the count resets after {} s)", sec1(d->proc_window_ms)) : std::string();
@@ -625,7 +641,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
             if (d->cd_reset_slots) {
                 std::string keys;
                 for (int s = 0; s < kSkillSlots; ++s)
-                    if ((d->cd_reset_slots >> s) & 1) keys += (keys.empty() ? "" : " ") + std::string(kKeys[s]);
+                    if ((d->cd_reset_slots >> s) & 1) keys += (keys.empty() ? "" : " ") + key_of_slot(s);
                 what += " [" + keys + "]";
             }
             L.push_back(std::format("{} {} {}", what, tr("when"), when));
@@ -634,7 +650,7 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if ((d->proc == 5 || d->proc == 6) && allows(Mech::Takedowns)) L.push_back(tr(d->proc == 5 ? "Works on every champion takedown of yours" : "Works on every champion kill of yours"));
         // [U-694] on-attack (as an autoattack leaves, a miss too) vs on-hit (only when it lands)
         if (d->proc == 7) L.push_back(tr(allows(Mech::OnAttack) ? "On-attack: works the moment your autoattack leaves, even if it misses" : "Works on every autoattack hit of yours"));
-        if (d->proc == 7 && d->attack_bolts) L.push_back(trf("A companion fires {} bolts at what you attack: {} + {}% ability power each", d->attack_bolts, d->proc_dmg, d->ap));
+        if (d->proc == 7 && d->attack_bolts && allows(StatKey::AbilityPower)) L.push_back(trf("A companion fires {} bolts at what you attack: {} + {}% ability power each", d->attack_bolts, d->proc_dmg, d->ap));
         if (d->proc == 1 && d->kind == SkillKind::Passive) L.push_back(tr("On-hit: works when your autoattack lands"));
         if (d->proc && d->proc_ready_range > 0)  // [U-763]
             L.push_back(stat_icon(StatIcon::AttackRange) + trf("+{} autoattack range while it is ready", d->proc_ready_range));
@@ -671,8 +687,8 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->portal && allows(Mech::Portals)) L.push_back(trf("A portal for {} s from where you stand to the point: champions walking into it come out at its end", sec1(std::max(d->dur_ms, 1'000))));
         if (d->shroud && allows(Mech::Shroud)) L.push_back(tr("Your team inside it is invisible"));
         if (d->untargetable_ms && allows(Mech::Shroud)) L.push_back(trf("Nobody can target or hit you for {} s", sec1(d->untargetable_ms)));
-        if (d->stack_key != StatKey::Count && allows(Mech::Stacks))
-            L.push_back(trf("Each kill by it: +{} {} for good", stat_icon(d->stack_key) + std::format("{:g}", d->stack_value / 100.0), tr(kStatKeyNames[int(d->stack_key)])));
+        if (d->stack_key != StatKey::Count && allows(d->stack_key) && allows(Mech::Stacks))
+            L.push_back(trf("Each kill by it: +{} {} for good", stat_icon(d->stack_key) + std::format("{:g}", d->stack_value / 100.0), tr(combat_stat_name(d->stack_key, kStatKeyNames[int(d->stack_key)]))));
         if (d->drain_pct && allows(Mech::Drain)) L.push_back(trf("Heals you {}% of its damage", stat_icon(StatIcon::Healing) + std::to_string(d->drain_pct)));
         if (d->heal_taken_pct && allows(Mech::Drain))
             L.push_back(trf("Heals you {}% of the damage you took in the last {} s", stat_icon(StatIcon::Healing) + std::to_string(d->heal_taken_pct), sec1(d->path_ms > 0 ? d->path_ms : 4'000)));
@@ -706,9 +722,9 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         if (d->summon_move) L.push_back(tr("Sends your guarding summons to the point: they hit on the way"));
         // ([U-734] an evolved skill with a later evolution: that one)
         if (const SkillDef* ev = cd && i >= int(Slot::Q) && i <= int(Slot::R) ? next_evolution(*cd, std::size_t(i - int(Slot::Q)), d) : nullptr;
-            ev && ev->kind != SkillKind::None && (ev->evolve_stat != StatKey::Count || ev->evolve_level) && (ev->chakra || allows(Mech::Evolution))) {
+            ev && ev->kind != SkillKind::None && ((ev->evolve_stat != StatKey::Count && allows(ev->evolve_stat)) || ev->evolve_level) && (ev->chakra || allows(Mech::Evolution))) {
             const std::string at = ev->evolve_level ? trf("level {}", ev->evolve_level)
-                                 : std::format("{} {}", tr(kStatKeyNames[int(ev->evolve_stat)]),
+                                 : std::format("{} {}", tr(combat_stat_name(ev->evolve_stat, kStatKeyNames[int(ev->evolve_stat)])),
                                                ev->evolve_stat == StatKey::AttackSpeed ? std::format("+{:g}%", (ev->evolve_at - 10'000) / 100.0) : std::format("{:g}", ev->evolve_at / 100.0));
             if (ev->chakra)  // [avl-b4] [U-719] E8 a chakra opens at a level, in every rule set
                 L.push_back(d == ev ? trf("Chakra open (at {})", at) : trf("Becomes {} when its chakra opens at {}", tr(ev->name), at));
@@ -720,15 +736,15 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                                          : "Every {} s a pickup of yours appears somewhere on the map (at most {}, seen by your team); walk over it to take it",
                             sec1(d->pickup_ms), std::max<int>(1, d->pickup_max)));
         for (const std::string& ln : mix_lines(*d, cd, i)) L.push_back(ln);  // [U-640] what it combines with when skills meet
-        if (cd)  // [U-579] combinations with this key
+        if (cd && allows(Mech::Combos))  // [U-579] combinations with this key
             for (const ChampionDef::Combo& k : cd->combos) {
                 if (k.meets() || k.skill.kind == SkillKind::None || std::ranges::find(k.keys, std::uint8_t(i)) == k.keys.end()) continue;
                 std::string keys;
                 for (std::uint8_t s : k.keys)
-                    if (s) keys += (keys.empty() ? "" : " + ") + std::string(kKeys[s]);
+                    if (s) keys += (keys.empty() ? "" : " + ") + key_of_slot(s);
                 L.push_back(trf("Combination {} ({} {:.1f} s): {}", keys, k.any_order ? tr("any order, within") : tr("in this order, within"),
                                 k.window_ms / 1000.0, tr(k.skill.name)));
-                if (!k.skill.desc.empty()) L.push_back("   " + tr(k.skill.desc));
+                if (auto desc = skill_description(k.skill); !desc.empty()) L.push_back("   " + desc);
             }
         if (d->kind == SkillKind::Dash) {  // [U-618] what the dash goes through / over
             const std::uint16_t pu = dash_passes_units(*d);
@@ -749,21 +765,34 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
         L.push_back(tr("hold Alt: formulas"));
     } else {  // Alt: how every number is built
         const double ep = me.ep_raw / 100.0, atk = me.attack_raw / 100.0, bon = me.bonus_attack_raw / 100.0;
-        if (d->dmg || d->dmg_rank || d->ep || d->ad || d->bonus_ad) {
-            std::string f = trf("Damage = {}", d->dmg);
+        const auto visible = [](StatKey stat, std::string_view key) { return allows(stat) && list_has(GK::TooltipStats, key); };
+        if (d->dmg || d->dmg_rank || !scaling_text(*d).empty()) {
+            std::string f = std::format("{} = {}", effect_name, d->dmg);
             if (d->dmg_rank) f += trf(" + {}×(rank−1) [{}]", d->dmg_rank, d->dmg_rank * (rank - 1));
             // [U-626] each ratio with its stat's icon
-            if (d->ep) f += std::format(" + {}% {} [{:.0f}]", d->ep, stat_icon(StatKey::ElementalPower), ep * d->ep / 100);
-            if (d->ad) f += std::format(" + {}% {} [{:.0f}]", d->ad, stat_icon(StatKey::Attack), atk * d->ad / 100);
-            if (d->bonus_ad) f += trf(" + {}% bonus {} [{:.0f}]", d->bonus_ad, stat_icon(StatKey::Attack), bon * d->bonus_ad / 100);
-            L.push_back(f);
-            L.push_back(trf("   × sky power {:.1f}%{} = {}", me.power_pct / 10.0, d->sub == SubElement::Ice || d->sub == SubElement::Steam ? " × 80% (state change)" : "", me.s_dmg[i]));
+            if (d->ep && visible(StatKey::ElementalPower, "elemental_power")) f += std::format(" + {}% {} [{:.0f}]", d->ep, stat_icon(StatKey::ElementalPower), ep * d->ep / 100);
+            if (d->ad && visible(StatKey::Attack, "attack")) f += std::format(" + {}% {} [{:.0f}]", d->ad, stat_icon(StatKey::Attack), atk * d->ad / 100);
+            if (d->bonus_ad && visible(StatKey::Attack, "bonus_attack")) f += trf(" + {}% bonus {} [{:.0f}]", d->bonus_ad, stat_icon(StatKey::Attack), bon * d->bonus_ad / 100);
+            if (d->ap && visible(StatKey::AbilityPower, "ability_power"))
+                f += std::format(" + {}% {} [{:.0f}]", d->ap, stat_icon(StatKey::AbilityPower), me.ap / 100.0 * d->ap / 100);
+            if (!sky_enabled()) f += std::format(" = {}", me.s_dmg[i]);
+            L.push_back(std::move(f));
+            if (sky_enabled()) L.push_back(trf("   × sky power {:.1f}%{} = {}", me.power_pct / 10.0, d->sub == SubElement::Ice || d->sub == SubElement::Steam ? " × 80% (state change)" : "", me.s_dmg[i]));
         }
-        L.push_back(trf("Cooldown = {} ms{} ÷ (1 + haste) = {} ms", d->cd_ms, d->cd_rank ? trf(" + {}×(rank−1)", d->cd_rank) : "", me.cd_total_ms[i]));
-        if (d->cast_ms) L.push_back(trf("Cast time = {} ms ÷ (1 + cast speed {}) = {} ms", d->cast_ms, me.cast_speed / 100, me.s_cast_ms[i]));
-        if (d->range) L.push_back(trf("Range = {} + items × sky size {}% = {}", d->range, me.size_pct, me.s_range[i]));
-        if (d->width) L.push_back(trf("Width = {} + items × sky size {}% = {}", d->width, me.size_pct, me.s_width[i]));
-        if (d->radius) L.push_back(trf("Radius = {} + items × sky size {}% = {}", d->radius, me.size_pct, me.s_radius[i]));
+        if (!d->summoner && (allows(StatKey::Haste) || allows(StatKey::ElementalHaste) || allows(StatKey::NonElementalHaste)))
+            L.push_back(trf("Cooldown = {} ms{} ÷ (1 + haste) = {} ms", d->cd_ms, d->cd_rank ? trf(" + {}×(rank−1)", d->cd_rank) : "", me.cd_total_ms[i]));
+        else L.push_back(std::format("{} {} ms", tr("Cooldown"), me.cd_total_ms[i]));
+        if (d->cast_ms && allows(StatKey::CastSpeed)) L.push_back(trf("Cast time = {} ms ÷ (1 + cast speed {}) = {} ms", d->cast_ms, me.cast_speed / 100, me.s_cast_ms[i]));
+        else if (d->cast_ms) L.push_back(trf("{} {} ms", tr("Cast time"), me.s_cast_ms[i]));
+        if (sky_enabled()) {
+            if (d->range) L.push_back(trf("Range = {} + items × sky size {}% = {}", d->range, me.size_pct, me.s_range[i]));
+            if (d->width) L.push_back(trf("Width = {} + items × sky size {}% = {}", d->width, me.size_pct, me.s_width[i]));
+            if (d->radius) L.push_back(trf("Radius = {} + items × sky size {}% = {}", d->radius, me.size_pct, me.s_radius[i]));
+        } else {
+            if (d->range) L.push_back(trf("range {}  ", me.s_range[i]));
+            if (d->width) L.push_back(trf("width {}  ", me.s_width[i]));
+            if (d->radius) L.push_back(trf("radius {}  ", me.s_radius[i]));
+        }
         if (d->cost) L.push_back(trf("Cost = {}", d->cost));
         // [U-470] every rank-scaled number: base + growth × (rank − 1) = now
         for (auto [name, base, per, ms] : {std::tuple{cc_name(d->cc), d->cc_ms, d->cc_ms_rank, true}, {"CC strength", d->cc_val, d->cc_val_rank, false},
@@ -773,13 +802,15 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                                : trf("{} = {}{} = {}", tr(name), base, per ? trf(" + {}×(rank−1)", per) : "", base + per * rk));
         // [U-464] what multiplies the skill's damage by its kind
         const bool martial = !d->arcane && d->sub == SubElement::Physical;
-        if (d->dmg && (me.skill_amp || (d->arcane && me.arcane_power) || (martial && me.martial_power)))
+        const bool arcane_bonus = d->arcane && allows(StatKey::ArcanePower);
+        const bool martial_bonus = martial && allows(StatKey::MartialPower);
+        if (d->dmg && allows(StatKey::SkillAmp) && (me.skill_amp || (arcane_bonus && me.arcane_power) || (martial_bonus && me.martial_power)))
             L.push_back(trf("   × (1 + skill amp {}%{})", stat_icon(StatKey::SkillAmp) + std::to_string(me.skill_amp / 100),
-                                    d->arcane ? trf(" + arcane {}%", stat_icon(StatKey::ArcanePower) + std::to_string(me.arcane_power / 100))
-                                    : martial ? trf(" + martial {}%", stat_icon(StatKey::MartialPower) + std::to_string(me.martial_power / 100)) : ""));
+                                    arcane_bonus ? trf(" + arcane {}%", stat_icon(StatKey::ArcanePower) + std::to_string(me.arcane_power / 100))
+                                    : martial_bonus ? trf(" + martial {}%", stat_icon(StatKey::MartialPower) + std::to_string(me.martial_power / 100)) : ""));
         for (const SkillDef::Learned& l : d->learned)
-            if (l.key != StatKey::Count)
-                L.push_back(trf("{} = {:.1f}%{} = {:.1f}%", stat_icon(l.key) + kStatKeyNames[int(l.key)], l.base / 100.0,
+            if (l.key != StatKey::Count && allows(l.key))
+                L.push_back(trf("{} = {:.1f}%{} = {:.1f}%", stat_icon(l.key) + tr(combat_stat_name(l.key, kStatKeyNames[int(l.key)])), l.base / 100.0,
                                         l.per_rank ? trf(" + {:.1f}%×(rank−1)", l.per_rank / 100.0) : "", (l.base + l.per_rank * rk) / 100.0));
     }
     // [U-770] long lines wrap (an ultimate's text was wider than the screen: the box started left of it)
@@ -820,13 +851,21 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     constexpr float kItemPitch = 44, kItemsW = 4 * kItemPitch, kButtonsW = 4 * 42 + 6;  // [U-580] four columns of buttons (the third one stood outside)
     // [fin-ui][U-646] a window too narrow for that (640 x 360 …): the compact panel. Smaller icons (skills 30, items 22), one column of stats,
     // the buttons in 3 columns × 4 rows (short labels, the key in the tooltip) — every skill, item and button stays on the screen
-    const bool compact = W - 8 < 250 + float(kSkillSlots) * 52 + 12 + 4 + kItemsW + 6 + kButtonsW;
+    // Compress only the visual columns. Input and snapshots keep their real slots.
+    std::array<int, kSkillSlots> columns{};
+    int drawn_slots = 0;
+    for (int slot = 0; slot < kSkillSlots; ++slot) {
+        const auto* skill = skill_of(net, slot);
+        columns[slot] = skill && skill->kind != SkillKind::None ? drawn_slots++ : -1;
+    }
+    const auto column = [&](int slot) { return columns[slot]; };
+    const bool compact = W - 8 < 250 + float(drawn_slots) * 52 + 12 + 4 + kItemsW + 6 + kButtonsW;
     const float lw = compact ? 124.f : 250.f, ph = compact ? 96.f : 128.f;
     const float ss = compact ? 30.f : 50.f;  // a skill slot
     const float ipx = compact ? 24.f : kItemPitch, ipy = compact ? 24.f : 41.f, isz = compact ? 22.f : 38.f;  // item slots (pitch x, pitch y, size)
     const float itemsw = compact ? 4 * ipx : kItemsW, buttonsw = compact ? 3 * 36.f : kButtonsW;
-    const float sp = compact ? 32.f : std::clamp((W - 8 - 250 - 4 - kItemsW - 6 - kButtonsW - 12) / float(kSkillSlots), 52.f, 56.f);
-    const float skills_w = float(kSkillSlots) * sp + (compact ? 8.f : 12.f);
+    const float sp = compact ? 32.f : std::clamp((W - 8 - 250 - 4 - kItemsW - 6 - kButtonsW - 12) / float(drawn_slots), 52.f, 56.f);
+    const float skills_w = float(drawn_slots) * sp + (compact ? 8.f : 12.f);
     const float panel_w = lw + skills_w + 4 + itemsw + 6 + buttonsw;
     const float x0 = std::max(4.f, (W - panel_w) / 2), y0 = H - ph;
     fill_rect(r_, x0-2, y0-3, panel_w+4, ph+3, {6, 12, 19, 110});
@@ -878,12 +917,17 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         // sections on). The first six are always there; the rest with C, each only where it means something (as before)
         struct Cand {
             std::string text;
-            const char* name;
+            std::string_view name;
             bool relevant;
         };
         std::map<std::string_view, Cand> cand;
         auto put = [&](std::string_view key, auto icon, const char* name, std::string value, bool relevant = true) {
-            cand[key] = {stat_icon(icon) + " " + value, name, relevant};
+            std::string_view label = name;
+            if constexpr (std::is_same_v<decltype(icon), StatKey>) {
+                if (!allows(icon)) return;
+                label = combat_stat_name(icon, name);
+            }
+            cand[key] = {stat_icon(icon) + " " + value, label, relevant};
         };
         put("attack", StatKey::Attack, "Attack", std::format("{}", me.attack));
         put("elemental_power", StatKey::ElementalPower, "Elemental power", std::format("{}", me.ep));
@@ -931,7 +975,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             me.shield_break || me.cut_total[2]);
         put("shield_break_on_hit", StatKey::ShieldBreakOnHit, "Shield breaking on hit (shield it took away)", std::format("{}% {}", me.shield_break_hit / 100, me.cut_total[3]),
             me.shield_break_hit || me.cut_total[3]);
-        std::vector<std::pair<std::string, const char*>> stats;
+        std::vector<std::pair<std::string, std::string_view>> stats;
         int k = 0;
         for (const std::string& key : game_key_list(GK::HudStats, champ)) {
             const auto c = cand.find(key);
@@ -939,7 +983,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (k < 6 || (stats_open() && c->second.relevant)) stats.push_back({c->second.text, c->second.name});
             ++k;
         }
-        const char* hovered_stat = nullptr;
+        std::string_view hovered_stat;
         const std::size_t shown = compact ? 6 : 12;  // (what fits beside the skills; the rest goes in the panel above)
         for (std::size_t k = 0; k < std::min<std::size_t>(stats.size(), shown); ++k) {
             const float pitch = compact ? 13.f : 16.f;
@@ -960,7 +1004,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                 if (hover(ui, tx, ty - 2, 90, 12)) hovered_stat = stats[shown + k].second;
             }
         }
-        if (hovered_stat) {  // [U-626] the name of the stat under the mouse
+        if (!hovered_stat.empty()) {  // [U-626] the name of the stat under the mouse
             const TipLayer on_top(*this);  // [U-747]
             hud_hint(r_, W, ui.mx+12, ui.my-26, tr(hovered_stat), hudIvory);
         }
@@ -969,7 +1013,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             text_fit(r_, sx0+74, y0+10, trf("{} · All stats", key), 78, hudMuted);
         }
     } else {
-        const Loadout& lo = me.loadout;
+        const auto lo = visible_loadout(me.loadout);
         float ly = y0 + 8;
         auto put = [&](const std::string& t2, Rgba c) {
             text_fit(r_, sx0, ly, t2, x0 + lw - sx0 - 6, c, compact ? .8f : 1.f);  // [U-747] (never under the skills)
@@ -979,13 +1023,19 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const KeystoneDef& k = keystones()[std::size_t(lo.keystone)];
             put(tr(k.name), {255, 230, 150});
             put(std::format("{} {}", me.keystone_impact, tr(k.impact)), {200, 230, 200});
-        } else {
+        } else if (loadout_part_on(LoadoutPart::Keystone)) {
             put(tr("no keystone"), {150, 150, 160});
         }
         if (lo.tree >= 0) {
             put(tr(spec_trees()[std::size_t(lo.tree)].name), {220, 220, 230});
             for (std::size_t t = 0; t < 3; ++t)
                 if (lo.nodes[t] >= 0) put("  " + tr(spec_trees()[std::size_t(lo.tree)].tiers[t][std::size_t(lo.nodes[t])].name), {190, 190, 205});
+        }
+        if (lo.league.era || classic_loadout_only()) {
+            const auto stats = loadout_stat_lines(lo);
+            if (stats.empty()) put(tr("No stat bonuses"), hudMuted);
+            for (const auto& line : stats)
+                if (ly < y0 + 108) put(line, hudIvory);
         }
         for (std::size_t r2 = 0; r2 < 3; ++r2)
             if (lo.runes[r2] >= 0 && ly < y0 + 118) put(tr(shards()[r2][std::size_t(lo.runes[r2])].name), {190, 190, 205});
@@ -1002,7 +1052,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     int hover_slot = -1;
     bool hover_plus = false;
     for (int i = 0; i < kSkillSlots; ++i) {  // P Q W E R T Y | G H (the specials a little apart)
-        const float sx = kx + float(i) * sp + (i >= int(Slot::F) ? (compact ? 8.f : 12.f) : 0.f), sy = ky;
+        if (column(i) < 0) continue;
+        const float sx = kx + float(column(i)) * sp + (i >= int(Slot::F) ? (compact ? 8.f : 12.f) : 0.f), sy = ky;
         const SkillDef* d = skill_of(net, i);
         const bool learned = i == 0 || me.rank[i] > 0;
         const std::int64_t cd_left = std::max<std::int64_t>(0, me.cd_left_ms[i] - std::int64_t(since * 1000));
@@ -1061,6 +1112,15 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             text(r_, cxp - text_w(cs) / 2, cyp - 4, cs, me.charges[i] > 0 ? Rgba{140, 230, 255} : Rgba{150, 150, 150});
             if (me.charges[i] == 0 && me.charge_total_ms[i] == 0) fill_rect(r_, sx, sy, ss, ss, {0, 0, 0, 150});  // [U-614] waits for a charge by a hit / takedown
         }
+        if (i == int(Slot::Q) && me.blade_edge) {
+            const auto edge = Unit::Edge(me.blade_edge);
+            const Rgba ink = edge == Unit::Edge::Brush ? Rgba{101,233,145} :
+                             edge == Unit::Edge::River ? Rgba{111,213,255} : Rgba{255,164,92};
+            const auto label = tr(edge == Unit::Edge::Brush ? "Brush" : edge == Unit::Edge::River ? "River" : "Wall");
+            rect(r_, sx, sy, ss, ss, ink);
+            fill_rect(r_, sx+1, sy+ss-13, ss-2, 12, {9,16,24,237});
+            text_fit(r_, sx+2, sy+ss-12, label, ss-4, ink, .85f);
+        }
         if (d && me.s_cost[i] > 0 && me.res < me.s_cost[i] * 100 && cd.resource != ResourceKind::Rage)  // no resource
             fill_rect(r_, sx, sy, ss, ss, cd.resource == ResourceKind::Fuel ? Rgba{140, 30, 30, 90} : Rgba{20, 40, 140, 90});  // fuel: HP pays
         rect(r_, sx, sy, ss, ss, pending_ == i ? Rgba{255, 255, 255} : Rgba{95, 95, 125});
@@ -1073,7 +1133,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         // [U-297][U-301] a "+" for every rankable skill (Q … Y, the ultimate too); a blocked one is grey and only says why
         if (me.skill_points > 0 && i >= int(Slot::Q) && i <= int(Slot::Y)) {
             const SkillDef* sd = skill_of(net, i);
-            if (sd && sd->kind != SkillKind::Passive) {
+            if (sd && skill_rankable(*sd)) {
                 const bool can = mu && me.rank[i] < skill_max_rank(*sd, mu->level);  // [U-291] the skill's own rule
                 const float plx = sx + ss / 2 - 8;
                 if (hover(ui, plx, sy - 17, 16, 15)) hover_slot = i, hover_plus = true;
@@ -1100,7 +1160,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const Rgba rc = resource_colour(std::uint8_t(cd.resource), SDL_GetTicks());  // [U-268] calm flame / chaotic rage
             fill_rect(r_, bx, rsy + 1, bw * std::clamp(float(me.res) / float(me.res_max), 0.f, 1.f), rsh - 2, rc);
             const std::string rt = std::format("{} / {}{}", me.res / 100, me.res_max / 100,
-                                               unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) && cd.resource == ResourceKind::Fuel ? tr("  comet: unlimited") : "");
+                                               cd.resource == ResourceKind::Fuel && sky_enabled() && unlimited_fuel(map_sky(net.start_ms + cur.now_ms)) ? tr("  comet: unlimited") : "");
             const auto shown = fit_text(rt, bw-8);
             text(r_, bx + (bw-text_w(shown))/2, rsy + (rsh-10)/2, shown, hudIvory);
         }
@@ -1133,6 +1193,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         if (ui.clicked && hover(ui, gx, gy, gw, gh)) show_shop_ = !show_shop_, ui.clicked = false;
         Bag bag{};
         for (int i = 0; i < kItemSlots; ++i) bag[std::size_t(i)] = me.items[i];
+        shop_.features = net.features;
+        shop_.ruleset = net.ruleset;
+        shop_.classic = classic_rules(net.ruleset);
         shop_.step_queue(bag);
         if (const int q = shop_.queued; q >= 0) {  // [U-745] League's Item Queue beside the gold: what it still costs fills its bar (bright: I can pay)
             const ItemDef& qd = kItems[std::size_t(q)];
@@ -1154,6 +1217,9 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             }
         }
     }
+    const auto owner_page=net.roster.find(net.my_unit);
+    const bool predator=owner_page!=net.roster.end() && owner_page->second.loadout.league.era==2 &&
+                        rune_page::has(owner_page->second.loadout.league,8124);
     for (int i = 0; i < kItemSlots; ++i) {
         // [U-322] a 3 × 3 box (slot 0 = special, key 1 … slot 8, key 9) and the boots slot left of its bottom row
         const bool boots = i == kBootsSlot, role = i == kRoleSlot;
@@ -1164,14 +1230,15 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{27, 47, 49} : i == kSpecialSlot ? Rgba{46, 41, 33} : hudSurface);
         rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? hudAmber : role ? Rgba{120, 170, 230} : hudEdge);
         if (role && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("role"), isz-6, hudMuted);
-        if (role && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
+        if (me.items[i] >= 0 && !held_item_visible(me.items[i])) continue;
+        if ((role || (boots && predator && !show_shop_)) && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
             if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
         if (!boots && !role) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
         else if (boots && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("boots"), isz-6, hudMuted);
         if (me.items[i] >= 0) {
             const ItemDef& d = kItems[std::size_t(me.items[i])];
             draw_item_icon(r_, me.items[i], sx + 1, sy + 1, isz - 2);  // [U-257] the item picture
-            if (d.active != ItemActive::None && me.item_cd_ms[i] > 0) {
+            if ((d.active != ItemActive::None || (boots && predator)) && me.item_cd_ms[i] > 0) {
                 fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 150});
                 text(r_, sx + (compact ? 2 : 6), sy + isz / 2 - 5, std::format("{}s", me.item_cd_ms[i] / 1000), {255, 220, 120});
             }
@@ -1236,7 +1303,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                     const auto hint = tr("Alt + item key over a nearby ally gives them one charge.");
                     hud_hint(r_, W, sx, sy-49, hint, hudIvory);
                 }
-                const std::string t = std::format("{} ({} g){}{}", tr(d.name), d.cost,
+                const std::string t = std::format("{} ({} g){}{}", tr(d.name), shop_price(me.items[i]),
+                                                  boots && predator ? tr(" — click to channel Predator") :
                                                   d.active != ItemActive::None ? std::format(" — {} {}", tr("active, key"), i + 1) : "", impact);
                 hud_hint(r_, W, sx, sy-25, t, hudAmber);
             }
@@ -1316,10 +1384,10 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
                  {200, 230, 255}), ly -= 14;
             float sx2 = ix;
             for (const std::int16_t st : me.stash)
-                if (st >= 0) draw_item_icon(r_, st, sx2, ly - 6, 18), sx2 += 20;
+                if (held_item_visible(st)) draw_item_icon(r_, st, sx2, ly - 6, 18), sx2 += 20;
             if (sx2 > ix) ly -= 22;
         }
-        if ((net.features & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size())) {
+        if ((net.features & allowed_features() & kFeatNeutralItems) && me.neutral >= 0 && me.neutral < int(neutral_items().size()) && item_allowed(neutral_items()[std::size_t(me.neutral)].item)) {
             const auto& neutral = neutral_items()[std::size_t(me.neutral)];
             const auto label = neutral.mint ? trf("{} (T{}) +{} gold/min", tr(neutral.item.name), neutral.tier, dota_rule(RuleKey::DotaMintGpm))
                                             : std::format("{}: {} (T{})", tr("Neutral"), tr(neutral.item.name), neutral.tier);
@@ -1338,12 +1406,12 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             if (button(r_, ui, ix, ly, text_w(lab) + 12, 20, lab) && me.courier_shield_ms == 0) net.send_cmd({.kind = CmdKind::Courier, .slot = 3});
         }
     }
-    if (me.offer[0] >= 0) {  // [sec-dota] a neutral item to pick (a token, Spirit Stones): one button each
+    if ((net.features & allowed_features() & kFeatNeutralItems) && me.offer[0] >= 0) {  // [sec-dota] a neutral item to pick (a token, Spirit Stones): one button each
         const float pitch = std::min(206.f, (W-16)/4), tx = std::min(kx, W-4*pitch-8), ty = above - 130;
         fill_rect(r_, tx - 4, ty - 18, 4 * pitch + 4, 46, hudInk);
         text(r_, tx, ty - 14, tr("Pick a neutral item:"), {190, 230, 160});
         for (int k = 0; k < 4; ++k)
-            if (const int it = me.offer[k]; it >= 0 && it < int(neutral_items().size()) &&
+            if (const int it = me.offer[k]; it >= 0 && it < int(neutral_items().size()) && item_allowed(neutral_items()[std::size_t(it)].item) &&
                 button(r_, ui, tx + float(k) * pitch, ty, pitch-6, 24, fit_text(std::format("T{} {}", neutral_items()[std::size_t(it)].tier, tr(neutral_items()[std::size_t(it)].item.name)), pitch-14)))
                 net.send_cmd({.kind = CmdKind::NeutralPick, .slot = std::uint8_t(k)});
     }
@@ -1356,7 +1424,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     if (const char* t = std::getenv("EM_SKILL_TIP"); t && hover_slot < 0)  // [U-626] (a test: that slot's tooltip, "2a" = with Alt)
         hover_slot = std::clamp(std::atoi(t), 0, kSkillSlots - 1), alt_tip |= std::string_view(t).ends_with('a');
     ui.mx = pointer_x;
-    if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(hover_slot) * sp, above - 54, alt_tip, hover_plus);  // [U-238]
+    if (hover_slot >= 0) draw_skill_tooltip(net, hover_slot, kx + float(column(hover_slot)) * sp, above - 54, alt_tip, hover_plus);  // [U-238]
 }
 
 // ------------------------------------------------------------------ [U-732] the talent tree: a small icon above P (the picked sides lit,
@@ -1527,7 +1595,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
     const auto& u = du->u;
     const UnitKind k = UnitKind(u.kind);
     const bool ally = u.team == net.my_team;
-    const char* side = u.team == 0 ? "Fire Nation" : u.team == 1 ? "Earth Nation" : "Neutral";
+    const auto side = u.team == int(Team::Neutral) ? tr("Neutral") : team_display_name(u.team);
     const net::NetScore* sc = nullptr;
     for (const auto& s2 : net.cur.scores)
         if (s2.id == u.id) sc = &s2;
@@ -1543,13 +1611,13 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
         }
         case UnitKind::Minion: {
             static const char* kM[] = {"melee", "ranged", "siege", "super"};
-            title = u.name_id > 0 ? std::format("{} — {}", tr(side), tr(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]))  // [U-695] a map object, a summon: its name
-                                  : std::format("{} {} ({})", tr(side), tr("minion"), tr(kM[std::min<int>(u.mtype, 3)]));
+            title = u.name_id > 0 ? std::format("{} — {}", side, tr(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]))  // [U-695] a map object, a summon: its name
+                                  : std::format("{} {} ({})", side, tr("minion"), tr(kM[std::min<int>(u.mtype, 3)]));
             break;
         }
-        case UnitKind::Turret: title = std::format("{} {}", tr(side), tr("turret — a fixed wall, cannot be bent")); break;
-        case UnitKind::Inhibitor: title = std::format("{} {}", tr(side), tr("inhibitor")); break;
-        case UnitKind::Nexus: title = std::format("{} {}", tr(side), tr("Nation Shrine")); break;
+        case UnitKind::Turret: title = std::format("{} {}", side, tr(league_combat() ? "Turret" : "turret — a fixed wall, cannot be bent")); break;
+        case UnitKind::Inhibitor: title = std::format("{} {}", side, tr("inhibitor")); break;
+        case UnitKind::Nexus: title = std::format("{} {}", side, tr(league_combat() ? "Nexus" : "Nation Shrine")); break;
         case UnitKind::Monster: case UnitKind::Boss: title = tr(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]); break;
     }
     // main part
@@ -1572,7 +1640,7 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
         std::vector<ModView> mods;
         if (k == UnitKind::Champion && u.champ >= 0) {
             const Element el = champions()[std::size_t(u.champ)].element;
-            const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
+            const SkyState sky = sky_enabled() ? map_sky(net.start_ms + net.cur.now_ms) : SkyState{};
             for (ModView& m : env_modifiers(el, sky))
                 if (!m.minor) mods.push_back(std::move(m));
             const int cx = int(du->x) / kCellUnits, cy = int(du->y) / kCellUnits;
@@ -1601,11 +1669,21 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             ix += 27;
         }
         y += 28;
-        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}  {}{:.2f}  {}{}", stat_icon(StatKey::Attack), sc->attack, stat_icon(StatKey::ElementalPower), sc->ep,  // [U-626] icons
-                                stat_icon(StatKey::Defence), sc->def, stat_icon(StatKey::ElementalDefence), sc->edef, stat_icon(StatKey::AttackSpeed), sc->as100x / 100.0,
-                                stat_icon(StatKey::MoveSpeed), sc->ms));
+        std::string summary;
+        const auto stat = [&](StatKey key, auto value) {
+            if (allows(key)) summary += (summary.empty() ? "" : "  ") + stat_icon(key) + std::format("{}", value);
+        };
+        stat(StatKey::Attack, sc->attack);
+        stat(league_combat() ? StatKey::AbilityPower : StatKey::ElementalPower, sc->ep);
+        stat(StatKey::Defence, sc->def);
+        stat(StatKey::ElementalDefence, sc->edef);
+        stat(StatKey::AttackSpeed, std::format("{:.2f}", sc->as100x / 100.0));
+        stat(StatKey::MoveSpeed, sc->ms);
+        L.push_back(std::move(summary));
         if (stats_open()) {
-            L.push_back(std::format("{}{} {}  {}{} {}%", stat_icon(StatIcon::AttackRange), tr("range"), sc->range, stat_icon(StatKey::ModelSize), tr("size"), sc->size));
+            auto range = std::format("{}{} {}", stat_icon(StatIcon::AttackRange), tr("range"), sc->range);
+            if (allows(StatKey::ModelSize)) range += std::format("  {}{} {}%", stat_icon(StatKey::ModelSize), tr("size"), sc->size);
+            L.push_back(std::move(range));
             const auto r = net.roster.find(u.id);
             const ChampionDef& c = champions()[std::size_t(std::max<int>(0, u.champ))];
             for (int i = 1; i < kSkillSlots; ++i) {
@@ -1614,10 +1692,10 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
                 const SkillDef* d = i == 1 ? (qid >= 0 ? &q_options()[std::size_t(qid)] : nullptr)
                                   : i == 2 ? &c.w : i == 3 ? &c.e : i == 4 ? &c.r : i == 5 ? &c.t : i == 6 ? &c.y
                                   : spec >= 0 ? &specials()[std::size_t(spec)] : nullptr;
-                if (!d) continue;
-                std::string line = std::format("{} {:<18}{} {} {}", kKeys[i], tr(d->name), d->ultimate ? " (" + tr("ult") + ")" : "", tr("rank"), sc->rank[i]);
+                if (!d || d->kind == SkillKind::None) continue;
+                std::string line = std::format("{} {:<18}{} {} {}", key_of_slot(i), tr(d->name), d->ultimate ? " (" + tr("ult") + ")" : "", tr("rank"), sc->rank[i]);
                 if (!d->passive_desc.empty()) line += "  +" + tr("passive");
-                if (sc->dmg[i] > 0) line += std::format("  {} {}", tr("dmg"), sc->dmg[i]);
+                if (sc->dmg[i] > 0) line += std::format("  {} {}", league_combat() ? skill_effect_name(*d) : tr("dmg"), sc->dmg[i]);
                 line += std::format("  cd {} s", sec1(sc->cd_total[i]));
                 if (ally && sc->cd_left[i] >= 0)  // timers only for allies [U-161]
                     line += sc->rank[i] == 0 ? "" : sc->cd_left[i] > 0 ? std::format("  {} {} s", tr("ready in"), sec1(sc->cd_left[i])) : "  " + tr("READY");
@@ -1627,8 +1705,12 @@ void GameView::draw_tooltip(NetClient& net, Ui& ui) {
             L.push_back(tr("C = all stats, skills and cooldowns"));
         }
     } else {
-        L.push_back(std::format("{}{}  {}{}  {}{}  {}{}", stat_icon(StatKey::Attack), u.atk, stat_icon(StatIcon::AttackRange), u.range,  // [U-626] icons
-                                stat_icon(StatKey::Defence), u.def, stat_icon(StatKey::ElementalDefence), u.edef));
+        std::string summary;
+        if (allows(StatKey::Attack)) summary += stat_icon(StatKey::Attack) + std::to_string(u.atk) + "  ";
+        summary += stat_icon(StatIcon::AttackRange) + std::to_string(u.range);
+        if (allows(StatKey::Defence)) summary += "  " + stat_icon(StatKey::Defence) + std::to_string(u.def);
+        if (allows(StatKey::ElementalDefence)) summary += "  " + stat_icon(StatKey::ElementalDefence) + std::to_string(u.edef);
+        L.push_back(std::move(summary));
     }
     float lw = w;
     for (const auto& l : L) lw = std::max(lw, text_w(l) + 12);
@@ -1655,19 +1737,19 @@ void GameView::draw_special_icons(const RosterEntry& e, float x, float y, float 
                 fill_circle(r_, ix + size / 2, y + size / 2, size * 0.35f, with_alpha(hex(element_colour(base_element(d->sub))), 210), 14);
             }
         }
-        text(r_, ix + 2, y + 2, kKeys[slot[i]], {255, 230, 120});  // the key it sits on
+        text_fit(r_, ix + 2, y + 2, key_of_slot(slot[i]), size - 4, {255, 230, 120});  // the key it sits on
     }
 }
 
 float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float w, bool compact, bool ally, bool embedded) {
-    const Loadout& lo = e.loadout;
+    const auto lo = visible_loadout(e.loadout);
     const float scale = embedded ? std::clamp(w / 365.f, 1.f, 1.45f) : 1.f;
     const float line_h = embedded ? std::ceil(17 * scale) : 13.f;
     const KeystoneDef* ks = lo.keystone >= 0 ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     // the text first (the height comes from it), then the card
     std::vector<std::pair<std::string, Rgba>> L;
     if (ks && !compact)
-        for (const std::string& l : wrap_lines(tr(ks->desc), w - 16)) L.push_back({l, {200, 200, 215}});
+        for (const std::string& l : wrap_lines(combat_description(ks->desc), w - 16)) L.push_back({l, {200, 200, 215}});
     if (!compact) {
         if (lo.tree >= 0) {
             const SpecTree& t = spec_trees()[std::size_t(lo.tree)];
@@ -1714,7 +1796,7 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
     const float pic = compact ? 20.f : 26.f, head = compact || embedded ? 0.f : 26.f, skills = compact || embedded ? 0.f : 34.f;
     const int per_row = std::max(1, int((w - 12) / (pic + 4)));
     const float rows = pics.empty() ? 0.f : float((int(pics.size()) + per_row - 1) / per_row) * (pic + 4) + 2;
-    const float keystone_h = embedded ? line_h + 8 : 18.f;
+    const float keystone_h = !loadout_part_on(LoadoutPart::Keystone) ? 0.f : embedded ? line_h + 8 : 18.f;
     const float h = 8 + head + skills + keystone_h + rows + float(L.size()) * line_h + 6;
     fill_rect(r_, x, y, w, h, embedded ? chrome::indigo : Rgba{10, 10, 18, 238});
     if (!embedded) rect(r_, x, y, w, h, ally ? Rgba{80, 150, 255} : Rgba{230, 80, 70});
@@ -1727,13 +1809,15 @@ float GameView::draw_loadout_card(const RosterEntry& e, float x, float y, float 
         ly += skills;
     }
     // the keystone: its picture if the pack has one ([U-626] else the icon of its stat), else a gold mark
-    const float kx = x + 8;
-    if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
-        fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
+    if (keystone_h > 0) {
+        const float kx = x + 8;
+        if (!ks || !tag_picture(r_, loadout_icon("keystones", ks->name, ks->mod.key), kx, ly, 16)) {
+            fill_circle(r_, kx + 8, ly + 8, 7, ks ? Rgba{255, 200, 90} : Rgba{70, 70, 80}, 14);
+        }
+        text(r_, kx + 22, ly + (embedded ? 0 : 4), fit_text(ks ? tr(ks->name) : tr("no keystone"), w - 36, scale),
+             ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160}, scale);
+        ly += keystone_h;
     }
-    text(r_, kx + 22, ly + (embedded ? 0 : 4), fit_text(ks ? tr(ks->name) : tr("no keystone"), w - 36, scale),
-         ks ? Rgba{255, 230, 150} : Rgba{150, 150, 160}, scale);
-    ly += keystone_h;
     for (std::size_t i = 0; i < pics.size(); ++i) {
         const float px = x + 6 + float(int(i) % per_row) * (pic + 4), py = ly + float(int(i) / per_row) * (pic + 4);
         if (!tag_picture(r_, pics[i].first, px, py, pic)) fill_rect(r_, px, py, pic, pic, {60, 60, 80, 255});

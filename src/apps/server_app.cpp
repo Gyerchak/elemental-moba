@@ -85,16 +85,15 @@ struct Panel {
     std::jthread thread;
     std::string status;
     float scroll = 0, settings_h = 0;  // ([U-737] how tall the settings were last frame: how far they scroll)
-    std::vector<std::string> versions;
+    std::vector<games::Version> versions;
     std::vector<games::Game> installed;
-    std::vector<std::string> standard;
+    std::vector<games::Version> standard;
     void set_game(std::string id, std::string version = {}) {
         cfg.own_game = std::move(id);
         const auto it = std::ranges::find(installed, cfg.own_game, &games::Game::id);
         versions = standard;
         if (it != installed.end()) {
-            versions.clear();
-            for (const auto& v : it->versions) versions.push_back(v.id);
+            versions=it->versions;
             if (version.empty() || version == kOfficialVersion) version = it->default_version;
         }
         cfg.version = version.empty() ? std::string(kOfficialVersion) : version;
@@ -283,11 +282,14 @@ void draw_panel(tool::Window& win, Panel& p) {
         });
     }
     {
-        auto vit = std::ranges::find(p.versions, p.cfg.version);
-        choice(tr("Game version"), p.cfg.version, [&] {
+        const auto vit=std::ranges::find(p.versions,p.cfg.version,&games::Version::id);
+        const auto next=[&](bool season) {
             if (p.versions.empty()) return;
-            p.cfg.version = vit == p.versions.end() || vit + 1 == p.versions.end() ? p.versions.front() : *(vit + 1);
-        });
+            const auto i=games::step_version(p.versions,std::size_t(vit-p.versions.begin()),1,season);
+            p.cfg.version=p.versions[i].id;
+        };
+        choice(tr("Season"),vit==p.versions.end() ? "" : vit->season,[&]{ next(true); });
+        choice(tr("Game version"),vit==p.versions.end() ? p.cfg.version : loc::version_label(*vit),[&]{ next(false); });
     }
     const int nm = int(maps().size());
     choice(tr("Map"), maps()[std::size_t(std::clamp(p.cfg.map, 0, nm - 1))].name, [&] { p.cfg.map = (std::clamp(p.cfg.map, 0, nm - 1) + 1) % nm; });
@@ -414,7 +416,7 @@ int main(int argc, char** argv) {
             Panel p;
             p.cfg = cfg, p.language = language;
             p.installed = games::list();
-            p.standard = list_versions();
+            p.standard = games::catalog("versions",true);
             p.set_game(cfg.own_game, cfg.version);
             p.load_text();
             while (win.begin()) {

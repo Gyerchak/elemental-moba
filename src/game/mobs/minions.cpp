@@ -175,10 +175,12 @@ void World::step_minion(Unit& u) {
             return u.crest_until > now_ms && edge_gap(u, target) <= u.attack_range;
         };
         Unit* cur = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr;
-        if (cur && (!cur->alive || !targetable(*cur) || !visible_to(u.team, *cur) ||
-                    (dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range && !in_crest_range(*cur)) ||
-                    ((u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range)))  // [U-724] boxed in on the way to it: the closest one again ([U-758] or no headway: it slid to and fro at a tree)
-            cur = nullptr;
+        if (cur && (!targetable(*cur) || !visible_to(u.team, *cur))) cur = nullptr;
+        if (cur && !committed_swing(u, *cur)) {
+            const bool too_far = dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range && !in_crest_range(*cur);
+            const bool stuck = (u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range;  // [U-724][U-758]
+            if (too_far || stuck) cur = nullptr;
+        }
         int best_pr = cur ? minion_rank(u, *cur) : int(rules::MinionPriority::None);
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
         std::uint32_t best = cur ? cur->id : 0;
@@ -202,6 +204,7 @@ void World::step_minion(Unit& u) {
         return;
     }
 
+    u.windup_end_ms = 0;
     // 2. walk the lane on the shortest path around turrets / walls [U-196]
     if (u.cap_point) return mode_minion(u);  // [U-691] [sec-modes] a capture point's minion walks to its point
     if (u.lane_wp < 0 || u.lane_wp >= int(lane.size())) return;

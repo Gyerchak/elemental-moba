@@ -1,5 +1,6 @@
 // [U-680] [fin-aspects] See aspects.hpp.
 #include "game/match/dota_rules.hpp"
+#include "game/match/pipeline.hpp"
 #include "game/loadout/aspects.hpp"
 
 #include <algorithm>
@@ -310,15 +311,24 @@ Loadout bot_classic_loadout(int champ) {  // [U-699] (Claude idea pages: kinds o
     }
     lo.classic[0][p.mark] = lo.classic[1][p.seal] = lo.classic[2][p.glyph] = kClassicSlots;
     lo.quints = {p.quint, p.quint, p.quint};
-    for (const auto& [tree, points] : {std::pair{p.main, 21}, std::pair{p.second, 9}}) {
-        int left = points;
-        for (int tier = 0; tier < kMasteryTiers && left > 0; ++tier)
-            for (int c = 0; c < kMasteryPerTier && left > 0; ++c) {
-                const int r = std::min<int>(left, mastery_trees()[std::size_t(tree)].tiers[std::size_t(tier)][std::size_t(c)].max_rank);
-                lo.masteries[std::size_t(mastery_index(tree, tier, c))] = std::uint8_t(r), left -= r;
+    const bool strict = league_combat();
+    int remaining = kMasteryPoints;
+    for (int tree : {p.main, p.second, 3 - p.main - p.second}) {
+        int spent = 0;
+        const int budget = tree == p.main ? 21 : strict ? remaining : tree == p.second ? 9 : 0;
+        for (int tier = 0; tier < kMasteryTiers && spent < budget; ++tier) {
+            if (spent < tier * kMasteryTierStep) break;
+            for (int c = 0; c < kMasteryPerTier && spent < budget; ++c) {
+                const auto& node = mastery_trees()[std::size_t(tree)].tiers[std::size_t(tier)][std::size_t(c)];
+                if (strict && !allowed_bonus(node.mod)) continue;
+                const int r = std::min<int>(budget - spent, node.max_rank);
+                lo.masteries[std::size_t(mastery_index(tree, tier, c))] = std::uint8_t(r);
+                spent += r;
             }
+        }
+        remaining -= spent;
     }
-    return validated(lo);
+    return strict ? allowed_loadout(lo) : validated(lo);
 }
 
 std::string set_aspect_key(AspectDef& a, std::string_view key, std::string_view value) {

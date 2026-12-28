@@ -304,6 +304,10 @@ void World::obj_spawn(Unit& u, std::string_view monster) {
     m.camp_group = u.camp_group;
     if (is_obj(m, ObjKind::Vilemaw)) m.obj_form = 0;  // never inherit a pending web from the last fight
     apply_unit_tweak(m);  // [U-546] (as spawn_unit does)
+    if (is_obj(m, ObjKind::Vilemaw) && ek(K::VilemawPitRange)) {
+        m.stats.move_speed = {};
+        m.attack_range = std::int32_t(ek(K::VilemawPitRange));
+    }
     u = std::move(m);
     u.alive = true, u.respawn_ms = 0;
     obj_level(u);
@@ -667,7 +671,11 @@ void World::obj_killed(Unit* killer, const std::vector<Unit*>& near, Unit& dead,
     const auto global = [&](std::int64_t gold, std::int64_t xp, std::int64_t comeback_pct) {
         for (Unit* c : team_champs(false)) reward(*c, dead, std::int32_t(gold), comeback(xp, comeback_pct));
     };
-    if (kc) ++kc->cs, gain_charge(*kc, 16), kc->coins += champions()[std::size_t(kc->champ)].coin_last_hit;
+    if (kc) {
+        kc->cs += k == ObjKind::Vilemaw && E[K::VilemawPitRange] ? 4 : 1;
+        gain_charge(*kc, 16);
+        kc->coins += champions()[std::size_t(kc->champ)].coin_last_hit;
+    }
     if (const std::int32_t b = obj_bounty(t, k); b > 0) {  // [Bounty] the bounty gold is split by the team
         const auto all = team_champs(false);
         for (Unit* c : all) reward(*c, dead, b / std::int32_t(std::max<std::size_t>(1, all.size())), 0);
@@ -933,7 +941,7 @@ std::int32_t World::obj_hit_scale(Unit* src, Unit& dst, std::int32_t hund, bool 
 }
 
 // apply_hit, after the HP was taken: the fight on an objective, its autoattacks' extras, what the team's objective buffs do on a hit
-void World::obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto) {
+void World::obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto, const Stats* src_stats) {
     if (!obj_.on || !src || hund <= 0 || src == &dst) return;
     const EpicConf& E = epic();
     if (dst.obj && dst.team == Team::Neutral && src->team != Team::Neutral) {
@@ -968,7 +976,9 @@ void World::obj_after_hit(Unit* src, Unit& dst, std::int32_t hund, bool is_auto)
             add_timed_stat(dst, StatKey::ElementalDefence, -100, false, 8'000, 50, kCorrodeSrc);
         } else if (k == ObjKind::Vilemaw) {  // −0.5 armour / MR a stack (60 at most)
             const auto radius = E[K::VilemawPitRange], melee = E[K::VilemawMelee], every = E[K::VilemawSlamEvery];
-            const bool ranged = radius && (src->stats.range == Range::Ranged || dist2(src->ux(), src->uy(), dst.ux(), dst.uy()) > melee * melee);
+            // A projectile keeps its four stacks even if the victim closes in and another unit takes aggro.
+            const bool ranged = radius && (src_stats ? src_stats->range == Range::Ranged :
+                src->stats.range == Range::Ranged || dist2(src->ux(), src->uy(), dst.ux(), dst.uy()) > melee * melee);
             if (radius && !ranged && every && ++src->obj_count % every == 0) {
                 // The primary already took the attack. Other units inside the forward strip take it once.
                 const Dir dir = dir_of(dst.ux() - src->ux(), dst.uy() - src->uy());
@@ -1191,6 +1201,8 @@ bool World::obj_unit_step(Unit& u) {
     if (!u.obj) return false;
     const EpicConf& E = epic();
     if (is_obj(u, ObjKind::Vilemaw) && E[K::VilemawPitRange]) {
+        // All distances originate at the authored slot, including on reset and target changes.
+        u.x = u.home_x, u.y = u.home_y, u.moving = false;
         // A hit starts the encounter. The nearest visible opponent tanks, even if a different player pulled.
         const auto radius = E[K::VilemawPitRange];
         Unit* target = nullptr;
@@ -1203,7 +1215,8 @@ bool World::obj_unit_step(Unit& u) {
             }
         }
         if (!target) {
-            u.aggro = 0, u.order = {}, u.windup_end_ms = 0;
+            u.aggro = 0, u.order = {}, u.windup_end_ms = 0, u.windup_target = 0;
+            u.obj_fight_ms = -1;
             u.obj_next_ms = 0, u.obj_form = 0, u.obj_count = 0;
             // Poking from outside cannot indefinitely suppress the reset as it can with a roaming boss.
             const auto max_hp = u.stats.health.total();
@@ -1219,7 +1232,7 @@ bool World::obj_unit_step(Unit& u) {
             if (!u.obj_form) {
                 u.obj_form = 1;  // NetCamp::form while winding up
                 u.obj_next_ms = now_ms + E[K::VilemawWebWindup];
-                u.windup_end_ms = 0;
+                u.windup_end_ms = 0, u.windup_target = 0;
             } else {
                 const auto ms = std::int32_t(E[K::VilemawPullMs]);
                 u.obj_form = 0;
@@ -1229,7 +1242,14 @@ bool World::obj_unit_step(Unit& u) {
                     const auto dd = dist2(u.ux(), u.uy(), o.ux(), o.uy());
                     if (dd > radius * radius) continue;
                     const auto distance = std::int32_t(isqrt(dd)) - 100;
-                    if (distance > 0) pull_toward(o, u.ux(), u.uy(), distance, 100, std::max(1, distance * 1'000 / ms), u.id);
+                    if (distance > 0 && !o.st.immune_to(kCcDisplace)) {
+                        // The web stuns for the pull itself. Cross other victims, but stop at terrain.
+                        const Dir dir = dir_of(u.ux() - o.ux(), u.uy() - o.uy());
+                        start_pull(o, o.x + dir.x * distance / kOne * kSub, o.y + dir.y * distance / kOne * kSub,
+                                   std::max(1, distance * 1'000 / ms));
+                        o.pull_over |= kCollUnit;
+                        note_displaced(o, u.id, ms);
+                    }
                     apply_cc(u.stats, u.id, o, StatusKind::Stun, ms, 0);
                 }
             }
@@ -1238,6 +1258,7 @@ bool World::obj_unit_step(Unit& u) {
             u.attack_range = std::int32_t(radius);
             u.stats.range = best > E[K::VilemawMelee] * E[K::VilemawMelee] ? Range::Ranged : Range::Melee;
             update_attack(u);
+            u.x = u.home_x, u.y = u.home_y, u.moving = false;
         }
         return true;
     }
@@ -1485,7 +1506,7 @@ void World::obj_rift(std::uint8_t kind) {
     if (!E[K::RiftOn]) return;
     std::vector<CellPt> spots;  // the camps of both sides, then the pits
     for (const auto* list : {&cur_map().camps, &cur_map().aggro_camps, &cur_map().buff_camps})
-        for (const CellPt& c : *list) spots.push_back(c), spots.push_back(mirror(c));
+        for (const CellPt& c : *list) spots.push_back(c), spots.push_back(opposite_camp(c));
     std::vector<CellPt> pits;
     for (const ObjSlot s : {ObjSlot::DragonPit, ObjSlot::BaronPit})
         if (obj_.slot[std::size_t(s)] != kNoCell) pits.push_back(obj_.slot[std::size_t(s)]);
@@ -1563,7 +1584,7 @@ void World::obj_rift_step() {
         obj_.next_cinder = now_ms + E[K::RiftCinderMs];
         std::vector<CellPt> spots;
         for (const auto* list : {&cur_map().camps, &cur_map().aggro_camps})
-            for (const CellPt& c : *list) spots.push_back(c), spots.push_back(mirror(c));
+            for (const CellPt& c : *list) spots.push_back(c), spots.push_back(opposite_camp(c));
         if (!spots.empty()) {
             const CellPt c = spots[random() % spots.size()];
             for (int i = 0, n = 2 + int(random() % 2); i < n; ++i) {

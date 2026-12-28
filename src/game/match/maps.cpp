@@ -448,6 +448,14 @@ ElevRules cur_elevation() {  // [U-696]
     return c;
 }
 SkyState map_sky(std::int64_t ms) {
+    if (league_combat()) {
+        SkyState s{};
+        s.real_ms = ms;
+        s.is_day = true;
+        s.minute_of_day = 12 * 60;
+        s.second_of_day = 12 * 3600;
+        return s;
+    }
     const MapRules r = cur_rules();
     SkyState s = WorldClock::at_ms(ms * 120 / std::clamp(r.day_seconds, 30, 600));  // the whole sky runs at the map's speed
     if (!(r.sky_events & kSkyEclipse)) s.solar_eclipse = false;

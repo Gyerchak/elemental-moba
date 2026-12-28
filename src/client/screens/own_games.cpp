@@ -20,11 +20,12 @@ void App::refresh_games(std::string_view game, std::string_view version) {
     games_ = games::list();
     const auto it = std::ranges::find(games_, id, &games::Game::id);
     games_index_ = it == games_.end() ? -1 : int(it - games_.begin());
-    games_version_ = 0;
-    if (it != games_.end()) {
-        const auto desired = std::ranges::find(it->versions, v.empty() ? it->default_version : v, &games::Version::id);
-        if (desired != it->versions.end()) games_version_ = int(desired - it->versions.begin());
-    }
+    standard_game_.name="Elemental MOBA";
+    standard_game_.default_version=games::active().enabled() ? kOfficialVersion : set_.version;
+    standard_game_.versions=games::catalog(games::home() / "versions",true);
+    const auto& selected=it==games_.end() ? standard_game_ : *it;
+    const auto desired=std::ranges::find(selected.versions,v.empty() ? selected.default_version : v,&games::Version::id);
+    games_version_=desired==selected.versions.end() ? 0 : int(desired-selected.versions.begin());
     games_form_ = 0;
     ui_.focus = -1;
 }
@@ -53,10 +54,19 @@ void App::open_build(const games::Launch& launch) {
         return;
     }
     const auto& active = games::active();
-    if (launch.game != active.game.id || (active.enabled() && launch.version != active.version.id)) {
+    if (games_modified_ || launch.game != active.game.id || (active.enabled() && launch.version != active.version.id)) {
         next_game_ = launch;
         quit_ = true;
         return;
+    }
+    if (!active.enabled() && !launch.version.empty() && launch.version!=set_.version) {
+        if (auto error=apply_version(launch.version); !error.empty()) {
+            games_note_=error;
+            apply_version(set_.version);
+            return;
+        }
+        set_.version=launch.version;
+        set_.save();
     }
     back_ = Screen::Menu;
     switch (launch.route) {
@@ -107,119 +117,155 @@ void App::own_games() {
         text_fit(ren_,x+18,row+34,sub,rail-35,muted);
         if (hot && ui_.clicked) {
             games_index_=i;
-            games_version_=item ? int(std::ranges::find(item->versions,item->default_version,&games::Version::id)-item->versions.begin()) : 0;
+            const auto& list=item ? *item : standard_game_;
+            const auto found=std::ranges::find(list.versions,list.default_version,&games::Version::id);
+            games_version_=found==list.versions.end() ? 0 : int(found-list.versions.begin());
             games_form_=0; ui_.clicked=false; ui_.focus=-1; games_note_.clear();
         }
     }
     SDL_SetRenderClipRect(ren_,nullptr);
     chrome::scroll_mark(ren_,x+rail-5,list_y,list_h,games_scroll_,limit);
+    const bool standard=games_index_<0;
+    const auto& game=standard ? standard_game_ : games_[std::size_t(games_index_)];
+    const auto& v=game.versions[std::size_t(games_version_)];
     if (button(ren_,ui_,x+12,end-48,rail-24,35,tr("+ New game"))) {
         games_form_=1;
         games_edit_={};
-        games_edit_.id = games::active().enabled() ? kOfficialVersion : set_.version;
+        games_edit_.id = games::active().enabled() ? kOfficialVersion : standard ? v.id : set_.version;
+        if (standard && !games::active().enabled()) games_edit_.season=v.season;
         games_edit_.packs = games::active().enabled() ? "" : default_lobby_packs();
         games_name_.clear(); games_note_.clear(); ui_.focus=840;
     }
-    const auto* game = games_index_<0 ? nullptr : &games_[std::size_t(games_index_)];
-    const auto* v = game ? &game->versions[std::size_t(games_version_)] : nullptr;
-    float yy=y+18;
-    const auto heading = [&](std::string_view s) { display_text(ren_,rx,yy,s,rw,paper,28);yy+=46; };
-    const auto field = [&](std::string_view key, std::string_view value) {
-        text_fit(ren_,rx,yy+7,key,rw*.27f,muted,1.02f);
-        text_fit(ren_,rx+rw*.28f,yy+6,value,rw*.71f,paper,1.12f);
-        yy+=33;
-    };
+    float yy=y+12;
+    const bool compact=end-y<464;
+    const auto heading = [&](std::string_view s) { display_text(ren_,rx,yy,s,rw,paper,28);yy+=compact ? 34 : 43; };
     if (games_form_) {
-        heading(games_form_==1 ? tr("New game") : games_form_==2 ? tr("New version") : tr("Edit version"));
-        yy+=19;
-        text_field(ren_,ui_,840,rx,yy,rw,games_name_,games_form_==1 ? tr("Game name") : tr("Version name"));
-        yy+=55;
+        const bool patch=games_form_==4 || (games_form_==3 && !v.patch.empty());
         auto& e=games_edit_;
-        const auto presets=mode_presets();
-        const int chosen=std::max(0,mode_preset_index(e.preset));
-        if (button(ren_,ui_,rx,yy,rw,34,tr("Mode") + "   ·   " + tr(presets[std::size_t(chosen)].name))) {
-            const auto& next=presets[std::size_t(chosen+1)%presets.size()];
-            e.preset=next.id;
-            if (!next.map.empty()) e.map=next.map;
+        heading(games_form_==1 ? tr("New game") : games_form_==2 ? tr("New version") :
+                games_form_==4 ? tr("New patch") : patch ? tr("Edit patch") : tr("Edit version"));
+        const float gap=compact ? 40 : 47;
+        const auto base=games_form_==1 ? e.id : games_form_==3 ? v.base : v.id;
+        text_fit(ren_,rx,yy,tr("Base version")+"  ·  "+base,rw,muted);
+        yy+=compact ? 20 : 29;
+        const auto prompt=games_form_==1 ? tr("Game name") : patch ? tr("Patch name") : tr("Version name");
+        text_field(ren_,ui_,840,rx,yy,rw*.61f,games_name_,prompt,false,64);
+        text_fit(ren_,rx+rw*.63f,yy+11,tr("Season"),rw*.15f,mint);
+        text_field(ren_,ui_,843,rx+rw*.79f,yy,rw*.21f,e.season,tr("Season"),false,24);
+        yy+=gap;
+        if (!standard || games_form_==1) {
+            const auto presets=mode_presets();
+            const int chosen=std::max(0,mode_preset_index(e.preset));
+            if (button(ren_,ui_,rx,yy,rw,34,tr("Mode") + "   ·   " + tr(presets[std::size_t(chosen)].name))) {
+                const auto& next=presets[std::size_t(chosen+1)%presets.size()];
+                e.preset=next.id;
+                if (!next.map.empty()) e.map=next.map;
+            }
+            yy+=gap;
+            const int mi=map_index(e.map);
+            const auto label=mi>=0 ? tr(map_at(mi).name) : e.map;
+            if (button(ren_,ui_,rx,yy,rw,34,tr("Map")+"   ·   "+label,false,presets[std::size_t(chosen)].map.empty()))
+                e.map=map_at((mi+1)%int(maps().size())).id;
+            yy+=gap;
+            if (button(ren_,ui_,rx,yy,rw,34,tr("Systems")+"   ·   "+tr(kRuleSetNames[e.systems])))
+                e.systems=(e.systems+1)%int(RuleSet::Count);
+            yy+=gap;
+            text_field(ren_,ui_,841,rx,yy,rw,e.packs,tr("Resource packs in priority order"),false,230);
+            yy+=gap;
         }
-        yy+=42;
-        const int mi=map_index(e.map);
-        const auto label=mi>=0 ? tr(map_at(mi).name) : e.map;
-        if (button(ren_,ui_,rx,yy,rw,34,tr("Map")+"   ·   "+label,false,presets[std::size_t(chosen)].map.empty()))
-            e.map=map_at((mi+1)%int(maps().size())).id;
-        yy+=42;
-        if (button(ren_,ui_,rx,yy,rw,34,tr("Systems")+"   ·   "+tr(kRuleSetNames[e.systems])))
-            e.systems=(e.systems+1)%int(RuleSet::Count);
-        yy+=60;
-        text_field(ren_,ui_,841,rx,yy,rw,e.packs,tr("Resource packs in priority order"),false,230);
-        yy+=50;
         text_field(ren_,ui_,842,rx,yy,rw,e.description,tr("Description"),false,210);
-        yy+=50;
-        text_fit(ren_,rx,yy,tr("Each version has its own rules. Maps and packs are shared within a game."),rw,muted);
+        yy+=gap;
+        if (yy<end-72) text_fit(ren_,rx,yy,patch ? tr("Only changes are saved. Unchanged settings follow the base version.") :
+            tr("Each version has its own rules. Maps and packs are shared within a game."),rw,muted);
         if (button(ren_,ui_,rx,end-53,rw*.49f,36,tr("Cancel"))) { games_form_=0; ui_.focus=-1; }
-        if (button(ren_,ui_,rx+rw*.51f,end-53,rw*.49f,36,tr("Save"),true,!games_name_.empty())) {
-            std::string id, error, gid;
+        if (button(ren_,ui_,rx+rw*.51f,end-53,rw*.49f,36,tr("Save"),true,!games_name_.empty() && !e.season.empty())) {
+            std::string id,error,gid=game.id;
             e.name=games_name_;
+            if (e.season.find_first_not_of(" \t")==e.season.npos || e.season.contains('#') ||
+                (patch && games_name_.contains('#'))) {
+                games_note_=tr("Check season and patch names.");
+                return;
+            }
+            if (standard && games_form_!=1 && e.description.contains('#')) {
+                games_note_=tr("Check description.");
+                return;
+            }
             if (games_form_==1) {
                 error=games::create(games_name_,e,gid);
                 id="v1";
-            } else if (game && v) {
-                gid=game->id;
-                if (games_form_==2) {
-                    error=games::add_version(*game,*v,games_name_,id);
-                    if (error.empty()) { e.id=id; error=games::configure(*game,e); }
-                } else { id=e.id; error=games::configure(*game,e); }
-            } else return;
-            if (error.empty()) { refresh_games(gid,id); games_note_=tr("Saved"); }
-            else games_note_=tr(error);
+            } else {
+                id=e.id;
+                if (games_form_==2) error=games::add_version(game,v,games_name_,id);
+                if (games_form_==4) error=games::add_patch(game,v,games_name_,id);
+                if (error.empty()) {
+                    e.id=id;
+                    e.patch=patch ? games_name_ : "";
+                    error=games::configure(game,e);
+                }
+            }
+            if (error.empty()) {
+                if (games_form_==3 && gid==games::active().game.id) games_modified_=true;
+                refresh_games(gid,id);
+                games_note_=tr("Saved");
+            } else games_note_=tr(error);
         }
     } else {
-        heading(game ? game->name : "Elemental MOBA");
-        text_fit(ren_,rx,yy,game ? game->description : tr("Standard game modes, local champions and installed packs."),rw,muted,1.12f);
-        yy+=47;
-        const auto action = [&](games::Route route) {
-            games::Launch launch;
-            if (game) launch.game=game->id, launch.version=v->id;
-            launch.route=route;
-            open_build(launch);
+        heading(game.name);
+        const auto action = [&](games::Route route) { open_build({game.id,v.id,route}); };
+        const auto picker=[&](const std::string& label,bool season) {
+            const auto prev=games::step_version(game.versions,games_version_,-1,season);
+            const auto next=games::step_version(game.versions,games_version_,1,season);
+            const bool enabled=prev!=std::size_t(games_version_);
+            const bool left=button(ren_,ui_,rx,yy,40,34,"<",false,enabled);
+            const bool right=button(ren_,ui_,rx+rw-40,yy,40,34,">",false,enabled);
+            text_fit(ren_,rx+52,yy+10,label,rw-104,season ? gold : paper,1.22f);
+            yy+=compact ? 37 : 43;
+            if (!left && !right) return false;
+            games_version_=int(left ? prev : next);
+            games_note_.clear();
+            return true;
         };
-        if (game) {
-            text_fit(ren_,rx,yy,tr("Game version"),rw,gold,1.2f);
-            yy+=24;
-            const auto label=std::format("{} / {}    ·    {}",games_version_+1,game->versions.size(),v->name);
-            const int count=int(game->versions.size());
-            const bool prev=button(ren_,ui_,rx,yy,40,36,"<",false,count>1);
-            const bool next=button(ren_,ui_,rx+rw-40,yy,40,36,">",false,count>1);
-            text_fit(ren_,rx+54,yy+11,label,rw-108,paper,1.26f);
-            if (prev||next) { games_version_=(games_version_+(next ? 1 : count-1))%count; games_note_.clear(); return; }
-            yy+=44;
-            text_fit(ren_,rx,yy,v->description,rw,muted);
-            yy+=30;
-            const int preset=mode_preset_index(v->preset);
-            field(tr("Mode"),game->editions ? game->name : preset>=0 ? tr(mode_presets()[std::size_t(preset)].name) : v->preset);
-            field(tr("Systems"),tr(kRuleSetNames[v->systems]));
-            field(tr("Resource packs"),v->packs.empty() ? tr("Default") : v->packs);
-            const bool primary=game->default_version==v->id;
-            const float bw=(rw-16)/3;
-            if (button(ren_,ui_,rx,yy,bw,32,primary ? tr("Default") : tr("Make default"),primary,!primary)) {
-                games_note_=games::select_default(*game,v->id);
-                if (games_note_.empty()) refresh_games(game->id,v->id);
-                return;
-            }
-            if (button(ren_,ui_,rx+bw+8,yy,bw,32,tr("Edit version")) || button(ren_,ui_,rx+2*(bw+8),yy,bw,32,tr("+ New version"))) {
-                games_form_=ui_.mx<rx+2*(bw+8) ? 3 : 2;
-                games_edit_=*v;
-                games_name_=games_form_==3 ? v->name : "";
-                ui_.focus=840;
-                games_note_.clear();
-            }
+        if (picker(trf("Season {}",v.season),true) || picker(loc::version_label(v),false)) return;
+        if (!compact || !standard) {
+            text_fit(ren_,rx,yy,v.description.empty() ? game.description : v.description,rw,muted);
+            yy+=compact ? 20 : 33;
+        }
+        if (standard) {
+            if (button(ren_,ui_,rx,yy,rw,32,"3v3 · Hollow Altars")) return action(games::Route::Hollow);
+            yy+=compact ? 37 : 53;
         } else {
-            field(tr("Game version"),games::active().enabled() ? tr("Saved settings") : set_.version);
-            if (button(ren_,ui_,rx,yy+12,rw,43,"3v3 · Hollow Altars")) {
-                if (games::active().enabled()) { next_game_=games::Launch{"","",games::Route::Hollow}; quit_=true; }
-                else start_practice(false,false,"hollow_altars");
-                return;
+            const int preset=mode_preset_index(v.preset);
+            const auto mode=game.editions ? game.name : preset>=0 ? tr(mode_presets()[std::size_t(preset)].name) : v.preset;
+            text_fit(ren_,rx,yy,mode+"   ·   "+tr(kRuleSetNames[v.systems])+"   ·   "+v.map,rw,paper,1.08f);
+            yy+=compact ? 22 : 31;
+            if (!compact) {
+                text_fit(ren_,rx,yy,tr("Resource packs")+"   ·   "+(v.packs.empty() ? tr("Default") : v.packs),rw,muted);
+                yy+=38;
             }
+        }
+        const float half=(rw-8)/2;
+        const bool primary=game.default_version==v.id;
+        if (button(ren_,ui_,rx,yy,half,32,primary ? tr("Default") : tr("Make default"),primary,!primary && (!standard || !games::active().enabled()))) {
+            if (standard) {
+                games_note_.clear();
+                if (auto error=apply_version(v.id); !error.empty()) { games_note_=error; apply_version(set_.version); return; }
+                set_.version=v.id;
+                set_.save();
+            } else games_note_=games::select_default(game,v.id);
+            if (games_note_.empty()) refresh_games(game.id,v.id);
+            return;
+        }
+        const bool edit=button(ren_,ui_,rx+half+8,yy,half,32,v.patch.empty() ? tr("Edit version") : tr("Edit patch"),false,v.id!=kOfficialVersion);
+        yy+=compact ? 36 : 42;
+        const bool copy=button(ren_,ui_,rx,yy,half,32,tr("+ New version"));
+        const bool patch=button(ren_,ui_,rx+half+8,yy,half,32,tr("+ New patch"));
+        if (edit || copy || patch) {
+            games_form_=edit ? 3 : copy ? 2 : 4;
+            games_edit_=v;
+            if (patch && standard) games_edit_.description.clear();
+            games_name_=edit ? (v.patch.empty() ? v.name : v.patch) : "";
+            ui_.focus=840;
+            games_note_.clear();
         }
         const float bw=(rw-9)/2;
         if (button(ren_,ui_,rx,end-109,bw,39,tr("Practice"),games_route_==games::Route::Practice || games_route_==games::Route::Menu)) return action(games::Route::Practice);
@@ -227,9 +273,9 @@ void App::own_games() {
         if (button(ren_,ui_,rx,end-60,bw,39,tr("Host a match"),games_route_==games::Route::Host)) return action(games::Route::Host);
         if (button(ren_,ui_,rx+bw+9,end-60,bw,39,tr("Host a server"),games_route_==games::Route::Server)) return action(games::Route::Server);
     }
-    const auto path = game ? std::format("versions/own_games/{}/versions/{}",game->id,v->id) : std::string("versions/own_games");
+    const auto path = standard ? "versions/"+v.id : std::format("versions/own_games/{}/versions/{}",game.id,v.id);
     text_fit(ren_,x,bottom-35,games_note_.empty() ? path : games_note_,width-174,games_note_.empty() ? muted : gold);
-    if (button(ren_,ui_,x+width-144,bottom-48,144,31,tr("Refresh"))) refresh_games(game ? game->id : "");
+    if (button(ren_,ui_,x+width-144,bottom-48,144,31,tr("Refresh"))) refresh_games(game.id,v.id);
 }
 
 } // namespace em

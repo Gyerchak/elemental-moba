@@ -8,6 +8,7 @@
 #include <chrono>
 #include <ctime>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <algorithm>
 #include <array>
@@ -47,12 +48,19 @@ int main(int argc, char** argv) {
     // [U-712] the server's rule lines (before the world: its units take them), e.g. "hitbox.system core; turn.system dota"
     // ([U-732] and before the features: the game key talents changes them)
     if (const char* r = std::getenv("EM_RULES")) set_server_rules(r);
-    cfg.features = default_features(cfg.map, cfg.ruleset);  // [U-695] (the rule set's defaults; EM_FEATURES sets them)
-    if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));  // [U-657] Feature bits (127 = all)
     // [U-769] the packs: EM_PACKS, else the default lobby packs (as a server without a list); "none" = no packs
     const char* pk_env = std::getenv("EM_PACKS");
     const std::string packs = !pk_env ? default_lobby_packs() : std::string_view(pk_env) == "none" ? std::string() : std::string(pk_env);
     set_pack_data(pack_data_text(split_pack_list(packs)));  // [U-719] the packs' data (rules)
+    // The World constructor already places every tower and camp. Apply the
+    // chosen version at the same point as the lobby, before taking defaults.
+    if (const char* v = std::getenv("EM_VERSION"))
+        if (const auto error = apply_version(v); !error.empty()) {
+            std::println(stderr, "version {}: {}", v, error);
+            return 1;
+        }
+    cfg.features = default_features(cfg.map, cfg.ruleset);
+    if (const char* f = std::getenv("EM_FEATURES")) cfg.features = std::uint16_t(std::atoi(f));
     bool profile = false;  // [U-287]
     int hash_every = 0;    // [U-592] --hash N: print World::state_hash() every N ticks (two runs of one seed must print the same)
     std::vector<BotLevel> team_level;  // [U-752] --bots: per team (the last one for the teams after it)
@@ -96,9 +104,6 @@ int main(int argc, char** argv) {
     const int nt = w.modes.teams;
     // [U-469] EM_CUSTOM=1: the own champions (custom_champions/*.champ) play too — the first players (Fire, then Earth)
     std::vector<int> own;
-    if (const char* v = std::getenv("EM_VERSION")) {  // [U-546] a game version plays
-        if (const std::string e = apply_version(v); !e.empty()) std::println("version: {}", e);
-    }
     if (std::getenv("EM_CUSTOM")) {
         std::error_code ec;
         std::vector<std::filesystem::path> files;  // [final-sim] in name order (the directory's order differs between machines)

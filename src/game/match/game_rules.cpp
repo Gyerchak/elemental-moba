@@ -57,6 +57,24 @@ const Levels& levels() {
         const AllowList* lv[] = {&part_allow_level(), &m->rules.allow, &g_version_allow, &vm.allow, &pm.allow, &lobby, &lobby_block_allow(),
                                  &server_rule_level().allow, &patch_rules().allow};
         c.allowed = resolve_allowed(lv);
+        if (league_combat()) {
+            // Health, attack and armour are shared Core fields. The two
+            // resource modifiers were originally assigned to the Dota section.
+            for (std::size_t i = 0; i < std::size_t(StatKey::Count); ++i) {
+                if (!league_stat(StatKey(i))) c.allowed.on.reset(i);
+                else if (StatKey(i) == StatKey::Mana || StatKey(i) == StatKey::ManaRegen || StatKey(i) == StatKey::AutoEvasion) {
+                    bool enabled = true;
+                    for (const auto* l : lv) if (l->thing[i] >= 0) enabled = l->thing[i] != 0;
+                    c.allowed.on.set(i, enabled);
+                }
+            }
+            for (const auto s : {Section::Dota, Section::Smite, Section::Margonem})
+                c.allowed.section[std::size_t(s)] = false;
+            for (std::size_t i = 0; i < std::size_t(Mech::Count); ++i)
+                if (!(kMechs[i].sections & (kSecCore | kSecLeague)) || Mech(i) == Mech::Combos ||
+                    Mech(i) == Mech::Talents || Mech(i) == Mech::FountainGuardian || Mech(i) == Mech::MoonPhases)
+                    c.allowed.on.reset(std::size_t(StatKey::Count) + i);
+        }
     }
     return c;
 }
@@ -228,6 +246,35 @@ Allowed resolve_allowed(std::span<const AllowList* const> levels) {
         a.on[std::size_t(t)] = thing[std::size_t(t)] >= 0 ? thing[std::size_t(t)] == 1 : on;
     }
     return a;
+}
+
+bool league_stat(StatKey k) {
+    using enum StatKey;
+    switch (k) {
+        case Health: case Attack: case Defence: case ElementalDefence: case AttackSpeed: case MoveSpeed: case MoveSpeedPct:
+        case Tenacity: case Lifesteal: case Omnivamp: case ChampionVamp: case AutoEvasion: case CritChance: case CritDamage: case Spellvamp:
+        case OnHitDamage: case OnHitMaxHp: case AbilityPower: case MagicPen: case MagicPenPct:
+        case HpRegen: case ManaRegen: case Mana: case HpRegenBasePct: case Haste: case UltimateHaste: case BasicHaste:
+        case HealShieldPower: case SelfHeal: case GrievousOnHit: case SlowResist:
+        case PhysicalPen: case PhysicalLethality: case DamageDealt: case PhysicalVamp: case MagicVamp: case TrueVamp:
+        case AdaptiveDamage: return true;
+        default: return false;
+    }
+}
+
+std::string_view combat_stat_name(StatKey k, std::string_view fallback) {
+    if (!league_combat()) return fallback;
+    switch (k) {
+        case StatKey::Attack: return "Attack damage";
+        case StatKey::Defence: return "Armor";
+        case StatKey::ElementalDefence: return "Magic resistance";
+        case StatKey::Haste: return "Ability haste";
+        case StatKey::AbilityPower: return "Ability power";
+        case StatKey::MagicPen: case StatKey::MagicPenPct: return "Magic penetration";
+        case StatKey::PhysicalPen: return "Armor penetration";
+        case StatKey::PhysicalLethality: return "Lethality";
+        default: return fallback;
+    }
 }
 
 const Allowed& allowed() { return levels().allowed; }

@@ -431,6 +431,7 @@ private:
     struct WalkedPt { double t; float x, y; };
     std::vector<WalkedPt> walked_;
     int sent_companion_ = -1;  // [U-407]
+    int spell_swap_slot_ = -1;
     bool force_quick_ = false; // [U-452] Ctrl + skill with nothing to level
     // [U-639] (a test without a person) EM_CAST="2@3,2@4.2,5@6:0;-400": my champion casts slot 2 at 3 s of the match … towards its
     // spot + (dx, dy) (default 400 to the right); at 1 s it levels up, learns every skill and turns cooldowns off (practice)
@@ -475,6 +476,8 @@ private:
     bool fx_style_drawn_ = true;
     bool fx_surfaces_ = false;
     bool ground_altars_ = false;
+    bool anchored_nest_ = false;
+    int nest_boss_ = -1;
     bool painted_minions_ = false;
     int web_caster_ = -1;
     float web_phase_ = 0;
@@ -540,7 +543,12 @@ private:
     // [U-667] the skin a champion is drawn in (its folder name, "" = the base look): mine as chosen; another player's as the server sent
     // it (Options: other players' skins), found among my own skins by its picture; "force own skins": the one I chose for that champion
     [[nodiscard]] std::string skin3d(const NetClient& net, const net::NetUnit& u);
-    std::unordered_map<std::uint32_t, std::pair<std::size_t, std::string>> skin3d_;  // unit → the size of the picture it was found by, its skin
+    struct SkinMatch {
+        int champ = -1;
+        std::vector<std::uint8_t> splash;
+        std::string skin;
+    };
+    std::unordered_map<std::uint32_t, SkinMatch> skin3d_;
     // a unit's 3D state: what it plays (render-time animation), the way it faces (turned smoothly), the pose held while frozen
     struct Unit3D {
         r3d::AnimState st;
@@ -597,6 +605,12 @@ private:
     // made again only where cells changed; the cells walled by skills (drawn every frame: segments take some of them)
     struct Static3D { int model; r3d::Instance in; float fade = 0; bool fire = false; };  // fade: [U-667] where it starts to fade out behind the champion / in first person (0: never); fire: [fin-world] [U-679] a burning tree (flames: effects3d)
     std::vector<std::vector<Static3D>> cells3d_;
+    struct Landmark {
+        int x, y, model;
+        float yaw, scale;
+    };
+    std::vector<Landmark> landmarks_;
+    void load_landmarks();
     std::vector<std::vector<std::pair<int, int>>> walls3d_;
     bool cells3d_trees_ = true;
     void cells3d_chunk(NetClient& net, int chunk);

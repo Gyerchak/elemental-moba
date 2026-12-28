@@ -38,8 +38,10 @@ struct ItemBrowser {
     int tier = -1;               // [U-261] −1 all, 0 basic, 1 epic, 2 legendary
     std::string search;
     const Bag* bag = nullptr;    // [U-261] my items (in the match): prices count the parts I carry
-    std::uint16_t features = 0xFFFF;  // [U-478] the match's switched-on features (menus: all)
-    bool classic = true;        // [U-416] show the classic-only items (LoL- / Dota-like rule sets; menus show all)
+    void use_menu_profile();
+    [[nodiscard]] bool available(int item) const;
+    std::uint16_t features = 0;
+    bool classic = true;        // [U-416] show the classic-only items (LoL- / Dota-like rule sets)
     std::uint8_t ruleset = 0;   // [U-745] RuleSet: the tier names (Smite-like: Tier 1 … 3), no Starter group in the Dota-like one
 
     // [U-619] League-like shop extras. In: `recommended` (filled by the caller, in the order to show).
@@ -104,6 +106,7 @@ private:
         unsigned rules = 0;
         std::uint16_t features = 0;
         bool classic = false;
+        std::uint8_t ruleset = 0;
         std::array<std::vector<int>, 2> rows;
         std::array<int, 2> pages{};
     } shelf_;
@@ -123,6 +126,9 @@ private:
 // [U-619] the items a class buys (League-like "Recommended"): [U-745] starters, consumables and boots, then the best value per tier by
 // the class's core stats (`ruleset`: the Dota-like set has no starters)
 [[nodiscard]] std::vector<int> recommended_items(int role, std::uint16_t features, bool classic, std::uint8_t ruleset);
+// A granted item can be visible without being sold (quest evolutions and drops).
+[[nodiscard]] bool held_item_visible(int item);
+[[nodiscard]] int shop_price(int item);
 // Item icon: the resource pack picture if there is one [U-257], else colour by main stat + two letters [U-236].
 void draw_item_icon(SDL_Renderer* r, int item, float x, float y, float size);
 // Where item pictures come from (set once by the app; returns nullptr when a pack has none).

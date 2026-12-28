@@ -2,7 +2,7 @@ Public test server of Elemental MOBA (Hubert's PC).
 Address: see SERVER.txt  (in the game: Multiplayer → Direct connect → paste it)
 - Your game must have the same network protocol as the server: install the same version (the installers from the GitHub Actions run / release of the
   same commit, or git pull + cmake --build build). A mismatch is refused when you join. The version line is in VERSION.txt and in the installer.
-  This source tree builds protocol 46. Update the server and clients together.
+  This source tree builds protocol 47. Update the server and clients together.
 - Set load_pauses=1 in server.cfg to let players pause the start during loading (default on).
   load_min_s=10 and load_max_s=180 are the default limits. The deadline runs from the beginning
   of loading. It starts a fully loaded match or returns an incomplete lobby to champion selection.

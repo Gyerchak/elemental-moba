@@ -259,10 +259,10 @@ void fade(SDL_Renderer *r, float width, float h, float opaque) {
 } // namespace
 
 void App::home_versions() {
-    home_versions_.clear();
+    if (games::active().enabled()) return open_games();
+    home_versions_ = games::catalog("versions",true);
     menu_version_.clear(); // A maker can edit the active version in place between visits.
-    for (const auto &name : list_versions())
-        home_versions_.emplace_back(name, name == kOfficialVersion ? tr("Official") : version_description(name));
+
     choosing_version_ = true;
     version_scroll_ = 0;
     ui_.focus = -1;
@@ -295,7 +295,18 @@ void App::home_dialog(float width, float height) {
             version_offer_.clear();
         return;
     }
-    text_fit(ren_, x + 24, y + 29, tr("Choose a game version"), w - 184, gold, 2);
+    text_fit(ren_, x + 24, y + 29, tr("Choose a game version"), w - 326, gold, 2);
+    if (button(ren_,ui_,x+w-284,y+19,136,34,tr("+ New patch"),false,!server_)) {
+        choosing_version_=false;
+        open_games();
+        refresh_games("",set_.version);
+        games_edit_=standard_game_.versions[std::size_t(games_version_)];
+        games_edit_.description.clear();
+        games_name_.clear();
+        games_form_=4;
+        ui_.focus=840;
+        return;
+    }
     if (button(ren_, ui_, x + w - 138, y + 19, 114, 34, tr("Back"))) {
         choosing_version_ = false;
         return;
@@ -309,11 +320,14 @@ void App::home_dialog(float width, float height) {
     const SDL_Rect clip{int(x), int(top), int(w), int(bottom - top)};
     SDL_SetRenderClipRect(ren_, &clip);
     float yy = top - version_scroll_;
-    for (const auto &[name, desc] : home_versions_) {
+    for (const auto &v : home_versions_) {
+        const auto& name=v.id;
         if (yy < bottom && yy + step > top) {
             const bool active = name == set_.version;
             bool select = button(ren_, ui_, x + 24, yy, w - 52, step - 5, "", active);
-            text_fit(ren_, x + 40, yy + 9, name, w - 92, ivory, 1.48f);
+            const auto label=trf("Season {}",v.season)+"  ·  "+loc::version_label(v);
+            text_fit(ren_, x + 40, yy + 9, label, w - 92, ivory, 1.48f);
+            const auto desc=name==kOfficialVersion ? tr("Official") : v.description;
             text_fit(ren_, x + 40, yy + 32, desc, w - 92, quiet);
             if (inside && select) {
                 if (!active) {
