@@ -136,7 +136,15 @@ void App::use_setup(int setup) {
 // [U-200] Minecraft-like: my skin goes to the server. [U-636] Also none (the base look): the last one sent stayed on the server and
 // showed on the next champion I locked in
 void App::send_skin() {
-    if (pick_champ_ >= 0) net_.send_skin(res_.skin_upload(pick_champ_, set_.prefs(champions()[std::size_t(pick_champ_)].name).skin));
+    const auto kit = net::skin_kit_name(pick_champ_);
+    if (kit.empty()) return;
+    const auto& skin = set_.prefs(kit).skin;
+    const auto available = res_.skins_of(pick_champ_);
+    if (std::ranges::find(available, skin) == available.end()) {
+        net_.send_skin({}, {});
+        return;
+    }
+    net_.send_skin(res_.skin_upload(pick_champ_, skin), {std::string(kit), skin});
 }
 
 // a click on a champion of the grid (also the EM_PICK_CYCLE test [U-636])
@@ -599,7 +607,18 @@ void App::champ_select() {
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
     const auto previous_query = search_;
     const bool editions = grove && !game.old.empty() && cur_map().id == game.version.map;
-    if (!editions) filter_edition_ = 0;
+    const auto edition_of = [&](int id) -> const games::Edition* {
+        return editions && !game.editions.empty() && known(id) ? game.edition(Resources::champion_id(id)) : nullptr;
+    };
+    const auto* family = edition_of(pick_champ_);
+    const auto in_family = [&](int id) {
+        const auto* entry = edition_of(id);
+        return family && entry && family->family == entry->family;
+    };
+    int family_count = 0;
+    if (family) for (int i=0; i<int(roster.size()); ++i)
+        if (champion_available(i) && in_family(i)) ++family_count;
+    if (!editions || (filter_edition_ == 3 && family_count < 2)) filter_edition_ = 0;
     if (league_combat()) filter_element_ = -1, filter_non_mage_ = false, filter_avatar_ = 0;
     const auto legacy = [&](int id) { return game.old.contains(Resources::champion_id(id)); };
     const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0) + (filter_edition_ != 0);
@@ -658,7 +677,8 @@ void App::champ_select() {
         const ChampionDef& c = roster[std::size_t(i)];
         if (!res_.matches_champion(i, needle)) continue;
         if (filter_role_ >= 0 && int(c.role) != filter_role_) continue;
-        if (filter_edition_ && legacy(i) != (filter_edition_ == 1)) continue;
+        if (filter_edition_ == 3 && !in_family(i)) continue;
+        if ((filter_edition_ == 1 || filter_edition_ == 2) && legacy(i) != (filter_edition_ == 1)) continue;
         if (filter_element_ >= 0 && int(c.element) != filter_element_) continue;
         if (filter_non_mage_ && c.mage) continue;
         if (filter_fav_ && !set_.prefs(c.name).favourite) continue;
@@ -914,6 +934,33 @@ void App::champ_select() {
         text_fit(ren_, px0 + 2, py + 2, title_line, pw - 8,
                  mixc(hex(c.colour), {244, 238, 224}, 50), 1.65f);
         py += 26;
+        if (family) {
+            const char* status = "Model date unconfirmed";
+            switch (family->body) {
+                case games::BodySource::Base: status = "Base model"; break;
+                case games::BodySource::Earlier: status = "Earlier model"; break;
+                case games::BodySource::Shared: status = "Shared model"; break;
+                case games::BodySource::Fallback: status = "Earlier model missing"; break;
+                case games::BodySource::Unconfirmed: break;
+            }
+            const float width = std::min(pw * .48f,156.f);
+            const auto label = filter_edition_ == 3 ? tr("All champions") : trf("Editions ({})",family_count);
+            if (button(ren_,ui_,px0,py,width,22,fit_text(label,width-8),filter_edition_ == 3,family_count > 1)) {
+                filter_edition_ = filter_edition_ == 3 ? 0 : 3;
+                if (filter_edition_ == 3) {
+                    search_.clear();
+                    filter_fav_ = false;
+                    filter_role_ = filter_element_ = -1;
+                    filter_avatar_ = 0;
+                    filter_non_mage_ = false;
+                }
+                grid_scroll_ = 0;
+            }
+            const bool unresolved = family->body == games::BodySource::Fallback || family->body == games::BodySource::Unconfirmed;
+            text_fit(ren_,px0+width+8,py+4,tr(status),pw-width-10,
+                     unresolved ? Rgba{253,193,137} : Rgba{153,219,201});
+            py += 26;
+        }
         std::string tip;
         if (!q_choices_enabled()) {
             const int fixed = default_q(pick_champ_);
@@ -1132,19 +1179,32 @@ void App::champ_select() {
     if (button(ren_, ui_, bx, H - 140, 250, 40, ready_ ? tr("Ready!") : tr("Lock in / ready"), ready_, pick_champ_ >= 0)) {
         ready_ = !ready_;
         if (ready_) stage_anim_ = "attack", stage_anim_at_ = now_s_, preview_take_ = -1;
+        send_pick();
         if (ready_ && pick_champ_ >= 0) {
             send_skin();
             const auto mine = load_own_emotes();       // [U-414] my own emotes (separate from the skin)
             for (std::size_t i = 0; i < mine.size(); ++i) net_.send_own_emote(std::uint8_t(i), mine[i].png, mine[i].wav);
         }
-        send_pick();
         set_.save();
     }
     if ((i_own || net_.practice) && !net_.queue_mode &&
         button(ren_, ui_, bx, H - 94, 250, 40, banning ? tr("End the ban phase") : tr("Start (bots fill empty slots)"))) {
         if (!net_.spectator) {  // ([U-584] a watching owner only starts it)
-            if (pick_champ_ < 0 && !banning && !roster.empty()) pick_champ_ = 0, apply_champion_defaults(0);
+            if (!banning && (!known(pick_champ_) || !champion_available(pick_champ_))) {
+                pick_champ_ = -1;
+                for (int i=0; i<int(roster.size()); ++i) {
+                    if (!champion_available(i)) continue;
+                    const bool taken = std::ranges::any_of(net_.lobby, [&](const net::LobbySlot& seat) {
+                        return seat.ban == i || (seat.id != net_.my_id && seat.champ == i);
+                    });
+                    if (taken) continue;
+                    pick_champ_ = i;
+                    apply_champion_defaults(i);
+                    break;
+                }
+            }
             send_pick();
+            if (!banning) send_skin();
         }
         set_.save();
         net_.send_start();

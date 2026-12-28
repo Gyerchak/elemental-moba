@@ -117,6 +117,7 @@ bool NetClient::connect(const std::string& host, std::uint16_t port, const std::
     pos_hist.clear();  // [U-338]
     roster.clear();
     skins.clear();
+    skin_tokens.clear();
     final_stats.clear();
     back_in_lobby = false;
     winner = -1;
@@ -315,11 +316,12 @@ void NetClient::send_friend_list(const std::vector<std::string>& names) {
     for (std::size_t i = 0; i < names.size() && i < kMaxFriends; ++i) w.str(names[i]);
     send_raw(w, true);
 }
-void NetClient::send_skin(const std::vector<std::uint8_t>& bmp) {
+void NetClient::send_skin(const std::vector<std::uint8_t>& bmp, const SkinToken& token) {
     Writer w;
     w.put(Msg::SkinUpload);
     w.put<std::uint32_t>(std::uint32_t(bmp.size()));
-    for (std::uint8_t b : bmp) w.put(b);
+    w.bytes(bmp);
+    write_skin_token(w, token);
     send_raw(w, true);
 }
 
@@ -664,7 +666,7 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
             start_ms = r.get<std::int64_t>();
             practice = r.get<std::uint8_t>() != 0;
             roster.clear();
-            skins.clear(), own_emotes.clear();  // (unit ids start again each match: last match's skin of id N went to the new id N; the server sends them after this)
+            skins.clear(), skin_tokens.clear(), own_emotes.clear();  // (unit ids start again each match: last match's skin of id N went to the new id N; the server sends them after this)
             announces.clear();
             wall_anims.clear();
             last_break_ms = -1;
@@ -1135,10 +1137,19 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
         case Msg::SkinData: {
             const std::uint32_t unit = r.get<std::uint32_t>();
             const std::uint32_t sz = r.get<std::uint32_t>();
-            if (sz > 512 * 1024) return;
-            std::vector<std::uint8_t> b(sz);
-            for (auto& x : b) x = r.get<std::uint8_t>();
-            if (!r.bad()) skins[unit] = std::move(b);
+            const auto entry = roster.find(unit);
+            if (sz > kMaxSkinBmp || sz > r.remaining() || entry == roster.end() ||
+                (!allow_skins_ && unit != player_unit)) return;
+            std::vector<std::uint8_t> bmp(sz);
+            if (sz && !r.bytes(bmp.data(), bmp.size())) return;
+            if (!r.done()) {
+                auto token = read_skin_token(r);
+                if (!token || token->kit != skin_kit_name(entry->second.champ)) return;
+                skin_tokens.insert_or_assign(unit, std::move(*token));
+            } else {
+                skin_tokens.erase(unit);
+            }
+            skins.insert_or_assign(unit, std::move(bmp));
             break;
         }
         case Msg::EmoteData: {  // [U-414]

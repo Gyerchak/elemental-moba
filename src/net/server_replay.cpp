@@ -27,6 +27,8 @@ constexpr std::uint32_t kHistoryMagic = 0x31484d45;  // "EMH1" [U-587]
 // [U-769] after a replay's events / a record's time line: each champion by name. An index alone means another champion
 // when the roster changes (files from before had the generic champions at 0 … 72); readers of older builds skip it.
 constexpr std::uint32_t kChampionNamesMagic = 0x31434d45;  // "EMC1"
+constexpr std::uint32_t kPortableTrackMagic = 0x31525445;  // ETR1
+constexpr std::uint32_t kReplaySkinsMagic = 0x31534b52;  // RKS1
 constexpr std::uint32_t kBotLevelsMagic = 0x314c4245;  // "EBL1" [U-752] the replay's bot levels
 
 std::string champion_name(int champ) { return champ >= 0 && champ < int(champions().size()) ? std::string(champions()[std::size_t(champ)].name) : std::string(); }
@@ -75,7 +77,7 @@ void Server::replay_note(std::uint8_t type, std::uint32_t unit, const Cmd& c, st
 void Server::capture_replay() {
     const auto& w = *world_;
     if (track_.buf.empty()) {
-        track_.put<std::uint32_t>(0x31525445); // ETR1
+        track_.put(kPortableTrackMagic);
         track_.str(cfg_.version);
         track_.str(cur_map().name);
         track_.put<std::uint32_t>(kGridSize * kCellUnits);
@@ -147,6 +149,14 @@ void Server::save_replay() {
     w.put<std::uint16_t>(std::uint16_t(custom_files_.size()));
     for (const auto& [name, text] : custom_files_) w.str(name), w.long_str(text);
     if (world_) capture_replay();
+    if (std::ranges::any_of(replay_.champions, [](const ReplayChampion& c) { return valid_skin_key(c.skin_key); })) {
+        // Original readers check ETR1 here. The portable viewer finds the real
+        // track through the unchanged footer and skips this optional block.
+        w.put(kPortableTrackMagic);
+        w.put(kReplaySkinsMagic);
+        for (const ReplayChampion& c : replay_.champions)
+            w.str(valid_skin_key(c.skin_key) ? c.skin_key : std::string_view{});
+    }
     w.bytes(track_.buf);
     w.put<std::uint32_t>(std::uint32_t(track_.buf.size()));
     w.put<std::uint32_t>(0x31464d45); // EMF1
@@ -375,9 +385,21 @@ bool Server::read_replay(std::span<const std::uint8_t> data, ReplayData& out, st
             if (r.bad() || text.empty() || text.size() > 64000) return fail("damaged replay roster");
             out.roster.emplace_back(std::move(file), std::move(text));
         }
-        if (r.get<std::uint32_t>() != 0x31525445 || data.size() < 8) return fail("missing replay track");
+        if (r.get<std::uint32_t>() != kPortableTrackMagic || data.size() < 8) return fail("missing replay track");
         Reader footer(data.last(8));
-        if (footer.get<std::uint32_t>() > data.size() - 8 || footer.get<std::uint32_t>() != 0x31464d45) return fail("incomplete replay track");
+        const auto track_size = footer.get<std::uint32_t>();
+        if (track_size < sizeof(kPortableTrackMagic) || track_size > data.size() - 8 ||
+            footer.get<std::uint32_t>() != 0x31464d45) return fail("incomplete replay track");
+        const auto track_remainder = std::size_t(track_size) + 8 - sizeof(kPortableTrackMagic);
+        if (r.remaining() > track_remainder) {
+            if (r.get<std::uint32_t>() != kReplaySkinsMagic) return fail("invalid replay appearance block");
+            for (ReplayChampion& c : out.champions) {
+                c.skin_key = r.str(kMaxSkinKey);
+                if (!c.skin_key.empty() && !valid_skin_key(c.skin_key)) return fail("invalid replay skin key");
+            }
+            if (r.get<std::uint32_t>() != kPortableTrackMagic) return fail("missing replay track");
+        }
+        if (r.bad() || r.remaining() != track_remainder) return fail("incomplete replay track");
     }
     // (a damaged file must not get further: a tick rate of 0 divides by zero in the World, ticks out of order or huge
     //  overflowed the length shown on the time line, a team / rule set out of range indexes past tables)
@@ -560,6 +582,7 @@ void Server::start_replay_match() {
             return;
         }
         const std::uint32_t id = world_->add_champion(team_of_index(c.team), c.champ, c.q, c.f, c.g, c.bot != 0, c.slot_id, c.name, c.loadout);
+        c.playback_unit = id;
         if (Unit* u = world_->find(id); u && c.position != 255) world_->lol_set_position(*u, c.position);  // [sec-roles] [U-687]
         if (Unit* u = world_->find(id)) u->botm.level = c.level;  // [U-752]
     }
@@ -572,6 +595,7 @@ void Server::start_replay_match() {
     begin_loading();  // [U-721] (it starts when the viewers have loaded)
     for (Player& p : players_)
         if (p.connected && p.joined) send_match_start(p);
+    send_skins();
 }
 
 // Before each step: what happened at this tick.

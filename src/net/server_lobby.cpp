@@ -494,6 +494,7 @@ void Server::join(int pid, Hello h) {
                 old.peer = p.peer;
                 old.connected = true;
                 old.joined = true;
+                old.allow_skins = h.allow_skins;
                 old.peer->data = reinterpret_cast<void*>(std::intptr_t(i));
                 p = Player{};
                 ++players;  // (drop() counted it out)
@@ -706,6 +707,7 @@ void Server::on_pick(Player& p, Reader& r) {
             *it = p.slot.champ;
             p.slot.champ = champ;
         }
+        p.check_skin(p.slot.champ);
         p.slot.q = q_choices_enabled() ? q : PickId(default_q(p.slot.champ)), p.slot.f = f, p.slot.g = g, p.slot.ready = ready;  // (the rest of the message: for the champion I hold now)
         p.slot.loadout = match_loadout(validated(lo));
         p.slot.loadout.aspects = validated_aspects(p.slot.champ, p.slot.loadout.aspects);
@@ -729,6 +731,7 @@ void Server::on_pick(Player& p, Reader& r) {
     // (its Q / specials / runes / ready went onto the champion I still held); the lobby goes out anyway: the sender learns the truth
     if (free || champ < 0) {
         p.slot.champ = champ;
+        p.check_skin(champ);
         p.slot.q = q_choices_enabled() ? q : PickId(default_q(champ));
         p.slot.f = f;
         p.slot.g = g;
@@ -910,26 +913,36 @@ void Server::send_friends() {
 
 // ---------------------------------------------------------------- skins (Minecraft-like) [U-200]
 void Server::on_skin(Player& p, Reader& r) {
-    const std::uint32_t n = r.get<std::uint32_t>();
-    constexpr std::uint32_t kMaxSkin = 512 * 1024;
-    if (!r.bad() && n == 0 && !world_) {  // [U-636] none (the base look): the last one must not show on another champion
-        p.skin.clear();
-        p.slot.has_skin = false;
-        send_lobby();
+    if (world_ || p.spectator || !p.slot.plays || phase_ != DraftPhase::Picking) return;
+    const auto kit = skin_kit_name(p.slot.champ);
+    const auto n = r.get<std::uint32_t>();
+    if (r.bad() || n > kMaxSkinBmp || n > r.remaining()) return;
+    std::vector<std::uint8_t> bmp(n);
+    if (n && !r.bytes(bmp.data(), bmp.size())) return;
+    std::optional<SkinToken> token;
+    if (!r.done()) {
+        token = read_skin_token(r);
+        if (!token || kit.empty() || token->kit != kit) return;
+    }
+    if (!n && !token) {
+        p.clear_skin();
+        lobby_dirty_ = true;
         return;
     }
-    if (r.bad() || n < 2 || n > kMaxSkin) return;
-    std::vector<std::uint8_t> bytes(n);
-    for (auto& b : bytes) b = r.get<std::uint8_t>();
-    if (r.bad() || bytes[0] != 'B' || bytes[1] != 'M' || n < 54) return;  // BMP only for now
-    {  // [U-383] a small picture only: width / height ≤ 512, no compression tricks (a 500-byte "30 000 × 30 000" bomb)
-        auto i32 = [&](std::size_t o) { return std::int32_t(bytes[o] | bytes[o + 1] << 8 | bytes[o + 2] << 16 | std::uint32_t(bytes[o + 3]) << 24); };
-        const std::int32_t w = i32(18), h = i32(22), comp = i32(30);
-        if (w <= 0 || w > 512 || h == 0 || h > 512 || h < -512 || (comp != 0 && comp != 3)) return;
+    if (kit.empty()) return;
+    if (n) {
+        if (n < 54 || bmp[0] != 'B' || bmp[1] != 'M') return;
+        const auto i32 = [&](std::size_t o) {
+            return std::int32_t(bmp[o] | bmp[o + 1] << 8 | bmp[o + 2] << 16 | std::uint32_t(bmp[o + 3]) << 24);
+        };
+        const auto w = i32(18), h = i32(22), compression = i32(30);
+        if (w <= 0 || w > 512 || h == 0 || h > 512 || h < -512 || (compression != 0 && compression != 3)) return;
     }
-    p.skin = std::move(bytes);
+    p.skin = std::move(bmp);
+    p.skin_kit = kit;
+    p.skin_key = token ? std::move(token->key) : std::string{};
     p.slot.has_skin = true;
-    send_lobby();
+    lobby_dirty_ = true;
 }
 
 // ---------------------------------------------------------------- own emotes [U-414] (separate from skins)
@@ -1044,7 +1057,11 @@ void Server::send_lobby() {
     }
     // [U-454] Blind Pick: before the match nobody sees the other team's picks → one message per player
     const bool blind = (cfg_.mode == std::uint8_t(GameMode::BlindPick) || pick_mode() == 2) && !world_;  // ([sec-modes] the bench: blind too)
-    if (!world_) deal_bench();  // [U-691] [sec-modes]
+    if (!world_) {
+        deal_bench();  // [U-691] [sec-modes]
+        for (Player& p : players_)
+            if (p.connected && p.joined) p.check_skin(p.slot.champ);
+    }
     auto build = [&](int viewer_team) {
         Writer w;
         w.put(Msg::Lobby);

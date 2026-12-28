@@ -26,6 +26,7 @@
 #include "game/world.hpp"
 #include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
+#include "net/skin_token.hpp"
 
 struct _ENetHost;
 struct _ENetPeer;
@@ -182,6 +183,8 @@ public:
         std::uint8_t position = 255;  // [sec-roles] [U-687] its League position (255 none)
         BotLevel level = kDefaultBotLevel;  // [U-752] its bot's level (a player's: the level of the bot that takes over when it leaves)
         std::string champion;         // [U-769] the champion's name, read from a replay file (start_replay_match finds its index by it)
+        std::string skin_key;
+        std::uint32_t playback_unit = 0;
     };
     struct ReplayEvent {
         std::uint64_t tick = 0;
@@ -226,6 +229,16 @@ private:
         std::uint64_t secret = 0;   // [U-276] identifies the player for the ranking
         std::uint32_t voice_token = 0;  // [U-553] what the voice server checks
         std::vector<std::uint8_t> skin;  // [U-200] BMP bytes
+        std::string skin_kit, skin_key;
+        void clear_skin() {
+            skin.clear();
+            skin_kit.clear();
+            skin_key.clear();
+            slot.has_skin = false;
+        }
+        void check_skin(int champ) {
+            if (skin_kit != skin_kit_name(champ)) clear_skin();
+        }
         std::array<std::pair<std::vector<std::uint8_t>, std::vector<std::uint8_t>>, 4> emotes;  // [U-414] PNG + WAV
         Hello hello;                       // [U-103]
         std::vector<std::string> friends;  // [U-182] the friend list its client keeps for this server …

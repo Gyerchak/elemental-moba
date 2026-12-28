@@ -372,6 +372,29 @@ std::string activate(std::string_view id, std::string_view version) {
         if (g->editions) {
             std::ifstream old(path / "old.txt");
             for (std::string s; std::getline(old,s);) if (valid_id(trim(s))) next.old.insert(trim(s));
+            // IDs are the pack's own resource names. No display-name or
+            // trailing-number heuristics: e.g. 8.12 and 8.13 can change rigs.
+            const auto file = path / "editions.tsv";
+            if (regular(file)) {
+                std::error_code error;
+                if (fs::file_size(file,error)>2*1024*1024 || error) return "Cannot read edition index.";
+                std::ifstream input(file);
+                for (std::string line; std::getline(input,line);) {
+                    if (line.empty() || line[0]=='#') continue;
+                    const auto a=line.find('\t');
+                    if (a==line.npos) continue;
+                    const auto b=line.find('\t',a+1);
+                    if (b==line.npos) continue;
+                    const auto key=line.substr(0,a);
+                    const auto family=line.substr(a+1,b-a-1);
+                    const auto type=trim(line.substr(b+1));
+                    if (!valid_id(key) || !valid_id(family)) continue;
+                    const auto body=type=="base" ? BodySource::Base : type=="earlier-supplied" ? BodySource::Earlier :
+                        type=="skill-only" ? BodySource::Shared : type=="earlier-missing" ? BodySource::Fallback :
+                        BodySource::Unconfirmed;
+                    next.editions.try_emplace(key,Edition{family,body});
+                }
+            }
         }
     }
     std::error_code ec;

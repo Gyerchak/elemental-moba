@@ -29,6 +29,7 @@ docs/own-games.md
 docs/season-patches.md
 docs/rune-pages.md
 docs/skin-import.md
+docs/skin-transport.md
 ChampionMedia.html
 docs/champion-media
 docs/champion-audio.md

@@ -162,6 +162,7 @@ void Server::start_match() {
                     break;
                 }
         taken[std::size_t(champ)] = true;
+        p.check_skin(champ);
         Loadout lo = p.slot.loadout;
         if (champ != p.slot.champ) lo.aspects = bot_aspects(champ);  // [U-680] [fin-aspects] (picked for another champion: a pair that fits this one)
         p.unit = world_->add_champion(team_of_index(team), champ, p.slot.q, p.slot.f, p.slot.g, cfg_.players_are_bots, p.slot.id,
@@ -169,7 +170,7 @@ void Server::start_match() {
         const std::uint8_t my_pos = pos[std::size_t(&p - players_.data())];
         if (Unit* u = world_->find(p.unit); u && my_pos != 255) world_->lol_set_position(*u, my_pos);  // [sec-roles] [U-687]
         if (Unit* u = world_->find(p.unit)) u->botm.level = cfg_.bot_level;  // [U-752] (the bot that plays for it when it leaves)
-        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos, cfg_.bot_level, {}});  // [X-19]
+        replay_note_champion({std::uint8_t(team), std::uint8_t(cfg_.players_are_bots), champ, p.slot.q, p.slot.f, p.slot.g, p.slot.id, p.slot.name, lo, my_pos, cfg_.bot_level, {}, p.skin_key});  // [X-19]
         ++count[team];
     }
     const int map_size = mode_on(MB::Match) && mode_rules()[MK::TeamSize] > 0 ? mode_rules()[MK::TeamSize] : cur_map().team_size;  // [sec-modes] match.team_size
@@ -216,7 +217,7 @@ void Server::start_match() {
             const std::uint32_t id = world_->add_champion(team_of_index(team), champ, -1, -1, -1, true, -1, bot_name, bot_lo);
             if (Unit* u = world_->find(id); u && bot_pos != 255) world_->lol_set_position(*u, bot_pos);
             if (Unit* u = world_->find(id)) u->botm.level = level;
-            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos, level, {}});  // [X-19]
+            replay_note_champion({std::uint8_t(team), 1, champ, -1, -1, -1, -1, bot_name, bot_lo, bot_pos, level, {}, {}});  // [X-19]
         }
     replay_.rng = world_->rng;  // [X-19] the replay continues from here
     // [cmp-lol] a test hook (screenshots of the later game without a person): EM_SKIP_MIN=<minutes> plays the match that long at once, every
@@ -1423,16 +1424,28 @@ void Server::send_snapshot(Player& p) {
 // ---------------------------------------------------------------- skins [U-200]
 // Every uploaded skin goes to every player who allows other players' skins (Minecraft-like).
 void Server::send_skins(const Player* only) {
-    for (const Player& from : players_) {
-        if (!from.connected || !from.joined || from.skin.empty() || !from.unit) continue;
+    const auto send_appearance = [&](std::uint32_t unit, std::span<const std::uint8_t> bmp,
+                                     const SkinToken& skin, const Player* from) {
+        const Unit* u = world_->find(unit);
+        if (!u || u->kind != UnitKind::Champion || skin.kit != skin_kit_name(u->champ) ||
+            (bmp.empty() && skin.key.empty())) return;
         Writer w;
         w.put(Msg::SkinData);
-        w.put(from.unit);
-        w.put<std::uint32_t>(std::uint32_t(from.skin.size()));
-        for (std::uint8_t b : from.skin) w.put(b);
+        w.put(unit);
+        w.put<std::uint32_t>(std::uint32_t(bmp.size()));
+        w.bytes(bmp);
+        write_skin_token(w, skin);
         for (Player& to : players_)
-            if (to.connected && to.joined && (to.allow_skins || &to == &from) && (!only || &to == only)) send(to.peer, w, true);
+            if (to.connected && to.joined && (to.allow_skins || &to == from) && (!only || &to == only)) send(to.peer, w, true);
+    };
+    if (replaying_) {
+        for (const ReplayChampion& c : replay_.champions)
+            if (!c.skin_key.empty()) send_appearance(c.playback_unit, {}, {c.champion, c.skin_key}, nullptr);
+        return;
     }
+    for (const Player& from : players_)
+        if (from.joined && from.unit)
+            send_appearance(from.unit, from.skin, {from.skin_kit, from.skin_key}, &from);
 }
 
 // [U-414] every player's own emotes go to everybody (each client decides if it shows them: Options)

@@ -20,6 +20,7 @@
 #include "net/accounts.hpp"
 #include "net/dev_share.hpp"  // [U-735]
 #include "net/protocol.hpp"
+#include "net/skin_token.hpp"
 #include "net/loading.hpp"
 
 struct _ENetHost;
@@ -120,7 +121,7 @@ public:
     void send_start();
     void send_cmd(const Cmd& c);
     void send_chat(net::Chat ch, const std::string& text, const std::string& to = {});
-    void send_skin(const std::vector<std::uint8_t>& bmp);
+    void send_skin(const std::vector<std::uint8_t>& bmp, const net::SkinToken& token);
     // [U-103] my account on a registration server: Login / Register with this password (held only until the server asks; never
     // saved), or log in with a remembered key (account_key, hex — never the password). After the answer: account_key_got = the
     // key to remember, account_name = the nickname the server checked
@@ -193,6 +194,7 @@ public:
     std::vector<LocalReward> rewards;  // [U-159]
     std::vector<LocalMix> mixes;       // [U-640] skills that met: labels at the spot
     std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> skins;  // unit id → BMP [U-200]
+    std::unordered_map<std::uint32_t, net::SkinToken> skin_tokens;
     std::vector<net::FinalRow> final_stats;  // [U-179]
     std::vector<net::NetTimeline> timeline;  // [U-371]
     std::string password;                    // [U-374] of the next server I join

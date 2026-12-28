@@ -52,6 +52,10 @@ The optional `fx/landmarks.txt` file lists static cliff models. Each line contai
 
 ### Champion editions
 
+With `editions=1` in `game.cfg`, the optional `editions.tsv` file groups related picks. Give each row three tab-separated values, in order. The first is the kit ID from the internal name. The second is the family ID. The last is one of `base`, `earlier-supplied`, `skill-only`, `earlier-missing` or `uncertain`. The ID is independent of translated names. The file groups available choices for display. It never substitutes another mesh or changes the server roster.
+
+Select a champion, then **Editions** to show the other available kits in the same family. The count excludes kits unavailable in this match. The existing `old.txt` list controls the Old and New filters. An Old kit can still share a later body. Edition-specific models and skins use their exact kit IDs. [Skin transport](skin-transport.md) describes matches, reconnects and replays.
+
 Give each edition or skin its own file stem. For single-image models the search order is `.override.png` on the original UVs, the matched `.paint.png` and `.paint.uv` pair, `.albedo.png` on UV0, `.packed.png` on UV1, `.detail.png` on UV0, and the embedded image. Full colour retains vertex alpha. Detail maps modulate existing RGB.
 
 A fitted atlas uses one mesh with a single primitive. Its text file starts with `EMUV1 vertex_count position_tag width height`, then one pair of unsigned coordinates between 0 and 65535 per original vertex. Compute the tag over the untransformed XYZ float bit patterns in vertex order with the function in [paint_uv.hpp](../src/render3d/paint_uv.hpp). A stale tag, invalid coordinate, wrong count or mismatched PNG size discards the pair. One image is uploaded. Rig, triangles, weights and clip data remain unchanged.

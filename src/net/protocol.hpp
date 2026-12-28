@@ -284,9 +284,9 @@ public:
         pos_ += n;
         return true;
     }
-    std::string str() {
+    std::string str(std::size_t max = std::numeric_limits<std::uint16_t>::max()) {
         const std::uint16_t n = get<std::uint16_t>();
-        if (pos_ + n > d_.size()) {
+        if (n > max || pos_ + n > d_.size()) {
             bad_ = true;
             return {};
         }
@@ -296,6 +296,7 @@ public:
     }
     [[nodiscard]] bool bad() const { return bad_; }
     [[nodiscard]] bool done() const { return pos_ >= d_.size(); }
+    [[nodiscard]] std::size_t remaining() const { return d_.size() - pos_; }
 
 private:
     std::span<const std::uint8_t> d_;

@@ -271,23 +271,33 @@ bool GameView::far3d(float px, bool was) const {
 std::string GameView::skin3d(const NetClient& net, const net::NetUnit& u) {
     if (u.champ < 0 || std::size_t(u.champ) >= champions().size()) return {};
     const std::string& chosen = set_.prefs(champions()[std::size_t(u.champ)].name).skin;
-    if (u.id == net.my_unit) return chosen;
+    if (u.id == net.player_unit) return chosen;
     // [fin-ui][U-98] by group (allies / enemies / listed nicknames), per champion and per server: Settings::skin_policy
     const auto who = net.roster.find(u.id);
     const int policy = set_.skin_policy(u.team == net.my_team ? Settings::SkinWho::Ally : Settings::SkinWho::Enemy, who == net.roster.end() ? std::string_view() : std::string_view(who->second.name),
                                         champions()[std::size_t(u.champ)].name);
     if (policy == 2) return chosen;
+    if (policy == 0 || who == net.roster.end() || who->second.champ != u.champ) return {};
+    if (const auto token = net.skin_tokens.find(u.id); token != net.skin_tokens.end()) {
+        const auto& [kit, key] = token->second;
+        if (kit != net::skin_kit_name(u.champ) || !net::valid_skin_key(key)) return {};
+        const auto available = res_.skins_of(u.champ);
+        return std::ranges::find(available, key) != available.end() ? key : std::string{};
+    }
     const auto sent = net.skins.find(u.id);
     // A GLB-only selection has no network portrait. Never match an empty
     // upload against the first local model that also lacks a splash.
-    if (policy == 0 || sent == net.skins.end() || sent->second.empty()) return {};
+    if (sent == net.skins.end() || sent->second.empty()) return {};
     auto& match = skin3d_[u.id];
     if (match.champ != u.champ || match.splash != sent->second) {
         match = {u.champ, sent->second, {}};
         for (const auto& skin : res_.skins_of(u.champ))
             if (res_.skin_upload(u.champ, skin) == match.splash) {
+                if (!match.skin.empty()) {
+                    match.skin.clear();  // A shared portrait cannot identify one skin.
+                    break;
+                }
                 match.skin = skin;
-                break;
             }
     }
     return match.skin;

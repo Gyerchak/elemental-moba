@@ -510,3 +510,7 @@ The client supports [voice and effect variants](docs/champion-audio.md), [fitted
 ## 28 December 2026 · Edition selection and distribution [U-826]
 
 A draft preview no longer reuses another champion's model or clip state while loading. Desktop packages include the base champion media index and its tables. Mobile packages omit the desktop browser. Private game data ships separately.
+
+## 28 December 2026 · Edition families and model-only skins [U-827]
+
+An opt-in edition list groups related champion IDs and exposes the model status in the draft. The patch can restrict picks to a single available edition per family. Optional protocol 47 appearance keys and a bounded replay extension retain model-only skin selections when the exact kit and skin are installed. See [skin transport](docs/skin-transport.md).

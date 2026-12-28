@@ -2,13 +2,11 @@
 
 ### What’s new
 
-- **[Champion voices](@SOURCE@/docs/champion-audio.md)** play through a separate volume control. The included packs have 236 distinct synthetic English clips across 73 speaking champions. Eleven intentionally silent units keep their effects.
-- **[Champion media](@SOURCE@/docs/champion-media/README.md)** lists skills, models, textures and voice triggers. Open `ChampionMedia.html` in the desktop game folder to explore the installed media.
-- **[Skill effects](@SOURCE@/docs/skill-effects.md)** follow the collision outline, cast stage and activation time. Alternate forms and follow-up effects can use their own artwork.
-- **[Model loading](@SOURCE@/docs/own-games.md#champion-editions)** supports fitted textures and animation variants. Changing champions no longer reuses the previous character while the new model loads.
-- **[Champion definitions](@SOURCE@/docs/champion-file.md)** support per-rank costs and damage, health payments, separate recast prices and rank-dependent charges.
+- **[Choose an edition](@SOURCE@/docs/own-games.md#champion-editions)** in a local game. The draft panel groups related kits and labels an earlier, shared, missing or unconfirmed model. If the first champion is unavailable, starting an unfilled draft respects the active roster.
+- **[Model-only skins](@SOURCE@/docs/skin-transport.md)** can travel by kit and skin ID without a portrait. Remote players and replay viewers with the matching files can see the selected look. Changing kits clears the previous appearance.
+- **[Champion media](@SOURCE@/docs/champion-media/README.md)** includes the voice and skill effects from 0.47.1399. Open `ChampionMedia.html` in the desktop game folder.
 
-The network version remains **protocol 47**. Update the server and clients together for the new hit and animation cues. Local games, custom appearances and private media are excluded.
+The network version remains **protocol 47**. Update clients and servers together to use appearance keys. Earlier clients can still show the base model. Private games and player skins stay outside the installers.
 
 ### Downloads
 

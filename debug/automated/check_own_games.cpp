@@ -203,13 +203,37 @@ void fixture() {
     auto g=games::list().at(0);
     check(g.versions.size()==1 && g.default_version=="v1" && g.versions.front().features==19,"first version");
     check(!g.summoner_df,"new games keep their original keys");
-    std::ofstream(games::library()/id/"game.cfg",std::ios::app)<<"summoner_keys=DF\n";
+    std::ofstream(games::library()/id/"game.cfg",std::ios::app)<<"summoner_keys=DF\neditions=1\n";
+    std::ofstream(games::library()/id/"editions.tsv")
+        <<"test_1\ttest\tearlier-supplied\n"
+        <<"test_2\ttest\tearlier-missing\n"
+        <<"test\ttest\tbase\n"
+        <<"../fake\ttest\tbase\n";
     check(games::add_version(g,g.versions.front(),"V2",revision).empty(),"copy version");
     g=games::list().at(0);
     auto v=g.versions.back();
     v.systems=2; v.map="elemental_world"; v.preset="normal"; v.parts="turret auto";
     check(games::configure(g,v).empty() && games::select_default(g,v.id).empty(),"set default version");
     check(games::activate(id).empty() && games::active().version.id=="v2","active default");
+    const auto& active=games::active();
+    check(active.editions.size()==3 && active.edition("test_1") && active.edition("test_2") &&
+          active.edition("test_1")->family=="test" &&
+          active.edition("test_1")->body==games::BodySource::Earlier &&
+          active.edition("test_2")->body==games::BodySource::Fallback &&
+          active.edition("test")->body==games::BodySource::Base && !active.edition("../fake"),"edition identity");
+    {
+        net::Writer bytes;
+        net::write_skin_token(bytes,{"Test_1","festival"});
+        net::Reader input(bytes.buf);
+        const auto token=net::read_skin_token(input);
+        check(token && token->kit=="Test_1" && token->key=="festival","model-only appearance");
+        bytes.buf.pop_back();
+        net::Reader truncated(bytes.buf);
+        check(!net::read_skin_token(truncated),"truncated skin key");
+        net::Writer invalid;
+        net::write_skin_token(invalid,{"Test_1","../wrong"});
+        check(invalid.buf.empty(),"reject invalid skin key");
+    }
     check(games::active().game.summoner_df,"game-level summoner bindings");
     const auto off=[](MB b) { return std::uint64_t(1) << (2*int(b)); };
     check(games::valid_blocks(0,off(MB::Capture),true) && games::valid_blocks(off(MB::Capture),0,true),"toggle a preset block");
@@ -235,6 +259,7 @@ void fixture() {
     std::ofstream("custom_champions/test.champ")<<"name = Probe\n";
     check(games::activate(id).empty() && before!=version_id("v2"),"changed roster detection");
     check(games::activate({}).empty() && std::filesystem::current_path()==home && !games::active().enabled(),"restore home");
+    check(games::active().editions.empty(),"edition data must not leak into home");
     check(version_files("own_games").empty(),"private root protected");
     season_patches(g,v);
     std::cout<<"PASS create, copy, configure, defaults, inherit, isolation, compatibility, seasons, patches and return\n";
