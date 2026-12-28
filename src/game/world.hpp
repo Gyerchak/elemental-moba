@@ -579,6 +579,10 @@ struct Unit {
     bool riding = false;                // [U-407] carried home by the companion: no moving, casting or attacking
     std::int64_t companion_ready_ms = 0; // [U-491] the companion can be called again (3 min from the call)
     std::int64_t proc_ready_ms = 0;     // [U-416] the passive's own cooldown (procs)
+    // [U-828] Successful passive proc, followed by parts 1..4. Presentation only.
+    std::array<std::int64_t,5> extra_cue_ms{-1, -1, -1, -1, -1};
+    std::uint8_t audio_source = 0;  // [U-828] source before a form toggle, in NetFx vslot numbering
+    std::int64_t audio_release_ms = -1;
     bool proc_reach = false;            // [U-763] the passive's proc is ready: its proc_ready_range is in attack_range (proc_reach_step)
     std::array<std::int64_t, kMaxTeams> sensed_until{};  // [U-431] sensed by team 0 / 1 (seismic, heat, sound) until then ([U-695] by team_slot)
     std::uint8_t steer_slot = 0;        // [U-402] steering this skill's projectiles …

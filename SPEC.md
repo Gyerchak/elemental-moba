@@ -1149,3 +1149,5 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-825] Give every champion detailed textures. Inventory each edition, alternate appearance, ability animation, hitbox, sound and voice take. Support champion speech in the shared engine and base packs.
 - [U-826] Keep game-specific private data separate from the public engine release. Keep model and animation selection tied to each champion edition while changing characters.
 - [U-827] Identify each available champion edition by its own model and skin keys. Make related kits discoverable, preserve appearances in matches and replays, and label shared and missing historical bodies.
+
+- [U-828] Keep numbered cast audio and follow-up cues aligned with the actual release. Support passive triggers and actions without a separate visible projectile.

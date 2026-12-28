@@ -2716,7 +2716,7 @@ CursorLook GameView::cursor_look(const NetClient& net) const {
 // off (part_key); an evolution (14 … 25) H I J K, S T U V (the 2nd) or W X Y Z (the 3rd), else the key it evolved (q w e r)
 static std::string own_sound_letters(const ChampionDef& cd, int vslot) {
     static constexpr std::string_view kSkill = "pwertyqfg", kBySlot = "pqwertyfg";  // (by vslot, by Slot)
-    if (vslot >= 26 && vslot < 30) return std::string(1, "qwer"[vslot - 26]);
+    if (vslot >= 26 && vslot < 30) return std::string{"ABCD"[vslot - 26], "qwer"[vslot - 26]};
     if (vslot < 9) return std::string(1, kSkill[std::size_t(vslot)]);
     if (vslot >= 10 && vslot < 10 + int(cd.parts.size())) {
         std::string s(1, "LMNO"[vslot - 10]);
@@ -2904,11 +2904,27 @@ void GameView::play_sounds(NetClient& net) {
         cues.snapshot = now;
         for (const auto& d : draw_) {
             const auto& u = d.u;
-            if (!visible(d) || !u.alive || u.casting || !(u.cast_stage & net::kLastAction)) continue;
+            if (!visible(d) || !u.alive) continue;
+            // Parts and passive triggers can coincide with a normal windup.
+            // Observe each channel once. A repeated snapshot is not a new proc.
+            if (!u.ward && u.team == net.my_team) {
+                const auto word = u.ward_left_s;
+                const auto prior = cues.extras.find(u.id);
+                const std::uint16_t before = prior == cues.extras.end() ? 0 : prior->second;
+                if (word != before) {
+                    if (word) cues.extras[u.id] = word;
+                    else cues.extras.erase(u.id);
+                    for (unsigned i = 0; i < 5; ++i)
+                        if (net::ExtraCues::started(before,word,i))
+                            cast_at(&d, std::string_view(net::ExtraCues::keys+i,1), 0, d.x, d.y);
+                }
+            }
+            if (u.casting || !(u.cast_stage & net::kLastAction)) continue;
             auto action = net::InstantCast::read(u);
             if (!action.slot && (u.cast_ms & net::kCastFinished)) {
                 action.slot = std::uint8_t(u.cast_stage & ~net::kLastAction);
                 action.age_ms = u.cast_ms & net::InstantCast::age_mask;
+                action.stage = std::uint8_t((u.cast_ms >> 12) & 7);
             }
             if (!action.slot || action.slot > int(Slot::R)) continue;
             auto [it, fresh] = cues.instant.try_emplace(u.id, -1);
@@ -2916,7 +2932,11 @@ void GameView::play_sounds(NetClient& net) {
             if (stamp <= it->second) continue;
             it->second = stamp;
             if (fresh && action.age_ms > 160) continue;
-            cast_at(&d, std::string_view("pqwer").substr(action.slot, 1), action.stage, d.x, d.y);
+            const int source = net::ExtraCues::source(u.cast_width, action.slot);
+            if (source)
+                cast_at(&d, own_sound_letters(champions()[std::size_t(u.champ)],source), action.stage, d.x, d.y);
+            else
+                cast_at(&d, std::string_view("pqwer").substr(action.slot,1), action.stage, d.x, d.y);
         }
         if (me && !net.spectator) {
             // kLastAction only carries Q–R. For local T/Y buffs without FX

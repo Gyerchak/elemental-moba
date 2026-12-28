@@ -2,6 +2,8 @@
 
 ### What’s new
 
+- **[Skill sounds](@SOURCE@/docs/champion-audio.md)** now follow the stage of timed recasts and manual projectile splits. Passive triggers and secondary shields, blinks, transformations and terrain-only rings can signal audio without a projectile. Update the server and client together to receive the new cues.
+
 - **[Choose an edition](@SOURCE@/docs/own-games.md#champion-editions)** in a local game. The draft panel groups related kits and labels an earlier, shared, missing or unconfirmed model. If the first champion is unavailable, starting an unfilled draft respects the active roster.
 - **[Model-only skins](@SOURCE@/docs/skin-transport.md)** can travel by kit and skin ID without a portrait. Remote players and replay viewers with the matching files can see the selected look. Changing kits clears the previous appearance.
 - **[Champion media](@SOURCE@/docs/champion-media/README.md)** includes the voice and skill effects from 0.47.1399. Open `ChampionMedia.html` in the desktop game folder.

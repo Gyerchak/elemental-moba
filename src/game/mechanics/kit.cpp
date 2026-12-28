@@ -496,6 +496,9 @@ bool World::pop_my_skill(Unit& u, const SkillDef& d) {
             f.trap = false, f.arm_ms = now_ms, f.end_ms = now_ms + 300;
             any = true;
         } else if (f.kind == FxKind::Bolt && !f.dash && !f.piece) {  // a flying projectile ends here (a splitting one splits: effect_ended)
+            // split_bolt copies this value. Automatic splits retain their original phase.
+            if (d.split && d.casts > 1 && u.cast_stage > 0 && u.cast_stage < 7)
+                f.stage = std::uint8_t(u.cast_stage + 1);
             f.dead = true;
             any = true;
         }
@@ -595,6 +598,7 @@ bool World::kit_rise(Unit& u) {
     const int b = lvl_bracket(u, *p);
     const std::int32_t ms = std::max(500, p->revive_ms), pct = p->lvl_revive_hp[std::size_t(b)] > 0 ? p->lvl_revive_hp[std::size_t(b)] : p->revive_hp_pct;
     u.ab[std::size_t(Slot::P)].cd_end_ms = now_ms + lvl_cd(u, *p);
+    u.extra_cue_ms[0] = now_ms;
     begin_rise(u, ms, std::int32_t(std::int64_t(u.stats.health.total()) * pct / 100));
     return true;
 }

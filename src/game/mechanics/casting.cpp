@@ -345,6 +345,20 @@ void World::finish_cast(Unit& u) {
     const bool cycle_bonus = u.cycle_ready && d.kind != SkillKind::AvatarState;
     if (cycle_bonus) u.cycle_ready = false;
     u.cycle_boost = cycle_bonus;
+    // Resolve the original source before the cast can replace its own kit.
+    // The alternate cooldown and current form can already be different by
+    // the time a client sees this completion.
+    if (!u.cast.combo && u.kind == UnitKind::Champion && s >= Slot::Q && s <= Slot::R &&
+        u.champ >= 0 && std::size_t(u.champ) < champions().size()) {
+        const auto& cd = champions()[std::size_t(u.champ)];
+        const std::size_t key = std::size_t(s) - std::size_t(Slot::Q);
+        u.audio_release_ms = now_ms;
+        u.audio_source = 0;
+        if (&d == &cd.form[key]) u.audio_source = std::uint8_t(26 + key);
+        else if (&d == &cd.evolved[key]) u.audio_source = std::uint8_t(14 + key);
+        else for (std::size_t i = 2*key; i < 2*key + 2 && i < cd.evolved_more.size(); ++i)
+            if (&d == &cd.evolved_more[i]) u.audio_source = std::uint8_t(18 + i);
+    }
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
     if (d.cd_reset_if == kCdResetOnCast) cd_reset(u, d, std::size_t(s));
@@ -593,7 +607,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.sweet_zone = std::uint8_t(d.sweet_zone), e.sweet_size = std::uint8_t(d.sweet_size);
     e.cond_on = cond_on;  // [U-602]
     e.wait_from_ms = wait_from;  // [fin-kits]
-    if (d.casts > 1 && u.cast_stage < d.stages.size()) e.stage = std::uint8_t(u.cast_stage + 1);  // [U-763] its cast's own look (stage_look)
+    // Stages 4..7 inherit the base visual but can have their own sound.
+    if (d.casts > 1 && u.cast_stage < 7) e.stage = std::uint8_t(u.cast_stage + 1);
     if (d.casts > 1 && u.cast_stage < d.stages.size() && d.stages[u.cast_stage].kind != SkillKind::None) {
         const SkillDef::CastStage& st = d.stages[u.cast_stage];
         e.sweet = st.sweet_pct;  // [U-456]
@@ -747,6 +762,15 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     legends_cast(u, d, px, py, dur_ms);  // [avl-b2] [U-719] E1 projection, E2 giving bending back, E7 giant form (legends.cpp)
     if (kind == SkillKind::Dash || kind == SkillKind::Blink) passive_proc(u, nullptr, 9);  // [avl-b5] [U-719] a passive on my dash
     const auto haste = [&] { u.st.add(StatusKind::Haste, now_ms + dur_ms, lol_buff(&u, cc_val), u.id, status_rule(d)); };  // the speed of hastes, flights, forms ([U-739])
+    // [U-828] A secondary shield, form change or teleport can succeed
+    // without an effect tied to the part. Keep the parent slot independent.
+    const auto part_cue = [&] {
+        if (!d.part_key || u.kind != UnitKind::Champion || u.champ < 0 ||
+            std::size_t(u.champ) >= champions().size()) return;
+        const auto& parts = champions()[std::size_t(u.champ)].parts;
+        for (std::size_t i = 0; i < parts.size() && i+1 < u.extra_cue_ms.size(); ++i)
+            if (&parts[i] == &d) u.extra_cue_ms[i+1] = now_ms;
+    };
     switch (kind) {
         case SkillKind::Bolt:
         case SkillKind::Wave: {
@@ -923,7 +947,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             } else if (d.radius > 0) {  // ring [Iron Prison]
                 raise_ring(px, py, std::int32_t(r.radius), life, u.team, wall_kind_of(d.sub), ws);
                 // A terrain-only follow-up must not trigger an extra spell hit over the landing burst.
-                if (league_combat() && d.part_key && d.part_from == 1 && !e.damage && e.cc == StatusKind::Count && !e.knock) break;
+                if (league_combat() && d.part_key && d.part_from == 1 && !e.damage && e.cc == StatusKind::Count && !e.knock) {
+                    part_cue();
+                    break;
+                }
                 e.kind = FxKind::Burst;
                 e.x = px * kSub;
                 e.y = py * kSub;
@@ -983,6 +1010,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Shield: {
+            part_cue();
             auto give = [&](Unit& o) {
                 const std::int32_t sh = lol_given_shield(&u, sorcery::support(*this, u, o, d, std::int32_t(r.damage * 100)), &o);  // [U-484]
                 if (sh > 0) o.st.add(StatusKind::Shield, now_ms + dur_ms, sh, u.id, status_rule(d));  // ([U-614] 0: only the buff below, e.g. invulnerable on an ally; [U-739])
@@ -1021,6 +1049,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (d.self_cc != StatusKind::Haste || d.self_cc_ms <= 0) haste();
             break;
         case SkillKind::Blink: {
+            part_cue();
             domination::mobility(*this, u);
             if (!d.teleport) {  // [U-229] no dash teleports for now: a very fast dash instead
                 e.kind = FxKind::Bolt;
@@ -1179,6 +1208,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             break;
         }
         case SkillKind::Transform:  // [U-456] the form: attack %, healing %, speed, size for dur_ms
+            part_cue();
             u.transform_until = now_ms + dur_ms;
             if (slot == Slot::R && u.duelist_era() >= 813) u.ghost_until = std::max(u.ghost_until, u.transform_until);
             u.transform_attack_pct = std::int16_t(lol_buff(&u, d.buff_attack_pct));  // [U-484] buff power

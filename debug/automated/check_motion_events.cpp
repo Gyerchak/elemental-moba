@@ -7,6 +7,36 @@ namespace {
 using namespace em;
 using namespace em::r3d;
 static_assert([] {
+    using Extra = net::ExtraCues;
+    for (int id=14; id<=29; ++id) {
+        const int slot = id < 18 ? id-13 : id < 26 ? (id-18)/2+1 : id-25;
+        if (Extra::source(-id,slot)!=id || Extra::source(-id,slot%4+1)!=0 || Extra::source(id,slot)) return false;
+    }
+    if (Extra::source(-13,1) != 0 || Extra::source(-30,4) != 0 || Extra::source(-29,0) != 0) return false;
+    constexpr std::array<std::int64_t,5> t{0,32,64,-1,96};
+    if (Extra::encode({-1,-1,-1,-1,-1},0) != 0 || Extra::encode(t,256) != 0) return false;
+    const auto a = Extra::encode(t,64), b = Extra::encode(t,96), c = Extra::encode(t,160);
+    for (unsigned i = 0; i < 5; ++i) {
+        if (Extra::started(0,a,i) != (i < 3) || Extra::started(a,b,i) != (i == 4)) return false;
+        if (Extra::started(b,b,i) || Extra::started(b,c,i) || Extra::started(c,0,i)) return false;
+    }
+    return !Extra::started(0,7,0) && !Extra::started(0,0xffff,5) &&
+           Extra::started(b,Extra::encode({128,32,64,-1,96},128),0);
+}());
+static_assert([] {
+    net::NetUnit u{};
+    u.alive = 1;
+    u.cast_stage = net::kLastAction | 1;
+    for (int i=0; i<=7; ++i) {
+        u.cast_ms = net::InstantCast::finished(449,i) | net::kFastRun | net::kHomeguard;
+        if (net::InstantCast::read(u).slot || !(u.cast_ms & net::kCastFinished) ||
+            ((u.cast_ms >> 12) & 7) != i || (u.cast_ms & net::InstantCast::age_mask) != 449) return false;
+    }
+    for (int i=8; i<=10; ++i)
+        if (net::InstantCast::finished(449,i) != (net::kCastFinished | 449)) return false;
+    return !net::InstantCast::finished(450,1) && !net::InstantCast::finished(1,-1);
+}());
+static_assert([] {
     constexpr float origin[] = {0,0,0};
     auto valid = paint::parse("EMUV1 1 1253111735 1024 1024\n0 65535\n",origin);
     return valid.uv.size()==2 && valid.uv[0]==0.f && valid.uv[1]==1.f && valid.width==1024 &&

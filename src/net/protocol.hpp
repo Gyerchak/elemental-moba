@@ -3,6 +3,7 @@
 // channel 1 unreliable (snapshots). Little-endian byte packing, no external serializer.
 // Server-authoritative: clients send only intents (Cmd), the server sends what the team may see.
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -455,7 +456,7 @@ struct NetUnit {
     // ---- [sec-vision] [U-688] vision and stealth
     std::uint8_t vis;           // kVis… bits
     std::uint8_t ward;          // a ward: 1 + its WardId (core/ward_rules.hpp; 0 = none)
-    std::uint16_t ward_left_s;  // … its time left in s (0xffff = it stays)
+    std::uint16_t ward_left_s;  // ward lifetime, or ExtraCues on a non-ward allied champion [U-828]
     std::int16_t camo_r;        // camouflaged (to its own team): its detection radius
     std::int16_t sweep_r;       // a sweeper drone around it: its radius (0 = none)
     // [U-761] the walking body that blocks (the collision box of the Elemental-Moba hitboxes, a circle system's walking circle): its body
@@ -464,7 +465,7 @@ struct NetUnit {
     std::uint16_t move_pct;
     // [U-726] while casting: the size the sim will give it (World::cast_sized) and its cast time, so the wind-up the
     // clients draw is the hitbox it becomes, with every rank, item, aspect, stat and empowered-cast change
-    std::int16_t cast_range, cast_width, cast_radius; // while !casting only: cast_range may identify a motion source
+    std::int16_t cast_range, cast_width, cast_radius; // when idle: cast_range identifies motion, negative cast_width identifies variant audio
     std::uint16_t cast_ms; // while !casting only: optional movement and completion cues below
 };
 static_assert(sizeof(NetUnit) == 112);  // the attack timing uses existing bytes, including in snapshot deltas
@@ -511,12 +512,46 @@ struct InstantCast {
         if (age < 0 || age >= window_ms || stage < 0 || stage > 7) return 0;
         return std::uint16_t(0x8000 | (stage << 12) | int(age));
     }
+    // A cast with a windup has its own animation. Send its completed
+    // stage to audio without setting the instant-animation marker.
+    static constexpr std::uint16_t finished(std::int64_t age, int stage) {
+        // A custom skill can have up to ten stages. Larger stages
+        // still need the old unnumbered completion and its exact age.
+        const auto word = pack(age, stage > 7 ? 0 : stage);
+        return word ? std::uint16_t(kCastFinished | (word & 0x7fff)) : 0;
+    }
     static constexpr InstantCast read(const NetUnit& u) {
         const int slot = u.cast_stage & ~kLastAction;
         const int age = u.cast_ms & age_mask;
         if (!u.alive || u.casting || !(u.cast_stage & kLastAction) || !(u.cast_ms & 0x8000) ||
             slot < int(Slot::Q) || slot > int(Slot::R) || age >= window_ms) return {};
         return {std::uint8_t(slot), std::uint8_t((u.cast_ms >> 12) & 7), age};
+    }
+};
+// [U-828] Five independent three-bit stamps in a field that champions
+// never use for ward lifetime. Expire each stamp before its value wraps.
+// These are short, best-effort audio hints, never simulation commands.
+struct ExtraCues {
+    static constexpr int source(int width, int slot) {
+        if (width > -14 || width < -29 || slot < 1 || slot > 4) return 0;
+        const int id = -width;
+        const int key = id >= 26 ? id - 26 : id < 18 ? id - 14 : (id - 18)/2;
+        return key == slot - 1 ? id : 0;
+    }
+    static constexpr char keys[] = "pLMNO";
+    static constexpr std::uint16_t encode(const std::array<std::int64_t,5>& times, std::int64_t now) {
+        std::uint16_t word = 0;
+        for (unsigned i = 0; i < times.size(); ++i) {
+            const auto time = times[i];
+            if (time >= 0 && time <= now && now-time < 160)
+                word |= std::uint16_t((1 + (time / 64) % 7) << (3*i));
+        }
+        return word ? std::uint16_t(word | 0x8000) : 0;
+    }
+    static constexpr bool started(std::uint16_t before, std::uint16_t after, unsigned i) {
+        if (i >= 5 || !(after & 0x8000)) return false;
+        const auto mask = std::uint16_t(7u << (3*i));
+        return (after & mask) && ((before ^ after) & mask);
     }
 };
 // [sec-vision] [U-688] NetUnit::vis: a unit the team does not see but gets as a shimmer (only where it is: no numbers) or a silhouette

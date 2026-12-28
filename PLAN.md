@@ -514,3 +514,7 @@ A draft preview no longer reuses another champion's model or clip state while lo
 ## 28 December 2026 · Edition families and model-only skins [U-827]
 
 An opt-in edition list groups related champion IDs and exposes the model status in the draft. The patch can restrict picks to a single available edition per family. Optional protocol 47 appearance keys and a bounded replay extension retain model-only skin selections when the exact kit and skin are installed. See [skin transport](docs/skin-transport.md).
+
+## 28 December 2026 · Cast, passive and follow-up signals [U-828]
+
+Timed completions carry their stage without repeating the cast animation. Manually split projectiles retain the recast stage. Allied champions can signal an accepted passive and secondary shields, blinks, transforms and terrain-only rings through five short-lived snapshot stamps. [Event mapping](docs/champion-audio.md)

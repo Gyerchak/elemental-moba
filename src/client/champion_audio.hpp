@@ -112,6 +112,7 @@ struct Match {
     std::int64_t walk_start = -1, last_step = -1;
     std::unordered_set<std::uint32_t> encounters;
     std::unordered_map<std::uint32_t, std::int64_t> instant;
+    std::unordered_map<std::uint32_t, std::uint16_t> extras;
     std::unordered_map<std::uint64_t, Gate> gates;
 };
 

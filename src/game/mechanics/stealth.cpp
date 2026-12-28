@@ -129,6 +129,8 @@ void World::reveal(Unit& u, std::uint8_t why) {
 
 // ---------------------------------------------------------------- a skill's own stealth, ally camouflage
 void World::stealth_from(Unit& u, const SkillDef& d, std::int32_t ms) {
+    if (u.kind == UnitKind::Champion && d.kind == SkillKind::Passive &&
+        u.skill[std::size_t(Slot::P)] == &d && !stealthed(u)) u.extra_cue_ms[0] = now_ms;
     u.stealth_def = &d;
     u.stealth_end = ms > 0 ? now_ms + ms : 0;
     u.stealth_ready_ms = now_ms;

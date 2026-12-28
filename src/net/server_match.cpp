@@ -559,11 +559,14 @@ void Server::send_snapshot(Player& p) {
             if (last >= 0 && W.now_ms - last < InstantCast::window_ms && !u.st.has(StatusKind::Channel) &&
                 !u.cast.combo && n.cast_stage == (kLastAction | u.cast.slot) &&
                 u.cast.slot < u.skill.size() && u.skill[u.cast.slot]) {
+                // Reuse idle width only on the allied, actual champion.
+                if (u.team == team && !u.clone && n.champ == u.champ && u.audio_release_ms == last)
+                    n.cast_width = std::int16_t(-int(u.audio_source));
                 // cast_stage was recorded before the final recast reset its counter.
                 const int stage = u.skill[u.cast.slot]->casts > 1 ? int(u.cast_stage) + 1 : 0;
                 if (W.cast_time(u, Slot(u.cast.slot)) == 0)
                     n.cast_ms = InstantCast::pack(W.now_ms - last, stage);
-                else n.cast_ms = std::uint16_t(kCastFinished | (W.now_ms - last));
+                else n.cast_ms = InstantCast::finished(W.now_ms - last, stage);
             }
             // Only signal a boosted gait to viewers already seeing the unit.
             if (W.homeguard_pct(u) > 0) n.cast_ms |= kHomeguard;
@@ -624,6 +627,10 @@ void Server::send_snapshot(Player& p) {
             if (u.disabled_until > W.now_ms) n.vis |= kVisDisabled;
             if (u.arm_until > W.now_ms) n.vis |= kVisArming;
             if (u.ward_id) n.ward = u.ward_id, n.ward_left_s = std::uint16_t(std::clamp<std::int64_t>((u.expire_ms - W.now_ms + 999) / 1'000, 0, 0xffff));
+            // No cues across fog, enemy, decoy or disguise boundaries.
+            if (!ghost && u.team == team && u.alive && !u.ward_id && !u.clone &&
+                u.kind == UnitKind::Champion && n.champ == u.champ && u.champ >= 0)
+                n.ward_left_s = ExtraCues::encode(u.extra_cue_ms, W.now_ms);
             if (u.sweep_until > W.now_ms) n.sweep_r = std::int16_t(std::min(u.tsight, 32'000));
             if (ghost) {  // only where it is: no numbers, no name, nothing to click (the client keeps it apart)
                 n.vis = ghost == 1 ? kVisShimmer : kVisObscured;
