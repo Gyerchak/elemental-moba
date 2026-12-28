@@ -11,6 +11,7 @@
 #include "client/anim.hpp"
 #include "client/modifiers.hpp"
 #include "client/game_view.hpp"
+#include "core/senses.hpp"
 #include "game/mobs/mob_looks.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
 #include "client/locale.hpp"
@@ -26,6 +27,9 @@ using namespace gfx;
 namespace {
 constexpr float kBarsFar = 3200;  // [U-637] world units from the turning camera: farther units show no bars / names
 bool has_status(const net::NetUnit& u, StatusKind k) { return ((net::status_mask(u) >> int(k)) & 1) != 0; }
+bool home_channel(const net::NetUnit& u) {
+    return u.kind == std::uint8_t(UnitKind::Champion) && !u.casting && u.cast_stage != net::kOtherChannel;
+}
 
 // [U-622] THE GENERAL WAY to show an effect around a unit: one row per status, a style and a colour (draw_units draws every
 // row the unit has). New statuses only need a row here.
@@ -328,15 +332,14 @@ void GameView::draw_ghosts(NetClient& net) {
 
 // ---------------------------------------------------------------- units [U-129][U-130][U-175][U-176][U-226]
 // [U-548][U-647][U-667] a champion standing on champion select's stage, big and animated: its real 3D model (its skin's own when it has
-// one) at `px_per_m` screen pixels per metre, never wider than `max_w`; [U-669] read in the background, the model this place showed
-// before stays meanwhile; the icon only for a champion without any model. `anim` (cast / attack) plays once from `anim_at`, then idle.
+// one) at `px_per_m` screen pixels per metre, never wider than `max_w`. While the model loads, draw the selected champion's
+// icon. `anim` (cast / attack) plays once from `anim_at`, then idle.
 // Returns its box.
 SDL_FRect GameView::draw_lobby_model(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
                                      std::string_view anim, double anim_at, float turn, float tilt) {
     if (champ < 0) return {};
-    const std::string id = Resources::champion_id(champ);
     const SDL_FRect box = lobby_model3d(champ, skin, x, feet_y, px_per_m, max_w, now_s, shade, anim, anim_at, turn, tilt);
-    if (box.w > 0 || !res_.file("models3d/" + id + ".glb").empty() || !res_.file("champions/" + id + "/" + id + ".glb").empty()) return box;
+    if (box.w > 0) return box;
     const float s = std::min(max_w * 0.5f, px_per_m);
     draw_icon(champ, x - s / 2, feet_y - s * 1.3f, s, false);
     return {x - s / 2, feet_y - s * 1.3f, s, s};
@@ -411,14 +414,14 @@ GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const
         an = anim == AnimSlot::Frozen ? "frozen" : anim == AnimSlot::Stunned ? "stunned" : "bloodbent";
         t = 0;  // frozen still
     } else if (anim == AnimSlot::FlyEnemy) an = "airborne";
-    else if (anim == AnimSlot::Recall) an = "recall", t = now_s - am.cast_from;
+    else if (anim == AnimSlot::Recall && !u.casting) an = home_channel(u) ? "recall" : "channel", t = now_s - am.motion.channel_from;
     else if (u.casting) {
         constexpr const char* kSlotKey[] = {"p", "q", "w", "e", "r", "t", "y", "f", "g"};
         const int sl = std::min<int>(u.casting - 1, int(std::size(kSlotKey)) - 1);
         an = std::string("cast_") + kSlotKey[std::max(0, sl)];
         // cast_w1 / cast_w2 / cast_w3 ([U-763] the server says whether the skill being cast has more casts: any key, a Q option, a form's)
         if (u.cast_stage & net::kCastMulti) an += std::to_string((u.cast_stage & ~net::kCastMulti) + 1);
-        t = now_s - am.cast_from, hold = true;
+        t = now_s - am.motion.cast_from, hold = true;
     } else if (am.attack.active()) {
         const bool empowered = (u.anim_flags & 8) && u.champ >= 0 && std::size_t(u.champ) < champions().size() &&
                                champions()[std::size_t(u.champ)].p.duelist_era;
@@ -432,7 +435,7 @@ GameView::AnimKey GameView::anim_key(const net::NetUnit& u, AnimSlot anim, const
     else if (anim == AnimSlot::Silenced) an = "silenced";
     else if (anim == AnimSlot::Burning) an = "burning";
     else if (anim == AnimSlot::Swim) an = "swim";
-    if (form && u.alive) an = "form_" + an;  // transformed: form_walk, form_attack … (falls back to the normal one)
+    if (form && (u.alive || an == "death")) an = "form_" + an;  // Keep the correct rig even when a form has no death clip.
     return k;
 }
 
@@ -508,6 +511,12 @@ void GameView::draw_units(NetClient& net, double now_s) {
     });
     const SkyState sky = map_sky(net.start_ms + net.cur.now_ms);
     if (anim_mem_.size() > 3'000) anim_mem_.clear(), u3d_.clear(), stealth_seen_.clear(), shimmer_heard_.clear();  // old minions / monsters (ids are never reused) ([sec-vision])
+    const float rate = net.paused() ? 0.f : net.spectator ? float(net.replay_speed) / 100.f : 1.f;
+    const float elapsed = float(std::clamp((now_s - net.cur.arrived) * rate, 0.0, 0.1));
+    if (motion_clock_.sample(net.cur.now_ms, elapsed)) {
+        anim_mem_.clear();
+        u3d_.clear();
+    }
     // Older servers only expose the local windup, projectile births and damage.
     // Resolve these before sampling any bones. Never use impact to restart a ranged clip.
     const bool legacy = std::ranges::none_of(draw_, [](const DrawUnit& d) { return !AttackFrame{d.u.attack_phase, d.u.attack_span}.legacy(); });
@@ -532,8 +541,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 am.legacy_alt = !am.legacy_alt, am.legacy_crit = (h.h.pad & 8) != 0, am.legacy_hit = h.born;
             }
     }
-    const float rate = net.paused() ? 0.f : net.spectator ? float(net.replay_speed) / 100.f : 1.f;
-    const float elapsed = float(std::clamp(now_s - net.cur.arrived, 0.0, 0.1)) * rate;
     for (const LocalHit& h : net.hits)
         if (h.h.is_auto && h.h.src == net.my_unit && h.h.amount > 0 && h.born > feel_hit_) feel_hit_ = h.born, feel_target_ = h.h.dst;
     for (const LocalHit& h : net.hits)  // [U-633] who was just hit → its picture flashes in the colour of the hit
@@ -576,6 +583,15 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const bool building = kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;  // ([U-660] draw_building)
         // [U-258] animation memory for the model sprite (before the "dead" check: the death animation plays 2 s)
         AnimMem& am = anim_mem_[u.id];
+        if (kind == UnitKind::Champion && am.motion.frame + 1 != frame3d_) {
+            // A veiled unit's movement uses the silhouette clock. Never
+            // continue its old visible strike or windup after a sight gap.
+            am.moved = -10;
+            am.attack = {};
+            am.motion.casting = 0;
+            am.motion.instant_key.clear();
+        }
+        const AttackPose previous = am.attack;
         am.attack = AttackFrame{u.attack_phase, u.attack_span}.sample(elapsed, am.attack);
         if (legacy && u.alive) {
             const auto& me = net.cur.me;
@@ -589,15 +605,36 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (age >= 0 && age < .32f) am.attack = {kStrikeAt + age * tail_rate, tail_rate, am.legacy_alt, am.legacy_crit};
             }
         }
-        if (u.walk != am.walk) am.walk = u.walk, am.moved = now_s;
-        if (am.was_alive && !u.alive) am.died = now_s;
+        const double pose_now = kind == UnitKind::Champion ? motion_clock_.now : now_s;
+        if (u.walk != am.walk) am.walk = u.walk, am.moved = pose_now;
+        auto& motion = am.motion;
+        motion.strike(previous, am.attack, u.attack_span ? net::motion_skill(u) : 0);
+        motion.cast(u.casting, u.cast_stage, pose_now, net.cur.now_ms, u.cast_ms);
+        if (kind == UnitKind::Champion) {
+            // The server lands a completed two-team recall at the fountain centre.
+            // Use snapshot coordinates, since the visible position interpolates.
+            const auto [cx, cy] = u.team == 0 ? cur_map().fountain : mirror(cur_map().fountain);
+            const bool home = u.team < 2 && u.x == cx * kCellUnits + kCellUnits / 2 && u.y == cy * kCellUnits + kCellUnits / 2;
+            motion.observe(frame3d_, pose_now, net.cur.now_ms <= 1000, u.alive, am.was_alive,
+                           u.anim_flags & 1, am.was_form, has_status(u, StatusKind::Channel), home_channel(u), home, u.emote);
+        } else {
+            const bool channel = has_status(u, StatusKind::Channel);
+            if (channel && !motion.channel) motion.channel_from = now_s;
+            motion.channel = channel;
+        }
+        if (am.was_alive && !u.alive) am.died = pose_now, ++motion.deaths;
         am.was_alive = u.alive != 0;
-        if (u.casting && !am.was_casting) am.cast_from = now_s;
-        if (auto& es = emote_seen_[u.id]; u.emote != es) {  // [U-414] a new emote: its own sound (sounds/emote_<name>.wav)
+        if (auto& es = emote_seen_.try_emplace(u.id, 255).first->second; u.emote != es) {  // [U-414] a new emote: its own sound (sounds/emote_<name>.wav)
             es = u.emote;
-            if (u.emote < std::size(kEmoteNames))
-                audio_.play(res_.sound("emote_" + std::string(kEmoteNames[u.emote])), SoundCat::Ui, 0.8f);  // sounds/emote_<name>.wav
-            else if (u.emote >= net::kOwnEmoteSlot0 && u.emote < net::kOwnEmoteSlot0 + net::kOwnEmotes) {  // [U-414] its own sound
+            if (u.emote < std::size(kEmoteNames)) {
+                const auto event = kEmoteNames[u.emote];
+                const bool mapped = kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size() &&
+                    !(u.vis & (net::kVisShimmer | net::kVisObscured)) && res_.champion_audio_enabled() &&
+                    audio_.champion(res_, u.champ, skin3d(net, u), event,
+                                    (du.x - (me_du ? me_du->x : view_.cx)) * (view_.flip ? -1.f : 1.f),
+                                    du.y - (me_du ? me_du->y : view_.cy), float(kHearLoud));
+                if (!mapped) audio_.play(res_.sound("emote_" + std::string(event)), SoundCat::Ui, 0.8f);
+            } else if (u.emote >= net::kOwnEmoteSlot0 && u.emote < net::kOwnEmoteSlot0 + net::kOwnEmotes) {  // [U-414] its own sound
                 const int oi = u.emote - net::kOwnEmoteSlot0;
                 const Sound* snd = nullptr;
                 if (u.id == net.my_unit) {
@@ -609,7 +646,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (snd) audio_.play(snd, SoundCat::Ui, 0.8f);
             }
         }
-        am.was_casting = u.casting != 0;
         if (const bool form = (u.anim_flags & 1) != 0; form != am.was_form) {  // [U-639] a transformation's entrance: a ring as wide as its reach
             am.was_form = form;
             if (form && u.alive && kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size()) {
@@ -679,7 +715,14 @@ void GameView::draw_units(NetClient& net, double now_s) {
             {  // [U-667] the 3D model (unit3d): its box on the screen for clicks, bars and hits
                 const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
                 const float fall = building && !u.alive ? std::clamp(float(now_s - am.died) / 1.2f, 0.f, 1.f) : 0.f;
-                const SDL_FRect drawn = unit3d(du, anim_key(u, anim, am, now_s), am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
+                const AnimKey action = anim_key(u, anim, am, pose_now);
+                if (!action.name.ends_with("idle") || mounted || !u.alive) motion.transition.clear();
+                if (kind == UnitKind::Champion) {
+                    const bool can_show = !mounted && !am.attack.active() && u.cc_kind == 255 && !motion.channel &&
+                        (anim == AnimSlot::Walk || anim == AnimSlot::Burning);
+                    motion.instant(net::InstantCast::read(u), net.cur.now_ms, pose_now, can_show);
+                }
+                const SDL_FRect drawn = unit3d(du, action, am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
                                                float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
                 if (u.alive) pic_box_[u.id] = drawn;
             }
@@ -793,7 +836,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
                 if (u.casting && kind == UnitKind::Champion && u.champ >= 0 &&
                     champions()[std::size_t(u.champ)].element == Element::Earth) {
                     const SubElement csub = champions()[std::size_t(u.champ)].sub;
-                    const float t = float(now_s - am.cast_from), up = std::min(1.f, t / 0.35f);
+                    const float t = float(pose_now - am.motion.cast_from), up = std::min(1.f, t / 0.35f);
                     const float rx = du.x + float(u.fx) / kOne * (rb + 22), ry = du.y + float(u.fy) / kOne * (rb + 22);
                     const Rgba rc = csub == SubElement::Lava ? Rgba{230, 110, 40, 255} : csub == SubElement::Metal ? Rgba{165, 170, 182, 255} : Rgba{125, 105, 85, 255};
                     if (t < 0.45f) ground_fill(r_, view_, rx, ry, 14 + 26 * up, {120, 100, 80, std::uint8_t(140 * (1 - up))}, 14);  // the ground breaks
@@ -1343,7 +1386,7 @@ void GameView::draw_hits(NetClient& net, double now_s) {
         if (box != pic_box_.end() && !set_.dev_mode) dx = box->second.x + box->second.w / 2, dy = box->second.y + 20;  // (numbers: above the head)
         const bool mine = lh.h.src == net.my_unit, on_me = lh.h.dst == net.my_unit;
         if (!mine && !on_me && dst->u.kind == std::uint8_t(UnitKind::Minion)) continue;  // keep the screen clean
-        const int popup = (lh.h.pad >> 8) & 0xFF;  // [U-734] the skill's own look of its numbers (kPopupNames: 1 small, 2 big, 3 quiet, 4 none)
+        const int popup = (lh.h.pad >> 8) & 0x07;  // [U-734] the skill's own look of its numbers (kPopupNames: 1 small, 2 big, 3 quiet, 4 none)
         if (popup == 4) continue;
         // big hits are flashier (bigger, bounce) — NOT crits [U-221]
         const bool big = lh.h.amount * 4 >= dst->u.hp_max / 100 || lh.h.amount >= 300 || popup == 2;

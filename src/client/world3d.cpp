@@ -27,6 +27,7 @@
 #include "map/map_noise.hpp"
 #include "render3d/fx_noise.hpp"
 #include "render3d/cliffs.hpp"
+#include "render3d/motion_slots.hpp"
 
 namespace em {
 
@@ -110,9 +111,10 @@ int clip_for(const r3d::ModelData& m, std::string key) {
     for (int guard = 0; guard < 8; ++guard) {
         if (const int c = m.clip(own_form ? "form_" + key : key); c >= 0) return c;
         if (key.starts_with("form_")) key = key.substr(5);
-        else if (key.starts_with("cast_") && std::isdigit(static_cast<unsigned char>(key.back()))) key.pop_back();
+        else if (key.starts_with("cast_") && key.size() > 6 && std::isdigit(static_cast<unsigned char>(key.back()))) key.resize(6);
         else if (key.starts_with("cast_")) key = "cast";
-        else if (key == "attack2" || key == "crit") key = "attack";
+        else if (key == "attack2" || key == "crit" || key == "attack_empowered") key = "attack";
+        else if (key == "recall") key = "channel";
         else if (key == "dash") key = "run";
         else if (key == "run" || key == "swim") key = "walk";
         else if (key.starts_with("emote_")) key = "emote";
@@ -700,7 +702,7 @@ void GameView::draw_popups(float W, float H, float rs, float rs_y) {
 // stasis = the pose held), sampled at render time with a cross-fade only when the clip changes. It faces where it looks (turned smoothly);
 // its size follows the size rules (model_pct); the team colour goes to the parts the model marks. A unit without a .glb stands as a
 // placeholder figure that bobs, leans into its swings and falls when it dies.
-SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& am, float lift, float tilt, Rgba tint, bool mounted, float size,
+SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, float lift, float tilt, Rgba tint, bool mounted, float size,
                            float fall, const std::string& skin, double now_s) {
     const net::NetUnit& u = du.u;
     const UnitKind kind = UnitKind(u.kind);
@@ -712,7 +714,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     // glow of water (anim_key keeps it idle)
     const bool spirit_home = !u.alive && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()) &&
                              champions()[std::size_t(u.champ)].spirit_return;
-    const float home = spirit_home ? std::clamp(float(now_s - am.died) / 1.6f, 0.f, 1.f) : 0.f;
+    const double pose_now = kind == UnitKind::Champion ? motion_clock_.now : now_s;
+    const float home = spirit_home ? std::clamp(float(pose_now - am.died) / 1.6f, 0.f, 1.f) : 0.f;
     // ---- the model: its own ([U-614] a second form: the champion it looks like; its skin: <champion>__<skin>; [U-541] a building, a minion:
     // its nation's), else a placeholder
     int model = -1;
@@ -740,6 +743,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         s.st = {};
         s.gait = {};
         s.attacking = false;
+        s.idle_cycle = 0;
+        s.exit = {};
     }
     s.mdl = model;
     const float dt = float(std::clamp(frame_ms_ / 1000.0, 0.0, 0.1));
@@ -757,45 +762,137 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
     const bool attacking = !mounted && am.attack.active() && (k.name.ends_with("attack") || k.name.ends_with("attack2") ||
                             k.name.ends_with("attack_empowered") || k.name.ends_with("crit"));
     bool left_hand = false;
-    double at = now_s;  // the moment the pose is sampled
+    double at = pose_now;  // the moment the pose is sampled
     float lean = 0, bob = 0;  // (placeholders: their whole body leans / bobs instead)
     if (md && md->skinned()) {
         // ---- what plays: the key's clip; a swing / a cast / death from when it began; walking on the real steps; frozen: held
-        const bool held = k.name.ends_with("frozen") || k.name.ends_with("stunned") || k.name.ends_with("bloodbent");
+        const auto& motion = am.motion;
+        const bool own_form = form && md->clip("form_idle") >= 0;
+        const auto exact = [&](const std::string& action) {
+            if (form) {
+                const int c = md->clip("form_" + action);
+                if (own_form || c >= 0) return c;
+            }
+            return md->clip(action);
+        };
+        const bool held = k.name.ends_with("frozen") || k.name.ends_with("bloodbent") ||
+                          (k.name.ends_with("stunned") && exact("stunned") < 0);
         if (held) {
-            if (s.frozen < 0) s.frozen = now_s;
+            if (s.frozen < 0) s.frozen = pose_now;
             at = s.frozen;
         } else {
             s.frozen = -1;
             std::string key = mounted ? "ride" : k.name;
             const int duel = kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size() ?
                              champions()[std::size_t(u.champ)].p.duelist_era : 0;
-            if (duel && key.ends_with("dash")) key = std::string(form ? "form_" : "") + (duel < 813 ? "cast_q" : "cast_e");
-            if (attacking && !duel && ((u.anim_flags & 8) || (s.attacking && am.attack.released))) {
-                const std::string empowered = form ? "form_attack_empowered" : "attack_empowered";
-                const int special = md->clip(empowered);
-                // A consumed empowerment disappears at contact. Keep its
-                // follow-through until the recovery for this strike ends.
-                if (special >= 0 && ((u.anim_flags & 8) || special == s.st.clip)) key = empowered;
+            const char dash = key.ends_with("dash") && !u.attack_span ? net::motion_skill(u) : 0;
+            const bool duel_dash = duel && dash == (duel < 813 ? 'q' : 'e');
+            if (duel_dash) key = std::string(form ? "form_" : "") + (duel < 813 ? "cast_q" : "cast_e");
+            const int last = !u.casting && (u.cast_stage & net::kLastAction) ? u.cast_stage & ~net::kLastAction : -1;
+            const char skill = last >= int(Slot::Q) && last <= int(Slot::R) ? "qwer"[last - int(Slot::Q)] : 0;
+            if (dash && !duel_dash && exact(std::string("dash_") + dash) >= 0)
+                key = std::string(form ? "form_dash_" : "dash_") + dash;
+            const bool follow = s.attacking && am.attack.released && s.drawn + 1 == frame3d_ && s.swing == motion.swings;
+            if (attacking && ((u.anim_flags & 8) || follow)) {
+                std::string empowered = "attack_empowered";
+                if (motion.empowered_by && exact(empowered + "_" + motion.empowered_by) >= 0)
+                    empowered += std::string("_") + motion.empowered_by;
+                // The empowerment flag is consumed on contact. Continue the
+                // strike only if its own windup selected this take.
+                const int special = exact(empowered);
+                if (special >= 0 && ((u.anim_flags & 8) || special == s.st.clip)) key = md->clips[std::size_t(special)].name;
             }
-            if (md->stance_clips && !u.casting && (u.cast_stage & net::kLastAction) && (attacking || stepping || key.ends_with("idle"))) {
-                const int slot = u.cast_stage & ~net::kLastAction;
-                if (slot >= int(Slot::Q) && slot <= int(Slot::R) && !key.ends_with("dash")) {
-                    std::string prefix = form ? "form_stance_" : "stance_";
-                    prefix += "qwer"[slot - int(Slot::Q)];
-                    prefix += '_';
-                    std::string next = prefix + (attacking ? (key.ends_with("attack2") ? "attack2" : "attack") : stepping ? "walk" : "idle");
-                    if (attacking) {
-                        const auto special = prefix + "attack_empowered";
-                        const int boosted = md->clip(special);
-                        if (boosted >= 0 && ((u.anim_flags & 8) || key.ends_with("attack_empowered") ||
-                            (s.attacking && am.attack.released && s.st.clip == boosted))) next = special;
+            if (md->stance_clips && skill && (attacking || stepping || key.ends_with("idle"))) {
+                std::string prefix = form ? "form_stance_" : "stance_";
+                prefix += skill;
+                prefix += '_';
+                std::string next = prefix + (attacking ? (key.ends_with("attack2") ? "attack2" : "attack") : stepping ? "walk" : "idle");
+                if (attacking) {
+                    const auto special = prefix + "attack_empowered";
+                    const int boosted = md->clip(special);
+                    if (boosted >= 0 && ((u.anim_flags & 8) || key.ends_with("attack_empowered") ||
+                        (follow && s.st.clip == boosted))) next = special;
+                }
+                if (md->clip(next) >= 0) key = std::move(next);
+            }
+            const auto running = running_action(u.casting ? 0 : u.cast_ms, u.anim_flags & 4,
+                                                (net::status_mask(u) >> int(StatusKind::Slow)) & 1);
+            // Stance users keep their gait unless a dedicated Homeguard take is present.
+            if (stepping && running != "run" && (!md->stance_clips || running == "run_homeguard")) {
+                if (const int take = exact(std::string(running)); take >= 0) key = md->clips[std::size_t(take)].name;
+                else if (!md->stance_clips && running != "run_slow") key = form ? "form_run" : "run";
+            }
+            if (form && !own_form && key.starts_with("form_") && md->clip(key) < 0) key.erase(0, 5);
+            int clip = clip_for(*md, key);
+            const auto select_variant = [&](const std::string& family, unsigned number) {
+                if (const int chosen = r3d::motion_variant(*md, family, number); chosen >= 0) clip = chosen;
+            };
+            const std::string base = key.starts_with("form_") ? key.substr(5) : key;
+            if (base == "attack" || base == "attack2") {
+                // Preserve the wire arm for traditional two-take rigs.
+                const std::string family = key.starts_with("form_") ? "form_attack" : "attack";
+                if (md->clip(family + "3") >= 0 && motion.swings) select_variant(family, motion.swings - 1);
+            } else if (base == "crit" && motion.criticals) select_variant(key, motion.criticals - 1);
+            else if (base == "death" && motion.deaths) select_variant(key, motion.deaths - 1);
+            int instant = -1;
+            float instant_length = 0;
+            const bool bound_dash = dash && base.starts_with("dash_");
+            const bool used_dash = k.name.ends_with("dash") && (bound_dash || duel_dash || !dash || dash != skill);
+            const bool keep_motion = skill && (md->keep_motion & (1u << last));
+            if (s.exit.allow_instant(motion.last_instant, used_dash) && !keep_motion && !motion.instant_key.empty() &&
+                motion.frame == frame3d_ && u.alive && !mounted && !u.casting &&
+                (k.walking || k.name.ends_with("idle") || base == "dash")) {
+                // The completion snapshot already shows the destination of a toggle.
+                // A shared rig can bind the source form's cast independently.
+                const auto cue = net::InstantCast::read(u);
+                bool prior_form = false;
+                if (cue.slot && u.champ >= 0 && std::size_t(u.champ) < champions().size() && md->clip("form_idle") < 0) {
+                    const auto& kit = champions()[std::size_t(u.champ)];
+                    const auto& other = kit.form[cue.slot - std::size_t(Slot::Q)];
+                    const SkillDef* basic[] = {&kit.q_own,&kit.w,&kit.e,&kit.r};
+                    const auto& initial = *basic[cue.slot - std::size_t(Slot::Q)];
+                    prior_form = initial.kind == SkillKind::Transform && other.kind == SkillKind::Transform &&
+                                 initial.dur_ms == 0 && other.dur_ms == 0;
+                }
+                auto instant_clip = [&](const std::string& action) {
+                    if (!prior_form) return exact(action);
+                    if (!form) {
+                        const int transformed = md->clip("form_" + action);
+                        if (transformed >= 0) return transformed;
                     }
-                    if (md->clip(next) >= 0) key = std::move(next);
+                    return md->clip(action);
+                };
+                instant = instant_clip(motion.instant_key);
+                if (instant < 0 && motion.instant_key.size() > 6) instant = instant_clip(motion.instant_key.substr(0, 6));
+                if (instant >= 0) {
+                    instant_length = md->clips[std::size_t(instant)].duration;
+                    if (pose_now - motion.instant_from >= std::min(instant_length, net::InstantCast::window_ms * .001f))
+                        instant = -1;
                 }
             }
-            if (key.ends_with("attack_empowered") && md->clip(key) < 0 && md->clip("attack_empowered") < 0) key = "attack";
-            int clip = clip_for(*md, key);
+            if (kind == UnitKind::Champion) {
+                std::string action;
+                if (u.alive && !mounted && motion.frame == frame3d_ && !motion.channel && u.cc_kind == 255) {
+                    if (instant >= 0) action = motion.instant_key;
+                    else if (bound_dash) action = std::string("cast_") + dash;
+                    else if (u.casting && base.starts_with("cast_")) action = base;
+                    else if (attacking && am.attack.released && clip >= 0) {
+                        // Remember the rendered strike, including the selected
+                        // variant, only after the server reported contact.
+                        std::string_view strike = md->clips[std::size_t(clip)].name;
+                        if (strike.starts_with("form_")) strike.remove_prefix(5);
+                        if (strike == "attack") action = "attack1";
+                        else if (strike.starts_with("attack") && strike.size() == 7) action = strike;
+                    } else if (stepping) action = running;
+                    else if (k.name.ends_with("idle")) action = "idle";
+                }
+                s.exit.change(action, form, frame3d_, pose_now, motion.completed, exact, instant >= 0 || bound_dash);
+                if (s.exit.clip >= 0) {
+                    const auto duration = md->clips[std::size_t(s.exit.clip)].duration;
+                    if (duration > 2.f || pose_now - s.exit.from >= duration) s.exit.clip = -1;
+                }
+            }
+            if (base != "idle" || instant >= 0 || s.exit.clip >= 0) s.idle_cycle = 0;
             double start = -1;
             bool timed_step = false;
             float speed = k.name.ends_with("dash") ? 1.6f : 1.f;
@@ -803,26 +900,82 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
             float fade = .15f;
             if (u.alive && kind == UnitKind::Boss && u.name_id == web_caster_ && md->clip("cast") >= 0) {
                 clip = md->clip("cast");
-                start = now_s - double(md->clips[std::size_t(clip)].duration * .8f * web_phase_);
+                start = pose_now - double(md->clips[std::size_t(clip)].duration * .8f * web_phase_);
                 loop = false;
                 fade = .065f;
+            } else if (instant >= 0) {
+                am.motion.transition.clear();  // Do not resume a displaced intro when the cast ends.
+                clip = instant;
+                start = motion.instant_from;
+                speed = std::max(1.f, instant_length * 1000.f / net::InstantCast::window_ms);
+                loop = false;
+                fade = .045f;
+                s.gait.walking = s.gait.grounded = false;
+            } else if (s.exit.clip >= 0) {
+                clip = s.exit.clip;
+                start = s.exit.from;
+                fade = .05f;
+                loop = false;
+                s.gait.walking = s.gait.grounded = false;
+            } else if (u.alive && k.name.ends_with("idle") && !mounted) {
+                int transition = -1;
+                if (!motion.transition.empty() && motion.frame == frame3d_)
+                    transition = motion.transition.starts_with("form_") ? md->clip(motion.transition) : exact(motion.transition);
+                if (transition >= 0 && pose_now - motion.transition_from < md->clips[std::size_t(transition)].duration) {
+                    clip = transition;
+                    start = motion.transition_from;
+                    loop = false;
+                    fade = .065f;
+                } else if (base == "idle" && clip >= 0 && md->clip(key + "2") >= 0) {
+                    select_variant(key, s.idle_cycle);
+                    const float length = md->clips[std::size_t(clip)].duration;
+                    if (s.st.clip == clip && pose_now - s.st.start >= std::max(.05f, length))
+                        select_variant(key, ++s.idle_cycle);
+                }
             } else if (attacking && clip >= 0) {
                 const auto& action = md->clips[std::size_t(clip)];
                 left_hand = action.name.ends_with("attack2");
                 const float duration = action.duration;
                 speed = duration * am.attack.rate;
-                start = now_s - double(am.attack.phase / am.attack.rate);
+                const float phase = r3d::strike_phase(am.attack.phase, kStrikeAt, action.hide_at, duration);
+                start = pose_now - double(phase / am.attack.rate);
                 loop = false;
                 // Even a very short windup must finish blending before the strike.
                 fade = std::clamp((kStrikeAt - am.attack.phase) / am.attack.rate, 0.f, .085f);
             } else if (!u.alive && !spirit_home) start = am.died, loop = false, speed = am.death_speed;  // ([U-713] a minion's death quick, an epic monster's slow)
-            else if (u.casting || k.name.ends_with("recall")) {
-                start = am.cast_from, loop = k.name.ends_with("recall");
-                if (duel && u.cast_ms && clip >= 0 && key.find("cast_") != std::string::npos) {
-                    speed = md->clips[std::size_t(clip)].duration * 1000.f / float(u.cast_ms);
+            else if (base == "recall" || base == "channel" || r3d::emote_slot(base)) {
+                const bool emote = r3d::emote_slot(base);
+                start = emote ? motion.emote_from : motion.channel_from;
+                if (emote && u.emote < motion.gestures.size() && motion.gestures[u.emote])
+                    select_variant(key, motion.gestures[u.emote] - 1);
+                int intro = exact(base + "_start");
+                if (const int cycle = base == "recall" ? exact("recall_loop") : -1; cycle >= 0) {
+                    if (intro < 0) intro = exact("recall");
+                    clip = cycle;
+                }
+                if (intro >= 0) {
+                    const float length = md->clips[std::size_t(intro)].duration;
+                    // Leave room for the loop on short channels and three-second gestures.
+                    const float duration = emote || base == "channel" ? std::min(length, 1.f) : length;
+                    if (pose_now - start < duration && duration > 0) {
+                        speed = length / duration;
+                        clip = intro;
+                        loop = false;
+                        fade = .055f;
+                    } else {
+                        start += duration;
+                        if (base == "channel" && s.st.clip == intro) fade = md->channel_blend;
+                    }
+                }
+            } else if (u.casting && base.starts_with("cast_")) {
+                start = motion.cast_from, loop = false;
+                if (u.cast_ms && clip >= 0) {
+                    const auto& windup = md->clips[std::size_t(clip)];
+                    const float release = windup.prop_joint >= 0 ? windup.hide_at : windup.duration;
+                    speed = release * 1000.f / float(u.cast_ms);
                     fade = std::min(.09f, .0002f * float(u.cast_ms));
                 }
-            } else if (duel && k.name.ends_with("dash") && clip >= 0) {
+            } else if (duel_dash && clip >= 0) {
                 const int ms = duel < 813 ? champions()[std::size_t(u.champ)].q_own.leap_ms : 220;
                 speed = md->clips[std::size_t(clip)].duration * 1000.f / float(std::max(100, ms));
                 loop = false;
@@ -832,23 +985,24 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
                 const auto& action = md->clips[std::size_t(clip)];
                 auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
                 if (fresh) st_it->second = action.travel_m >= 0 ? action.travel_m : r3d::clip_stride(*md, clip);
-                start = now_s - s.gait.advance(travel, st_it->second, kUnitsPerMetre * size, action.duration, dt);
+                start = pose_now - s.gait.advance(travel, st_it->second, kUnitsPerMetre * size, action.duration, dt);
                 timed_step = true;
                 fade = was_stepping ? .13f : .07f;
             }
             if (was_stepping && !stepping && loop) fade = .095f;
             if (s.attacking && !attacking) fade = .07f;
             if (clip != s.st.clip) {
-                s.st.play(clip, now_s, loop, speed, fade);
+                s.st.play(clip, pose_now, loop, speed, fade);
                 if (was_stepping && !stepping) s.st.from_loop = false;
             }
             else s.st.speed = speed, s.st.loop = loop;
             if (timed_step || attacking || start >= 0 || (kind == UnitKind::Boss && u.name_id == web_caster_)) s.st.start = start;
             if (attacking && am.attack.phase >= kStrikeAt) s.st.from = -1;
             s.attacking = attacking;
+            s.swing = motion.swings;
         }
     } else if (!building) {  // ---- a placeholder: the whole body moves
-        if (!u.alive && !spirit_home) lean = -1.45f * std::clamp(float(now_s - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
+        if (!u.alive && !spirit_home) lean = -1.45f * std::clamp(float(pose_now - am.died) * am.death_speed / 0.6f, 0.f, 1.f);
         else if (attacking) {
             const float t = am.attack.phase;
             const float reach = t < kStrikeAt ? t / kStrikeAt : (1 - t) / (1 - kStrikeAt);
@@ -892,7 +1046,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, const AnimMem& 
         }
         rows3d_.resize(md->joints.size());
         // [U-765] hit-stop (Options): my champion and the target of my autoattack hold the pose of the hit a moment
-        if (set_.hit_stop && (u.id == me_id_ || u.id == feel_target_) && now_s >= feel_hit_ && now_s - feel_hit_ < set_.hit_stop_ms / 1000.0) at = feel_hit_;
+        if (set_.hit_stop && (u.id == me_id_ || u.id == feel_target_) && now_s >= feel_hit_ && now_s - feel_hit_ < set_.hit_stop_ms / 1000.0) at = pose_now - (now_s - feel_hit_);
         r3d::evaluate(*md, st, at, rows3d_);
     }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);
@@ -1384,12 +1538,15 @@ const std::vector<std::string>& GameView::lobby_takes(int champ, const std::stri
 SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, float feet_y, float px_per_m, float max_w, double now_s, std::uint8_t shade,
                                   std::string_view anim, double anim_at, float turn, float tilt) {
     if (!lobby3d_ready(now_s)) return {};
-    int model = lobby_load3d(champ, skin);
-    // An empty slot has no model. Zero is the first loaded entry, not a missing value.
-    auto& last = lobby_last3d_.try_emplace(std::pair{std::lround(x), std::lround(feet_y)}, -1).first->second;
-    if (lobby3d_->model(model)) last = model;
-    else if (model >= 0) model = last;
-    else last = -1;
+    const int model = lobby_load3d(champ, skin);
+    // A stage position is reused across champions, editions and skins. A clip
+    // number is local to its mesh, so never sample the previous model's state.
+    const std::pair place{std::lround(x),std::lround(feet_y)};
+    auto& last = lobby_last3d_.try_emplace(place,-1).first->second;
+    if (last != model) {
+        lobby_anim_.erase(place);
+        last = model;
+    }
     const r3d::ModelData* md = lobby3d_->model(model);
     if (!md) return {};
     // Frame the projected bounds. A long tail pointing away from the viewer
@@ -1416,7 +1573,7 @@ SDL_FRect GameView::lobby_model3d(int champ, const std::string& skin, float x, f
     ci.zoom = ppm / kUnitsPerMetre;
     ci.tilt = tilt;
     const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::max(1.f, std::round(pw)), std::max(1.f, std::round(ph)));
-    r3d::AnimState& st = lobby_anim_[{std::lround(x), std::lround(feet_y)}];
+    r3d::AnimState& st = lobby_anim_[place];
     const int once = anim.empty() ? -1 : md->clip(anim);
     if (once >= 0 && now_s - anim_at < double(md->clips[std::size_t(once)].duration)) {
         st.play(once, now_s, false);
@@ -1692,7 +1849,7 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     if (const auto ub = u3d_.find(net.my_unit); ub != u3d_.end() && ub->second.st.clip >= 0)
                         if (const r3d::ModelData* md = r3d_->model(ub->second.mdl))
                             std::fprintf(stderr, "EM_SHOT_ON_AUTO: projectile %u at t=%.3f, my attack clip at %.1f %% (strike = 42 %%)\n", f.id, now_s,
-                                         100.0 * (now_s - ub->second.st.start) * double(ub->second.st.speed) / double(std::max(0.01f, md->clips[std::size_t(ub->second.st.clip)].duration)));
+                                         100.0 * (motion_clock_.now - ub->second.st.start) * double(ub->second.st.speed) / double(std::max(0.01f, md->clips[std::size_t(ub->second.st.clip)].duration)));
                     break;
                 }
     if (dir_.effects) {
@@ -1745,19 +1902,24 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const auto it = u3d_.find(unit.id);
                 if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
                 auto& pose = it->second;
-                if (unit.casting && (!pose.surface_casting || unit.casting != pose.surface_slot))
-                    pose.surface_start = now_s, pose.surface_slot = unit.casting;
-                pose.surface_casting = unit.casting != 0;
-                if (!pose.surface_slot || now_s - pose.surface_start > 1.) continue;
+                auto& cue = pose.surface;
+                cue.observe(unit, net.cur.now_ms, motion_clock_.now);
+                if (!cue.slot) continue;
                 const auto& kit = champions()[std::size_t(unit.champ)];
                 const SkillDef* skills[] = {&kit.p, &kit.q_own, &kit.w, &kit.e, &kit.r, &kit.t, &kit.y, &kit.f_own, &kit.g_own};
-                const auto slot = std::size_t(pose.surface_slot - 1);
+                const auto slot = std::size_t(cue.slot - 1);
                 if (slot >= std::size(skills)) continue;
-                const auto& look = skills[slot]->vis;
-                if (look.sheet.empty() || !look.frames || !look.fps) continue;
-                const int frame = int((now_s - pose.surface_start) * look.fps);
-                if (frame < 0 || frame >= look.frames) continue;
-                const int id = picture("skills/" + std::string(look.sheet));
+                auto look = stage_look(*skills[slot],cue.stage);
+                if (cue.form && slot >= std::size_t(Slot::Q) && slot <= std::size_t(Slot::R)) {
+                    const auto& other = kit.form[slot - std::size_t(Slot::Q)];
+                    if (other.kind != SkillKind::None) {
+                        auto alt = stage_look(other,cue.stage);
+                        if (!alt.sheet.empty()) look = alt;
+                    }
+                }
+                const int frame = cue.frame(motion_clock_.now, look.fps, look.frames);
+                if (look.sheet.empty() || frame < 0) continue;
+                const int id = picture(skill_picture(unit.champ,look.sheet));
                 if (id < 0) continue;
                 auto d = r3d::fx_disc_decal(du.x, du.y, std::clamp(pose.radius * 1.65f, 64.f, 145.f));
                 const float len = std::max(1.f, std::hypot(float(unit.fx), float(unit.fy)));
@@ -1774,17 +1936,14 @@ void GameView::effects3d(NetClient& net, double now_s) {
             r3d::FxOwn own;
             if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
                 own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
-            if (const std::string file = skill_sheet(f); !file.empty())
-                if (const SkillDef* d = fx_def(f)) {
-                    const SkillDef::Visual lk = fx_look(*d, f);  // [U-763] its cast stage's own frames / fps / mode
-                    own = {picture(file), std::max<int>(1, lk.frames), std::max<int>(1, lk.fps), lk.mode};
-                }
-            fx.add(f, v, own, poly);
+            const auto look = effect_picture_look(f);
+            if (!look.sheet.empty())
+                own = {picture(skill_picture(f.vchamp, look.sheet)), std::max<int>(1, look.frames), std::max<int>(1, look.fps), look.mode};
+            fx.add(f, v, own, poly, &real);
         }
         if (!set_.dev_mode) {  // [U-685] (the developer view shows no windups, hits, cues, tethers or labels)
         windups(net, now_s, [&](const Windup& w) {  // [U-639] swings being cast: where they will land
-            const std::string file = skill_sheet(w.f);
-            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, file.empty() ? -1 : picture(file),
+            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, w.picture.empty() ? -1 : picture(w.picture),
                       w.dx, w.dy, w.frames, w.poly.n ? &w.poly : nullptr, w.sweet_poly.n ? &w.sweet_poly : nullptr);
         });
         // Keep the burst in world space at contact. Following the moving head

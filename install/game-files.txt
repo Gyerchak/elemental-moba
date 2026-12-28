@@ -29,6 +29,10 @@ docs/own-games.md
 docs/season-patches.md
 docs/rune-pages.md
 docs/skin-import.md
+ChampionMedia.html
+docs/champion-media
+docs/champion-audio.md
+docs/skill-effects.md
 debug/manual/moderation.py
 debug/manual/replay.html
 LICENSE

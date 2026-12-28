@@ -13,7 +13,8 @@ import sys
 import zipfile
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LEFT_OUT = {"face_models", "hand_models", "hands", "SERVER.txt", "SERVER-README.txt", "README.md"}
+LEFT_OUT = {"face_models", "hand_models", "hands", "SERVER.txt", "SERVER-README.txt", "README.md",
+            "ChampionMedia.html", "docs/champion-media"}
 
 
 def plan():
