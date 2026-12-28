@@ -490,3 +490,23 @@ The [custom game guide](docs/own-games.md) covers the non-elemental combat profi
 ## 28 December 2026 · Protocol 47 [U-817–820]
 
 [Season selection](docs/season-patches.md) groups builds by their parent game. [Rune pages](docs/rune-pages.md) are stored separately and checked by the server. An authored kit can lock Q, omit slots and include rankable passives. The renderer supports local alternate-form textures. The release excludes private games.
+
+## 28 December 2026 · Animation coverage and materials [U-821–822]
+
+[OwnGames](docs/own-games.md#timing-and-optional-clips) recognizes staged animation keys, action recoveries and a second UV set. The client uses optional action hints in the existing protocol 47 snapshot. The standalone validation records explicitly distinguish a confirmed binding, an equivalent motion, a fallback and an unresolved source label. Live match verification remains open.
+
+## 28 December 2026 · Local preflight [U-823]
+
+Verified the active pack against the private copy and the archived inputs. Host changes keep temporary rune selections and restore the previous unlocked Q when valid. Structure tooltips omit inactive attack stats. Champion animation follows replay speed, visible source cues and confirmed releases. Loader options for independent skeleton roots, carried props and channel fades are documented in [OwnGames](docs/own-games.md#timing-and-optional-clips). Offline pose rendering and compile-time checks cover reference data and state changes. A live match and interactive browser playback remain unverified.
+
+## 28 December 2026 · Skill and shop checks [U-824]
+
+The [champion format](docs/champion-file.md) supports exact rank values, health payments, recast prices and rank-dependent charges. The HUD uses the same base curves as the server. Instant and staged effects use match time, and two-way form changes on shared rigs select the outgoing action. Targeted items validate the enemy before consuming the activation. Compile-time checks cover costs, stocks, event timing and replay behavior. The private game holds the edition-by-edition comparisons and the remaining differences.
+
+## 28 December 2026 · Champion media [U-825]
+
+The client supports [voice and effect variants](docs/champion-audio.md), [fitted atlases](docs/own-games.md#champion-editions) and [collision outlines](docs/skill-effects.md). Visible direct hits can carry a source slot in unused bits of protocol 47. Base speech is original synthesized English with neutral stock voices. Private source files stay in the local game. The inventories distinguish named clips, substitutions, approximate assignments and unknown triggers. Offline checks cover bindings, files and sampled poses. Live play remains unverified.
+
+## 28 December 2026 · Edition selection and distribution [U-826]
+
+A draft preview no longer reuses another champion's model or clip state while loading. Desktop packages include the base champion media index and its tables. Mobile packages omit the desktop browser. Private game data ships separately.

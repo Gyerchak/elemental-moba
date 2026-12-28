@@ -1141,3 +1141,10 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-818] Keep classic marks, seals, glyphs, quintessences and masteries separate from both generations of two-path pages. Validate the selected page against the active version.
 - [U-819] Group versions and selectable patches by season. Patches can inherit from edited versions in the same game and override only changed settings.
 - [U-820] Let locally supplied models use their original rig, separate form atlas and clip-specific preview bounds.
+- [U-821] Check large datasets in independently verifiable portions. Account for each supplied animation, its edition, event or unresolved status, and the material used by the model.
+- [U-822] Bind animation variants, confirmed action recoveries, distinct movement states and alternate texture coordinates without overwriting player textures.
+- [U-823] Verify the local game and its supplied media end to end within the allowed checks. Preserve draft choices during host rule changes, match replay speed and action sources, and correct exposed props, movement and channel transitions.
+
+- [U-824] Check every local champion edition, primary ability, secondary form, follow-up, item, icon, effect strip and animation binding. Keep observed differences visible and separate source comparisons from runtime results.
+- [U-825] Give every champion detailed textures. Inventory each edition, alternate appearance, ability animation, hitbox, sound and voice take. Support champion speech in the shared engine and base packs.
+- [U-826] Keep game-specific private data separate from the public engine release. Keep model and animation selection tied to each champion edition while changing characters.

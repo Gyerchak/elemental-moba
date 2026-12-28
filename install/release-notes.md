@@ -2,13 +2,13 @@
 
 ### What’s new
 
-- **[Seasons and patches](@SOURCE@/docs/season-patches.md)** let you group builds by season and change just the settings that differ from a parent version. This works with the base game, OwnGames and creator sets.
-- **[Match rules](@SOURCE@/docs/own-games.md#match-settings-and-combat-profiles)** can isolate the shop, stats and damage types, hide celestial effects, fix a champion’s Q, and let an attack finish when its target moves out of range. Empty abilities leave no blank buttons. Ranked passives accept skill points.
-- **[Rune pages](@SOURCE@/docs/rune-pages.md)** support three selectable eras, with separate saved choices. See the guide for supported mechanics and remaining approximations.
-- **[Custom skins](@SOURCE@/docs/skin-import.md)** can be supplied locally and cached for the main game or an OwnGame. The renderer supports a second texture for transformed characters.
-- **Map tools** share objective positions with the simulation. They also support mirrored camps, terrain clearance, stationary encounters and timed pickups.
+- **[Champion voices](@SOURCE@/docs/champion-audio.md)** play through a separate volume control. The included packs have 236 distinct synthetic English clips across 73 speaking champions. Eleven intentionally silent units keep their effects.
+- **[Champion media](@SOURCE@/docs/champion-media/README.md)** lists skills, models, textures and voice triggers. Open `ChampionMedia.html` in the desktop game folder to explore the installed media.
+- **[Skill effects](@SOURCE@/docs/skill-effects.md)** follow the collision outline, cast stage and activation time. Alternate forms and follow-up effects can use their own artwork.
+- **[Model loading](@SOURCE@/docs/own-games.md#champion-editions)** supports fitted textures and animation variants. Changing champions no longer reuses the previous character while the new model loads.
+- **[Champion definitions](@SOURCE@/docs/champion-file.md)** support per-rank costs and damage, health payments, separate recast prices and rank-dependent charges.
 
-Update the server and every client together to **protocol 47**. Private OwnGames and local skins stay outside these installers.
+The network version remains **protocol 47**. Update the server and clients together for the new hit and animation cues. Local games, custom appearances and private media are excluded.
 
 ### Downloads
 
