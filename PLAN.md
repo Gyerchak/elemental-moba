@@ -540,3 +540,7 @@ The renderer now accepts double-resolution atlases over the existing position-ch
 ## Innate abilities and historical outfits [U-835–836]
 
 A passive can now select one of twelve named behaviors. The on-screen passive control and the stance shortcut can target the active ones. Owner-only counters retain the existing snapshot size. The renderer can select an adapted historical rig and fitted chart, with the original motion library. [Controls, profile keys and checks](docs/innate-abilities.md)
+
+## Cast, movement and selection fixes [U-837–838]
+
+Temporary abilities expire with the body. Short disables can end a beam or a hop between pulses. Finish-swing release keeps one pending hop direction. The client handles empty virtual trinkets, concealed mimics, untargetable spirits, paid ranks and tied form progress. Both ally attachment paths now check the same distance and eligibility. Homing bounces switch their target lock on each new leg. A hostile burst bound to an enemy checks that the primary target still exists at release. See the [regression checks](docs/innate-abilities.md#regression-checks).

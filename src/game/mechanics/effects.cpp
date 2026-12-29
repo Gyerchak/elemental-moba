@@ -958,6 +958,10 @@ void World::step_effects() {
             continue;
         }
         if (e.kind == FxKind::Field) {
+            if (e.dust.slot == Slot::Q && !growth::beam_owner(e, find(e.owner))) {
+                e.dead = true;
+                continue;
+            }
             // [fin-kits] a steered beam (a Field shaped as a line, control 1): it turns toward its caster's cursor while the key is held
             if (e.def && e.def->control == 1 && e.length > 0)
                 if (const Unit* so = find(e.owner); so && steering(*so, e.def)) {
@@ -979,14 +983,6 @@ void World::step_effects() {
                     // Keep the 125/250 ms cadence when a tick straddles the deadline.
                     e.next_tick_ms += e.tick_ms;
                     ++e.dust.pulse;
-                    if (e.dust.slot == Slot::Q) {
-                        const auto* caster = find(e.owner);
-                        if (!caster || !caster->alive || caster->skill[std::size_t(Slot::Q)] != e.def ||
-                            !caster->st.can_cast() || caster->st.has(StatusKind::Silence)) {
-                            e.dead = true;
-                            continue;
-                        }
-                    }
                 } else e.next_tick_ms = now_ms + e.tick_ms;
                 e.nhit = 0;  // every tick hits again
                 // [avl-b5] [U-719] an enemy zone's ally effect: at every tick the allied champions in it get its ally_cc for ally_cc_ms
@@ -1014,6 +1010,8 @@ void World::step_effects() {
         if (e.kind == FxKind::Bolt && !e.dash && e.target && e.def && e.def->targeted && !e.back) {
             const Unit* locked = find(e.target);
             if (!locked || !locked->alive || !targetable(*locked) || locked->team == e.team) {
+                // A death in transit can redirect the current leg. A shield or barrier ends it.
+                e.lost_bounce_target = e.jumps > 0 && (!locked || !locked->alive) && now_ms < e.end_ms;
                 e.dead = true;
                 continue;
             }

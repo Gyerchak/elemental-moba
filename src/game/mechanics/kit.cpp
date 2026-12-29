@@ -455,8 +455,8 @@ void World::step_evolution(Unit& u) {
 void World::effect_ended(const Effect& e) {
     if (!e.def || e.kind != FxKind::Bolt || e.dash || e.auto_shot) return;
     const SkillDef& d = *e.def;
-    if (d.split && !e.piece) split_bolt(e);
-    if (d.bounce > e.jumps && e.nhit > 0 && e.travel_left > 0) {  // it ended on a hit (not at the end of its way): the nearest other enemy (champions first)
+    if (d.split && !e.piece && !e.lost_bounce_target) split_bolt(e);
+    if (e.can_bounce()) {  // A fresh hit or a lost secondary lock. Prefer champions.
         const Unit* best = nullptr;
         std::int64_t bd = 0;
         const std::int64_t reach = std::max<std::int32_t>(100, d.bounce_range);
@@ -470,11 +470,9 @@ void World::effect_ended(const Effect& e) {
         if (!best) return;
         Effect b = e;
         const std::int32_t step = std::max<std::int32_t>(1, std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy)));
-        b.dead = false, b.jumps = std::uint8_t(e.jumps + 1);
+        b.begin_bounce(best->id, std::int32_t(isqrt(dist2(best->ux(), best->uy(), e.ux(), e.uy()))), now_ms);
         b.dir = dir_of(std::int64_t(best->x) - e.x, std::int64_t(best->y) - e.y);
         b.vx = b.dir.x * step / kOne, b.vy = b.dir.y * step / kOne;
-        b.travel_left = std::int32_t((isqrt(dist2(best->ux(), best->uy(), e.ux(), e.uy())) + 120) * kSub);
-        b.end_ms = now_ms + 5'000;
         fx_pending_.push_back(b);
     }
 }

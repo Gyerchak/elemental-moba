@@ -8,6 +8,7 @@
 
 #include "client/player_label.hpp"
 #include "client/game_view.hpp"
+#include "client/innate_controls.hpp"
 #include "core/modifiers.hpp"
 #include "client/item_browser.hpp"
 #include "client/locale.hpp"
@@ -357,10 +358,14 @@ InnateLabel innate_label(const net::NetMe& me, const SkillDef& d) {
         case Innate::Grove: return {"", tr("Attack a jungle camp to plant a grove."), tr("Return to the marked camp when ready.")};
         case Innate::MartialPoise: return {value ? tr("Hop") : "", tr("Move during an attack or Q to hop."), ""};
         case Innate::DualPath:
-            if (info) return {info == 1 ? tr("Melee") : tr("Range"), info == 1 ? tr("Melee path selected") : tr("Ranged path selected"), ""};
+            if (info) return {info == 1 ? tr("Melee") : tr("Ranged"), info == 1 ? tr("Melee path selected") : tr("Ranged path selected"), ""};
+            if (const int first = net::sole_ready_path(me))
+                return {first == 1 ? tr("Melee") : tr("Ranged"),
+                        first == 1 ? tr("Melee ready. Choose Melee at base.") : tr("Ranged ready. Choose Ranged at base."),
+                        trf("Other form ready in {} s", extra)};
             return {std::format("{}/100", std::min(100, (value & 255) + (value >> 8))),
                     std::format("{} {}  /  {} {}", tr("Melee"), value & 255, tr("Ranged"), value >> 8),
-                    extra > 0 ? trf("Other form ready in {} s", extra) : tr("At base, aim left for melee or right for ranged.")};
+                    extra > 0 ? trf("Other form ready in {} s", extra) : tr("At base, aim P and check the form preview.")};
         case Innate::IceThrall: return {"", tr("Nearby fallen enemies leave an ice spirit."), tr("It shatters after 4 s.")};
         case Innate::Scalemail: return {std::to_string(value), trf("Scalemail stacks {}",value), tr("Earn stacks from takedowns.")};
         case Innate::RockSurf: return {std::format("+{}%", value), trf("Terrain speed bonus {}%",value), tr("Stay beside terrain to build speed.")};
@@ -1214,7 +1219,10 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             cast_key(net, i, true);
         }
         text_fit(r_, sx + 2, sy + 2, key_of_slot(i), ss - 4, {255, 220, 120});
-        for (int p = 0; p < std::min<int>(me.rank[i], 6) && i > 0; ++p) fill_rect(r_, sx + 3 + float(p) * (compact ? 5.f : 7.f), sy + ss - 4, compact ? 4.f : 5.f, 3, {255, 210, 90});
+        const int ranks = me.innate_kind == std::uint8_t(Innate::Arsenal) && !me.lent[i]
+            ? Arsenal::paid_ranks(Slot(i), me.rank[i]) : me.rank[i];
+        for (int p = 0; p < std::min(ranks, 6) && i > 0; ++p)
+            fill_rect(r_, sx + 3 + float(p) * (compact ? 4.f : 7.f), sy + ss - 4, compact ? 3.f : 5.f, 3, {255, 210, 90});
         // [U-297][U-301] a "+" for every rankable skill (Q … Y, the ultimate too); a blocked one is grey and only says why
         if (me.skill_points > 0 && i >= int(Slot::Q) && i <= int(Slot::Y)) {
             const SkillDef* sd = skill_of(net, i);
@@ -1315,6 +1323,30 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         fill_rect(r_, sx, sy, isz, isz, boots ? Rgba{27, 47, 49} : i == kSpecialSlot ? Rgba{46, 41, 33} : hudSurface);
         rect(r_, sx, sy, isz, isz, i == kSpecialSlot ? hudAmber : role ? Rgba{120, 170, 230} : hudEdge);
         if (role && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("role"), isz-6, hudMuted);
+        if (innate_controls::virtual_trinket(me, i)) {
+            // Mouse and touch both arm P. The next world click or tap chooses the destination.
+            constexpr int p = int(Slot::P);
+            const auto* passive = skill_of(net, p);
+            if (!passive || passive->innate != Innate::Effigy) continue;
+            if (SDL_Texture* icon = res_.skill_icon(passive->name)) {
+                const SDL_FRect dst{sx + 1, sy + 1, isz - 2, isz - 2};
+                SDL_RenderTexture(r_, icon, nullptr, &dst);
+            } else {
+                text(r_, sx + (isz - text_w("P")) / 2, sy + isz / 2 - 5, "P", hudMint);
+            }
+            const auto left = me.cd_left_ms[p] - std::int64_t(since * 1000);
+            if (left > 0) {
+                fill_rect(r_, sx + 1, sy + 1, isz - 2, isz - 2, {0, 0, 0, 150});
+                text_fit(r_, sx + 2, sy + isz / 2 - 5, std::format("{}s", (left + 999) / 1000), isz - 4, hudAmber);
+            }
+            text(r_, sx + 2, sy + 2, std::format("{}", i + 1), hudAmber);
+            if (pending_ == p) rect(r_, sx, sy, isz, isz, hudIvory);
+            if (hover(ui, sx, sy, isz, isz)) {
+                hud_hint(r_, W, sx, sy - 25, innate_label(me, *passive).prompt, hudAmber);
+                if (!show_shop_ && ui.clicked) ui.clicked = false, cast_key(net, p, true);
+            }
+            continue;
+        }
         if (me.items[i] >= 0 && !held_item_visible(me.items[i])) continue;
         if ((role || (boots && predator && !show_shop_)) && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
             if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
@@ -1625,7 +1657,7 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
         if (show_shop_ && x + sz + pw > shop_x_ && x < shop_x_ + shop_w && y + sz + 8 > shop_y_ - 24 && y < shop_y_ + shop_h) continue;
         const DrawUnit* du = nullptr;
         for (const DrawUnit& d : draw_)
-            if (d.u.id == s.id) du = &d;
+            if (d.u.id == s.id && !innate_controls::enemy_mimic(d.u, net.my_team, net.spectator)) du = &d;
         const bool pointed = hover(ui, x, y, sz, sz);
         const float card_h = sz + (small ? 3 : 6);
         fill_rect(r_, x - 2, y - 2, sz + pw, card_h, pointed ? hudSurface : Rgba{12, 22, 32, 220});

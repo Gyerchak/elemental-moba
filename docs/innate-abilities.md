@@ -25,7 +25,7 @@ p.cd_ms = 120000
 | `effigy` | Place a decoy with P or the special slot. Stand idle to mimic the decoy. |
 | `grove` | Attack a non-epic jungle camp to plant a grove. Return after it matures or use the jungle strike. |
 | `martial_poise` | Issue a move during an attack or Q to hop after release. Roots and grounding block the hop. |
-| `dual_path` | Damage and takedowns charge two paths. At base, aim left for melee or right for ranged. The choice persists through death. |
+| `dual_path` | Damage and takedowns charge two paths. At base, aim P and check the preview. The camera can reverse the on-screen directions. The choice persists through death. |
 | `ice_thrall` | Nearby champion deaths spawn a spirit that seeks a visible opponent and shatters. |
 | `scalemail` | Large-unit and champion takedowns increase permanent resistances. |
 | `rock_surf` | Staying near blocked terrain builds speed. Leaving starts a grace period before decay. |
@@ -49,3 +49,23 @@ Use `earlier-adapted` in the appearance column of the game's editions table for 
 5. Turn each outfit in champion select and inspect its run, recall and attacks. Check hand clearance, silhouette and player overrides.
 
 The compile-time checks cover rank progression, equipped weapon order, time thresholds, growth formulas and status gates. The steps above require live clients.
+
+## Regression checks
+
+The three additional suites in `check_own_games` check form transitions, movement and control helpers at compile time. To check interactions in a match, use these scenarios.
+
+1. Begin a 500 ms exit with 200 ms of possession left. The original R must retain its rank and cooldown. No pending copied cast should fire.
+2. Stun a beam owner 20 ms after a pulse for 50 ms. The next pulse must be absent. Compare immunity, an immediate cleanse and a borrowed beam.
+3. Queue a direction during an attack, then start Q without further movement. No old direction should survive. Try charm during windup and during the hop as well.
+4. With finish-swing enabled, tap and release before the hit on keyboard, touch and controller. Verify one hop in the requested direction and no continued walk. Compare an explicit Stop.
+5. Use the empty special slot from the shortcut and HUD, then repeat with a real item. Only the empty slot on the effigy kit should place a decoy.
+6. Pin an enemy loadout, then let its owner become a stationary mimic. Check the original and the copy. Neither should disclose health or equipment through inspection or target lock. Both remain attackable.
+7. Overlap an ice spirit and a legal target. Try a mouse click and a controller lock. Only the legal unit should be picked.
+8. Compare all four wall faces at 149, 150 and 151 units. The first two distances qualify.
+9. Buy five then six upgrades on each weapon key, including at the smallest HUD size. The free rank must not add a pip.
+10. Reach a tie in both hit orders. After the notification disappears, the HUD should still identify the first path until the other opens.
+11. Select a host at and just beyond the attachment allowance, then try a host already attached elsewhere. Confirm the same eligibility for a direct choice and a point cast.
+12. Send a targeted bouncing bolt into a group. Move the second target and remove the first just after impact. The next leg should track and hit the new target. Kill the second target in flight near another eligible target. The bolt can redirect within the same time and bounce budget. A barrier that blocks the shot must end it. Repeat with an untargeted bolt to check that it stays free.
+13. Target a low-health enemy next to another enemy with a unit-centered burst. Remove the target before release. Its neighbor should take no hit. A ground cast at the same spot still works.
+
+The movement release marker uses an existing Stop command field. A previous client sends no marker and a previous server handles it as a regular stop. The owner's path uses a former padding byte. Zero keeps the earlier generic countdown. Use matching builds to check both changes.

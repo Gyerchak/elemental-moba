@@ -1318,6 +1318,7 @@ void Server::send_snapshot(Player& p) {
         case Innate::MartialPoise: passive_value(me->poise_until > W.now_ms); break;
         case Innate::TimeBank: passive_value(me->bank.half_xp); break;
         case Innate::DualPath:
+            m.first_path = std::uint8_t(me->paths.first);
             passive_value(std::min(me->paths.melee, 255) | (std::min(me->paths.ranged, 255) << 8),
                           seconds(me->paths.other_at), me->paths.chosen);
             break;

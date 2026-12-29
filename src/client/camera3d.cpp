@@ -62,7 +62,7 @@ void GameView::arrow_control(NetClient& net, double now_s, bool up, bool down, b
     }
     const float fw = float(up) - float(down), sd = float(right) - float(left);
     if (fw == 0 && sd == 0) {
-        if (!stopped_arrows_) net.send_cmd({.kind = CmdKind::Stop});
+        if (!stopped_arrows_) net.send_cmd(walk_release(set_.swing_move == 1));
         stopped_arrows_ = 1, arrow_dir_ = {};
         return;
     }
@@ -84,7 +84,9 @@ void GameView::keyboard_walk(NetClient& net, double now_s, bool enabled) {
     walk_x_ = x, walk_y_ = y;
     if (!x && !y) {
         if (walking_keys_ && !net.spectator && !pad_walking_ && !touch_walking_ && stopped_arrows_) {
-            if (m.finish_swing && net.cur.me.windup_left_ms > 0) {
+            if (m.finish_swing && net.cur.me.innate_kind == std::uint8_t(Innate::MartialPoise))
+                net.send_cmd(walk_release(true));
+            else if (m.finish_swing && net.cur.me.windup_left_ms > 0) {
                 if (const auto* me = me_unit())
                     net.send_cmd({.kind = CmdKind::Move, .item = kMoveStraight | kMoveAfterSwing, .x = int(me->x), .y = int(me->y)});
             } else net.send_cmd({.kind = CmdKind::Stop});

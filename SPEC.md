@@ -1164,3 +1164,6 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 
 - [U-835] Replace the remaining placeholder passives with their own resource, movement, targeting, transformation and world interactions.
 - [U-836] Support individually fitted alternate historical outfits with independent geometry and material charts. Preserve the source rig, normal player overrides and the original appearance as a fallback.
+
+- [U-837] Fix the ten issues from the 1405 review, including casts at expiry, short interruptions, queued movement, targeting, slot controls, terrain boundaries and rank and form indicators. Add regression checks.
+- [U-838] Use historical fixes to check for repeated champion issues. Track sources and edition differences in the game profile. Check ally attachment range for both explicit targets and point casts.

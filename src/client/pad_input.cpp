@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "client/game_view.hpp"
+#include "client/innate_controls.hpp"
 #include "client/locale.hpp"
 
 namespace em {
@@ -33,7 +34,7 @@ const GameView::DrawUnit* GameView::nearest_enemy(const NetClient& net, float x,
     bool best_champ = false;
     const float dn = std::hypot(dx, dy);
     for (const DrawUnit& d : draw_) {
-        if (!d.u.alive || d.u.hp <= 0 || d.u.team == net.my_team || d.u.id == net.my_unit) continue;
+        if (!innate_controls::pickable(d.u) || d.u.hp <= 0 || d.u.team == net.my_team || d.u.id == net.my_unit) continue;
         const bool champ = d.u.kind == std::uint8_t(UnitKind::Champion);
         const float ex = d.x - x, ey = d.y - y, dist = std::hypot(ex, ey);
         if ((champs && !champ) || dist > reach || (dn > 0 && dist > 60 && (ex * dx + ey * dy) / (dist * dn) < kConeCos)) continue;
@@ -47,7 +48,7 @@ const GameView::DrawUnit* GameView::nearest_enemy(const NetClient& net, float x,
 const GameView::DrawUnit* GameView::locked_target() const {
     if (!lock_) return nullptr;
     for (const DrawUnit& d : draw_)
-        if (d.u.id == lock_ && d.u.alive && d.u.hp > 0) return &d;
+        if (d.u.id == lock_ && innate_controls::pickable(d.u) && d.u.hp > 0) return &d;
     return nullptr;
 }
 
@@ -107,6 +108,7 @@ void GameView::toggle_lock(NetClient& net, float dx, float dy) {
     if (!t && me) t = nearest_enemy(net, me->x, me->y, 1'600.f, 0, 0, true);
     if (!t) return hint(tr("no enemy champion near"));
     lock_ = selected_ = t->u.id;  // (its panel shows, like a click on it)
+    if (innate_controls::enemy_mimic(t->u, net.my_team, net.spectator)) return hint(tr("target lock"));
     hint(trf("target lock: {}", unit_label(net, lock_)));
 }
 
@@ -259,7 +261,7 @@ void GameView::pad_frame(NetClient& net, double now_s) {
         stick_dir_ = {gx, gy};
         if (walk_way(net, now_s, gx, gy, pad_next_ms_)) pad_walking_ = true, touch_walking_ = false;
     } else if (pad_walking_) {
-        net.send_cmd({.kind = CmdKind::Stop});
+        net.send_cmd(walk_release(set_.swing_move == 1));
         pad_walking_ = false;
         pad_next_ms_ = 0;
         if (!pad_active_) return;

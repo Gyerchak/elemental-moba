@@ -791,7 +791,7 @@ struct NetMe {
     std::int32_t buyback_cost, buyback_left_ms, glyph_left_ms, glyph_active_ms, courier_left_ms;
     std::uint8_t courier_n, talents[4], level;
     std::int8_t neutral;
-    std::uint8_t pad8;
+    std::uint8_t first_path;  // Former pad8. Owner only, 0 unknown/locked, 1 melee, 2 ranged.
     std::int32_t heal_amp;  // [U-481] healing received %, 100 = 1 %
     std::int32_t self_heal, heal_shield_power, buff_power;  // [U-484]
     std::int32_t companion_left_ms;                         // [U-508] its 3 min cooldown
@@ -848,6 +848,12 @@ struct NetMe {
     std::uint8_t last_hit_n, aa_pad[3];
     std::uint32_t last_hit[12];
 };
+
+// Old snapshots leave first_path zero. Never infer the tie breaker from totals.
+constexpr int sole_ready_path(const NetMe& me) {
+    if (me.innate_kind != std::uint8_t(Innate::DualPath) || innate_value(me.innate_info) || !innate_value(me.innate_extra)) return 0;
+    return me.first_path == 1 || me.first_path == 2 ? me.first_path : 0;
+}
 
 // [U-407] a travel companion on its way (or carrying its rider home)
 struct NetCompanion {

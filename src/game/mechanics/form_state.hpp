@@ -2,10 +2,14 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include "core/abilities.hpp"
 
 namespace em {
 
 struct Arsenal {
+    static constexpr int paid_ranks(Slot slot, int rank) {
+        return slot == Slot::Q || slot == Slot::W ? std::max(0, rank - 1) : rank;
+    }
     enum Weapon : std::uint8_t { Rifle, Siphon, Gravity, Flame, Disc };
     Weapon main = Rifle, off = Siphon;
     std::array<Weapon, 3> reserve{Gravity, Flame, Disc};

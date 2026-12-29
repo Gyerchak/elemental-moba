@@ -7,6 +7,7 @@
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
 #include "game/mechanics/growth.hpp"
+#include "game/mechanics/possession.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
 #include "game/loadout/sorcery.hpp"
@@ -16,6 +17,25 @@
 namespace em {
 
 namespace {
+// A unit-centered hostile burst needs a live primary target at release.
+// Leaps and throws have their own landing and range rules.
+constexpr bool locked_burst(const SkillDef& d) {
+    return d.targeted && d.kind == SkillKind::Burst && target_side_of(d) == 0 &&
+           !d.leap_ms && !targeted_flip(d);
+}
+static_assert([] {
+    SkillDef d;
+    d.kind = SkillKind::Burst;
+    if (locked_burst(d)) return false;
+    d.targeted = true;
+    if (!locked_burst(d)) return false;
+    d.ally = true;
+    if (locked_burst(d)) return false;
+    d.ally = false;
+    d.leap_ms = 250;
+    return !locked_burst(d);
+}());
+
 // [U-579] a combination is cast on the key of its last skill: while it is cast, that key holds the combined skill
 struct ComboOnKey {
     Unit& u;
@@ -204,6 +224,7 @@ void World::start_cast(Unit& u, const Order& o) {
         rt.last_cast_ms = now_ms;
         return;
     }
+    if (u.innate() == Innate::MartialPoise) growth::begin_poise_cast(u);
     u.casting = true;
     u.cast = o;
     u.poise_until = 0;
@@ -269,10 +290,16 @@ bool World::cast_order(Unit& u, const Order& o) {
     if (!d || !d->free_cast) return false;
     // [U-456] a skill that may be cast DURING another cast (e.g. a dash inside a swing): the other cast goes on
     const Order keep = u.cast;
+    const auto body = u.possession_until, keep_charge = u.charge_from_ms;
     const std::int64_t keep_end = u.cast_end_ms, keep_windup = u.windup_end_ms;
     const std::uint8_t keep_stage = u.cast_stage;
     start_cast(u, o);
     if (u.casting) finish_cast(u);  // (free casts are instant)
+    if (body && !u.possession_until) {
+        // An instant exit also invalidates a suspended cast on a temporary key.
+        if (possession::temporary_key(keep.slot)) return true;
+        u.charge_from_ms = keep_charge;
+    }
     u.cast = keep, u.cast_end_ms = keep_end, u.windup_end_ms = keep_windup, u.cast_stage = keep_stage, u.casting = true;
     return true;
 }
@@ -286,15 +313,20 @@ void World::finish_cast(Unit& u) {
     if (u.vanish_until > now_ms && u.vanish_def == &d) return come_out(u, u.cast.x, u.cast.y);  // [U-614] the recast: out there
     if (u.project_until > now_ms && u.project_def == &d) return end_projection(u, false);       // [avl-b2] E1 the recast: wake up
     if (lol_recast(u, d)) return;  // [U-594][U-614] League: spit out who I devoured, pick the card shown (no cost, no cooldown)
-    if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     AbilityRt& a = u.ab[std::size_t(s)];
     ResolvedAbility r = resolved(u, s);
+    if (u.cast.target && league_combat() && locked_burst(d)) {
+        const Unit* victim = find(u.cast.target);
+        if (!victim || !targetable(*victim) || victim->team == u.team) return;
+        u.cast.x = victim->ux(), u.cast.y = victim->uy();
+    }
     if (targeted_flip(d)) {
         const Unit* t = find(u.cast.target);
         if (!t || !targetable(*t) || t->team == u.team || t->is_structure() || t->ward ||
             (d.hits && !(d.hits & cat_bit(t->category()))) || !can_target(u, d, *t) || edge_gap(u, *t) > r.range) return;
         u.cast.x = t->ux(), u.cast.y = t->uy();
     }
+    if (u.cast.combo) u.combo_cast = &d, u.combo_slot = u.cast.slot;  // [U-579]
     // [U-339] water as numbers: from a source = no carried water; the Avatar pays from its small pool
     const bool water_free = water_skill(d) && water_sourced(u, d, u.cast.sx, u.cast.sy);
     const int src_pct = water_free ? water_source_pct(u, u.cast.sx, u.cast.sy) : 100;  // [U-513] half a source: half the water is still paid ([U-638] rain: more)
@@ -367,7 +399,7 @@ void World::finish_cast(Unit& u) {
     if (growth::has_star_basics(u) && s == Slot::Q && growth::flight_rank(*this, u.id))
         a.cd_end_ms = now_ms;
     if (u.innate() == Innate::MartialPoise && s == Slot::Q && !u.cast.combo &&
-        u.has_queued && u.queued.kind == CmdKind::Move)
+        growth::queued_move(u))
         u.poise_until = now_ms + 1;  // only the move already queued during this cast
     if (u.kind == UnitKind::Champion && s >= Slot::Q && s <= Slot::R && !d.summoner && !u.cast.combo) {
         const SkillDef* passive = u.skill[std::size_t(Slot::P)];

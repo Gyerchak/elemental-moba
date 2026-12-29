@@ -7,6 +7,7 @@
 #include <format>
 
 #include "client/game_view.hpp"
+#include "client/innate_controls.hpp"
 #include "client/locale.hpp"
 #include "game/match/dota_rules.hpp"  // [U-695] the Dota-like era
 #include "game/match/game_rules.hpp"
@@ -40,7 +41,7 @@ bool GameView::smite_cross_hot(const NetClient& net) const {
     const float reach = float(net.cur.me.attack_range) * float(rule_value(RuleKey::AimReachPct)) / 10'000.f + 120.f;
     const float cone = set_.smite_aim_assist <= 0 ? 0.f : float(rule_value(RuleKey::AimConeDeg)) / 100.f * (set_.smite_aim_assist >= 2 ? 2.f : 1.f) * 0.0175f;
     for (const DrawUnit& du : draw_) {
-        if (!du.u.alive || du.u.team == net.my_team || du.u.id == net.my_unit) continue;
+        if (!innate_controls::pickable(du.u) || du.u.team == net.my_team || du.u.id == net.my_unit) continue;
         const float dx = du.x - me->x, dy = du.y - me->y, along = (dx * ax + dy * ay) / len, perp = std::abs(dx * ay - dy * ax) / len;
         const float body = float(body_reach(body_by_index(du.u.body), du.u.size_pct));
         if (along > 0 && along - body <= reach && perp <= along * cone + body) return true;

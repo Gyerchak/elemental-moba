@@ -69,7 +69,8 @@ if(NOT EM_PHONE)
   add_executable(check_bot_decisions EXCLUDE_FROM_ALL debug/automated/check_bot_decisions.cpp)
   target_link_libraries(check_bot_decisions PRIVATE em_game)
   add_executable(check_own_games EXCLUDE_FROM_ALL debug/automated/check_own_games.cpp debug/automated/check_runes.cpp debug/automated/check_motion_events.cpp
-      debug/automated/check_innates.cpp)
+      debug/automated/check_innates.cpp debug/automated/check_innate_forms.cpp
+      debug/automated/check_innate_motion.cpp debug/automated/check_innate_controls.cpp)
   target_link_libraries(check_own_games PRIVATE em_game)
   add_executable(check_creator_sets EXCLUDE_FROM_ALL debug/automated/check_creator_sets.cpp)
   target_link_libraries(check_creator_sets PRIVATE em_game)

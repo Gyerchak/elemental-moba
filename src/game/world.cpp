@@ -1132,8 +1132,8 @@ void World::recompute_stats(Unit& u) {
         if (const auto* ult = u.skill[std::size_t(Slot::R)]; ult && !u.lent[std::size_t(Slot::R)].on)
             u.ab[std::size_t(Slot::R)].rank = std::uint8_t(skill_max_rank(*ult, u.level));
         if (u.arsenal.main == Arsenal::Rifle) u.attack_range += 100;
-        if (allow.stat(StatKey::Attack)) s.attack.bonus += 400 * std::max(0, u.ab[std::size_t(Slot::Q)].rank - 1);
-        if (allow.stat(StatKey::AttackSpeed)) s.attack_speed.bonus += 900 * std::max(0, u.ab[std::size_t(Slot::W)].rank - 1);
+        if (allow.stat(StatKey::Attack)) s.attack.bonus += 400 * Arsenal::paid_ranks(Slot::Q, u.ab[std::size_t(Slot::Q)].rank);
+        if (allow.stat(StatKey::AttackSpeed)) s.attack_speed.bonus += 900 * Arsenal::paid_ranks(Slot::W, u.ab[std::size_t(Slot::W)].rank);
         if (allow.stat(StatKey::PhysicalLethality)) s.physical_lethality += 450 * u.ab[std::size_t(Slot::E)].rank;
     }
     if (u.possession_until && u.look_champ >= 0 && std::size_t(u.look_champ) < champions().size()) {
@@ -1382,7 +1382,10 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
     // [U-765] finish the swing (kMoveAfterSwing): a move during the windup waits for the hit (movement.cpp sends it then)
     const std::int16_t move_bits = c.kind == CmdKind::Move && c.item > 0 ? c.item : 0;
-    if (u.innate() == Innate::MartialPoise && c.kind == CmdKind::Move && growth::poise_move(*this, u, c)) return;
+    if (u.innate() == Innate::MartialPoise) {
+        if (growth::release_direction(u, c, now_ms)) return;
+        if (c.kind == CmdKind::Move && (growth::poise_move(*this, u, c) || move_bits == kMoveRelease)) return;
+    }
     // (until the tick after the hit is due, as movement.cpp waits: the move never goes before the hit, and a swing held up lets it go)
     if ((move_bits & kMoveAfterSwing) && u.windup_end_ms != 0 && now_ms <= u.windup_end_ms + std::int64_t(1'000 / cfg.tick_hz) &&
         u.order.kind == OrderKind::Attack && !u.casting) {

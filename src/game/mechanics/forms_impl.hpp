@@ -1,6 +1,7 @@
 // Included once by kit.cpp. Form state belongs to the unit, never to shared skill definitions.
 #pragma once
 #include "game/world.hpp"
+#include "game/mechanics/possession.hpp"
 #include "game/match/layout.hpp"
 
 namespace em {
@@ -65,7 +66,7 @@ bool World::form_command(Unit& u, const Cmd& c) {
         auto& p = u.paths;
         if (p.chosen) return tell(p.chosen == 1 ? "Melee form" : "Ranged form");
         if (!p.first) return tell(std::format("Melee {} + ranged {} / {}", p.melee, p.ranged, p.goal));
-        if (!in_base(u)) return tell("Return to base. Aim left for melee or right for ranged");
+        if (!in_base(u)) return tell("At base, aim P and check the form preview.");
         const int request = c.x < u.ux() ? 1 : 2;
         if (!p.available(request, now_ms))
             return tell(std::format("Other form ready in {} s", (p.other_at - now_ms + 999) / 1000));
@@ -120,7 +121,7 @@ void World::form_takedown(Unit& u, const Unit& dead) {
         const bool unlocked = u.paths.first;
         u.paths.gain(dead.stats.range == Range::Melee, 12, now_ms);
         if (!unlocked && u.paths.first)
-            refuse(u, u.paths.first == 1 ? "Melee form ready. Aim P left at base" : "Ranged form ready. Aim P right at base");
+            refuse(u, u.paths.first == 1 ? "Melee ready. Choose Melee at base." : "Ranged ready. Choose Ranged at base.");
         return;
     }
     if (u.innate() != Innate::Possession || !u.alive || dead.champ < 0 ||
@@ -150,17 +151,13 @@ void World::finish_possession(Unit& u) {
     for (auto k = qkey; k <= rkey; ++k) {
         lol_give_back(u, k);
         u.lent[k] = {};
-        u.ab[k] = u.saved_keys[k - qkey];
     }
-    u.saved_keys = {};
+    possession::restore_keys(u);
     u.auto_mode = u.auto_mode_back = 0;
     u.auto_mode_until = 0;
     u.auto_ammo = -1;
     u.emp_hits = 0;
     u.emp_def = nullptr;
-    u.charge_from_ms = 0;
-    if (u.order.kind == OrderKind::Cast) u.order = {};
-    u.has_queued = false;
     recompute_stats(u);
 }
 
@@ -344,10 +341,7 @@ void World::form_step(Unit& u) {
     if (kind == Innate::Possession) {
         std::erase_if(u.spirit_hits, [&](const auto& hit) { return hit.second < now_ms - 3000; });
         std::erase_if(u.spirits, [&](const auto& s) { return s.until <= now_ms; });
-        if (u.possession_until && now_ms >= u.possession_until) {
-            if (u.casting && u.cast.slot >= qkey && u.cast.slot < rkey) u.casting = false;
-            finish_possession(u);
-        }
+        if (u.possession_until && now_ms >= u.possession_until) finish_possession(u);
         if (u.bot && !u.take_at && !u.spirits.empty() && now_ms >= u.attack_ready_ms)
             for (const auto& s : u.spirits) {
                 const auto reach = std::int64_t(u.attack_range) + 100;

@@ -337,13 +337,15 @@ bool World::dota_on_cast(Unit& u, const SkillDef& d, Slot slot, std::int32_t x, 
         }
         const std::int32_t range = std::int32_t(std::max<std::int64_t>(200, resolved(u, slot).range));
         const Unit* best = find(target);
-        if (best && (best->team != u.team || best->kind != UnitKind::Champion || best == &u || !best->alive)) best = nullptr;
-        const bool clicked = best != nullptr;  // a click on an ally: that one
-        std::int64_t bd = std::int64_t(range) * range + 1;  // else the allied champion nearest the point, within reach
-        for (const Unit& o : units)
-            if (o.alive && o.id != u.id && o.team == u.team && o.kind == UnitKind::Champion && !o.attached_to &&
-                dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= std::int64_t(range + 100) * (range + 100))
-                if (const std::int64_t dd = dist2(o.ux(), o.uy(), x, y); !clicked && dd < bd) bd = dd, best = &o;
+        if (best && !u.can_attach_to(*best, range)) best = nullptr;
+        if (!target && !d.targeted) {  // A named host that became ineligible must not redirect to another ally.
+            std::int64_t bd = std::int64_t(range) * range + 1;
+            for (const Unit& ally : units) {
+                if (!u.can_attach_to(ally, range)) continue;
+                const auto dd = dist2(ally.ux(), ally.uy(), x, y);
+                if (dd < bd) bd = dd, best = &ally;
+            }
+        }
         if (!best) {
             refuse(u, "no ally to attach to there");
             a.cd_end_ms = now_ms + 1'000;

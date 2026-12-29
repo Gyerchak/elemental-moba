@@ -4,6 +4,7 @@
 #include "client/player_label.hpp"
 #include "client/votes.hpp"
 #include "client/game_view.hpp"
+#include "client/innate_controls.hpp"
 #include "client/skill_indicators.hpp"
 #include "client/rvc_catalog.hpp"
 #include "client/fog_filter.hpp"
@@ -258,7 +259,7 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
         const DrawUnit* hit = nullptr;
         float nearest = 1e30f;
         for (const DrawUnit& d : draw_) {
-            if (!d.u.alive || (enemies_only && d.u.team == my_team_) || (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion))) continue;
+            if (!innate_controls::pickable(d.u) || (enemies_only && d.u.team == my_team_) || (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion))) continue;
             const auto it = u3d_.find(d.u.id);
             if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
             if (const float t = r3d::ray_capsule(ray, it->second.foot, it->second.top, it->second.radius); t >= 0 && t < nearest) nearest = t, hit = &d;
@@ -273,7 +274,7 @@ const GameView::DrawUnit* GameView::unit_at(float wx, float wy, bool enemies_onl
     float front = -1e9f;
     const DrawUnit* best_seen = nullptr;
     for (const DrawUnit& d : draw_) {
-        if (!d.u.alive || (enemies_only && d.u.team == my_team_)) continue;
+        if (!innate_controls::pickable(d.u) || (enemies_only && d.u.team == my_team_)) continue;
         if (champions_only && d.u.kind != std::uint8_t(UnitKind::Champion)) continue;  // [U-162]
         const Shape s = place_body(body_by_index(d.u.body), std::int32_t(d.x), std::int32_t(d.y), {d.u.fx, d.u.fy}, d.u.walk, d.u.size_pct);
         for (int i = 0; i < s.n; ++i) {
@@ -976,6 +977,10 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
     }
     if (a >= Action::Item1 && a <= Action::Item9) {  // keys 1…9 = slots 0…8 (the boots slot has no key) [U-322]
         const std::uint8_t slot = std::uint8_t(int(a) - int(Action::Item1));
+        if (innate_controls::virtual_trinket(net.cur.me, slot)) {
+            if (!(SDL_GetModState() & SDL_KMOD_ALT)) cast_key(net, int(Slot::P));
+            return;  // A virtual slot has nothing to drop.
+        }
         if (!held_item_visible(net.cur.me.items[slot])) return;
         if (SDL_GetModState() & SDL_KMOD_ALT) {  // [U-657] Alt + item key: drop it at the cursor (Dota-like)
             // [U-692] Explicit ally target for a handoff. Empty ground still drops the whole stack.
@@ -1318,6 +1323,8 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         }
     (void)drawn_fx();  // Load pack flags before building the shared list for drawing, picking and bars.
     for (net::NetUnit u : cur.units) {
+        if (innate_controls::enemy_mimic(u, net.my_team, net.spectator))
+            innate_controls::forget_inspection(u.id, selected_, selected_last_, loadout_shown_);
         // The server keeps an untargetable unit for ownership and sight. Its public
         // point record drives the entire floor indicator, including under fog.
         if (ground_altars_ && u.kind == std::uint8_t(UnitKind::Minion) && u.name_id < std::size(net::kMobNames) &&

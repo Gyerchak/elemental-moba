@@ -175,6 +175,12 @@ inline constexpr std::int16_t kMoveStraight = 2;
 // right after the hit (without it, League-like: the move cancels the swing, at no cost). Move bits are tested as bits now (older servers
 // read 1 / 2 alone)
 inline constexpr std::int16_t kMoveAfterSwing = 4;
+// A Stop on directional input release with finish-swing enabled. On a
+// queued Move this means only a pending hop may consume the direction.
+inline constexpr std::int16_t kMoveRelease = 8;
+constexpr Cmd walk_release(bool finish_swing) {
+    return finish_swing ? Cmd{.kind = CmdKind::Stop, .item = kMoveRelease} : Cmd{.kind = CmdKind::Stop};
+}
 // [U-765] CmdKind::AttackMove slot bits: 1 champions only [X-98], 2 the enemy nearest the clicked point [U-303], 4 League-like: the enemy
 // nearest the clicked point within the attack-move area, none there: the nearest to me (as it walks on)
 inline constexpr std::uint8_t kAmoveCursorFirst = 4;
@@ -385,7 +391,7 @@ struct Unit {
 
     std::array<AbilityRt, std::size_t(Slot::Count)> ab{};
     std::array<const SkillDef*, std::size_t(Slot::Count)> skill{};
-    [[nodiscard]] Innate innate() const {
+    [[nodiscard]] constexpr Innate innate() const {
         const auto* p = skill[std::size_t(Slot::P)];
         return p ? p->innate : Innate::None;
     }
@@ -1029,8 +1035,13 @@ struct Unit {
     std::array<std::int64_t, 4> elem_hit_ms{-100'000, -100'000, -100'000, -100'000};  // damage of each element hit me (Element order)
     std::uint16_t quiet_items = 0;         // the item slots whose quiet (ItemDef quiet_ms) holds now: a change recomputes my stats
 
-    [[nodiscard]] std::int32_t ux() const { return x / kSub; }
-    [[nodiscard]] std::int32_t uy() const { return y / kSub; }
+    [[nodiscard]] constexpr std::int32_t ux() const { return x / kSub; }
+    [[nodiscard]] constexpr std::int32_t uy() const { return y / kSub; }
+    [[nodiscard]] constexpr bool can_attach_to(const Unit& ally, std::int32_t range) const {
+        const auto reach = std::int64_t(range) + 100;
+        return ally.alive && ally.id != id && ally.team == team && ally.kind == UnitKind::Champion &&
+               !ally.attached_to && dist2(ally.ux(), ally.uy(), ux(), uy()) <= reach * reach;
+    }
     [[nodiscard]] UnitCategory category() const;  // [U-311]
     [[nodiscard]] bool is_structure() const {
         return kind == UnitKind::Turret || kind == UnitKind::Inhibitor || kind == UnitKind::Nexus;
@@ -1126,6 +1137,26 @@ struct Effect {
     std::int64_t wait_from_ms = 0;  // ScaleBy::Waited counts from then (0 = born_ms)
     bool piece = false;             // a piece of a split projectile (it does not split again)
     std::uint8_t jumps = 0;         // the bounces it already made (SkillDef bounce)
+    std::uint8_t hits_before_jump = 0;
+    bool lost_bounce_target = false;
+    [[nodiscard]] constexpr bool can_bounce() const {
+        return def && travel_left > 0 && (lost_bounce_target ||
+               (jumps < def->bounce && nhit > hits_before_jump));
+    }
+    constexpr void begin_bounce(std::uint32_t next, std::int32_t distance, std::int64_t now) {
+        dead = false;
+        hits_before_jump = nhit;
+        if (!lost_bounce_target) {
+            ++jumps;
+            end_ms = now + 5'000;
+        }
+        lost_bounce_target = false;
+        // A locked shot follows the next unit until impact or expiry, as on first launch.
+        if (target && def && def->targeted && !back) {
+            target = next;
+            travel_left = 2 * kMapUnits * kSub;
+        } else travel_left = (distance + 120) * kSub;
+    }
     bool visual_only = false;  // timing and shape only, no second collision pass
     bool back = false;              // a returning projectile on its way back (SkillDef returns)
 

@@ -85,6 +85,8 @@ void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, St
     if (!dst.st.apply(k, now_ms, ms, value, src_id, src_stats, dst.stats, rule)) return;  // [U-127] ([U-739] a "never" rule: it did not land)
     if (is_cc(k) && src_id != dst.id) dst.last_cc_ms = now_ms;  // [U-740] (each tick it stays on: movement.cpp)
     if (is_cc(k) && squad_cleanse(dst, src_id, k)) return;  // [avl-b4] [U-719] an ally's passive (proc 8) cleansed it at once (legends.cpp)
+    if (dst.innate() == Innate::MartialPoise || growth::has_star_basics(dst))
+        growth::interrupt_effects(fx, dst, now_ms);
     if (is_cc(k) && dst.kind == UnitKind::Champion) {
         auto* from=find(src_id);
         resolve_path::landed(*this,from,dst,k);
@@ -246,6 +248,9 @@ bool World::knock(Unit& dst, std::int32_t from_x, std::int32_t from_y, std::int3
 }
 
 void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
+    // Displacement adds its hold directly, outside apply_cc.
+    if (dst.innate() == Innate::MartialPoise || growth::has_star_basics(dst))
+        growth::interrupt_effects(fx, dst, now_ms);
     if (dst.kind == UnitKind::Champion) {
         const Unit* src = find(src_id);
         TakenHit h{now_ms, src_id, dmg_tag_, 0, 0, 0, false};
@@ -459,7 +464,7 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         auto& p = src->paths;
         const int before = p.first;
         p.gain(dst.stats.range == Range::Melee, 2, now_ms);
-        if (!before && p.first) refuse(*src, p.first == 1 ? "Melee form ready. Aim P left at base" : "Ranged form ready. Aim P right at base");
+        if (!before && p.first) refuse(*src, p.first == 1 ? "Melee ready. Choose Melee at base." : "Ranged ready. Choose Ranged at base.");
         if (src->alive && p.chosen == 1 && tag.from == DmgFrom::Skill) {
             heal(*src, std::min(hund, std::max(0, dst.hp)) / 4, src);
             if (tag.slot == std::uint8_t(Slot::W)) apply_cc(src->stats, src->id, dst, StatusKind::Airborne, 1000, 0, SubElement::Physical);

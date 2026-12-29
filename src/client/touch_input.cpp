@@ -100,7 +100,7 @@ void GameView::touch_event(const SDL_Event& e, NetClient& net) {
             return;
         }
         const bool on_panel = x >= panel_x_ && x < panel_x_ + panel_w_ && y >= panel_top_ - 24;
-        if (set_.touch_move != 1 && x < view_.sw * 0.45f && y > view_.sh * 0.28f && !on_panel) {
+        if (pending_ != int(Slot::P) && set_.touch_move != 1 && x < view_.sw * 0.45f && y > view_.sh * 0.28f && !on_panel) {
             for (const Finger& g : fingers_) if (g.role == kJoy) return void(f->role = kHeld);
             if (set_.touch_move == 2) {
                 const float cx = view_.sw * .13f, cy = view_.sh * .66f;
@@ -258,7 +258,7 @@ void GameView::touch_update(NetClient& net, double now_s) {
             std::apply([&](float wx, float wy) { aim_cursor(wx, wy, false); }, touch_aim(net, f));
     }
     if (!moving && touch_walking_) {  // [U-771] lifted, cancelled, or back in the centre
-        net.send_cmd({.kind = CmdKind::Stop});
+        net.send_cmd(walk_release(set_.swing_move == 1));
         touch_walking_ = false;
         touch_next_ms_ = 0;
     }
