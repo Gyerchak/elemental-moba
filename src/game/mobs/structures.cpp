@@ -122,12 +122,12 @@ void World::step_turret(Unit& u) {
     if (u.kind == UnitKind::Inhibitor && !allows(Mech::SmiteStructures)) return;  // ([U-690] (sec-smite) a phoenix shoots)
     if (u.kind == UnitKind::Nexus && !rule_value(RuleKey::NexusShoots)) return;   // [U-742] League's nexus, Dota's ancient: no attack
     Unit* cur = find(u.order.target);
-    const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur) &&
+    const bool ok = u.order.kind == OrderKind::Attack && cur && cur->alive && targetable(*cur, u.kind == UnitKind::Turret) &&
                     (edge_gap(u, *cur) <= u.attack_range || committed_swing(u, *cur)) &&
                     visible_to(u.team, *cur);
     if (u.aggro && u.aggro_until && now_ms > u.aggro_until) u.aggro = 0;  // [U-742] a call for help that holds turret.help_ms
     Unit* ag = find(u.aggro);
-    if (ag && ag->alive && targetable(*ag) && edge_gap(u, *ag) <= u.attack_range && visible_to(u.team, *ag)) {
+    if (ag && ag->alive && targetable(*ag, u.kind == UnitKind::Turret) && edge_gap(u, *ag) <= u.attack_range && visible_to(u.team, *ag)) {
         u.order = {OrderKind::Attack, ag->id};
     } else if (!ok) {
         u.aggro = 0;
@@ -143,7 +143,7 @@ void World::step_turret(Unit& u) {
             return minion ? 0 : 1;
         };
         for (const Unit& o : units) {
-            if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o) || o.is_structure() || o.kind == UnitKind::Inhibitor)
+            if (!o.alive || o.team == u.team || o.team == Team::Neutral || !targetable(o, u.kind == UnitKind::Turret) || o.is_structure() || o.kind == UnitKind::Inhibitor)
                 continue;
             if (edge_gap(u, o) > u.attack_range || !visible_to(u.team, o)) continue;
             const std::int64_t score = rank(o) * 10'000'000 + dist2(o.ux(), o.uy(), u.ux(), u.uy());
@@ -178,7 +178,7 @@ void World::step_turret(Unit& u) {
         if (u.attack_ready_ms != was && u.kind == UnitKind::Turret && u.team != Team::Neutral && glyph_until[team_slot(u.team)] > now_ms) {
             int more = dota_rule(RuleKey::DotaGlyphShots) - 1;
             for (Unit& o : units)
-                if (more > 0 && o.alive && o.id != u.order.target && o.team != u.team && o.team != Team::Neutral && targetable(o) && !o.is_structure() &&
+                if (more > 0 && o.alive && o.id != u.order.target && o.team != u.team && o.team != Team::Neutral && targetable(o, u.kind == UnitKind::Turret) && !o.is_structure() &&
                     o.kind != UnitKind::Inhibitor && edge_gap(u, o) <= u.attack_range && visible_to(u.team, o))
                     fire_auto(u, o), --more;
         }

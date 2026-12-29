@@ -1161,3 +1161,6 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-832] Give each supplied champion a detailed surface fitted to its model and retain existing player overrides.
 - [U-833] Draw skillshots and impact shapes at their actual positions. Align dash targets, sounds and animation stages with their game events.
 - [U-834] Expand historical edition support and correct rank values, damage, marks, cooldowns and passives in the supplied roster.
+
+- [U-835] Replace the remaining placeholder passives with their own resource, movement, targeting, transformation and world interactions.
+- [U-836] Support individually fitted alternate historical outfits with independent geometry and material charts. Preserve the source rig, normal player overrides and the original appearance as a fallback.

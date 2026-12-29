@@ -941,6 +941,7 @@ void App::champ_select() {
                 case games::BodySource::Earlier: status = "Earlier model"; break;
                 case games::BodySource::Shared: status = "Shared model"; break;
                 case games::BodySource::Fallback: status = "Earlier model missing"; break;
+                case games::BodySource::Adapted: status = "Adapted earlier outfit"; break;
                 case games::BodySource::Unconfirmed: break;
             }
             const float width = std::min(pw * .48f,156.f);

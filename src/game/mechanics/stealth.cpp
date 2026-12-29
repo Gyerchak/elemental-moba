@@ -245,7 +245,7 @@ void World::step_stealth() {
         for (Unit& u : units)
             if (u.kind == UnitKind::Champion && !u.master && !mode_start_items(u) && allows(Mech::Wards))  // ([U-699] or the mode's own)
                 for (std::size_t i = 0; i < kItems.size(); ++i)
-                    if (const ItemDef& d = kItems[i]; (d.start_with & era) && (!d.section || allowed().any_section(d.section)) &&
+                    if (const ItemDef& d = kItems[i]; (d.group != ItemGroup::Special || u.innate() != Innate::Effigy) && (d.start_with & era) && (!d.section || allowed().any_section(d.section)) &&
                                                        (d.mech >= std::uint8_t(Mech::Count) || allows(Mech(d.mech)))) {
                         const int slot = bag_slot(u.items, d);
                         if (slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);

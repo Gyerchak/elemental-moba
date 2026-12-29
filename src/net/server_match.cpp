@@ -1,3 +1,4 @@
+#include "net/innate_markers.hpp"
 // [X-01][X-10][U-179][U-211] Match side of the server: start, snapshots (only numbers and results —
 // the client draws everything), terrain diffs, final statistics and the way back to the lobby.
 #include <cstdio>
@@ -7,6 +8,7 @@
 #include "game/mobs/monsters.hpp"  // [U-750] kMonsters (big monsters)
 #include "core/modifiers.hpp"
 #include "net/server.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/versions.hpp"
 #include "game/loadout/rune_page.hpp"
 #include "game/skills/summoners.hpp"
@@ -496,7 +498,7 @@ void Server::send_snapshot(Player& p) {
         n.body = std::uint8_t(unit_body_index(u));
         n.alive = u.alive;
         if (u.alive && !ghost) {
-            const AttackFrame frame = u.attack_motion.snapshot(W.now_ms, u.windup_end_ms);
+            const AttackFrame frame = u.attack_motion.snapshot(W.now_ms, u.take_at ? u.take_at : u.windup_end_ms);
             n.attack_phase = frame.phase;
             n.attack_span = frame.span;
         }
@@ -512,6 +514,14 @@ void Server::send_snapshot(Player& p) {
         if (u.still == kStillSpirit)  // [U-710] a fountain spirit's body: 2 + its next autoattack's element (kSpiritElements) while awake
             for (const FountainSpirit& s : W.spirits)
                 if (s.body == u.id) n.pad_model = std::uint16_t(s.size > 0 ? 2 + s.element : 0);
+        if (!ghost && !n.pad_model) {
+            if (u.world_object == Innate::Effigy || (u.effigy_pose && u.team != team))
+                n.pad_model = std::uint16_t(InnateMarker::Mimic);
+            else if (u.world_object == Innate::SunDisc) n.pad_model = std::uint16_t(InnateMarker::Guard);
+            else if (u.world_object == Innate::IceThrall) n.pad_model = std::uint16_t(InnateMarker::Spirit);
+            else if (u.innate() == Innate::Arsenal && u.casting && u.cast.slot == std::uint8_t(Slot::Q))
+                n.pad_model = std::uint16_t(kWeaponCast | (1 + int(u.arsenal.main)));
+        }
         n.sight = std::uint16_t(u.st.has(StatusKind::Blind) ? u.sight * (100 - u.st.value(StatusKind::Blind)) / 100 : u.sight);
         n.hp = u.hp;
         n.hp_max = u.kind == UnitKind::Champion ? u.stats.health.total() : u.stats.health.total();
@@ -647,13 +657,39 @@ void Server::send_snapshot(Player& p) {
         for (const auto& s : p.sent)
             if (s.tick == p.acked) base = &s;
     std::vector<std::uint8_t> pk;
+    if (fresh) std::ranges::sort(us, {}, &NetUnit::id);
+    // Team cache is immutable from here on. Personal marks follow visibility
+    // filtering and are also stored in this recipient's acknowledged history.
+    std::vector<NetUnit> marked;
+    const auto innate = me->innate();
+    if (!p.spectator && (innate == Innate::SunDisc || innate == Innate::Grove || innate == Innate::Arsenal)) {
+        for (std::size_t i = 0; i < us.size(); ++i) {
+            const auto& n = us[i];
+            if (n.vis & (kVisObscured | kVisShimmer)) continue;
+            if (innate == Innate::SunDisc && (n.alive || n.kind != std::uint8_t(UnitKind::Turret))) continue;
+            if (innate == Innate::Grove && (!n.alive || n.kind != std::uint8_t(UnitKind::Monster))) continue;
+            if (innate == Innate::Arsenal && (!n.alive || n.team == std::uint8_t(team))) continue;
+            const auto* actor = W.find(n.id);
+            if (!actor) continue;
+            auto tag = n.pad_model;
+            if (innate == Innate::SunDisc && W.sun_disc_site(*me, *actor)) tag = std::uint16_t(InnateMarker::Ruin);
+            if (innate == Innate::Grove && actor->grove_owner == me->id)
+                tag = std::uint16_t(actor->grove_ready_ms > W.now_ms ? InnateMarker::Grove : InnateMarker::Ripe);
+            if (innate == Innate::Arsenal)
+                tag = weapon_tags(tag, actor->rifle_owner == me->id && actor->rifle_until > W.now_ms,
+                                  actor->gravity_owner == me->id && actor->gravity_until > W.now_ms);
+            if (tag == n.pad_model) continue;
+            if (marked.empty()) marked = us;
+            marked[i].pad_model = tag;
+        }
+    }
+    const auto& personal_units = marked.empty() ? us : marked;
     {
-        if (fresh) std::ranges::sort(us, {}, &NetUnit::id);
         w.put<std::uint64_t>(base ? base->tick : 0);
         w.put<std::uint16_t>(std::uint16_t(us.size()));
         std::size_t bi = 0;
         std::uint32_t prev = 0;
-        for (const NetUnit& n : us) {
+        for (const NetUnit& n : personal_units) {
             if (!base) {
                 w.put(n);
                 continue;
@@ -1258,6 +1294,39 @@ void Server::send_snapshot(Player& p) {
                     dist2(o.ux(), o.uy(), me->ux(), me->uy()) <= 1'500LL * 1'500 && W.targetable(o) && W.visible_to(me->team, o) && o.hp <= W.auto_damage_preview(*me, o))
                     m.last_hit[m.last_hit_n++] = o.id;
     }
+    // The three counters occupy reserved bytes in protocol 47. Never send
+    // private resources or timers on another player's world unit.
+    m.innate_kind = std::uint8_t(me->innate());
+    auto passive_value = [&](std::int64_t a, std::int64_t b = 0, std::int64_t c = 0) {
+        set_innate_value(m.innate_value, a);
+        set_innate_value(m.innate_extra, b);
+        set_innate_value(m.innate_info, c);
+    };
+    const auto seconds = [&](std::int64_t until) { return std::max<std::int64_t>(0, until - W.now_ms + 999) / 1000; };
+    switch (me->innate()) {
+        case Innate::Arsenal: {
+            const auto& a = me->arsenal;
+            passive_value(a.ammo[a.main] | (int(a.main) << 8), a.ammo[a.off] | (int(a.off) << 8),
+                          int(a.reserve[0]) | (int(a.reserve[1]) << 3) | (int(a.reserve[2]) << 6));
+            break;
+        }
+        case Innate::Stardust: passive_value(me->stardust); break;
+        case Innate::Scalemail: passive_value(me->scalemail); break;
+        case Innate::RockSurf:
+            passive_value(me->st.has(StatusKind::Break) ? 0 : me->rock_surf.charge_ms * growth::surf_pct(me->level) / 1000);
+            break;
+        case Innate::MartialPoise: passive_value(me->poise_until > W.now_ms); break;
+        case Innate::TimeBank: passive_value(me->bank.half_xp); break;
+        case Innate::DualPath:
+            passive_value(std::min(me->paths.melee, 255) | (std::min(me->paths.ranged, 255) << 8),
+                          seconds(me->paths.other_at), me->paths.chosen);
+            break;
+        case Innate::Possession: passive_value(std::int64_t(me->spirits.size()), seconds(me->possession_until)); break;
+        case Innate::Effigy: passive_value(me->effigy_pose); break;
+        default: break;
+    }
+    if (innate_action(me->innate()) && me->skill[0]) m.cd_total_ms[0] = me->skill[0]->cd_ms;
+
     w.put<std::uint8_t>(base ? 1 : 0);  // [U-572]
     if (!base) w.put(m);
     else {
@@ -1386,7 +1455,7 @@ void Server::send_snapshot(Player& p) {
     }
     {  // [U-572] what this snapshot was: the base for the next ones once the client confirms it
         auto& slot = p.sent[std::size_t(W.tick / std::uint64_t(std::max(1, cfg_.snap_div))) % kSnapBases];
-        slot.tick = W.tick, slot.units = us, slot.scores = sc, slot.me = m;
+        slot.tick = W.tick, slot.units = personal_units, slot.scores = sc, slot.me = m;
         for (std::size_t k = 0; k < kSnapParts; ++k) slot.parts[k] = std::move(sp[k].buf);
     }
     sec();

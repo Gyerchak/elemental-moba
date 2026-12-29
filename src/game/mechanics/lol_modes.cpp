@@ -191,7 +191,8 @@ bool World::mode_start_items(Unit& u) {  // [U-699] shop.start: these instead of
     if (!mode_on(MB::Economy)) return false;
     if (mode_rules().shop_start.empty()) return mode_rules()[MK::NoWards] != 0;
     for (std::size_t i = 0; i < kItems.size(); ++i)
-        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name) && league_inventory_item(d))
+        if (const ItemDef& d = kItems[i]; name_listed(mode_rules().shop_start, d.name) && league_inventory_item(d) &&
+            (d.group != ItemGroup::Special || u.innate() != Innate::Effigy))
             if (const int slot = bag_slot(u.items, d); slot >= 0) put_in_bag(u, slot, std::int16_t(i), d.charges);
     return true;
 }

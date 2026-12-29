@@ -84,6 +84,8 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     t("kind", word(kKinds, std::size_t(d.kind))), t("sub", word(kSubs, std::size_t(d.sub))), t("passive", word(kPassives, std::size_t(d.passive)));
     n("ultimate", d.ultimate), n("unlock_level", d.unlock_level), n("rank_step", d.rank_step), n("rank_cap", d.rank_cap);
     n("rank_limit", d.rank_limit);
+    if (d.innate != Innate::None && std::size_t(d.innate) < kInnateNames.size())
+        t("innate", std::string(kInnateNames[std::size_t(d.innate)]));
     for (std::size_t i=0; i<d.exact_cost.size(); ++i) {
         if (d.exact_cost[i] >= 0) o.push_back({std::format("cost_rank{}",i+1), whole(d.exact_cost[i])});
         if (d.exact_dmg[i] >= 0) o.push_back({std::format("dmg_rank{}",i+1), whole(d.exact_dmg[i])});

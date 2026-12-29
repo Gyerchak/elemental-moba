@@ -19,6 +19,7 @@
 #include "core/ward_rules.hpp"  // [sec-vision]
 #include "game/content.hpp"
 #include "game/attack_pose.hpp"
+#include "game/mechanics/form_state.hpp"
 #include "game/ai/bot_level.hpp"  // [U-752]
 #include "game/fx_script.hpp"  // [U-726]
 #include "game/loadout/loadout.hpp"
@@ -384,6 +385,22 @@ struct Unit {
 
     std::array<AbilityRt, std::size_t(Slot::Count)> ab{};
     std::array<const SkillDef*, std::size_t(Slot::Count)> skill{};
+    [[nodiscard]] Innate innate() const {
+        const auto* p = skill[std::size_t(Slot::P)];
+        return p ? p->innate : Innate::None;
+    }
+    std::int32_t stardust = 0, scalemail = 0;  // Permanent, including across respawn.
+    std::int64_t poise_until = 0;  // A single move can spend this attack release.
+    struct Surf {
+        std::int64_t since = 0, sampled = 0;
+        int charge_ms = 0;
+        bool near = false;
+    } rock_surf;
+    Innate world_object = Innate::None;  // summoned guard, decoy or spirit
+    std::uint32_t grove_owner = 0;      // monster marked by this champion
+    std::int64_t grove_ready_ms = 0;
+    std::int64_t effigy_idle_ms = 0;
+    bool effigy_pose = false;
     std::array<std::uint8_t, 4> learned_hits{};
     std::array<std::uint32_t, 4> learned_on{};
     std::array<std::int64_t, 4> learned_time{};
@@ -648,6 +665,22 @@ struct Unit {
     std::array<RecentHit, 8> recent_hits{};
     std::uint8_t recent_next = 0;
     // ---- [U-614] attacks / states / resources worker (coreB), see mechanics/kit.cpp
+    Arsenal arsenal;
+    DualPaths paths;
+    TimeReserve bank;
+    struct Spirit {
+        ChampId champ = -1;
+        PickId q = -1;
+        int x = 0, y = 0, hp = 0;
+        std::int64_t until = 0;
+    };
+    std::vector<Spirit> spirits;
+    std::vector<std::pair<std::uint32_t, std::int64_t>> spirit_hits;
+    Spirit taking;
+    std::int64_t take_at = 0, possession_until = 0;
+    std::array<AbilityRt, 4> saved_keys{};
+    std::uint32_t rifle_owner = 0, gravity_owner = 0;
+    std::int64_t rifle_until = 0, gravity_until = 0;
     std::uint8_t auto_mode = 0, auto_mode_back = 0;  // the autoattack mode now (0 = autos); a skill's mode goes back to auto_mode_back …
     std::int64_t auto_mode_until = 0;                // … then (0 = it stays)
     std::int16_t auto_ammo = -1;                     // shots left in this mode (−1 = full)
@@ -1016,6 +1049,7 @@ struct AttackBonus {
     std::int32_t damage = 0;
     std::uint8_t slot = 0, type = 0;
     bool magic = false;
+    int weapon = -1;
 };
 
 struct Effect {
@@ -1028,6 +1062,12 @@ struct Effect {
     bool crit = false;        // [U-463] a critical autoattack on its way
     bool missed = false;      // [U-696] an autoattack shot that misses (an uphill miss rolled when it left: World::uphill_miss)
     std::uint8_t rank_steps = 0;  // learned ranks above one at launch
+    struct DustField {
+        Slot slot = Slot::Count;
+        int stacks = 0;  // snapshot at cast, so the center and rim always agree
+        std::uint32_t focus = 0;
+        int contact_ms = 0, pulse = 0;
+    } dust;
     std::uint8_t heat = 0, sweet_heat = 0;  // [U-523]
     std::uint8_t geo = 0, sweet_zone = 0, sweet_size = 0;  // [U-461][U-462] Geo / SweetZone of this cast (0 = Auto)
     std::int32_t inner = 0;   // [U-462] Ring / Arc hole
@@ -1439,7 +1479,7 @@ public:
     void cast_sized(const Unit& u, const SkillDef& d, std::size_t stage, ResolvedAbility& r) const;
     [[nodiscard]] std::int64_t charged(const Unit& u, const SkillDef& d) const;
     [[nodiscard]] std::int64_t cast_time(const Unit& u, Slot s) const;  // [U-726] its shape script now (fx_script.hpp: the client reads the same)
-    [[nodiscard]] bool targetable(const Unit& u) const;
+    [[nodiscard]] bool targetable(const Unit& u, bool turret = false) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
     [[nodiscard]] std::int64_t edge_gap(const Unit& a, const Unit& b) const;
     [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
@@ -1856,6 +1896,24 @@ public:
     struct Echo { std::uint32_t src = 0, dst = 0; std::int64_t until = 0; std::int16_t pct = 0; std::int64_t sum = 0; const SkillDef* def = nullptr; SubElement sub = SubElement::Physical; };
     std::vector<Echo> echoes_;           // marks that repeat damage later (SkillDef echo_pct)
     bool echo_pop_ = false;              // (an echo's own damage is not recorded again)
+    bool form_command(Unit& u, const Cmd& c);
+    void form_step(Unit& u);
+    void form_death(Unit& u);
+    void form_takedown(Unit& u, const Unit& dead);
+    void form_resolve(const Unit& u, Slot s, ResolvedAbility& r) const;
+    void finish_possession(Unit& u);
+    void arsenal_switch(Unit& u, int cost);
+    bool arsenal_cast(Unit& u, Slot s, int x, int y, const ResolvedAbility& r);
+    void arsenal_hit(Unit& u, Unit& t, int weapon, int dealt, int power, bool ability);
+    std::int64_t credit_xp(Unit& u, std::int64_t xp);
+    [[nodiscard]] bool sun_disc_site(const Unit& owner, const Unit& ruin) const;
+    bool world_innate_command(Unit& u, const Cmd& c);
+    void step_effigy_pose(Unit& u);
+    void world_innate_death(Unit& dead);
+    void step_world_object(Unit& s);
+    [[nodiscard]] bool grove_protects(const Unit* src, const Unit& target) const;
+    void tend_grove(Unit& u, Unit& target, bool finishing);
+    void release_grove(Unit& u, const Unit& target);
     void step_kit();                     // every tick: split hits, timers of modes
     // ---- [fin-kits] [U-614] (kit.cpp): marks others set off and marks on a side, evolution, ended projectiles, throws
     void mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from);  // a hit on dst: the marks it sets off (SkillDef mark_trigger, mark_sides)

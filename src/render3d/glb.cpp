@@ -133,10 +133,12 @@ bool fail(std::string* err, std::string why) {
 
 }  // namespace
 
-std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, bool refine) {
+// Costume geometry keeps the original motion-library path. Only its fitted
+// material and chart follow the alternate mesh, including during selection.
+static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::string& geometry, std::string* err, bool refine) {
     // [U-778] Size once and read the complete container without growing a
     // vector byte by byte for each multi-megabyte atlas.
-    std::ifstream f(path, std::ios::binary | std::ios::ate);
+    std::ifstream f(geometry, std::ios::binary | std::ios::ate);
     if (!f) return fail(err, "cannot open " + path), nullptr;
     const std::streamoff bytes = f.tellg();
     if (bytes < 20 || !std::in_range<std::size_t>(bytes) || !std::in_range<std::streamsize>(bytes))
@@ -294,10 +296,11 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             // Optional sibling atlases for single-image models. Retain the embedded fallback.
             SDL_Surface* s = nullptr;
             if (imgs->size() == 1 && path.ends_with(".glb")) {
-                const auto stem = path.substr(0, path.size() - 4);
+                const auto stem = geometry.substr(0, geometry.size() - 4);
                 paint::Chart chart;
                 bool checked_chart = false;
                 for (const std::string_view suffix : {".override.png", ".surface.png", ".paint.png", ".albedo.png", ".packed.png", ".detail.png"}) {
+                    if (geometry != path && suffix != ".surface.png") continue;
                     const auto sibling = std::string(stem).append(suffix);
                     if (!SDL_GetPathInfo(sibling.c_str(), nullptr)) continue;
                     const bool high_resolution = suffix == ".surface.png";
@@ -329,6 +332,7 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
                     SDL_Log("render3d: %s: %s (trying next image)", sibling.c_str(), SDL_GetError());
                 }
             }
+            if (geometry != path && !s) return fail(err, "missing or incompatible fitted surface"), nullptr;
             if (const Json* bv = imgs->at(i)->get("bufferView"); !s && bv) {
                 const std::span<const std::uint8_t> bytes = d.view(int(bv->num()));
                 s = rgba(SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes.data(), bytes.size()), true));
@@ -337,6 +341,8 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             m->images.emplace_back(s, &SDL_DestroySurface);
         }
 
+    if (geometry != path && (packed_uv.empty() || !albedo || m->joints.empty()))
+        return fail(err, "costume requires one fitted animated primitive"), nullptr;
     // ---- the meshes of every node: still ones baked into the model's space, skinned ones in their bind space,
     // a still part hanging under a joint (a weapon in a hand) moves with that joint
     struct Key { int image; bool two; float cut; auto operator<=>(const Key&) const = default; };
@@ -605,6 +611,19 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             }
     }
     return m;
+}
+
+std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, bool refine) {
+    if (path.ends_with(".glb") && !path.ends_with(".era.glb")) {
+        const auto stem = path.substr(0, path.size() - 4);
+        const auto costume = stem + ".era.glb";
+        if (SDL_GetPathInfo(costume.c_str(), nullptr) && !SDL_GetPathInfo((stem + ".override.png").c_str(), nullptr)) {
+            std::string reason;
+            if (auto alt = read_rig(path, costume, &reason, refine)) return alt;
+            SDL_Log("render3d: %s: %s (keeping original model)", costume.c_str(), reason.c_str());
+        }
+    }
+    return read_rig(path, path, err, refine);
 }
 
 }  // namespace em::r3d

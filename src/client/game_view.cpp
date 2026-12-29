@@ -1,3 +1,4 @@
+#include "net/innate_markers.hpp"
 // In-match view. See game_view.hpp.
 #include "game/match/pipeline.hpp"
 #include "client/player_label.hpp"
@@ -416,6 +417,13 @@ void GameView::cast_at_cursor(NetClient& net, int slot) {
     Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
+    if (slot == int(Slot::P) && d && innate_action(d->innate)) {
+        if (d->innate == Innate::TimeBank)
+            if (const auto* ally = unit_at(wx, wy, false, true); ally && ally->u.team == net.my_team)
+                c.target = ally->u.id;
+        c.item = 0;
+        return net.send_cmd(c);
+    }
     if (d && d->targeted) {
         // [cmp-lol] [U-688] the side it may be cast on (SkillDef target_side, as the server checks it): allies where it makes sense, either
         // side in the League section, only me (it used to take enemies only, so no player could cast one on an ally)
@@ -575,6 +583,14 @@ void GameView::save_practice_sizes() {
 void GameView::cast_key(NetClient& net, int slot, bool from_click) {
     const SkillDef* d = skill_of(net, slot);
     if (!d || d->kind == SkillKind::None) return;
+    if (slot == int(Slot::P) && innate_action(d->innate)) {
+        src_x_ = src_y_ = -1;
+        attack_move_ = 0;
+        pending_ = -1;
+        if (from_click && d->innate != Innate::Arsenal) pending_ = slot;
+        else cast_at_cursor(net, slot);
+        return;
+    }
     size_slot_ = slot;  // [U-517]
     if (pending_ == slot && src_x_ >= 0 && (set_.quick(slot) || force_quick_)) {  // [U-450] quick cast: 2nd press = throw at the cursor
         cast_at_cursor(net, slot);
@@ -1000,7 +1016,12 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         }
         case Action::Stop: net.send_cmd({.kind = CmdKind::Stop}); pending_ = -1; break;  // [U-265] the cast goes on
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
-        case Action::Stance: net.send_cmd({.kind = CmdKind::Stance}); break;            // [U-72]
+        case Action::Stance: {
+            const auto* passive = skill_of(net, int(Slot::P));
+            if (passive && innate_action(passive->innate)) cast_key(net, int(Slot::P), false);
+            else net.send_cmd({.kind = CmdKind::Stance});
+            break;
+        }
         case Action::Recall: net.send_cmd({.kind = CmdKind::Recall}); break;  // [U-491] calls the companion; again = cancels
         case Action::Portal:  // [X-54] ([U-690] (sec-smite) the cursor: which lane a base teleporter goes to)
             net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
@@ -1934,6 +1955,59 @@ void GameView::draw_indicator(NetClient& net) {
     const Flow flow = flow_of(d->sub);
     const Rgba edge{255, 255, 255, 230};
     if (range > 0) ground_ring(r_, view_, float(ux), float(uy), range, {255, 255, 255, 90}, 72);
+    if (pending_ == int(Slot::P) && innate_action(d->innate)) {
+        const Rgba gold{247, 206, 120, 236};
+        if (d->innate == Innate::DualPath) {
+            label(mx, my, tr(mx < float(ux) ? "Melee" : "Ranged"), gold);
+        } else if (d->innate == Innate::Effigy) {
+            ground_ring(r_, view_, float(px), float(py), 32.f, gold, 32);
+        } else if (d->innate == Innate::Possession || d->innate == Innate::TimeBank) {
+            if (d->innate == Innate::Possession)
+                ground_ring(r_, view_, float(ux), float(uy), float(me.attack_range + 100), {178,218,249,195}, 56);
+            ground_ring(r_, view_, mx, my, 150.f, gold, 40);
+        } else if (d->innate == Innate::SunDisc) {
+            for (const auto& entry : draw_)
+                if (entry.u.pad_model == std::uint16_t(net::InnateMarker::Ruin))
+                    ground_ring(r_, view_, entry.x, entry.y, 120.f, gold, 40);
+        }
+        return;
+    }
+    if (pending_ == int(Slot::Q) && me.innate_kind == std::uint8_t(Innate::Arsenal)) {
+        const int weapon = net::innate_value(me.innate_value) >> 8;
+        if (weapon == Arsenal::Siphon) {
+            ground_ring(r_, view_, float(ux), float(uy), 550.f, {156,242,219,223}, 64);
+            return;
+        }
+        if (weapon == Arsenal::Gravity) {
+            for (const auto& entry : draw_)
+                if (net::owns_mark(entry.u.pad_model, net::kMarkGravity))
+                    ground_ring(r_, view_, entry.x, entry.y, 75.f, {204,161,250,245}, 32);
+            return;
+        }
+        if (weapon == Arsenal::Disc) {
+            ground_ring(r_, view_, float(px), float(py), 55.f, edge, 32);
+            ground_ring(r_, view_, float(px), float(py), 550.f, {146,224,255,190}, 56);
+            return;
+        }
+        if (weapon == Arsenal::Flame) {
+            // Same tan(half-angle) and radius as the cone contact test.
+            const float axis = std::atan2(float(dir.y),float(dir.x));
+            const float half = std::atan(.36f);
+            const auto corner = [&](float angle) {
+                return std::pair{view_.sx(float(ux)+650.f*std::cos(angle)), view_.sy(float(uy)+650.f*std::sin(angle))};
+            };
+            const auto center = std::pair{view_.sx(float(ux)),view_.sy(float(uy))};
+            auto last = center;
+            for (int j = 0; j <= 24; ++j) {
+                const auto point = corner(axis + half * (float(j) / 12.f - 1.f));
+                line(r_, last.first, last.second, point.first, point.second, edge);
+                last = point;
+            }
+            line(r_, last.first, last.second, center.first, center.second, edge);
+            return;
+        }
+    }
+
     // [U-720] the numbers the cast will give its effect: the sim's own rule (cast_shape), not a minimum of the preview's
     const CastShape cs = cast_shape(d->kind, std::int64_t(range), std::int64_t(width), std::int64_t(radius));
     if (d->kind == SkillKind::Dash && d->dash_landing && radius > 0) {

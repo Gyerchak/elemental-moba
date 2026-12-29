@@ -1,3 +1,4 @@
+#include "net/innate_markers.hpp"
 // [U-614] The looks of the coreA mechanics (movement / terrain / objects): what the player sees of them on the map.
 #include <algorithm>
 #include <cmath>
@@ -112,6 +113,8 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         if (d && u.id == net.my_unit && u.casting <= kSkillSlots)
             if (const auto* active = skill_of(net, u.casting - 1); active && active->kind != SkillKind::None) d = active;
         if (!d || u.cast_ms < 150 || targeted_flip(*d)) continue;  // [U-726] its real cast time (the server's: stats, items, ranks)
+        // Secondary weapons do not fire the ordinary Q projectile.
+        if (u.casting == 1 + std::uint8_t(Slot::Q) && net::weapon_cast(u.pad_model) > 0) continue;
         const std::size_t stage = u.cast_stage & ~net::kCastMulti;  // [U-763] (the flag: a skill with more casts)
         const SkillDef::CastStage* st = cast_stage_of(*d, stage);
         const SkillKind kind = st ? st->kind : d->kind;

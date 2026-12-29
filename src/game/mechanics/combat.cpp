@@ -8,6 +8,7 @@
 #include "game/mobs/monsters.hpp"
 #include "game/mobs/turrets.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
 #include "game/loadout/sorcery.hpp"
@@ -50,6 +51,10 @@ bool World::blocks_effect(const Unit& dst, Block what, bool by_enemy, StatusKind
 void World::apply_cc(const Stats& src_stats, std::uint32_t src_id, Unit& dst, StatusKind k, std::int32_t ms,
                      std::int32_t value, SubElement sub, StackRule rule) {
     if (k == StatusKind::Count || ms <= 0 || !dst.alive) return;
+    if (dst.take_at && src_id != dst.id) {
+        const auto* source = find(src_id);
+        if (!source || source->kind != UnitKind::Turret) return;
+    }
     if (dst.is_structure()) return;
     if (dst.spirit_body && src_id != dst.id) {  // [avl-b2] [U-719] E1 a left body: an enemy's crowd control wakes its spirit and holds it
         const Unit* src = find(src_id);
@@ -254,8 +259,10 @@ void World::note_displaced(Unit& dst, std::uint32_t src_id, std::int32_t ms) {
 
 void World::deal_damage(Unit* src, Unit& dst, std::int32_t points, SubElement sub, bool physical, bool is_auto,
                         const Stats* src_stats) {
+    if (grove_protects(src, dst)) return;
     if (dst.alive) ripple(dst, src);  // [sec-vision] [U-688] a hidden unit hit (even for 0) shimmers
     if (!dst.alive || dst.untargetable_until > now_ms || points <= 0) return;
+    if (dst.take_at && (!src || src->kind != UnitKind::Turret) && dmg_tag_.from != DmgFrom::Burn) return;
     if (dst.spirit_body) {  // [avl-b2] [U-719] E1 a left body: the hit wakes its spirit and lands on it
         if (Unit* m = find(dst.master); !spirit_body_hit(src, dst) && m) deal_damage(src, *m, points, sub, physical, is_auto, src_stats);
         return;
@@ -385,8 +392,10 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
     const bool own_lava = std::exchange(own_lava_, false);
     Unit* const by = src;
     if (own_lava) src = nullptr;
+    if (grove_protects(src, dst)) return;
     if (dst.alive && dmg_tag_.from == DmgFrom::Burn) ripple(dst, src);  // [sec-vision] every tick of damage over time shimmers again [S]
     if (!dst.alive || hund <= 0) return;
+    if (dst.innate() == Innate::Effigy) dst.effigy_idle_ms = now_ms;
     if (absorb_hit(dst, hund)) return;  // [avl-b4] [U-719] stored, not taken (SkillDef absorb_pct, legends.cpp)
     if (blocks_effect(dst, Block::AnyDamage)) return;  // [U-614] no damage of any type (burns too) ([U-589] a statue; [U-695] D10)
     if ((hund = guard_share(src, dst, hund)) <= 0) return;  // [avl-b4] [U-719] an ally guardian takes its part (SkillDef guard_pct)
@@ -420,6 +429,14 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
         hund = sorcery::hit(*this, src, dst, hund, physical, is_auto);
         hund = resolve_path::hit(*this, src, dst, hund, is_auto);
     }
+    const bool paths = src && src->kind == UnitKind::Champion && dst.kind == UnitKind::Champion && src->team != dst.team &&
+                       src->innate() == Innate::DualPath && dmg_tag_.from != DmgFrom::Burn && !src->st.has(StatusKind::Break);
+    if (paths && src->paths.chosen == 2 && hund > 0) {
+        auto& p = src->paths;
+        if (now_ms >= p.burst_ready) p.burst_until = now_ms + 3000, p.burst_ready = now_ms + 8000;
+        if (now_ms < p.burst_until)
+            hund = int(std::min<std::int64_t>(2'000'000'000, std::int64_t(hund) * std::clamp(src->level + 109, 110, 127) / 100));
+    }
     const std::int32_t before_shield = hund;
     hund = dst.st.soak(hund);
     if (dst.loadout.league.era >= 2)
@@ -432,6 +449,21 @@ void World::apply_hit(Unit* src, Unit& dst, std::int32_t hund, SubElement sub, b
                  : src->kind == UnitKind::Minion ? DmgFrom::Minion
                  : (src->kind == UnitKind::Monster || src->kind == UnitKind::Boss) ? DmgFrom::Monster : DmgFrom::Other;
         if (tag.from == DmgFrom::Other && is_auto) tag.from = DmgFrom::Auto;
+    }
+    if (src && hund > 0 && dst.kind == UnitKind::Champion && src->team != dst.team && src->innate() == Innate::Possession) {
+        auto& recent = src->spirit_hits;
+        std::erase_if(recent, [&](const auto& hit) { return hit.first == dst.id || hit.second < now_ms - 3000; });
+        recent.emplace_back(dst.id, now_ms);
+    }
+    if (paths && hund > 0) {
+        auto& p = src->paths;
+        const int before = p.first;
+        p.gain(dst.stats.range == Range::Melee, 2, now_ms);
+        if (!before && p.first) refuse(*src, p.first == 1 ? "Melee form ready. Aim P left at base" : "Ranged form ready. Aim P right at base");
+        if (src->alive && p.chosen == 1 && tag.from == DmgFrom::Skill) {
+            heal(*src, std::min(hund, std::max(0, dst.hp)) / 4, src);
+            if (tag.slot == std::uint8_t(Slot::W)) apply_cc(src->stats, src->id, dst, StatusKind::Airborne, 1000, 0, SubElement::Physical);
+        }
     }
     if (src && tag.from == DmgFrom::Auto && src->team != dst.team) note_hit(dst, src->id, 9);  // [U-602] (skill hits: effects.cpp)
     // [U-262] a champion's hits taken (src = who hit); [U-655] a champion's hits on enemies that are not minions (src = whom
@@ -633,7 +665,12 @@ void World::end_target_order(Unit& u) {
 void World::update_attack(Unit& u) {
     Unit* t = find(u.order.target);
     if (t && t->alive && ((t->is_structure() && !vulnerable(*t)) || zone_protects(&u, *t))) t = nullptr;  // ends at once ([U-614] a zone: not from outside)
-    if (!follow_target(u, t, t && t->alive && targetable(*t) && (u.team == Team::Neutral || visible_to(u.team, *t)))) return;  // [U-628]
+    if (!follow_target(u, t, t && t->alive && targetable(*t, u.kind == UnitKind::Turret) && (u.team == Team::Neutral || visible_to(u.team, *t)))) return;  // [U-628]
+    const int attack_reach = t->rifle_owner == u.id && t->rifle_until > now_ms && u.innate() == Innate::Arsenal ? 1800 : u.attack_range;
+    if (grove_protects(&u, *t)) {
+        if (u.kind != UnitKind::Champion || u.auto_acquired || u.order.from_amove) return end_target_order(u);
+        return tend_grove(u, *t, false);
+    }
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
     // A replacement target needs its own windup. Reissuing the same order keeps the original strike time.
     if (u.windup_target != t->id) u.windup_end_ms = 0;
@@ -641,22 +678,22 @@ void World::update_attack(Unit& u) {
     const std::int32_t buffer = swinging ? swing_hold(u) : 0;
     const bool committed = buffer == kUnlimitedSwingHold;
     const std::int64_t gap = edge_gap(u, *t);  // [U-133] closest edges
-    if (!committed && u.auto_acquired && gap > u.attack_range) {  // [X-99] finish a committed attack, never chase
+    if (!committed && u.auto_acquired && gap > attack_reach) {  // [X-99] finish a committed attack, never chase
         u.auto_acquired = false;
         end_target_order(u);
         return;
     }
     // [sec-vision] [U-688] an ambush (SkillDef stealth_leap): from my stealth — a passive's also from a bush — my autoattack reaches farther:
     // I leap at the target (the leap ends the stealth, like Rengar's), then strike
-    if (!committed && gap > u.attack_range && !u.pulled && u.kind == UnitKind::Champion) {
+    if (!committed && gap > attack_reach && !u.pulled && u.kind == UnitKind::Champion) {
         const int bx = u.ux() / kCellUnits, by = u.uy() / kCellUnits;
         const bool bush = Grid::in_bounds(bx, by) && grid.at(bx, by).bush() == Bush::Alive;
         std::int32_t leap = u.stealth_def && stealthed(u) ? u.stealth_def->stealth_leap : 0;
         for (const SkillDef* d : u.skill)
             if (d && d->stealth_leap > 0 && d->kind == SkillKind::Passive && bush) leap = std::max<std::int32_t>(leap, d->stealth_leap);
-        if (leap > 0 && gap <= u.attack_range + leap) {
+        if (leap > 0 && gap <= attack_reach + leap) {
             const Dir dd = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
-            const std::int64_t go = gap - u.attack_range / 2;
+            const std::int64_t go = gap - attack_reach / 2;
             const Order keep = u.order;
             domination::mobility(*this, u);
             reveal(u, kStealthKeepAutos);
@@ -670,15 +707,15 @@ void World::update_attack(Unit& u) {
     // [U-758] in range, the next swing not ready yet: a chaser that was walking closes in to close_in inside its range (League: it "may
     // finish its movement at a slightly closer distance"), so the target's next step does not take it out of range again (it stood and
     // walked every other tick)
-    const std::int32_t close_in = std::min(16, u.attack_range / 4);
+    const std::int32_t close_in = std::min(16, attack_reach / 4);
     const bool closing = !swinging && now_ms < u.attack_ready_ms && now_ms - u.last_move_ms <= 2 * 1'000 / std::int64_t(cfg.tick_hz) &&
-                         gap > u.attack_range - close_in;
-    if ((!committed && gap > u.attack_range + buffer) || closing) {
+                         gap > attack_reach - close_in;
+    if ((!committed && gap > attack_reach + buffer) || closing) {
         u.windup_end_ms = 0;
         if (u.kind == UnitKind::Minion)
             chase_step(u, *t);  // [U-724] round the others, not into their backs
         else  // [U-758] the shortest way, like League's (champions, monsters: they walked straight into walls)
-            chase(u, *t, u.attack_range - close_in + reach_of(u) + reach_of(*t));
+            chase(u, *t, attack_reach - close_in + reach_of(u) + reach_of(*t));
         return;
     }
     const Dir want = dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y);
@@ -688,7 +725,7 @@ void World::update_attack(Unit& u) {
         return;
     }
     // [U-191] melee autoattacks can't reach flying / water-raised units
-    const bool melee_auto = u.kind == UnitKind::Champion || u.clone ? u.stats.range == Range::Melee : u.attack_range < 200;  // ([U-766] champions: the flag)
+    const bool melee_auto = u.kind == UnitKind::Champion || u.clone ? u.stats.range == Range::Melee : attack_reach < 200;  // ([U-766] champions: the flag)
     if (melee_auto && unit_height(*t) > ground_height(u.ux(), u.uy()) + 40) {  // [U-216] melee reach 40
         if (u.kind == UnitKind::Champion) refuse(u, "target is in the air / on water: melee can't reach");
         u.order = {};
@@ -928,9 +965,12 @@ void World::tick_learned_dots(Unit& target) {
 
 // One autoattack leaves now: damage, then melee hit at once or a projectile [U-41][U-55][U-56][U-186].
 void World::fire_auto(Unit& u, Unit& target) {
+    if (grove_protects(&u, target)) return;
     Unit* t = &target;
     domination::fired(*this, u, target);
     u.last_auto_ms = now_ms;       // [U-740]
+    if (u.innate() == Innate::MartialPoise && growth::can_hop(*this, u))
+        u.poise_until = now_ms + 150;
     reveal(u, kStealthKeepAutos);  // [U-478] attacking ends invisibility ([sec-vision] unless the stealth keeps through autoattacks)
     attack_reveal(u, target);      // [sec-vision] [U-688] League: from fog / a bush the attacker is seen 2 s
     const bool elemental = u.kind == UnitKind::Champion && champions()[std::size_t(u.champ)].element != Element::None;
@@ -984,7 +1024,18 @@ void World::fire_auto(Unit& u, Unit& target) {
     if (u.overheat_until > now_ms) dmg = dmg * (100 + champions()[std::size_t(u.champ)].own.full_pct) / 100;  // [U-614] overheated autoattacks
     const SkillDef* emp = u.emp_hits && now_ms < u.emp_until ? u.emp_def : nullptr;  // [U-614] an empowered autoattack (kit.cpp)
     const bool separate = emp && emp->empower_skill && league_combat();
-    const auto bonus = separate ? attack_bonus(u, *t, *emp) : AttackBonus{};
+    auto bonus = separate ? attack_bonus(u, *t, *emp) : AttackBonus{};
+    if (u.innate() == Innate::Arsenal) {
+        const bool marked = t->rifle_owner == u.id && t->rifle_until > now_ms;
+        bonus.weapon = marked ? u.arsenal.off : u.arsenal.main;
+        if (marked) t->rifle_until = 0;
+        if (bonus.weapon == Arsenal::Flame) dmg = dmg * 110 / 100;
+        if (bonus.weapon == Arsenal::Disc) {
+            const auto travel = isqrt(dist2(u.ux(), u.uy(), t->ux(), t->uy()));
+            const int speed = 600 + 75 * std::max(0, u.stats.attack_speed.bonus / 1000);
+            u.attack_ready_ms = now_ms + 200 + travel / 5 + travel * 1000 / speed;
+        }
+    }
     if (emp && !separate) dmg = dmg * (100 + emp->empower_pct) / 100;
     // [sec-roles] [U-614] an empowered one's own crit chance, its % on monsters, its heal (kit mechanics, SkillDef empower_*)
     const std::int32_t emp_crit = emp ? emp->empower_crit * 100 : 0;
@@ -1008,7 +1059,8 @@ void World::fire_auto(Unit& u, Unit& target) {
     next_auto_arm_ = allows(Mech::OnAttack) ? lol_on_attack(u, *t, dmg, crit, nullptr) : 0;
     release_auto(u, *t, each, sub, crit, bonus);
     for (int k = 1; k < a.hits; ++k) auto_hits_.push_back({u.id, t->id, now_ms + std::int64_t(k) * a.hit_gap_ms, each, sub, crit});
-    if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
+    if (u.innate() == Innate::Arsenal) arsenal_switch(u, 1);
+    else if (a.ammo > 0) {  // [U-614] ammo: the last shot of the mode brings the next mode
         if (u.auto_ammo < 0) u.auto_ammo = a.ammo;
         if (--u.auto_ammo <= 0) set_auto_mode(u, (u.auto_mode + 1) % std::max<int>(1, champions()[std::size_t(u.champ)].modes));
     }
@@ -1320,6 +1372,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
     resolve_path::death(*this, dead);
     dead.alive = false;
+    world_innate_death(dead);
     dead.hp = 0;
     for (const auto& dot : dead.learned_dots) {
         if (!dot.death_heal_pct || !dot.ticks || dot.elapsed >= dot.ticks || dot.until < now_ms) continue;
@@ -1373,12 +1426,28 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     dead.burn_acc = 0;
     dead.bleed_acc = dead.frost_acc = 0;  // [fin-bending]
     dead.windup_end_ms = 0;
+    dead.poise_until = 0;
+    dead.rock_surf = {};
     if (dead.channel_end_ms) {
         dead.channel_end_ms = 0;
         std::erase_if(clouds, [&](const Cloud& c) { return c.kind == CloudKind::Arrival && c.owner == dead.id; });
     }
     // credit goes to the champion owning the killer (minion/turret kills give no gold)
     Unit* k = killer;
+    if (k && k->world_object == Innate::SunDisc && k->master)
+        if (Unit* owner = find(k->master); owner && owner->team == k->team && owner->kind == UnitKind::Champion)
+            k = owner;
+    // Use the same killer and helper lists as rewards. Bystanders who
+    // merely share lane XP are not credited for a large minion.
+    const auto grant_scales = [&](Unit* by) {
+        if (!by || by->innate() != Innate::Scalemail || by->kind != UnitKind::Champion ||
+            by->master || by->team == dead.team || by->st.has(StatusKind::Break) || dead.master || own_lava) return;
+        const auto size = growth::monster_size(dead);
+        const int n = growth::scales(dead.kind, dead.mtype, size == MonsterSize::Great, size == MonsterSize::Epic);
+        if (!n) return;
+        by->scalemail += n;
+        recompute_stats(*by);
+    };
     if (dead.kind != UnitKind::Champion && k && k->loadout.league.era >= 2) reforged::takedown(*this, *k, dead, true);
     if (dead.kind != UnitKind::Champion && k && k->loadout.league.era == 1) classic510::slain(*this, k, dead);
     dead.classic_state.bleed_at = 0;
@@ -1441,6 +1510,8 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                 if (id && now_ms - ms <= 10'000 && (!k || id != k->id) && !own_lava)
                     if (Unit* h = find(id); h && h->team != dead.team) helpers.push_back(h);
             obj_champion_died(dead, k, helpers);  // [U-689] [sec-epic] objective buffs end, Atakhan, Borrowed Life (lol_objectives.cpp)
+            grant_scales(k);
+            for (Unit* helper : helpers) grant_scales(helper);
             // [U-262] death recap: the fight that killed — walk back while hits come less than 10 s apart
             {
                 DeathRecap rc{dead.id, k ? k->id : 0, now_ms, {}, {}};
@@ -1636,6 +1707,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             if (k && k->kind == UnitKind::Champion) {
                 ++k->cs;
+                grant_scales(k);
                 gain_charge(*k, 16);  // [U-614] charges, the own currency by last hits
                 k->coins += champions()[std::size_t(k->champ)].coin_last_hit;
                 if (std::ranges::find(near, k) == near.end()) {
@@ -1669,6 +1741,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
                                         now_ms - ms <= rules::kJungleAssistWindowMs &&
                                         dist2(h->ux(), h->uy(), dead.ux(), dead.uy()) <= std::int64_t(rules::kXpRange) * rules::kXpRange)
                     near.push_back(h);
+            for (Unit* sharer : near) grant_scales(sharer);
             if (dead.obj) {  // [U-689] [sec-epic] an objective: its own rewards and what comes next (lol_objectives.cpp)
                 lol_monster_killed(kc, dead, near, gold);  // [cmp-lol] [U-687] its trial points (+30 each) and monster gold too (they were skipped)
                 const Team credited = kc || !near.empty() ? kt : Team::Neutral;

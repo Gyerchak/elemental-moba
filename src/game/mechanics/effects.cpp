@@ -5,6 +5,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/loadout/sorcery.hpp"
 #include "game/skills/summoners.hpp"  // [sec-modes] the Ice Seeker
 
@@ -155,6 +156,7 @@ bool World::area_hits(const Effect& e, const Unit& o) const {
 }
 
 void World::effect_hits(Effect& e) {
+    if (e.dash && e.def && e.def->innate == Innate::MartialPoise) return;
     if (e.dash && e.landing_radius) return;  // Crossing or colliding with a body is not a landing.
     if (e.dash && e.def && e.def->dash_target_only && !e.target) return;
     int refunded_ms = 0;  // one cooldown refund per strike, even across a group
@@ -170,6 +172,26 @@ void World::effect_hits(Effect& e) {
     const bool locked_flip = e.def && targeted_flip(*e.def);
     if (locked_flip && !e.target) return;
     const auto hits = [&](const auto& target) { return !locked_flip && (is_poly ? touches(pl, target) : touches(sh, target)); };
+    const bool dust = e.dust.slot != Slot::Count && owner && owner->innate() == Innate::Stardust &&
+                      !e.auto_shot && !e.mix_out && !owner->st.has(StatusKind::Break);
+    const bool beam = owner && e.dust.slot == Slot::Q;
+    const int flight = beam ? growth::flight_rank(*this, e.owner) : 0;
+    std::uint32_t primary = 0;
+    int impact_x = 0, impact_y = 0;
+    if (beam) {
+        std::int64_t nearest = INT64_MAX;
+        for (const Unit& target : units) {
+            if (!target.alive || target.team == e.team || target.is_structure() || target.ward ||
+                !targetable(target) || !reaches(e, target) || !hits(hitbox(target))) continue;
+            const auto distance = dist2(e.ux(), e.uy(), target.ux(), target.uy());
+            if (distance >= nearest) continue;
+            nearest = distance;
+            primary = target.id;
+            impact_x = target.ux();
+            impact_y = target.uy();
+        }
+        if (primary != e.dust.focus) growth::contact(e.dust, 0, 0);
+    }
     if (e.def && e.def->collects && owner)  // [U-599] a collecting skill takes my things off the ground
         for (Effect& d : fx)
             if (!d.dead && d.kind == FxKind::Dropped && d.owner == e.owner && d.def && (d.def->drop_pick & 8) &&
@@ -217,7 +239,9 @@ void World::effect_hits(Effect& e) {
         if (!ally_redirect && !own_lava && (e.ally ? o.team != e.team : o.team == e.team)) continue;
         if (o.is_structure() && (e.kind == FxKind::Field || e.kind == FxKind::Tornado)) continue;
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
-        if (!locked_flip && !hits(hitbox(o))) continue;
+        if (beam) {
+            if (!primary || o.ward || (o.id != primary && dist2(impact_x, impact_y, o.ux(), o.uy()) > 150 * 150)) continue;
+        } else if (!locked_flip && !hits(hitbox(o))) continue;
         if (Geo(e.geo) == Geo::Ring && e.inner > 0) {  // [U-462] Ring: a body completely inside the hole is not hit
             const std::int64_t in = std::int64_t(e.inner) - body_reach(*o.body, size_pct(o));
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
@@ -316,6 +340,15 @@ void World::effect_hits(Effect& e) {
         mix_same_target(e, o);  // [U-640] skills of my team that hit it a moment ago meet this one (combined abilities)
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
+        bool burst = false;
+        if (beam) {
+            if (flight) dmg = (dmg * (107 + flight) + 50) / 100;
+            if (o.id != primary) dmg /= 2;
+            else if ((on & kFxDamage) && growth::contact(e.dust, o.id, e.tick_ms)) {
+                burst = true;
+                dmg += growth::burst(e.rank_steps, e.src.ability_power, o.stats.health.total(), dust ? owner->stardust : 0);
+            }
+        }
         if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o, e.rank_steps) / 100);  // [U-313] % health parts
         dmg += absorbed_part(e, o) / 100;  // [avl-b4] [U-719] an absorbing skill lets the stored damage go (legends.cpp)
         if (e.ally && e.kind == FxKind::Field) {  // [U-719] an ally zone heals the ally champions in it at every tick (Iroh's tea), hurts nobody
@@ -414,6 +447,17 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
+        if (dust && o.team != e.team && !o.is_structure() && o.world_object != Innate::SunDisc && !o.ward && hp_before > o.hp) {
+            const bool champion = o.kind == UnitKind::Champion && !o.master;
+            const bool field = e.dust.slot == Slot::E;
+            if (field && o.alive && allows(Mech::Execution) &&
+                growth::execute(o.hp, o.stats.health.total(), e.dust.stacks, growth::monster_size(o))) {
+                const auto center = std::int64_t(e.radius) * growth::radius(e.dust.stacks, true) / growth::radius(e.dust.stacks);
+                if (dist2(o.ux(), o.uy(), e.ux(), e.uy()) <= center * center) lol_execute(owner, o);
+            }
+            const bool pulse = field ? e.dust.pulse % 4 == 0 : burst;
+            owner->stardust += growth::dust_gain(e.dust.slot, champion, !o.alive, pulse);
+        }
         if (mark_magic > 0 && o.alive && owner) {
             dmg_tag_ = {DmgFrom::Skill, key};
             deal_damage(owner, o, std::int32_t(std::min<std::int64_t>(1'000'000, mark_magic) * land_pct / 100),
@@ -776,12 +820,14 @@ void World::step_effects() {
         if (e.def && e.def->follow && !e.dead)
             if (const Unit* o = find(e.owner); o && o->alive) e.x = o->x, e.y = o->y;
     for (const Effect& e : fx) {  // [U-561] twisting ground: enemies standing on it are carried round its middle and drawn in
-        if (e.dead || !e.def || e.def->twist == 0 || now_ms < e.arm_ms) continue;
+        if (e.dead || !e.def || (e.def->twist == 0 && e.dust.slot != Slot::E) || now_ms < e.arm_ms) continue;
+        if (e.dust.slot == Slot::E && now_ms >= e.end_ms) continue;
         const std::int64_t turn = std::int64_t(e.def->twist) * 1144 / cfg.tick_hz;  // radians a tick, Q16 (π / 180 · 65 536 ≈ 1144)
         const std::int64_t in = std::int64_t(e.def->twist_in) * kSub / cfg.tick_hz;
         const std::int64_t R = std::int64_t(e.radius) * kSub;
         for (Unit& u : units) {
             if (!u.alive || u.team == e.team || u.is_structure() || u.kind == UnitKind::Boss || u.st.immune_to(kCcDisplace)) continue;
+            if (e.dust.slot == Slot::E && (u.ward || u.world_object == Innate::SunDisc || growth::monster_size(u) == MonsterSize::Epic || !targetable(u))) continue;
             const std::int64_t dx = std::int64_t(u.x) - e.x, dy = std::int64_t(u.y) - e.y;
             const std::int64_t d = isqrt(dx * dx + dy * dy);
             if (d == 0 || d > R) continue;
@@ -929,7 +975,19 @@ void World::step_effects() {
                     }
                 }
             if (now_ms >= e.next_tick_ms) {
-                e.next_tick_ms = now_ms + e.tick_ms;
+                if (e.dust.slot == Slot::Q || e.dust.slot == Slot::E) {
+                    // Keep the 125/250 ms cadence when a tick straddles the deadline.
+                    e.next_tick_ms += e.tick_ms;
+                    ++e.dust.pulse;
+                    if (e.dust.slot == Slot::Q) {
+                        const auto* caster = find(e.owner);
+                        if (!caster || !caster->alive || caster->skill[std::size_t(Slot::Q)] != e.def ||
+                            !caster->st.can_cast() || caster->st.has(StatusKind::Silence)) {
+                            e.dead = true;
+                            continue;
+                        }
+                    }
+                } else e.next_tick_ms = now_ms + e.tick_ms;
                 e.nhit = 0;  // every tick hits again
                 // [avl-b5] [U-719] an enemy zone's ally effect: at every tick the allied champions in it get its ally_cc for ally_cc_ms
                 // (strength ally_cc_val), e.g. less damage taken inside a defiant stand; it ends ally_cc_ms after they leave
@@ -1016,12 +1074,22 @@ void World::step_effects() {
                 e.vy = nd.y * step / kOne;
             }
         }
+        const bool glide = e.dust.slot == Slot::W && growth::channeling(*this, e.owner);
         if (drawn) {
             // (moved by follow_drawn)
         } else if (e.dash && e.landing_radius && e.travel_left <= step) {
             e.x = e.landing_x;
             e.y = e.landing_y;
             e.travel_left = 0;
+        } else if (e.dash && e.def && (e.def->innate == Innate::MartialPoise || e.dust.slot == Slot::W) &&
+                   e.travel_left <= (glide ? step / 2 : step)) {
+            e.x += int(std::int64_t(e.dir.x) * e.travel_left / kOne);
+            e.y += int(std::int64_t(e.dir.y) * e.travel_left / kOne);
+            e.travel_left = 0;
+        } else if (glide && e.travel_left > 0) {
+            e.x += e.vx / 2;
+            e.y += e.vy / 2;
+            e.travel_left -= step / 2;
         } else if (e.travel_left > 0) {
             e.x += e.vx;
             e.y += e.vy;
@@ -1043,7 +1111,8 @@ void World::step_effects() {
                 e.dead = true;
                 continue;
             }
-            if (grounded(*owner, kMoveDash | kMoveBlink)) {  // [U-614] it ran into a no-dash area: the dash ends there
+            if ((e.def->innate == Innate::MartialPoise && !growth::can_hop(*this, *owner)) ||
+                grounded(*owner, kMoveDash | kMoveBlink)) {  // [U-614] it ran into a no-dash area: the dash ends there
                 e.dead = true;
                 continue;
             }

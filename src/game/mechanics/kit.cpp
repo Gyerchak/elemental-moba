@@ -35,7 +35,7 @@ bool auto_ranged(const Unit& u) {
 // shot that lands as an area later).
 void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, bool crit, AttackBonus bonus) {
     const AutoAttackDef& a = auto_def(u);
-    const bool projectile = auto_ranged(u) && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
+    const bool projectile = bonus.weapon != Arsenal::Siphon && auto_ranged(u) && (u.kind != UnitKind::Champion || champions()[std::size_t(u.champ)].auto_projectile);
     const AutoCc cc = next_auto_cc_;  // an empowered hit's crowd control (fire_auto) goes with it
     next_auto_cc_ = {};
     const std::uint8_t arm = next_auto_arm_;  // [U-694] what its on-attack counting armed (fire_auto) goes with it too
@@ -109,6 +109,10 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
     e.end_ms = now_ms + 3'000;
     e.length = e.kind == FxKind::TowerShot ? 1'400 : 1'800;  // speed units/s
     if (u.kind == UnitKind::Turret && mode_on(MB::Match)) e.length = mode_rules().at(ML::TurretShotSpeed, u.tier, e.length);
+    if (bonus.weapon >= 0) {
+        constexpr int speeds[]{3000, 0, 1500, 1700, 5000};
+        e.length = speeds[bonus.weapon];
+    }
     // A long blink can take a homing shot beyond its normal three seconds. Allow two map
     // diagonals of flight while still bounding the lifetime of a reflected or stalled shot.
     if (swing_hold(u) == kUnlimitedSwingHold && e.length > 0) {
@@ -121,6 +125,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
 // An autoattack hit arrives (melee at once, a projectile when it lands): evasion, the damage (a divided auto: part of it
 // as its second element), the on-hit extras.
 bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src, AttackBonus bonus) {
+    if (t.take_at && (!u || u->kind != UnitKind::Turret)) return false;
     if (u && u->st.has(StatusKind::Blind) && allows(Mech::BlindMiss)) return false;  // [U-694] League: a blinded attacker's autoattacks miss
     if (u && auto_evaded(*u, t, sub, auto_ranged(*u))) return false;  // [U-476][U-588] evasion (chances.cpp)
     const auto pre_hit_hp = t.hp;
@@ -136,6 +141,8 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     deal_damage(u, t, dmg - part, sub, physical, true, src);
     hit_flags_ = 0;
     if (!u) return true;
+    if (bonus.weapon >= 0 && u->innate() == Innate::Arsenal)
+        arsenal_hit(*u, t, bonus.weapon, pre_hit_hp - std::max(0, t.hp), dmg, false);
     if (u->kind == UnitKind::Champion && u->team != t.team && t.alive && league_combat())
         league_attack_bonus(*u, t, bonus, src);
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
@@ -174,6 +181,7 @@ void World::step_kit() {
     });
     legends_step();  // [avl-b2] [U-719] projections, giant forms, lost bending (legends.cpp)
     for (Unit& u : units) {
+        if (u.kind == UnitKind::Champion) form_step(u);
         step_evolution(u);  // [fin-kits]
         step_pets(u);       // [avl-b3] [U-719] E6 (companions.cpp)
         kit_rise_step(u);   // [sec-roles] [U-614] falling champion stacks, the alive revive
@@ -648,6 +656,8 @@ void World::kit_leap(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y)
 
 // a skill hit o: a champion stack for an enemy champion; the heal per champion hit
 void World::kit_skill_hit(const Effect& e, Unit& owner, Unit& o) {
+    if (!e.auto_shot && e.attack_bonus.weapon == Arsenal::Rifle && owner.innate() == Innate::Arsenal)
+        arsenal_hit(owner, o, Arsenal::Rifle, 0, 0, true);
     if (o.team == owner.team || o.kind != UnitKind::Champion || e.auto_shot) return;
     // [avl-b3] [U-719] E10 element copy: the element of the enemy skill that hit me goes into my next damaging skill (casting.cpp)
     if (const SkillDef* p = o.skill[std::size_t(Slot::P)]; p && p->copy_elem_ms > 0 && o.alive && e.sub != SubElement::Physical && !o.st.has(StatusKind::Break))
@@ -659,3 +669,4 @@ void World::kit_skill_hit(const Effect& e, Unit& owner, Unit& o) {
 }
 
 }  // namespace em
+#include "game/mechanics/forms_impl.hpp"

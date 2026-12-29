@@ -14,6 +14,7 @@
 #include "game/mobs/rules.hpp"
 #include "game/mobs/turrets.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/world_innates.hpp"
 #include "game/match/maps.hpp"
 
 namespace em {
@@ -163,6 +164,8 @@ Look look_around(World& w, Unit& u, int react_ms) {
                 if (d < L.ed) L.ed = d, L.enemy = &o;  // ([U-710] none in their fountain: no diving)
                 break;
             case UnitKind::Minion:
+                if (o.world_object == Innate::SunDisc && w.visible_to(u.team, o) &&
+                    (!L.turret || d < dist2(L.turret->ux(), L.turret->uy(), u.ux(), u.uy()))) L.turret = &o;
                 if (d < 1'000LL * 1'000 && L.nfoes < int(L.foes.size()) && w.targetable(o) && w.visible_to(u.team, o) && !w.in_enemy_fountain(u.team, o.ux(), o.uy(), 150))
                     L.foes[std::size_t(L.nfoes++)] = &o;
                 break;
@@ -702,6 +705,10 @@ void World::step_bot(Unit& u) {
             std::int64_t best = INT64_MAX;
             for (const Unit& m : units) {
                 if (!m.alive || m.kind != UnitKind::Monster || m.mob < 0 || !targetable(m) || !visible_to(u.team, m)) continue;
+                if (grove_protects(&u, m)) {
+                    if (m.grove_owner && (m.grove_owner != u.id || m.grove_ready_ms > now_ms)) continue;
+                    if (!m.grove_owner && !world_innates::can_plant(u.level, u.hp, u.res)) continue;
+                }
                 const MonsterDef& md = kMonsters[std::size_t(m.mob)];
                 std::int64_t score = isqrt(dist2(m.ux(), m.uy(), u.ux(), u.uy())) + (md.size == MonsterSize::Great ? 0 : 1'500);
                 if (dist2(m.ux(), m.uy(), fx_, fy_) > dist2(m.ux(), m.uy(), ex, ey)) score += 3'000;  // (the enemy jungle later)
@@ -778,6 +785,19 @@ void World::step_bot(Unit& u) {
         }
     }
     Look L = look_around(*this, u, lv.react_ms);
+    if (!u.casting && !swinging && !u.channel_end_ms && u.ab[0].cd_end_ms <= now_ms && !u.st.has(StatusKind::Break)) {
+        if (u.innate() == Innate::SunDisc && can(kBotWorld)) {
+            for (const Unit& r : units)
+                if (sun_disc_site(u, r) && dist2(r.ux(), r.uy(), u.ux(), u.uy()) <= std::int64_t(u.skill[0]->range) * u.skill[0]->range) {
+                    send({.kind = CmdKind::Cast, .slot = std::uint8_t(Slot::P), .x = r.ux(), .y = r.uy()});
+                    break;
+                }
+        } else if (u.innate() == Innate::Effigy && can(kBotVision) && !in_base(u) && u.order.kind == OrderKind::Move) {
+            const int x = u.order.x, y = u.order.y;
+            if (dist2(x, y, u.ux(), u.uy()) > 600LL * 600)
+                send({.kind = CmdKind::UseItem, .slot = kSpecialSlot, .x = x, .y = y});
+        }
+    }
     Unit* enemy = L.enemy;
     // [U-752] Swim out even when no enemy is present. Ride above melee attacks on shallow water,
     // or draw heat from nearby lava / steam when fuel is low. can_cast_now checks the surface.
@@ -1455,6 +1475,10 @@ void World::step_bot(Unit& u) {
             if (u.botm.goal == kGoalPickup) arrive = kPickupReach;  // [U-752] walk over the drop
             if (u.botm.goal == kGoalJungle && !g) arrive = 120;  // [U-752] scout inside brush
             if (u.botm.goal == kGoalJungle && g) {  // [sec-roles] a camp: walk there, then hit it (Spirit Strike finishes it: bot_summoners)
+                if (grove_protects(&u, *g) && g->grove_owner && (g->grove_owner != u.id || g->grove_ready_ms > now_ms)) {
+                    u.botm.next_plan_ms = now_ms;
+                    return;
+                }
                 if (dist2(gx, gy, u.ux(), u.uy()) < 900LL * 900) attack(*g);
                 else move_to(gx, gy, 800);
                 return;

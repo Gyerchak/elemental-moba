@@ -591,6 +591,7 @@ void World::lol_on_death(Unit& dead, Unit*& killer) {
         if (!by || by->stack_key == StatKey::Count) by = killer->skill[std::size_t(Slot::P)];  // (a passive: any kill of mine)
         if (by && (by->stack_key != StatKey::Count || by->stack_size) && (by != killer->skill[std::size_t(Slot::P)] || by->proc < 5)) lol_add_stack(*killer, *by);
     }
+    form_death(dead);
     if (dead.kind == UnitKind::Champion) dead.killed_by = killer && killer->kind == UnitKind::Champion ? killer->id : 0, dead.killed_ms = now_ms;
     for (std::size_t sl = 0; sl < dead.lent.size(); ++sl) lol_give_back(dead, sl), dead.lent[sl].next = nullptr;
     dead.look_champ = -1, dead.look_until = 0, dead.cycle_def = nullptr, dead.cycle_from = 0, dead.card = 0;
@@ -621,6 +622,7 @@ void World::lol_takedown(Unit* k, const std::vector<Unit*>& helpers, Unit& dead)
     if (k && k->kind == UnitKind::Champion && std::ranges::find(all, k) == all.end()) all.push_back(k);
     for (Unit* x : all) {
         x->last_takedown_ms = now_ms;
+        form_takedown(*x, dead);
         if (x->duelist_era()) duel_takedown(*x);
         if (x->drain_until > now_ms) x->drain_until = 0, add_feed(std::format("{} is saved", x->name));  // a takedown saves it
         passive_proc(*x, &dead, 5);

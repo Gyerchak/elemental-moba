@@ -22,6 +22,11 @@ std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
     if (u.loadout.league.era == 1) xp += xp * u.classic_state.extras.xp_pct / 10'000;
     xp = mode_xp(u, xp);  // [U-691] [sec-modes] the mode's XP %, its level cap, bouts
     if (xp <= 0) return 0;
+    return credit_xp(u, xp);
+}
+
+// Explicit grants are already measured in earned XP. Never multiply a bank transfer twice.
+std::int64_t World::credit_xp(Unit& u, std::int64_t xp) {
     u.xp += xp;
     std::int32_t lvl = std::int32_t(level_at_xp(u.xp));  // [U-111] no cap …
     const std::int32_t rule_cap = rule_value(RuleKey::LevelCap) / 100;
@@ -81,6 +86,8 @@ std::int64_t World::kept_xp(const Unit& u, std::int64_t shared, std::int64_t sol
 void World::level_up(Unit& u, Slot s) {
     if (s < Slot::Q || s > Slot::Y) return refuse(u, "P and the specials need no points");  // specials come ready [U-71]
     if (u.skill_points <= 0) return refuse(u, "no skill points (1 per level)");
+    if (u.innate() == Innate::Arsenal && s == Slot::R) return refuse(u, "ultimate ranks are automatic");
+    if (u.possession_until && s <= Slot::R) return refuse(u, "spend points after the form ends");
     AbilityRt& a = u.ab[std::size_t(s)];
     // [U-291] every skill's own rule (ultimates: 6 / 12 / 18 …; others: 2 before 6, 3 before 12 …)
     const SkillDef* d = u.skill[std::size_t(s)];
@@ -99,6 +106,7 @@ void World::level_up(Unit& u, Slot s) {
     if (old_stock && a.charges_used>=old_stock && skill_charges(*d,a.rank)>old_stock)
         a.cd_end_ms = std::min(a.cd_end_ms,a.last_cast_ms+d->charge_gap_ms);
     --u.skill_points;
+    if (u.innate() == Innate::Arsenal) recompute_stats(u);
 }
 
 static_assert(kItemMechSpellImmunity == std::uint8_t(Mech::SpellImmunity) && kItemMechAuras == std::uint8_t(Mech::Auras) &&
@@ -310,6 +318,7 @@ std::uint8_t World::shop_places(const Unit& u) const {
 void World::buy(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
     const ItemDef& d = kItems[std::size_t(item)];
+    if (d.group == ItemGroup::Special && u.innate() == Innate::Effigy) return refuse(u, "Your passive occupies this slot.");
     std::string_view why;
     const int place = buy_place(d, shop_places(u), &why);  // [U-745] (one rule with the shop window)
     if (place < 0 && d.secret && allows(Mech::SecretShop)) return refuse(u, std::string(why));  // (the secret items' own reason first)

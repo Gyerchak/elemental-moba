@@ -131,11 +131,31 @@ inline constexpr std::uint8_t kProcOnCast = 11;
 inline constexpr std::uint8_t kProcOnMobKill = 12;  // enemy minion or monster, including bosses
 inline constexpr std::uint8_t kCdResetOnCast = 7;
 
+enum class Innate : std::uint8_t {
+    None, Arsenal, Stardust, SunDisc, Effigy, Grove, MartialPoise,
+    DualPath, IceThrall, Scalemail, RockSurf, Possession, TimeBank
+};
+
+inline constexpr std::array<std::string_view, 13> kInnateNames{
+    "none", "arsenal", "stardust", "sun_disc", "effigy", "grove", "martial_poise",
+    "dual_path", "ice_thrall", "scalemail", "rock_surf", "possession", "time_bank"
+};
+
+constexpr bool innate_action(Innate key) noexcept {
+    return key == Innate::Arsenal || key == Innate::SunDisc || key == Innate::Effigy ||
+           key == Innate::DualPath || key == Innate::Possession || key == Innate::TimeBank;
+}
+
+static_assert(kInnateNames.size() == std::size_t(Innate::TimeBank) + 1);
+static_assert(!innate_action(Innate::None) && !innate_action(Innate::IceThrall));
+
 struct SkillDef {
     std::string_view name;
     SkillKind kind = SkillKind::None;
     SubElement sub = SubElement::Physical;
     Flow flow = Flow::Plain;
+    Innate innate = Innate::None;
+    bool granted_first_rank = false;  // Derived from the kit. A free rank does not consume the first level-up.
     // damage = dmg + dmg_rank × (rank−1) + ep % EP + ad % attack (+ bonus_ad %)
     std::int32_t dmg = 0, dmg_rank = 0, ep = 0, ad = 0, bonus_ad = 0;
     std::int32_t range = 0, width = 0, speed = 0, radius = 0;  // game units
@@ -1213,7 +1233,7 @@ static_assert(!skill_rankable(SkillDef{}) && !skill_rankable(SkillDef{.kind = Sk
     const int step = d.rank_step ? d.rank_step : 6;
     const int unlock = d.unlock_level ? d.unlock_level : d.ultimate ? 6 : 1;
     if (level < unlock) return 0;
-    const int incremental = 1 + (level - unlock) / step;
+    const int incremental = 1 + int(d.granted_first_rank) + (level - unlock) / step;
     if (d.rank_limit) return std::min(int(d.rank_limit), incremental);
     if (d.ultimate) return incremental;
     return (d.rank_cap ? d.rank_cap : 2) + level / step;

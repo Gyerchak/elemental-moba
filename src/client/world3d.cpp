@@ -738,6 +738,11 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
         id += "__" + skin;
     }
     model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if (u.pad_model == std::uint16_t(net::InnateMarker::Spirit)) {
+        if (model < 0) model = model3d("wandering_spirit");
+        tint = mulc(tint, {130,211,255,210});
+    }
+    if (u.pad_model == std::uint16_t(net::InnateMarker::Guard)) tint = mulc(tint, {255,203,125,255});
     if (spirit_unit(u)) tint = mulc(tint, spirit_tint(u.team));  // [U-710] (watching: its team's colour)
     if (u.anim_flags & 128) tint = mulc(tint, {150, 205, 255, 135});  // [avl-b2] [U-719] E1 a projected spirit: see-through, pale blue
     if (model < 0 && kind == UnitKind::Champion && u.champ >= 0 && u.champ < int(champions().size()))  // [U-707] an own champion without a model of

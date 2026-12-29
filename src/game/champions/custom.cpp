@@ -727,6 +727,12 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 sk.name = keep(v);
             } else if (f == "desc") sk.desc = keep(v);
             else if (f == "passive_desc") sk.passive_desc = keep(v);
+            else if (f == "innate") {
+                if (&sk != &out.p) return std::format("line {}: innate belongs to P", n);
+                const auto it = std::ranges::find(kInnateNames, v);
+                if (it == kInnateNames.end()) return std::format("line {}: unknown innate '{}'", n, v);
+                sk.innate = Innate(it - kInnateNames.begin());
+            }
             else if (f == "kind") {
                 const int e = enum_of(kKinds, v);
                 if (e < 0) return std::format("line {}: unknown skill kind '{}'", n, v);
@@ -1707,6 +1713,9 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
         }
         if (!out.league_kit && targeted > kMaxTargetedPerKit) return std::format("at most {} click-targeted skills per kit", kMaxTargetedPerKit);
     }
+    out.q_own.granted_first_rank = out.w.granted_first_rank = out.p.innate == Innate::Arsenal;
+    if (out.p.innate != Innate::None && out.p.kind != SkillKind::Passive)
+        return "p.innate requires p.kind = Passive";
     if (patch) return {};  // [U-680] [fin-aspects] (an aspect's lines: the rest is about the file)
     // [U-680] [fin-aspects] aspects: one that came with the base is dropped when this file replaced its skill (w = …) or it no
     // longer fits; one this file wrote must fit (the reason)

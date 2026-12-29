@@ -1,3 +1,4 @@
+#include "net/innate_markers.hpp"
 // [U-667] What the 2D code still draws of the world, around the one 3D renderer (world3d.cpp): the GROUND layer laid on the 3D ground
 // (shop territory, clouds, marks, tethers' circles, ghosts, shadows and hitboxes, paths, pings, sense waves) and the cues over the 3D
 // picture (status signs, bars, names, modifiers, CC timers, emotes, damage numbers, rewards). Every model and effect is 3D.
@@ -349,6 +350,8 @@ std::string GameView::model_id(const net::NetUnit& u) const {
     switch (UnitKind(u.kind)) {
         case UnitKind::Champion: return Resources::champion_id(u.champ);
         case UnitKind::Minion: {
+            if (u.pad_model == std::uint16_t(net::InnateMarker::Guard)) return "turret";
+            if (u.pad_model == std::uint16_t(net::InnateMarker::Spirit)) return "veil_wraith";
             if (spirit_unit(u)) return spirit_model(u.team);  // [U-710] the viewer's team decides: Raava's look or Vaatu's
             if (u.name_id > 0) {  // [U-614] a summoned spirit / animal
                 const std::string id = Resources::slug(net::kMobNames[std::min<int>(u.name_id, int(std::size(net::kMobNames)) - 1)]);
@@ -921,7 +924,16 @@ void GameView::draw_units(NetClient& net, double now_s) {
             }
             if (set_.dev_mode) text(r_, view_.sx(du.x) + 12, view_.sy(du.y) - 4, anim_name(anim), {200, 255, 200, 160});  // dev: the slot name [U-198]
         }
-        if (!u.alive) continue;
+        const auto mark = net::InnateMarker(u.pad_model);
+        if (!bars_far && dir_.bars && u.alive && net::owns_mark(u.pad_model, net::kMarkRifle))
+            circle(r_, view_.sx(du.x), view_.sy(du.y), 14.f, {174,222,255,220}, 24);
+        if (mark == net::InnateMarker::Ruin && !bars_far && dir_.bars) {
+            const float px = view_.sx(du.x), py = view_.sy(du.y);
+            const Rgba ink = net.cur.me.cd_left_ms[0] ? Rgba{176,167,143} : Rgba{255,207,96};
+            circle(r_, px, py, 11.f, ink, 24);
+            outlined(r_, px - text_w("P")/2, py-5, "P", ink, 1);
+        }
+        if (!u.alive || mark == net::InnateMarker::Mimic) continue;
         const View unit_view = view_;  // [U-552]
         deferred.push_back([=, this, &net] {  // [U-389] bars / names / CC timers after every unit's cues
         view_ = unit_view;
@@ -935,6 +947,13 @@ void GameView::draw_units(NetClient& net, double now_s) {
         {  // [U-637] over its model as drawn ([U-667] its real head); none when far away or off the screen
             if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) by = pb->second.y - bh - 8;
             if (bars_far || bx + bw < 0 || by + bh < 0 || (cam3d_.on && (bx > cam3d_.cx * 2 || by > cam3d_.cy * 2))) return;
+        }
+        if (mark == net::InnateMarker::Grove || mark == net::InnateMarker::Ripe ||
+            mark == net::InnateMarker::Guard || mark == net::InnateMarker::Spirit) {
+            const auto label = tr(mark == net::InnateMarker::Ripe ? "Release" : mark == net::InnateMarker::Grove ? "Growing" :
+                                  mark == net::InnateMarker::Guard ? "Guard" : "Ice spirit");
+            const Rgba ink = mark == net::InnateMarker::Ripe ? Rgba{181,245,129} : Rgba{176,219,249};
+            outlined(r_, bx+(bw-text_w(label))/2, by-14, label, ink, 1);
         }
         const Rgba hc = u.team == net.my_team ? (u.id == net.my_unit ? Rgba{90, 220, 70} : Rgba{70, 160, 255})
                         : u.team == 2 ? Rgba{230, 170, 60} : Rgba{230, 60, 50};

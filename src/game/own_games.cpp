@@ -390,6 +390,7 @@ std::string activate(std::string_view id, std::string_view version) {
                     const auto type=trim(line.substr(b+1));
                     if (!valid_id(key) || !valid_id(family)) continue;
                     const auto body=type=="base" ? BodySource::Base : type=="earlier-supplied" ? BodySource::Earlier :
+                        type=="earlier-adapted" ? BodySource::Adapted :
                         type=="skill-only" ? BodySource::Shared : type=="earlier-missing" ? BodySource::Fallback :
                         BodySource::Unconfirmed;
                     next.editions.try_emplace(key,Edition{family,body});

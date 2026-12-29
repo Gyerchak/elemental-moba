@@ -330,6 +330,51 @@ void GameView::draw_buffs(NetClient& net, float x, float y, double since) {
 }
 
 // ------------------------------------------------------------------ skill tooltip [U-168]
+namespace {
+// Passive information is shown only to the owner, with the same snapshot as the skill row.
+struct InnateLabel {
+    std::string badge, detail, prompt;
+};
+
+InnateLabel innate_label(const net::NetMe& me, const SkillDef& d) {
+    if (d.innate == Innate::None || std::uint8_t(d.innate) != me.innate_kind) return {};
+    const int value = net::innate_value(me.innate_value);
+    const int extra = net::innate_value(me.innate_extra);
+    const int info = net::innate_value(me.innate_info);
+    switch (d.innate) {
+        case Innate::Arsenal: {
+            const auto weapon = [](int i) {
+                constexpr const char* names[]{"Rifle", "Siphon", "Gravity", "Flame", "Disc"};
+                return i >= 0 && i < 5 ? tr(names[i]) : std::string("?");
+            };
+            return {std::to_string(value & 255),
+                    std::format("{} {}  /  {} {}", weapon((value >> 8) & 7), value & 255, weapon((extra >> 8) & 7), extra & 255),
+                    std::format("{}  {} > {} > {}", tr("Reserve"), weapon(info & 7), weapon((info >> 3) & 7), weapon((info >> 6) & 7))};
+        }
+        case Innate::Stardust: return {std::to_string(value), trf("Stardust stacks {}", value), tr("Hit enemies with abilities to grow.")};
+        case Innate::SunDisc: return {"", tr("Raise a guard on a marked ruin."), tr("Aim at the ruin from within 700.")};
+        case Innate::Effigy: return {value ? tr("Still") : "", value ? tr("Disguised as a decoy") : tr("Stand still for 2 s to disguise yourself."), tr("Aim within 600 to place a decoy.")};
+        case Innate::Grove: return {"", tr("Attack a jungle camp to plant a grove."), tr("Return to the marked camp when ready.")};
+        case Innate::MartialPoise: return {value ? tr("Hop") : "", tr("Move during an attack or Q to hop."), ""};
+        case Innate::DualPath:
+            if (info) return {info == 1 ? tr("Melee") : tr("Range"), info == 1 ? tr("Melee path selected") : tr("Ranged path selected"), ""};
+            return {std::format("{}/100", std::min(100, (value & 255) + (value >> 8))),
+                    std::format("{} {}  /  {} {}", tr("Melee"), value & 255, tr("Ranged"), value >> 8),
+                    extra > 0 ? trf("Other form ready in {} s", extra) : tr("At base, aim left for melee or right for ranged.")};
+        case Innate::IceThrall: return {"", tr("Nearby fallen enemies leave an ice spirit."), tr("It shatters after 4 s.")};
+        case Innate::Scalemail: return {std::to_string(value), trf("Scalemail stacks {}",value), tr("Earn stacks from takedowns.")};
+        case Innate::RockSurf: return {std::format("+{}%", value), trf("Terrain speed bonus {}%",value), tr("Stay beside terrain to build speed.")};
+        case Innate::Possession:
+            if (extra) return {std::format("{}s",extra),tr("Borrowing basic skills"),tr("Cast R to leave this body.")};
+            return {value ? std::to_string(value) : "",trf("Spirits nearby {}", value),tr("Aim at the spirit within attack range.")};
+        case Innate::TimeBank:
+            return {std::to_string(value / 2),trf("Stored experience {}",value / 2),tr("Aim at an ally within 875 to grant a level.")};
+        default: return {};
+    }
+}
+
+}  // namespace
+
 void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool alt, bool plus) {
     const SkillDef* d = skill_of(net, i);
     if (!d) return;
@@ -341,6 +386,13 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                              tr("Bonus magic damage on hit") : skill_effect_name(*d);
     std::vector<std::string> L;
     L.push_back(trf("{}  [{}]  {} {}{}", tr(d->name), key_of_slot(i), tr("rank"), me.rank[i], d->ultimate ? "   " + tr("ULTIMATE") : ""));
+    if (i == int(Slot::P) && d->innate != Innate::None) {
+        const auto info = innate_label(me, *d);
+        if (!info.detail.empty()) L.push_back(info.detail);
+        if (innate_action(d->innate))
+            L.push_back(trf("Click P or press Ctrl + {}", SDL_GetScancodeName(set_.keys[std::size_t(Action::Stance)])));
+        if (!info.prompt.empty()) L.push_back(info.prompt);
+    }
     if (auto desc = skill_description(*d); !desc.empty()) L.push_back(std::move(desc));
     if (i == int(Slot::Q) || i == int(Slot::W)) {
         switch (Unit::Edge(me.blade_edge)) {
@@ -1123,6 +1175,27 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const std::string cs = std::format("{}", me.charges[i]);
             text(r_, cxp - text_w(cs) / 2, cyp - 4, cs, me.charges[i] > 0 ? Rgba{140, 230, 255} : Rgba{150, 150, 150});
             if (me.charges[i] == 0 && me.charge_total_ms[i] == 0) fill_rect(r_, sx, sy, ss, ss, {0, 0, 0, 150});  // [U-614] waits for a charge by a hit / takedown
+        }
+        if (i == int(Slot::P) && d && d->innate != Innate::None) {
+            const auto label = innate_label(me, *d);
+            if (!label.badge.empty()) {
+                fill_rect(r_, sx+1, sy+ss-13, ss-2, 12, {9,16,24,237});
+                text_fit(r_, sx+2, sy+ss-12, label.badge, ss-4, {159,235,215}, .85f);
+            }
+            if (innate_action(d->innate) && !cd_left)
+                fill_rect(r_, sx+ss-9, sy+2, 6, 3, {242,192,87});
+        }
+        if ((i == int(Slot::Q) || i == int(Slot::W) || i == int(Slot::E)) &&
+            me.innate_kind == std::uint8_t(Innate::Arsenal)) {
+            const int gun = i == int(Slot::Q) ? net::innate_value(me.innate_value) >> 8 :
+                            i == int(Slot::W) ? net::innate_value(me.innate_extra) >> 8 :
+                                               net::innate_value(me.innate_info) & 7;
+            constexpr const char* names[]{"Rifle", "Siphon", "Gravity", "Flame", "Disc"};
+            constexpr Rgba ink[]{{156,226,228},{252,156,163},{204,161,255},{255,177,106},{167,201,255}};
+            if (gun >= 0 && gun < 5) {
+                fill_rect(r_, sx+1, sy+ss-15, ss-2, 11, {9,16,24,237});
+                text_fit(r_, sx+2, sy+ss-14, tr(names[gun]), ss-4, ink[gun], .78f);
+            }
         }
         if (i == int(Slot::Q) && me.blade_edge) {
             const auto edge = Unit::Edge(me.blade_edge);

@@ -29,7 +29,7 @@ struct Launch {
     Route route = Route::Menu;
 };
 // Display metadata only. The registered kit ID continues to select all assets.
-enum class BodySource { Base, Earlier, Shared, Fallback, Unconfirmed };
+enum class BodySource { Base, Earlier, Shared, Fallback, Unconfirmed, Adapted };
 struct Edition {
     std::string family;
     BodySource body = BodySource::Unconfirmed;

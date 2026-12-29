@@ -430,6 +430,10 @@ static_assert(!(kOtherChannel & kLastAction));
 constexpr bool newer_action(std::int64_t at, std::int64_t last, bool active_slot) {
     return at >= 0 && (at > last || (at == last && active_slot));
 }
+// Values below 0x7000 are reserved for the existing ride / spirit model flags.
+enum class InnateMarker : std::uint16_t {
+    Ruin = 0x7001, Guard, Mimic, Spirit, Grove, Ripe
+};
 struct NetUnit {
     std::uint32_t id;
     std::uint8_t kind, team;
@@ -724,6 +728,23 @@ struct NetMix {  // [U-640] skills met (World::MixEvent): a short label at the s
 };
 
 // Private state of the player's own champion.
+constexpr void set_innate_value(std::uint8_t (&dst)[3], std::int64_t value) {
+    const auto n = std::clamp<std::int64_t>(value, 0, 0xffffff);
+    for (int i = 0; i < 3; ++i) dst[i] = std::uint8_t(n >> (8*i));
+}
+constexpr int innate_value(const std::uint8_t (&src)[3]) {
+    return int(src[0]) | (int(src[1]) << 8) | (int(src[2]) << 16);
+}
+static_assert([] {
+    std::uint8_t value[3]{};
+    set_innate_value(value, -1);
+    if (innate_value(value)) return false;
+    set_innate_value(value, 0x123456);
+    if (innate_value(value)!=0x123456) return false;
+    set_innate_value(value, 0x1000000);
+    return innate_value(value)==0xffffff;
+}());
+
 struct NetMe {
     std::uint32_t unit;
     std::int32_t gold, skill_points;
@@ -742,19 +763,19 @@ struct NetMe {
     // resolved skill sizes → the indicator shows the exact edges [U-131]
     std::int32_t s_range[kSkillSlots], s_width[kSkillSlots], s_radius[kSkillSlots], s_cost[kSkillSlots];
     std::int32_t res, res_max;
-    std::uint8_t auto_attack, own_comet, blade_edge, pad3;  // ([avl-b4] [U-719] E9 own_comet: my own comet's % now, 0 = none: my screen turns red)
+    std::uint8_t auto_attack, own_comet, blade_edge, innate_kind;  // ([avl-b4] [U-719] E9 own_comet: my own comet's % now, 0 = none: my screen turns red)
     std::int32_t s_dmg[kSkillSlots], s_cast_ms[kSkillSlots], s_speed[kSkillSlots], s_length[kSkillSlots];  // resolved numbers for the skill tooltip [U-168]
     std::int32_t ep_raw, attack_raw, bonus_attack_raw, cast_speed, power_pct, size_pct;  // for the Alt formulas
     std::int32_t item_impact[kItemSlots];  // [U-209]
     Loadout loadout;              // [U-238] my runes / tree / keystone …
     std::int32_t keystone_impact; // … and what the keystone did so far
-    std::uint8_t nstatus, pad4[3];
+    std::uint8_t nstatus, innate_value[3];
     struct St {
         std::uint8_t kind, pad;
         std::int16_t value;
         std::int32_t left_ms;
     } status[20];  // my buffs / debuffs [U-167]; kind ≥ kModWireBase = a ModKind [U-255]
-    std::uint8_t jbuff, pad5[3];  // [U-366] my jungle buff (JungleBuff) …
+    std::uint8_t jbuff, innate_extra[3];  // [U-366] my jungle buff (JungleBuff) …
     std::int32_t jbuff_ms;        // … time left
     std::int32_t water, water_max;  // [U-339] the Avatar's carried water
     std::int16_t lion_stacks[2];    // [U-364] Lion Turtle stacks per team
@@ -763,7 +784,7 @@ struct NetMe {
     std::int32_t recast_left_ms[kSkillSlots], recast_total_ms[kSkillSlots];  // [U-458] a multicast's open window: time left / full
     // [U-463][U-464][U-468] 100 = 1 %; uses bit 1 = can crit, 2 = has arcane skills, 4 = has martial (physical) skills
     std::int32_t crit_chance, crit_damage, arcane_power, martial_power, skill_amp, vamp;
-    std::uint8_t uses, pad6[3];
+    std::uint8_t uses, innate_info[3];
     // [U-475][U-476] LoL ability power / magic pen; Dota attributes, magic resistance, evasion, HP regen
     std::int32_t ap, mpen, mpen_pct, str, agi, intel, mres, eva, hp_regen;
     // [U-478] switchable features: buyback, glyph (my team), courier, neutral item, talents

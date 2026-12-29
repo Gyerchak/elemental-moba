@@ -12,6 +12,7 @@
 #include "game/skills/scepter_skills.hpp"  // [fin-sections] [U-657]
 #include "core/surface_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
 #include "game/loadout/sorcery.hpp"
@@ -74,7 +75,7 @@ std::uint64_t World::state_hash() const {  // [U-592] FNV-1a over what the playe
 }
 
 Unit& World::spawn_unit(Unit u) {
-    if (u.kind != UnitKind::Champion) apply_unit_tweak(u);  // [U-546]
+    if (u.kind != UnitKind::Champion && u.world_object == Innate::None) apply_unit_tweak(u);  // [U-546]
     apply_hitbox_system(u);                                 // [U-712]
     u.id = next_id++;
     if ((u.kind == UnitKind::Monster || u.kind == UnitKind::Boss) && mode_on(MB::Match) && mode_rules()[MK::CampRadius]) join_camp(u);
@@ -229,6 +230,7 @@ Shape World::move_shape(const Unit& u, std::int32_t x, std::int32_t y) const {
 }
 
 int World::body_class(const Unit& u) const {
+    if (u.world_object == Innate::SunDisc) return int(BodyClass::Turret);
     if (u.ward || u.still) return -1;  // (wards and map objects keep their own small bodies)
     if (u.kind == UnitKind::Champion || u.clone) return int(champion_body_class(u.champ >= 0 ? champions()[std::size_t(u.champ)].body : u.body));
     switch (u.kind) {
@@ -488,7 +490,7 @@ int body_index(const BodyDef* b) {
     return -1;
 }
 
-bool World::targetable(const Unit& u) const { return u.alive && u.untargetable_until <= now_ms && !u.st.has(StatusKind::Stasis); }  // ([U-589] a statue)
+bool World::targetable(const Unit& u, bool turret) const { return u.alive && (turret || !u.take_at) && u.untargetable_until <= now_ms && !u.st.has(StatusKind::Stasis); }  // ([U-589] a statue)
 
 bool World::vulnerable(const Unit& u) const {
     if (!u.is_structure()) return true;
@@ -620,6 +622,13 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
     if (d->cooldown_attack_period) res.cooldown_ms = attack_period_ms(u);
     res.range += SkillDef::level_gain(d->range_growth, u.level);
+    if (u.innate() == Innate::Stardust && growth::dust_skill(s, d->kind) && !u.st.has(StatusKind::Break)) {
+        if (s == Slot::W) {
+            res.range += growth::flight_bonus(u.stardust);
+            res.speed += std::int64_t(move_speed_sub(u)) * cfg.tick_hz / kSub;
+        }
+        if (s == Slot::E || s == Slot::R) res.radius = res.radius * growth::radius(u.stardust) / 275;
+    }
     if (later_cast_free(*d,runtime,now_ms)) res.cost=0;
     // [U-339][U-752] A shared water Q on an Avatar without a primary bar already pays
     // from carried water or a source in finish_cast. Keep custom keys and mode costs intact.
@@ -647,6 +656,7 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
             res.damage += std::int64_t(u.stats.attack.total()) * per_rank * (rank - 1) / 1'000'000;
         }
     }
+    form_resolve(u, s, res);
     return res;
 }
 
@@ -811,6 +821,11 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     };
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!u.alive) return no("dead");
+    if (u.take_at) return no("taking a spirit");
+    if (u.innate() == Innate::Arsenal && s == Slot::Q && u.arsenal.main == Arsenal::Gravity &&
+        std::ranges::none_of(units, [&](const Unit& t) {
+            return t.gravity_owner == u.id && t.gravity_until > now_ms && t.team != u.team && targetable(t);
+        })) return no("slow an enemy with gravity first");
     if (u.riding) return no("riding home");  // [U-407]
     if (!d || d->kind == SkillKind::Passive || d->kind == SkillKind::None) return no("no active");
     if (d->summoner == std::uint8_t(Summoner::IceSeeker) && u.ab[std::size_t(s)].mc.casts_used == 1 && now_ms <= u.ab[std::size_t(s)].mc.window_end_ms &&
@@ -818,6 +833,8 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
         return no("no enemy marked by the Ice Seeker");  // [U-691] [sec-modes] the Ice Dash needs a hit
     const AbilityRt& a = u.ab[std::size_t(s)];
     if (a.rank == 0) return no("not learned");
+    if (s == Slot::Q && growth::has_star_basics(u) && growth::channeling(*this, u.id))
+        return no("already channeling");
     if (!u.st.can_cast() && !(d->summoner == std::uint8_t(Summoner::Cleanse) && !u.st.has(StatusKind::Hex) && !u.st.has(StatusKind::Polymorph)))
         return no("can't cast (CC)");  // ([fin-sections] [U-575] the cleansing summoner spell works while held, like League's)
     if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
@@ -923,6 +940,7 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if (t.take_at && caster.kind != UnitKind::Turret) return false;
     if (league_combat() && d.summoner == std::uint8_t(Summoner::Ignite) &&
         (t.kind != UnitKind::Champion || t.team == caster.team || !targetable(t))) return false;
     if (blocks_effect(t, Block::EnemyTarget, t.team != caster.team)) return false;  // [U-614] spell immunity: no enemy targeted skills ([U-695] D10)
@@ -1058,6 +1076,10 @@ void World::recompute_stats(Unit& u) {
         if (t.pct) pcts[std::size_t(t.key)] += t.value * t.stacks;
         else add_stat(s, t.key, t.value * t.stacks);
     lol_stacks(s, u);                                              // [U-614] League: permanent stacks (flat)
+    if (u.innate() == Innate::Scalemail) {
+        s.defence.bonus += growth::resistance(u.scalemail);
+        s.elemental_defence.bonus += growth::resistance(u.scalemail);
+    }
     item_stack_stats(s, u);                                        // [U-656][U-657] item stacks (flat)
     champ_stack_pcts(pcts, u);                                     // [sec-roles] [U-614] champion stacks (% in step 3)
     s.hp_regen += std::int32_t(std::int64_t(base_regen) * s.hp_regen_base_pct / 10'000);  // [U-613] % of the base regen: a flat amount
@@ -1105,6 +1127,19 @@ void World::recompute_stats(Unit& u) {
     if (d.stance && u.stance_b) {  // [U-72] knives stance: ranged (its weaker hits: step 1)
         s.range = Range::Ranged;
         u.attack_range = 630 * sky_boost(d.element, sky_for(u)).auto_range_pct / 100;  // ([U-766] ranged + 50 %: was 420)
+    }
+    if (u.innate() == Innate::Arsenal) {
+        if (const auto* ult = u.skill[std::size_t(Slot::R)]; ult && !u.lent[std::size_t(Slot::R)].on)
+            u.ab[std::size_t(Slot::R)].rank = std::uint8_t(skill_max_rank(*ult, u.level));
+        if (u.arsenal.main == Arsenal::Rifle) u.attack_range += 100;
+        if (allow.stat(StatKey::Attack)) s.attack.bonus += 400 * std::max(0, u.ab[std::size_t(Slot::Q)].rank - 1);
+        if (allow.stat(StatKey::AttackSpeed)) s.attack_speed.bonus += 900 * std::max(0, u.ab[std::size_t(Slot::W)].rank - 1);
+        if (allow.stat(StatKey::PhysicalLethality)) s.physical_lethality += 450 * u.ab[std::size_t(Slot::E)].rank;
+    }
+    if (u.possession_until && u.look_champ >= 0 && std::size_t(u.look_champ) < champions().size()) {
+        const auto& body = champions()[std::size_t(u.look_champ)];
+        u.attack_range = stat_profile(body).attack_range;
+        s.range = body.range;
     }
     u.as100 = b.as;  // [U-698]
     if (u.terrain_blade() && u.blade.edge != Unit::Edge::None && u.ab[std::size_t(Slot::W)].rank) {
@@ -1223,6 +1258,11 @@ std::uint32_t World::add_champion(Team team, int champ, int q_pick, int f_pick, 
     u.loadout.aspects = validated_aspects(champ, u.loadout.aspects);
     for (const Slot s : {Slot::P, Slot::W, Slot::E, Slot::R, Slot::T, Slot::Y})
         if (const SkillDef* a = aspect_skill(champ, int(s), u.loadout.aspects)) u.skill[std::size_t(s)] = a;
+    if (u.innate() == Innate::TimeBank) u.ab[std::size_t(Slot::P)].cd_end_ms = u.bank.ready_at;
+    if (u.innate() == Innate::Arsenal) {
+        u.ab[std::size_t(Slot::Q)].rank = u.ab[std::size_t(Slot::W)].rank = 1;
+        u.auto_ammo = 50;
+    }
     u.sight = rules::kSightChampion;
     u.gold = 500;
     const auto [fx_, fy_] = fountain(team);
@@ -1264,6 +1304,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
     Unit* up = find(id);
     if (!up) return;
     Unit& u = *up;
+    if (u.take_at && c.kind != CmdKind::Ping) return;
     if (u.kind != UnitKind::Champion) {
         if (!u.alive || !u.mobile_summon() || !allows(Mech::UnitControl)) return;
         const bool orders = c.kind == CmdKind::Move || c.kind == CmdKind::Attack || c.kind == CmdKind::AttackMove || c.kind == CmdKind::Stop;
@@ -1334,12 +1375,14 @@ void World::command(std::uint32_t id, const Cmd& c) {
     }
     if (!u.alive) return refuse(u, "you are dead");
     if (legends_command(u, c)) return;  // [avl-b2] [U-719] E1 a spirit does not fight, E3 my moves and attacks steer my puppets
+    if (u.kind == UnitKind::Champion && (form_command(u, c) || world_innate_command(u, c))) return;
     if (u.channel_end_ms && (u.channel_interrupt & kIntMove)) {  // [U-337] a move order breaks recall / portal (by their rules)
         u.channel_end_ms = 0;
         std::erase_if(clouds, [&](const Cloud& k) { return k.kind == CloudKind::Arrival && k.owner == u.id; });  // [U-508] nobody comes
     }
     // [U-765] finish the swing (kMoveAfterSwing): a move during the windup waits for the hit (movement.cpp sends it then)
     const std::int16_t move_bits = c.kind == CmdKind::Move && c.item > 0 ? c.item : 0;
+    if (u.innate() == Innate::MartialPoise && c.kind == CmdKind::Move && growth::poise_move(*this, u, c)) return;
     // (until the tick after the hit is due, as movement.cpp waits: the move never goes before the hit, and a swing held up lets it go)
     if ((move_bits & kMoveAfterSwing) && u.windup_end_ms != 0 && now_ms <= u.windup_end_ms + std::int64_t(1'000 / cfg.tick_hz) &&
         u.order.kind == OrderKind::Attack && !u.casting) {
@@ -1479,6 +1522,9 @@ void World::command(std::uint32_t id, const Cmd& c) {
             break;
         case CmdKind::SourceForm: break;  // [U-674] the water / ice switch is gone (an old client's command does nothing)
         case CmdKind::CancelCast:  // [U-265] Z cancels the cast windup or a channel (recall, portal)
+            if (growth::has_star_basics(u))
+                for (auto& e : fx)
+                    if (growth::active_beam(e, u.id, now_ms)) e.dead = true;
             u.casting = false;
             u.windup_end_ms = 0;
             u.channel_end_ms = 0;
@@ -1886,8 +1932,10 @@ void World::step() {
     std::erase_if(hits, [&](const HitEvent& h) { return now_ms - h.ms > 1'000; });
     std::erase_if(wall_breaks, [&](const WallBreak& b) { return now_ms - b.ms > 1'000; });
     std::erase_if(pings, [&](const PingEvent& p) { return now_ms - p.ms > 5'000; });
-    for (Unit& u : units)  // [U-246] moving or casting ends an emote
-        if (u.emote != 255 && (now_ms > u.emote_until || u.moving || u.casting)) u.emote = 255;
+    for (Unit& u : units) {
+        if (u.emote != 255 && (now_ms > u.emote_until || u.moving || u.casting)) u.emote = 255;  // [U-246]
+        if (u.kind == UnitKind::Champion && u.innate() == Innate::Effigy) step_effigy_pose(u);
+    }
     std::erase_if(rewards, [&](const RewardEvent& r) { return now_ms - r.ms > 1'000; });
     std::erase_if(mix_events, [&](const MixEvent& m) { return now_ms - m.ms > 1'000; });  // [U-640]
     std::erase_if(mix_hits_, [&](const MixHit& h) { return now_ms - h.ms > kMixWindowMs; });
@@ -2023,7 +2071,8 @@ bool World::bot_summoners(Unit& u) {
             case Summoner::Smite:  // [sec-roles] [U-687] its damage now (stage, era); a great or epic monster first, a siege minion only off the jungle
                 for (int pass = 0; pass < 2; ++pass)
                     for (const Unit& o : units)
-                        if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && !o.still && o.hp <= strike_damage(u, o) * 100 &&
+                        if (o.alive && o.team != u.team && (d->hits & cat_bit(o.category())) && !o.master && !o.still &&
+                            (grove_protects(&u, o) ? o.grove_owner == u.id && o.grove_ready_ms > now_ms : o.hp <= strike_damage(u, o) * 100) &&
                             edge_gap(u, o) <= d->range && visible_to(u.team, o) && (pass == 0 ? o.kind == UnitKind::Boss || o.kind == UnitKind::Monster : o.kind == UnitKind::Minion && o.mtype >= MinionType::Siege && !jungler(u)))
                             return cast(o.id, o.ux(), o.uy());
                 break;

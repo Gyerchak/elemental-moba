@@ -333,7 +333,7 @@ void World::separate_minions() {
     std::vector<Unit*> ms;
     std::vector<std::int64_t> reach;  // [U-592] each body's reach once (was: twice for every pair, the size rules looked up each time)
     for (Unit& u : units)
-        if (u.alive && u.kind == UnitKind::Minion && !u.still) ms.push_back(&u), reach.push_back(move_reach(u));  // ([fin-sections] still objects stay put)
+        if (u.alive && u.kind == UnitKind::Minion && !u.still && u.world_object == Innate::None) ms.push_back(&u), reach.push_back(move_reach(u));  // ([fin-sections] still objects stay put)
     for (std::size_t i = 0; i < ms.size(); ++i)
         for (std::size_t j = i + 1; j < ms.size(); ++j) {
             Unit& a = *ms[i];

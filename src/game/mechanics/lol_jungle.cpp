@@ -77,6 +77,7 @@ bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t targe
         for (Unit& o : units)
             if (epic_monster(o) && valid(o) && dist2(o.ux(), o.uy(), tx, ty) <= std::int64_t(lol::kSmiteEpicPick + body_reach(*o.body, size_pct(o))) * (lol::kSmiteEpicPick + body_reach(*o.body, size_pct(o))))
                 t = &o;
+    if (t && grove_protects(&u, *t) && (t->grove_owner != u.id || u.st.has(StatusKind::Break) || !visible_to(u.team, *t))) t = nullptr;
     if (!t) {  // nothing there: nothing is used
         AbilityRt& a = u.ab[std::size_t(slot)];
         if (a.charges_used > 0 && --a.charges_used == 0) a.charge_next_ms = 0;
@@ -85,6 +86,10 @@ bool World::lol_smite(Unit& u, const SkillDef& d, Slot slot, std::uint32_t targe
         return true;
     }
     ++u.smites;
+    if (grove_protects(&u, *t)) {
+        release_grove(u, *t);
+        return true;
+    }
     const DmgTag keep = dmg_tag_;
     dmg_tag_ = {DmgFrom::Skill, std::uint8_t(slot)};
     dmg_type_ = 1;

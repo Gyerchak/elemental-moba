@@ -536,3 +536,7 @@ The speaker can opt into a separate five-model catalog. Its source, digests and 
 The renderer now accepts double-resolution atlases over the existing position-checked charts. Aim guides and world cues distinguish in-flight projectiles, single-target contact and ground impacts. The simulation reads optional per-slot rules for mark ownership, ranked scaling, timed effects and movement. Model and kit files remain in their own game profiles.
 
 [Material format and match checks](docs/champion-surfaces.md)
+
+## Innate abilities and historical outfits [U-835–836]
+
+A passive can now select one of twelve named behaviors. The on-screen passive control and the stance shortcut can target the active ones. Owner-only counters retain the existing snapshot size. The renderer can select an adapted historical rig and fitted chart, with the original motion library. [Controls, profile keys and checks](docs/innate-abilities.md)

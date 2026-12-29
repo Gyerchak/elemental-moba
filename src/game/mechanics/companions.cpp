@@ -7,6 +7,8 @@
 #include <format>
 
 #include "game/world.hpp"
+#include "game/mechanics/world_innates.hpp"
+#include "game/mobs/monsters.hpp"
 #include "game/loadout/ward_runes.hpp"
 
 namespace em {
@@ -272,6 +274,266 @@ void World::summons_move(Unit& u, const Effect& proto, std::int32_t x, std::int3
         }
         s.home_x = gx * kSub, s.home_y = gy * kSub, s.order = {};
     }
+}
+
+}  // namespace em
+
+// Passive world interactions. Only units_pending_ grows when adding new actors.
+// The existing spawn pass assigns IDs once all live Unit references are gone.
+namespace em {
+namespace {
+
+bool in_reach(const Unit& a, const Unit& b, int range) {
+    return dist2(a.ux(), a.uy(), b.ux(), b.uy()) <= std::int64_t(range) * range;
+}
+
+bool can_interact(const World& w, const Unit& u) {
+    return u.alive && u.kind == UnitKind::Champion && !u.master && !u.casting && !u.riding && !u.ride_on && !u.carried_by &&
+           !u.pulled && !u.attached_to && u.vanish_until <= w.now_ms && u.project_until <= w.now_ms &&
+           u.st.can_cast() && !u.st.has(StatusKind::Break) && !u.st.has(StatusKind::Swimming) &&
+           u.skill[0] && !w.skill_block_reason(u, *u.skill[0]);
+}
+
+bool same_grove(const Unit& a, const Unit& b) {
+    if (a.id == b.id) return true;
+    if (a.camp_group >= 0) return a.camp_group == b.camp_group;
+    return a.camp >= 0 && a.camp == b.camp;
+}
+
+Unit world_summon(const Unit& owner, int x, int y, std::int64_t expiry) {
+    Unit s;
+    s.world_object = owner.innate();
+    s.master = owner.id;
+    s.team = owner.team;
+    s.x = s.home_x = x;
+    s.y = s.home_y = y;
+    s.expire_ms = expiry;
+    s.auto_attack = false;
+    s.body = &kMinionBody;
+    s.hp = s.stats.health.base = 100;
+    s.bounty = s.sight = 0;
+    s.collide = 0;
+    return s;
+}
+
+}  // namespace
+
+bool World::sun_disc_site(const Unit& owner, const Unit& ruin) const {
+    if (owner.innate() != Innate::SunDisc || ruin.kind != UnitKind::Turret || ruin.alive ||
+        ruin.team == Team::Neutral || !world_innates::disc_tier(ruin.team == owner.team, ruin.tier)) return false;
+    const auto occupied = [&](const Unit& s) {
+        return s.alive && s.world_object == Innate::SunDisc && s.home_x == ruin.x && s.home_y == ruin.y;
+    };
+    return !std::ranges::any_of(units, occupied) && !std::ranges::any_of(units_pending_, occupied);
+}
+
+bool World::world_innate_command(Unit& u, const Cmd& c) {
+    const auto passive = u.innate();
+    if (passive == Innate::Grove && u.channel_end_ms && u.order.kind == OrderKind::Attack) {
+        if (c.kind == CmdKind::Attack && c.target == u.order.target) return true;
+        return world_innates::grove_locked(u.channel_end_ms - now_ms);
+    }
+    if (passive != Innate::SunDisc && passive != Innate::Effigy) return false;
+    const bool move = passive == Innate::SunDisc && c.kind == CmdKind::Move && (c.item <= 0 || c.item == kMoveAfterSwing);
+    const bool trinket = passive == Innate::Effigy && c.kind == CmdKind::UseItem && c.slot == kSpecialSlot;
+    if (!move && !trinket && !(c.kind == CmdKind::Cast && c.slot == std::uint8_t(Slot::P))) return false;
+    const auto fail = [&](const char* reason) {
+        if (!move) refuse(u, reason);
+        return !move;  // a move near an unavailable site remains a move
+    };
+    const SkillDef& d = *u.skill[0];
+    if (u.channel_end_ms || !can_interact(*this, u)) return fail("Cannot use this passive now.");
+    if (u.ab[0].last_cast_ms == now_ms || (!u.no_cooldowns && u.ab[0].cd_end_ms > now_ms)) return fail("Passive on cooldown.");
+    const int x = std::clamp(c.x, 0, kMapUnits - 1), y = std::clamp(c.y, 0, kMapUnits - 1);
+    if (passive == Innate::SunDisc) {
+        const Unit* site = nullptr;
+        for (const Unit& ruin : units)
+            if (sun_disc_site(u, ruin) && dist2(x, y, ruin.ux(), ruin.uy()) <= 120LL * 120) {
+                site = &ruin;
+                break;
+            }
+        if (!site || !in_reach(u, *site, d.range)) return fail("Choose nearby unoccupied turret ruins outside the enemy base.");
+        Unit s = world_summon(u, site->x, site->y, now_ms + d.dur_ms);
+        s.name = "Sun Disc";
+        s.body = &kTowerBody;
+        s.mtype = MinionType::Siege;
+        s.stats.range = Range::Ranged;
+        s.hp = s.stats.health.base = world_innates::by_level(100'000, 250'000, u.level);
+        s.stats.attack.base = world_innates::by_level(13'000, 23'000, u.level) + u.stats.ability_power / 4;
+        s.stats.defence.base = s.stats.elemental_defence.base = 6'000;
+        s.stats.turn_rate.base = 900;
+        s.as100 = 83;
+        s.attack_range = 750;
+        s.sight = 1'350;
+        units_pending_.push_back(std::move(s));
+    } else {
+        const auto dist = isqrt(dist2(x, y, u.ux(), u.uy()));
+        const auto place = [&](int start, int end) {
+            return !dist || dist <= d.range ? end : start + int(std::int64_t(end - start) * d.range / dist);
+        };
+        Unit s = world_summon(u, place(u.ux(), x) * kSub, place(u.uy(), y) * kSub, now_ms + d.dur_ms);
+        s.name = u.name;
+        s.ward = s.clone = true;
+        s.champ = u.champ;
+        s.level = u.level;
+        s.body = u.body;
+        s.face = u.face;
+        s.sight = d.radius;
+        s.ward_born = now_ms;
+        place_toward(s, u.ux(), u.uy());
+        s.home_x = s.x, s.home_y = s.y;
+        units_pending_.push_back(std::move(s));
+        u.effigy_pose = false;
+        u.effigy_idle_ms = now_ms;
+        u.last_item_ms = now_ms;
+    }
+    u.ab[0].last_cast_ms = now_ms;
+    u.ab[0].cd_end_ms = now_ms + (u.no_cooldowns ? 0 : d.cd_ms);
+    reveal(u, 0);
+    return true;
+}
+
+void World::step_effigy_pose(Unit& u) {
+    if (!can_interact(*this, u) || u.moving || u.x != u.prev_x || u.y != u.prev_y || u.channel_end_ms || u.windup_end_ms || u.emote != 255 ||
+        u.order.kind != OrderKind::None) u.effigy_idle_ms = now_ms;
+    const auto last = std::max({u.effigy_idle_ms, u.last_move_ms, u.last_hurt_ms, u.last_auto_ms, u.last_cc_ms,
+                                u.last_item_ms, u.last_heal_ms, last_event_ms(u, Quiet::Casting)});
+    u.effigy_pose = now_ms - last >= 2'000;
+}
+
+bool World::grove_protects(const Unit* src, const Unit& target) const {
+    if (!src || target.kind != UnitKind::Monster || target.team != Team::Neutral) return false;
+    if (src->master) src = find(src->master);
+    return src && src->innate() == Innate::Grove &&
+           (target.mob < 0 || std::size_t(target.mob) >= kMonsters.size() || kMonsters[std::size_t(target.mob)].size != MonsterSize::Epic);
+}
+
+void World::tend_grove(Unit& u, Unit& target, bool finishing) {
+    using namespace world_innates;
+    u.windup_end_ms = 0;
+    if (!can_interact(*this, u) || !targetable(target) || !grove_protects(&u, target) || !visible_to(u.team, target))
+        return end_target_order(u);
+    const int reach = u.skill[0]->range;
+    if (!in_reach(u, target, reach)) {
+        if (!finishing) chase(u, target, reach - 16);
+        return;
+    }
+    u.path.clear();
+    if (target.grove_owner) {
+        end_target_order(u);
+        if (finishing || target.grove_owner != u.id) return refuse(u, "This camp already has a grove.");
+        if (target.grove_ready_ms > now_ms)
+            return refuse(u, std::format("Grove ready in {} s.", (target.grove_ready_ms - now_ms + 999) / 1'000));
+        return release_grove(u, target);
+    }
+    const int hp = grove_hp(u.level), mana = grove_mana(u.level);
+    if (!can_plant(u.level, u.hp, u.res)) {
+        end_target_order(u);
+        return refuse(u, "Not enough health or mana to plant a grove.");
+    }
+    if (!finishing) {
+        u.channel_end_ms = now_ms + u.skill[0]->cast_ms;
+        u.channel_interrupt = kIntHardCC | kIntMove;
+        u.st.add(StatusKind::Channel, u.channel_end_ms, 0, u.id);
+        return;
+    }
+    u.hp -= hp;
+    u.res -= mana;
+    const auto ready = now_ms + by_level(40'000, 1'000, u.level);
+    for (Unit& m : units)
+        if (m.alive && same_grove(m, target) && grove_protects(&u, m)) {
+            m.grove_owner = u.id;
+            m.grove_ready_ms = ready;
+        }
+}
+
+void World::release_grove(Unit& u, const Unit& target) {
+    // Let the regular kill path split camp rewards and schedule the group respawn.
+    for (Unit& m : units)
+        if (m.alive && m.grove_owner == u.id && same_grove(m, target) && grove_protects(&u, m))
+            on_kill(&u, m);
+}
+
+void World::world_innate_death(Unit& dead) {
+    dead.grove_owner = 0;
+    dead.grove_ready_ms = 0;
+    if (dead.kind == UnitKind::Monster) {
+        for (Unit& owner : units)
+            if (owner.channel_end_ms && owner.innate() == Innate::Grove && owner.order.kind == OrderKind::Attack && owner.order.target == dead.id)
+                interrupt(owner, kIntMove);
+        return;
+    }
+    if (dead.kind != UnitKind::Champion || dead.master) return;
+    dead.effigy_pose = false;
+    for (const Unit& owner : units) {
+        if (owner.kind != UnitKind::Champion || owner.master || !owner.alive || owner.innate() != Innate::IceThrall ||
+            owner.st.has(StatusKind::Break) || !hostile(owner, dead) || !in_reach(owner, dead, owner.skill[0]->range)) continue;
+        Unit s = world_summon(owner, dead.x, dead.y, now_ms + owner.skill[0]->dur_ms);
+        s.name = "Ice Spirit";
+        s.untargetable_until = s.expire_ms + 1'000;
+        s.summon_hit = world_innates::shatter(owner.level, owner.stats.ability_power);
+        units_pending_.push_back(std::move(s));
+    }
+}
+
+void World::step_world_object(Unit& s) {
+    Unit* owner = find(s.master);
+    const auto vanish = [&] { s.alive = false, s.hp = 0, s.respawn_ms = now_ms; };
+    if (!owner || owner->team != s.team || owner->innate() != s.world_object) return vanish();
+    s.st.expire(now_ms);
+    if (s.world_object == Innate::SunDisc) {
+        if (now_ms >= s.expire_ms) return vanish();
+        const bool linked = owner->alive && in_reach(s, *owner, owner->skill[0]->tether_radius);
+        s.stats.defence.base = s.stats.elemental_defence.base = linked ? 6'000 : 0;
+        s.x = s.home_x, s.y = s.home_y;
+        step_turret(s);
+        return;
+    }
+    if (s.world_object == Innate::Effigy) {
+        if (now_ms >= s.expire_ms) return vanish();
+        s.x = s.home_x, s.y = s.home_y;
+        for (const Unit& foe : units)
+            if (foe.alive && foe.kind == UnitKind::Champion && hostile(*owner, foe) && in_reach(s, foe, 400) && visible_to(s.team, foe)) {
+                s.face = dir_of(foe.x - s.x, foe.y - s.y);
+                s.expire_ms = std::min<std::int64_t>(s.expire_ms, now_ms + 800);
+                break;
+            }
+        return;
+    }
+
+    if (now_ms >= s.expire_ms) {
+        Effect e;
+        e.kind = FxKind::Burst, e.team = s.team, e.owner = owner->id;
+        e.x = s.x, e.y = s.y, e.src = owner->stats;
+        e.def = owner->skill[0], e.radius = e.def->radius;
+        e.damage = s.summon_hit, e.physical = false, e.sub = SubElement::Physical;
+        e.arm_ms = now_ms, e.end_ms = now_ms + 300;
+        spawn_fx(e);
+        return vanish();
+    }
+    const SkillDef& skill = *owner->skill[0];
+    const Unit* chase = nullptr;
+    std::int64_t best = 0;
+    const bool pulse = now_ms >= s.next_scan_ms;
+    if (pulse) s.next_scan_ms = now_ms + 100;
+    for (Unit& foe : units) {
+        if (!targetable(foe) || !hostile(*owner, foe) || foe.still || foe.ward || foe.is_structure() || foe.kind == UnitKind::Inhibitor) continue;
+        const auto d = dist2(s.ux(), s.uy(), foe.ux(), foe.uy());
+        if (pulse && d <= std::int64_t(skill.radius) * skill.radius) apply_cc(owner->stats, owner->id, foe, StatusKind::Slow, 200, 25);
+        if (d > std::int64_t(skill.range) * skill.range || !visible_to(s.team, foe)) continue;
+        const auto score = d + (foe.kind == UnitKind::Champion ? 0 : std::int64_t(skill.range) * skill.range + 1);
+        if (!chase || score < best) chase = &foe, best = score;
+    }
+    s.moving = false;
+    if (!chase) return;
+    const auto dx = std::int64_t(chase->x) - s.x, dy = std::int64_t(chase->y) - s.y;
+    const auto dist = isqrt(dx * dx + dy * dy);
+    if (!dist) return;
+    const auto speed = world_innates::spirit_speed(now_ms - s.expire_ms + skill.dur_ms);
+    const auto step = std::min<std::int64_t>(dist, per_tick(std::int64_t(speed) * kSub / 100, tick, cfg.tick_hz));
+    s.face = dir_of(dx, dy);
+    s.x += int(dx * step / dist), s.y += int(dy * step / dist);
+    s.moving = true;
 }
 
 }  // namespace em

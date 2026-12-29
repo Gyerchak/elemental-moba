@@ -8,6 +8,7 @@
 #include "game/mechanics/pathfind.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
 #include "game/loadout/sorcery.hpp"
@@ -28,6 +29,8 @@ std::int32_t World::move_speed_sub(const Unit& u) const {
     }
     if (u.st.has(StatusKind::Polymorph)) ms100 = std::max<std::int64_t>(10'000, ms100 - 6'000);  // [U-484] LoL polymorph: −60 base speed
     ms100 = ms100 * (10'000 + u.stats.move_speed_pct) / 10'000;
+    if (passive && passive->innate == Innate::RockSurf)
+        ms100 += ms100 * u.rock_surf.charge_ms * growth::surf_pct(u.level) / 100'000;
     ms100 = ms100 * u.st.move_speed_pct() / 100;
     if (passive && passive->speed_amp_pct && ms100 > u.stats.move_speed.base) {
         const int pct = passive->speed_amp_pct + SkillDef::level_gain(passive->speed_amp_growth, u.level);
@@ -557,6 +560,10 @@ void World::step_units() {
             }
             continue;
         }
+        if (u.world_object != Innate::None) {
+            step_world_object(u);
+            continue;
+        }
         if (u.kind == UnitKind::Champion) record_path(u);  // [U-614]
         if (u.phase_until && u.phase_until <= now_ms) u.phase_until = 0, place_on_walkable(u);  // [U-614] out of the wall
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
@@ -607,6 +614,12 @@ void World::step_units() {
         if (const std::int32_t b = u.st.take_broken(); b > 0)  // [U-612] what a shield-breaking debuff took from new shields
             if (Unit* s = find(u.st.source_of(StatusKind::ShieldBreak))) lol_credit_cut(*s, 3, b);
         u.st.expire(now_ms);
+        if (u.innate() == Innate::RockSurf) {
+            if (u.st.has(StatusKind::Break) || now_ms - std::max(u.last_hurt_ms, u.last_victim_ms) < 2'000)
+                u.rock_surf = {};
+            else
+                growth::sample(u.rock_surf, now_ms, growth::near_terrain(grid, u.ux(), u.uy()));
+        }
         if (u.terrain_blade()) blade_step(u);
         if (u.ignite.left) {
             tick_ignite(u);
@@ -763,13 +776,16 @@ void World::step_units() {
             default: break;
         }
         if (u.is_structure() || u.kind == UnitKind::Inhibitor) continue;
+        if (u.take_at) continue;
         if (u.riding) continue;  // [U-407] the companion moves the rider
 
         // channels
         if (u.channel_end_ms) {
             if (u.channel_end_ms <= now_ms) {
                 u.channel_end_ms = 0;
-                if (u.order.kind == OrderKind::Recall) {
+                if (u.order.kind == OrderKind::Attack && u.innate() == Innate::Grove) {
+                    if (Unit* t = find(u.order.target)) tend_grove(u, *t, true);
+                } else if (u.order.kind == OrderKind::Recall) {
                     const auto [fx_, fy_] = fountain(u.team);
                     if (u.tp_x >= 0) teleport_now(u, u.tp_x, u.tp_y), lol_gate_arrival(u);  // [U-657] a teleport item: to its building / ally ([sec-dota] D1; [sec-roles] the Ridge Guard's arrival shield)
                     else u.x = fx_ * kSub, u.y = fy_ * kSub;
@@ -815,6 +831,9 @@ void World::step_units() {
         }
         if (puppet_step(u)) continue;  // [avl-b2] [U-719] E3 a puppet walks and strikes for its bloodbender (legends.cpp)
         if (driven_step(u)) continue;  // [U-472][U-604][U-606] taunted, feared, panicking, charmed: only that
+        // Tie the channel lock to the beam's lifetime. Cancelling it cannot leave
+        // a self root behind, or inadvertently clear an enemy's root.
+        if (growth::has_star_basics(u) && growth::channeling(*this, u.id)) continue;
         if (!u.st.can_move()) {
             u.windup_end_ms = std::min<std::int64_t>(u.windup_end_ms, 0);
             continue;
@@ -864,7 +883,7 @@ void World::step_units() {
                 const bool champs_only = (u.order.slot & 1) != 0, to_cursor = (u.order.slot & (2 | kAmoveCursorFirst)) != 0;
                 const bool then_me = (u.order.slot & kAmoveCursorFirst) != 0;
                 for (const Unit& o : units)
-                    if (o.alive && o.team != u.team && (o.team != Team::Neutral || !champs_only) && targetable(o) && vulnerable(o) &&  // [U-542] "anything": neutral monsters too
+                    if (o.alive && o.team != u.team && (o.team != Team::Neutral || !champs_only) && !grove_protects(&u, o) && targetable(o) && vulnerable(o) &&  // [U-542] "anything": neutral monsters too
                         (!champs_only || o.kind == UnitKind::Champion) && visible_to(u.team, o)) {
                         const std::int64_t d = to_cursor ? dist2(o.ux(), o.uy(), u.order.x, u.order.y) : dist2(o.ux(), o.uy(), u.ux(), u.uy());
                         if (d < bd) {

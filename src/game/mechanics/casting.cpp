@@ -6,6 +6,7 @@
 #include "game/match/layout.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/growth.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
 #include "game/loadout/sorcery.hpp"
@@ -205,6 +206,7 @@ void World::start_cast(Unit& u, const Order& o) {
     }
     u.casting = true;
     u.cast = o;
+    u.poise_until = 0;
     u.windup_end_ms = 0;
     u.cast_end_ms = now_ms + cast_time(u, s);  // [U-726] (the wind-up the clients see times the same)
     if (const SkillDef* d = u.skill[o.slot]; d && d->charge_up_ms > 0) u.charge_from_ms = now_ms;  // [U-614] charge-up: held until let go (or full)
@@ -362,6 +364,11 @@ void World::finish_cast(Unit& u) {
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
     if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
     if (d.cd_reset_if == kCdResetOnCast) cd_reset(u, d, std::size_t(s));
+    if (growth::has_star_basics(u) && s == Slot::Q && growth::flight_rank(*this, u.id))
+        a.cd_end_ms = now_ms;
+    if (u.innate() == Innate::MartialPoise && s == Slot::Q && !u.cast.combo &&
+        u.has_queued && u.queued.kind == CmdKind::Move)
+        u.poise_until = now_ms + 1;  // only the move already queued during this cast
     if (u.kind == UnitKind::Champion && s >= Slot::Q && s <= Slot::R && !d.summoner && !u.cast.combo) {
         const SkillDef* passive = u.skill[std::size_t(Slot::P)];
         if (passive && passive->charge_cast_slot == std::uint8_t(s) && !u.st.has(StatusKind::Break)) {
@@ -410,6 +417,7 @@ void World::finish_cast(Unit& u) {
     }
     if (keystone_on(u, KeystoneId::ChiRush)) u.chirush_until = now_ms + 3'000;
     lol_finished(u, std::size_t(s), d);  // [U-614] a borrowed one-cast skill goes back
+    if (u.possession_until && s == Slot::R && !u.cast.combo) finish_possession(u);
     mode_cast(u, d, s);                  // [U-691] [sec-modes] charms that act on a cast
     if (d.summoner && u.inspiration_state.swapped_slot==int(s)) inspiration::finish_swap(u,int(s),now_ms);
     if (u.steal_slot == std::size_t(s) && u.steal_once && u.skill[std::size_t(s)] == &d) u.steal_until = std::max<std::int64_t>(1, now_ms);  // [U-614] one cast: back at the next tick (dota.cpp)
@@ -427,6 +435,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     // [fin-kits] ScaleBy::Waited: a later cast of a multicast waited since the cast before, a held charge-up since it started
     auto& last_cast = u.ab[std::size_t(slot)].last_cast_ms;
     const std::int64_t prev_cast = d.part_key && d.part_targets ? last_cast : std::exchange(last_cast, now_ms);
+    if (u.innate() == Innate::Arsenal && !d.part_key && !u.cast.combo && arsenal_cast(u, slot, tx, ty, r)) return;
     const std::int64_t wait_from = d.charge_up_ms > 0 && u.charge_from_ms > 0 ? u.charge_from_ms
                                  : d.casts > 1 && u.cast_stage > 0 && prev_cast >= 0 ? std::max<std::int64_t>(1, prev_cast) : 0;
     if (d.pop_recast && d.casts > 1 && u.cast_stage > 0) {  // [fin-kits] the recast: what this skill left out there goes off now
@@ -615,7 +624,14 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     e.team = u.team;
     e.owner = u.id;
     e.def = &d;
+    if (u.innate() == Innate::Arsenal && slot == Slot::Q && !d.part_key && !u.cast.combo)
+        e.attack_bonus.weapon = Arsenal::Rifle;
     e.rank_steps = std::uint8_t(rk);
+    if (growth::has_star_basics(u) && !u.cast.combo && !d.part_key && growth::dust_skill(slot, kind) &&
+        (slot != Slot::R || u.innate() == Innate::Stardust)) {
+        e.dust.slot = slot;
+        if (!u.st.has(StatusKind::Break)) e.dust.stacks = u.stardust;
+    }
     if (targeted_flip(d)) e.target = target;
     e.geo = std::uint8_t(d.geo), e.inner = d.inner;  // [U-461][U-462] the shape rule + the sweet spot
     e.heat = d.heat, e.sweet_heat = d.sweet_heat;    // [U-523]
@@ -853,6 +869,8 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             }
             e.pierce = true;
             e.end_ms = now_ms + 3'000;
+            if (e.dust.slot == Slot::W)
+                e.end_ms = now_ms + std::int64_t(e.travel_left) * 2'000 / std::max(1, speed_sub) / cfg.tick_hz + 500;
             if (d.sub == SubElement::Fire) u.st.add(StatusKind::Flying, now_ms + 600, 0, u.id);  // jets lift you
             if (d.burrow) {  // [U-50] under the ground for the whole way (the moving dust still shows where)
                 const std::int64_t ms = std::int64_t(e.travel_left) * 1'000 / kSub / std::max<std::int64_t>(1, r.speed) + 60;
