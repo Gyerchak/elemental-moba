@@ -1157,3 +1157,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-830] Include voice replacement with every desktop game installation. Keep local GPU setup and authorized model import optional. Shared code belongs in the public engine repository.
 
 - [U-831] Offer optional verified RVC v2 starter voices from their online source without requiring personal checkpoint files.
+
+- [U-832] Give each supplied champion a detailed surface fitted to its model and retain existing player overrides.
+- [U-833] Draw skillshots and impact shapes at their actual positions. Align dash targets, sounds and animation stages with their game events.
+- [U-834] Expand historical edition support and correct rank values, damage, marks, cooldowns and passives in the supplied roster.

@@ -364,6 +364,10 @@ void World::finish_cast(Unit& u) {
     if (d.cd_reset_if == kCdResetOnCast) cd_reset(u, d, std::size_t(s));
     if (u.kind == UnitKind::Champion && s >= Slot::Q && s <= Slot::R && !d.summoner && !u.cast.combo) {
         const SkillDef* passive = u.skill[std::size_t(Slot::P)];
+        if (passive && passive->charge_cast_slot == std::uint8_t(s) && !u.st.has(StatusKind::Break)) {
+            u.travel_charge = std::min(100, u.travel_charge + passive->charge_per_cast);
+            if (u.travel_charge == 100) u.travel_remainder = 0;
+        }
         if (passive && passive->proc == kProcOnCast) {
             if (now_ms < u.proc_ready_ms && passive->cd_reset_if == kCdResetOnCast &&
                 !u.st.has(StatusKind::Break) && cond_refuses(u, *passive, false).empty())
@@ -491,8 +495,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
     if (d.self_cc == StatusKind::Frenzy) u.frenzy_on = target ? target : u.order.kind == OrderKind::Attack ? u.order.target : 0;  // [U-614] the chosen one
     if (d.self_cc != StatusKind::Count && d.self_cc_ms > 0)  // [U-614] what the caster gets (immunity, spell shield, less damage …)
         apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, status_value(d.self_cc, d.self_cc_val, d.cc_groups), d.sub, status_rule(d));  // ([U-242][U-739])
-    for (const SkillDef::StatChange& c : d.stat_changes)  // [U-614] a buff on me
-        if (c.key != StatKey::Count && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(d));
+    for (std::size_t i = 0; i < d.stat_changes.size(); ++i) {
+        const auto& c = d.stat_changes[i];
+        if (c.key == StatKey::Count || c.how != 1) continue;
+        const int value = c.value + rk * (i == 0 ? d.self_stat1_rank : d.self_stat2_rank);
+        const int ms = c.ms + (i == 0 ? rk * d.self_stat1_ms_rank : 0);
+        add_timed_stat(u, c.key, value, c.pct, ms, c.stacks, u.id, status_rule(d));
+    }
     // [U-602] the cast-time condition rows: another skill instead, another kind this time, a dash to the thing that passes
     // ([U-622] e.g. to the nearest enemy with my mark), more copies. Skill / Kind first: they decide what the rest acts on.
     roll_pick_ = dota_roll_row(d);  // [U-614] Dota-like random effects: the one "random" row of this cast (dota.cpp)
@@ -554,8 +563,14 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (ec.src == u.id && ec.def == &d) ec.until = std::min(ec.until, now_ms);
     if (d.true_sight > 0)  // [U-614] detection ([sec-vision] what it shows)
         u.tsight = d.true_sight, u.tsight_until = now_ms + std::max(500, d.true_sight_ms), u.tsight_sees = d.true_sight_sees, u.tsight_disables = false;
-    if (d.stealth && d.kind != SkillKind::Passive)  // [sec-vision] [U-688] its own stealth (invisible / camouflaged)
-        stealth_from(u, d, d.stealth_ms > 0 ? d.stealth_ms : dur_ms > 0 ? dur_ms : 3'000);
+    if (d.stealth && d.kind != SkillKind::Passive) {
+        const int duration = (d.stealth_ms > 0 ? d.stealth_ms : dur_ms > 0 ? dur_ms : 3'000) + rk * d.stealth_growth_ms;
+        if (d.stealth_delay_ms) {
+            u.stealth_pending = &d;
+            u.stealth_start = now_ms + d.stealth_delay_ms;
+            u.stealth_duration = duration;
+        } else stealth_from(u, d, duration);
+    }
     if (d.empower_hits) empower_autos(u, d);  // [U-614] the next autoattacks …
     if (d.empower_skill && d.empower_hits && league_combat()) r.damage = 0;  // Defer this payload until a basic attack lands.
     if (d.empower_skills) u.esk_n = d.empower_skills, u.esk_def = &d, u.esk_until = now_ms + (d.empower_skill_ms > 0 ? d.empower_skill_ms : 8'000);  // … skills
@@ -829,6 +844,13 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.vx = dir.x * speed_sub / kOne;
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(std::min<std::int64_t>(r.range, dist == 0 ? r.range : std::max<std::int64_t>(dist, 120)) * kSub);
+            if (d.dash_target_only && d.targeted) e.target = target;
+            if (d.dash_landing && r.radius > 0) {
+                e.travel_left = std::int32_t(std::min<std::int64_t>(r.range, dist) * kSub);
+                e.landing_x = px * kSub;
+                e.landing_y = py * kSub;
+                e.landing_radius = std::int32_t(r.radius);
+            }
             e.pierce = true;
             e.end_ms = now_ms + 3'000;
             if (d.sub == SubElement::Fire) u.st.add(StatusKind::Flying, now_ms + 600, 0, u.id);  // jets lift you

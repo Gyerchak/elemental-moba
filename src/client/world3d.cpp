@@ -17,6 +17,7 @@
 #include <span>
 
 #include "client/game_view.hpp"
+#include "client/skill_indicators.hpp"
 #include "client/locale.hpp"
 #include "core/sky_effects.hpp"
 #include "core/world_clock.hpp"
@@ -590,7 +591,7 @@ void GameView::draw_world3d(NetClient& net, double now_s, Ui& ui) {
             web_phase_ = float(camp.form - 1) / 254.f;
         }
     }
-    r3d_->effects().set_animation_style(fx_surfaces_ || set_.fx_style == 3, dir_.particles && set_.fx_particles > 0 && !set_.dev_mode);
+    r3d_->effects().set_animation_style(indicators::animated_surface(set_.fx_style, fx_surfaces_), dir_.particles && set_.fx_particles > 0 && !set_.dev_mode);
     r3d_->begin(rc, light, now_s);
     r3d_->set_models_hidden(set_.dev_mode);  // [U-685] the developer view draws no models: the hitboxes on the ground layer are all of it
     // ---- 3. the models (statics3d, unit3d) and, on the top layer, the 2D cues over them: status signs, bars, names, damage numbers
@@ -1107,7 +1108,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
     }
     // ---- [U-632] its hand (where its attacks and skills leave: the 3D effects take the real fist of a moving model), and its box on the
     // screen: from the feet to the top of the head
-    if (u.alive && kind == UnitKind::Champion) {  // (a model without its fist: in front of the chest)
+    if (u.alive && kind == UnitKind::Champion && !(u.vis & (net::kVisShimmer | net::kVisObscured))) {  // (a model without its fist: in front of the chest)
         r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * tall * 0.2f, tall * 0.6f, std::cos(s.yaw) * tall * 0.2f};
         if (md && md->skinned()) {
             auto [hb, fresh] = hand_bone_.try_emplace(model);
@@ -1902,12 +1903,13 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 fx.decal(d);
             }
         }
-        // Spells without a travelling effect (a stance, self-buff or dash)
+        // Spells without a world effect (a stance or self-buff)
         // can still play their assigned surface for the actual cast.
-        if ((fx_surfaces_ || set_.fx_style == 3) && set_.fx_own_pictures && !set_.dev_mode)
+        if (indicators::animated_surface(set_.fx_style, fx_surfaces_) && set_.fx_own_pictures && !set_.dev_mode)
             for (const auto& du : draw_) {
                 const auto& unit = du.u;
-                if (!unit.alive || unit.kind != std::uint8_t(UnitKind::Champion) || unit.champ < 0 ||
+                if (!unit.alive || (unit.vis & (net::kVisShimmer | net::kVisObscured)) ||
+                    unit.kind != std::uint8_t(UnitKind::Champion) || unit.champ < 0 ||
                     std::size_t(unit.champ) >= champions().size()) continue;
                 const auto it = u3d_.find(unit.id);
                 if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
@@ -1919,14 +1921,18 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const SkillDef* skills[] = {&kit.p, &kit.q_own, &kit.w, &kit.e, &kit.r, &kit.t, &kit.y, &kit.f_own, &kit.g_own};
                 const auto slot = std::size_t(cue.slot - 1);
                 if (slot >= std::size(skills)) continue;
-                auto look = stage_look(*skills[slot],cue.stage);
+                const SkillDef* resolved = skills[slot];
+                auto look = stage_look(*resolved, cue.stage);
                 if (cue.form && slot >= std::size_t(Slot::Q) && slot <= std::size_t(Slot::R)) {
                     const auto& other = kit.form[slot - std::size_t(Slot::Q)];
                     if (other.kind != SkillKind::None) {
-                        auto alt = stage_look(other,cue.stage);
+                        resolved = &other;
+                        auto alt = stage_look(other, cue.stage);
                         if (!alt.sheet.empty()) look = alt;
                     }
                 }
+                const auto* part = cast_stage_of(*resolved, cue.stage);
+                if (indicators::world_picture(part ? part->kind : resolved->kind)) continue;
                 const int frame = cue.frame(motion_clock_.now, look.fps, look.frames);
                 if (look.sheet.empty() || frame < 0) continue;
                 const int id = picture(skill_picture(unit.champ,look.sheet));
@@ -1938,6 +1944,10 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 fx.decal(d);
             }
         for (const net::NetFx& real : fx_draw_) {
+            // A landing dash becomes an actual Burst on arrival. The moving
+            // champion communicates the approach. There is no path hitbox.
+            if (FxKind(real.kind) == FxKind::Bolt &&
+                indicators::landing_travel(fx_def(real), FxKind(real.kind), real.vstage)) continue;
             const net::NetFxPoly* poly = nullptr;
             if (Geo(real.geo) == Geo::Custom)
                 for (const net::NetFxPoly& fp : net.cur.fx_polys)
@@ -1968,9 +1978,12 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     const auto key = std::tuple{lh.h.src, lh.h.dst, lh.h.ms};
                     if (now_s - lh.born > .36 || auto_impacts_.contains(key)) continue;
                     const auto sd = std::find_if(draw_.begin(), draw_.end(), [&](const DrawUnit& d) { return d.u.id == lh.h.src; });
-                    const ChampionDef* cd = sd != draw_.end() && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 && std::size_t(sd->u.champ) < champions().size() ? &champions()[std::size_t(sd->u.champ)] : nullptr;
+                    const ChampionDef* cd = sd != draw_.end() && !(sd->u.vis & (net::kVisShimmer | net::kVisObscured)) && sd->u.kind == std::uint8_t(UnitKind::Champion) && sd->u.champ >= 0 && std::size_t(sd->u.champ) < champions().size() ? &champions()[std::size_t(sd->u.champ)] : nullptr;
                     const auto from = u3d_.find(lh.h.src);
-                    r3d::Vec3 dir{b.foot.x - (from != u3d_.end() ? from->second.foot.x : b.foot.x), 0, b.foot.z - (from != u3d_.end() ? from->second.foot.z : b.foot.z + 1)};
+                    const bool seen = from != u3d_.end() && from->second.drawn == frame3d_ &&
+                                      sd != draw_.end() && !(sd->u.vis & (net::kVisShimmer | net::kVisObscured));
+                    r3d::Vec3 dir = seen ? b.foot - from->second.foot : r3d::Vec3{0, 0, 1};
+                    dir.y = 0;
                     dir = std::hypot(dir.x, dir.z) > 1e-3f ? r3d::normalize(dir) : r3d::Vec3{0, 0, 1};
                     const auto look = cd ? auto_look_of(*cd) : auto_look_for(SubElement(lh.h.sub), true);
                     auto_impacts_.emplace(key, AutoImpact{lh.born, (b.foot + b.top) * .5f, dir, b.radius * .9f,

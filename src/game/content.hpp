@@ -297,6 +297,107 @@ struct SkillDef {
     //   stat changes land on the enemy the proc hit)
     //   effect: + proc_dmg (+ proc_pct_max_hp of the target's max HP, 100 = 1 %), heal proc_heal_pct % of that damage
     //   (+ proc_heal_max_hp % of my max HP), a shield of proc_shield, a crowd control (proc_cc for proc_cc_ms)
+    // AD/AP increments are percentage points per learned rank. Self stats use hundredths, durations use ms.
+    // Range growth is the gain from level 1 to 18 in game units. All rules are opt-in.
+    std::int32_t ad_rank = 0;
+    std::int32_t bonus_ad_rank = 0;
+    std::int32_t ap_rank = 0;
+    std::int32_t self_stat1_rank = 0;
+    std::int32_t self_stat2_rank = 0;
+    std::int32_t self_stat1_ms_rank = 0;
+    std::int32_t attack_range_growth = 0;
+    std::int32_t range_growth = 0;
+    std::int32_t bonus_hp_per_ad = 0;
+    std::int32_t defences_to_ad_pct = 0;
+    std::int32_t bonus_hp_per_ap = 0;
+    std::int32_t ap_to_hp_pct = 0;
+    std::int32_t crit_multiplier = 0;
+    std::int32_t excess_crit_ad_pct = 0;
+    std::int32_t proc_mana_base100 = 0;
+    std::int32_t proc_mana_growth100 = 0;
+    std::int32_t proc_mana_champion_pct = 0;
+    std::int32_t proc_also = 0;
+    std::int32_t proc_target_below = 0;
+    std::int32_t proc_skill_damage_only = 0;
+    std::int32_t proc_champion_stack = 0;
+    // Passive effects are opt-in. The _bp fields are hundredths of one percent.
+    // Level growth is the gain from 1 to 18. radius is used for proximity rules.
+    std::uint16_t speed_amp_pct = 0;
+    std::uint16_t speed_amp_growth = 0;
+    std::uint16_t tower_haste_pct = 0;
+    std::uint16_t speed_ad_pct = 0;
+    std::uint16_t speed_ad_growth = 0;
+    std::uint16_t missing_as_bp = 0;
+    std::uint16_t missing_as_growth_bp = 0;
+    std::uint16_t missing_ls_bp = 0;
+    std::uint16_t missing_ls_growth_bp = 0;
+    std::uint16_t near_death_heal_bp = 0;
+    std::uint16_t near_death_growth_bp = 0;
+    std::uint16_t shared_xp_refund_pct = 0;
+    std::uint16_t kill_gold_die = 0;
+    std::uint16_t kill_skill_mana = 0;
+    std::uint16_t kill_skill_mana_growth = 0;
+    std::uint16_t kill_mana_once = 0;
+    std::uint16_t practice_slot = 0;
+    std::uint16_t practice_ratio = 0;
+    std::uint16_t practice_crit_ratio = 0;
+    std::uint16_t proc_champion_only = 0;
+    std::uint16_t proc_skill_slot = 0;
+    std::uint16_t proc_cd_reduction = 0;
+    std::uint16_t proc_heal_growth100 = 0;
+    std::uint16_t proc_attached_heal = 0;
+    std::uint16_t proc_speed = 0;
+    std::uint16_t proc_speed_growth = 0;
+    std::uint16_t proc_speed_decay_ms = 0;
+    std::uint16_t proc_dot_total = 0;
+    std::uint16_t proc_dot_growth = 0;
+    std::uint16_t proc_dot_hp_bp = 0;
+    std::uint16_t proc_dot_hp_ap_bp = 0;
+    std::uint16_t proc_dot_camp_cap = 0;
+    std::uint16_t proc_dot_camp_growth = 0;
+    std::uint16_t proc_dot_tower_pct = 0;
+    std::uint16_t proc_dot_stack_pct = 0;
+    std::uint16_t proc_dot_stack_max = 0;
+    std::uint16_t proc_dot_heal_pct = 0;
+    std::uint16_t proc_dot_death_heal_pct = 0;
+    // Dash contact uses the chosen target only, or an area at a successful landing.
+    // Hit stacks belong to one caster, target and slot. Slots 1..4 = Q..R, spend 5 = any active ability.
+    // Ratio fields ending in bp are hundredths of one percent.
+    std::uint16_t pass_champion_ms = 0;
+    std::uint16_t travel_charge_units = 0;
+    std::uint16_t charge_cast_slot = 0;
+    std::uint16_t charge_per_cast = 0;
+    std::uint16_t charge_auto_cost = 0;
+    std::uint16_t cooldown_attack_period = 0;
+    std::uint16_t dash_landing = 0;
+    std::uint16_t dash_target_only = 0;
+    std::uint16_t hit_stack_max = 0;
+    std::uint16_t hit_stack_ms = 0;
+    std::uint16_t hit_stack_apply = 0;
+    std::uint16_t hit_stack_spend = 0;
+    std::uint16_t hit_stack_consume = 0;
+    std::uint16_t hit_stack_skip_first = 0;
+    std::uint16_t hit_stack_damage = 0;
+    std::uint16_t hit_stack_rank = 0;
+    std::uint16_t hit_stack_ad_bp = 0;
+    std::uint16_t hit_stack_ad_rank_bp = 0;
+    std::uint16_t hit_stack_bonus_ad_bp = 0;
+    std::uint16_t hit_stack_ap_bp = 0;
+    std::uint16_t hit_stack_magic_ap_bp = 0;
+    std::uint16_t hit_stack_hp_bp = 0;
+    std::uint16_t hit_stack_hp_rank_bp = 0;
+    std::uint16_t hit_stack_hp_ap_bp = 0;
+    std::uint16_t hit_refund_ms = 0;
+    std::uint16_t hit_magic_hp_bp = 0;
+    std::uint16_t hit_magic_hp_bonus_ad_bp = 0;
+    std::uint16_t hit_magic_min = 0;
+    std::uint16_t hit_magic_cap = 0;
+    std::uint16_t kill_attack_power_pct = 0;
+    std::uint16_t stealth_delay_ms = 0;
+    std::uint16_t stealth_growth_ms = 0;
+    [[nodiscard]] static constexpr int level_gain(int amount, int level) {
+        return (amount * (std::clamp(level, 1, 18) - 1) + 8) / 17;
+    }
     std::uint8_t proc = 0;
     std::int32_t proc_cd_ms = 0, proc_dmg = 0;
     std::int16_t proc_pct_max_hp = 0, proc_heal_pct = 0, proc_heal_max_hp = 0, proc_hp_pct = 30;
@@ -1222,6 +1323,14 @@ constexpr AbilityDef at_rank(const SkillDef& d, Slot slot, int rank, unsigned st
             number.per_rank = 0;
         }
     };
+    // Rank-zero previews show the first ratio. Bound the growth in uncapped modes.
+    const int steps = std::clamp(rank, 1, d.rank_limit ? int(d.rank_limit) : 18) - 1;
+    const auto ratio = [steps](int base, int delta) {
+        return std::int16_t(std::clamp(base + steps * delta, -32768, 32767));
+    };
+    a.damage.ad_pct = ratio(a.damage.ad_pct, d.ad_rank);
+    a.damage.bonus_ad_pct = ratio(a.damage.bonus_ad_pct, d.bonus_ad_rank);
+    a.damage.ap_pct = ratio(a.damage.ap_pct, d.ap_rank);
     choose(a.damage,d.exact_dmg);
     choose(a.cooldown_ms,d.exact_cd);
     choose(a.cost,d.exact_cost);

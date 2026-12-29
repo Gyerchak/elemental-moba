@@ -30,7 +30,14 @@ void World::lol_after_damage(Unit* src, Unit& dst, std::int32_t hund, bool is_au
     if (!src || src == &dst || src->kind != UnitKind::Champion || !classic_rules(cfg.ruleset) || hund <= 0) return;
     const Stats& s = src->stats;
     // ([U-614] + the vamp of this damage type: physical, magic (non-physical), true)
-    const std::int64_t vamp = s.omnivamp + (is_auto ? s.lifesteal : s.spellvamp) + (dst.kind == UnitKind::Champion ? s.champion_vamp : 0) +
+    std::int64_t life = s.lifesteal;
+    if (const auto* p = src->skill[std::size_t(Slot::P)]; is_auto && p && p->missing_ls_bp &&
+        !src->st.has(StatusKind::Break) && allowed().stat(StatKey::Lifesteal)) {
+        const int max_hp = std::max(1, s.health.total());
+        const int full = p->missing_ls_bp + SkillDef::level_gain(p->missing_ls_growth_bp, src->level);
+        life += std::int64_t(full) * (max_hp - std::clamp(src->hp, 0, max_hp)) / max_hp;
+    }
+    const std::int64_t vamp = s.omnivamp + (is_auto ? life : s.spellvamp) + (dst.kind == UnitKind::Champion ? s.champion_vamp : 0) +
                               (dmg_type_ >= 1 ? s.true_vamp : physical ? s.physical_vamp : s.magic_vamp);
     if (vamp > 0) heal(*src, std::int32_t(std::int64_t(hund) * vamp / 10'000), src);  // (a self-heal [U-484])
     if (src->st.has(StatusKind::Break)) return;  // [U-614] Break: the on-hit effects of items are passives too

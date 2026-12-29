@@ -118,6 +118,7 @@ void World::ripple(Unit& dst, const Unit* src) {
 }
 
 void World::reveal(Unit& u, std::uint8_t why) {
+    u.stealth_pending = nullptr;
     const SkillDef* s = u.stealth_def;
     if (s && why && (s->stealth_rules & why) && (u.st.has(StatusKind::Invisible) || u.camo_until > now_ms)) return;  // this action keeps it
     const bool was = u.st.has(StatusKind::Invisible) || u.camo_until > now_ms;
@@ -251,6 +252,11 @@ void World::step_stealth() {
                     }
     }
     for (Unit& u : units) {
+        if (u.stealth_pending && (!u.alive || now_ms >= u.stealth_start)) {
+            const auto* pending = u.stealth_pending;
+            u.stealth_pending = nullptr;
+            if (u.alive && std::ranges::find(u.skill, pending) != u.skill.end()) stealth_from(u, *pending, u.stealth_duration);
+        }
         if (u.kind == UnitKind::Champion) trinket_step(u);  // trinket charges come back (dead too; lol_vision.cpp)
         if (!u.alive) continue;
         if (slow && (u.ward_id==1+int(WardId::Poro) || u.loadout.league.era==3)) ward_runes::observe(*this,u);

@@ -20,9 +20,27 @@ namespace em {
 std::int32_t World::move_speed_sub(const Unit& u) const {
     // [U-219] move speed = (base + flat bonus) × (100 % + bonus %) × statuses (slows / hastes / swimming)
     std::int64_t ms100 = u.stats.move_speed.total();
+    const auto* passive = u.kind == UnitKind::Champion && !u.st.has(StatusKind::Break)
+                              ? u.skill[std::size_t(Slot::P)] : nullptr;
+    if (passive && passive->proc_speed_decay_ms && u.passive_speed_until > now_ms) {
+        const int speed = passive->proc_speed + SkillDef::level_gain(passive->proc_speed_growth, u.level);
+        ms100 += (u.passive_speed_until - now_ms) * speed * 100 / passive->proc_speed_decay_ms;
+    }
     if (u.st.has(StatusKind::Polymorph)) ms100 = std::max<std::int64_t>(10'000, ms100 - 6'000);  // [U-484] LoL polymorph: −60 base speed
     ms100 = ms100 * (10'000 + u.stats.move_speed_pct) / 10'000;
     ms100 = ms100 * u.st.move_speed_pct() / 100;
+    if (passive && passive->speed_amp_pct && ms100 > u.stats.move_speed.base) {
+        const int pct = passive->speed_amp_pct + SkillDef::level_gain(passive->speed_amp_growth, u.level);
+        ms100 += (ms100 - u.stats.move_speed.base) * pct / 100;
+    }
+    if (passive && passive->tower_haste_pct && passive->radius > 0) {
+        for (const Unit& tower : units) {
+            if (!tower.alive || tower.team != u.team || tower.kind != UnitKind::Turret) continue;
+            if (dist2(u.ux(), u.uy(), tower.ux(), tower.uy()) > std::int64_t(passive->radius) * passive->radius) continue;
+            ms100 += ms100 * passive->tower_haste_pct / 100;
+            break;
+        }
+    }
     if (const std::int32_t hg = homeguard_pct(u); hg > 0) ms100 = ms100 * (10'000 + hg) / 10'000;  // [U-742] the homeguard, the Deathguard
     if (u.inspiration_state.predator_until > now_ms) ms100 = ms100 * 145 / 100;
     if (u.loadout.league.era >= 2) ms100 = sorcery::speed(*this, u, ms100);
@@ -561,6 +579,27 @@ void World::step_units() {
                 if (walkable_at(u, nx, ny)) u.x = nx, u.y = ny;
                 else u.slide_x = u.slide_y = 0;
                 u.slide_x = u.slide_x * elements::kIceSlideKeep / 64, u.slide_y = u.slide_y * elements::kIceSlideKeep / 64;
+            }
+            if (const auto* p = u.skill[std::size_t(Slot::P)]; u.kind == UnitKind::Champion && p &&
+                (u.x != u.prev_x || u.y != u.prev_y) && !u.st.has(StatusKind::Break)) {
+                if (p->travel_charge_units && u.travel_charge < 100) {
+                    const auto step = std::int64_t(p->travel_charge_units) * kSub;
+                    u.travel_remainder += isqrt(dist2(u.x, u.y, u.prev_x, u.prev_y));
+                    u.travel_charge = std::min(100, u.travel_charge + int(u.travel_remainder / step));
+                    u.travel_remainder = u.travel_charge == 100 ? 0 : u.travel_remainder % step;
+                }
+                if (p->pass_champion_ms && p->radius > 0) {
+                    auto& timers = u.proximity_cooldowns;
+                    std::erase_if(timers, [&](const auto& timer) { return timer.second <= now_ms; });
+                    for (const Unit& other : units) {
+                        if (&other == &u || !other.alive || other.master || other.kind != UnitKind::Champion ||
+                            dist2(u.ux(), u.uy(), other.ux(), other.uy()) > std::int64_t(p->radius) * p->radius) continue;
+                        if (std::ranges::any_of(timers, [&](const auto& timer) { return timer.first == other.id; })) continue;
+                        timers.emplace_back(other.id, now_ms + p->pass_champion_ms);
+                        const auto& c = p->stat_changes[0];
+                        if (c.key == StatKey::MoveSpeed && c.how == 1) add_timed_stat(u, c.key, c.value, c.pct, c.ms, c.stacks, u.id, status_rule(*p));
+                    }
+                }
             }
             u.prev_x = u.x, u.prev_y = u.y;
         }
@@ -1478,6 +1517,11 @@ void World::respawn(Unit& u) {
     u.walked.clear(), u.emp_hits = 0, u.emp_def = nullptr, u.carried_by = 0, u.phase_until = 0, u.vanish_until = 0, u.revive_mode = 0;  // [U-614]
     // [U-508] … also the forms and windows that kept running while dead
     u.ignite = {};
+    u.hit_stacks.clear();
+    u.stealth_pending = nullptr;
+    u.proximity_cooldowns.clear();
+    u.travel_charge = 100;
+    u.travel_remainder = 0;
     u.learned_dots.clear();
     u.blade = {};
     u.learned_hits = {}, u.learned_on = {}, u.learned_time = {};

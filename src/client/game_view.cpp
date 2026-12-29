@@ -3,6 +3,7 @@
 #include "client/player_label.hpp"
 #include "client/votes.hpp"
 #include "client/game_view.hpp"
+#include "client/skill_indicators.hpp"
 #include "client/rvc_catalog.hpp"
 #include "client/fog_filter.hpp"
 #include "game/match/maps.hpp"
@@ -1179,6 +1180,30 @@ float GameView::preload(NetClient& net, double now_s) {
 }
 
 // ------------------------------------------------------------------ frame
+namespace {
+// An effect can change owner, stage or shape without changing id. Never
+// blend the old footprint with a new slot's picture or the armed frame.
+constexpr bool same_phase(const net::NetFx& a, const net::NetFx& b) {
+    return a.kind == b.kind && a.team == b.team && a.geo == b.geo && a.armed == b.armed &&
+           a.vchamp == b.vchamp && a.vslot == b.vslot && a.vstage == b.vstage;
+}
+
+constexpr int dash_distance(int range, int distance) {
+    return distance == 0 ? range : std::min(range, std::max(distance, 120));
+}
+
+static_assert(dash_distance(400, 0) == 400 && dash_distance(400, 20) == 120 &&
+              dash_distance(90, 40) == 90 && dash_distance(400, 270) == 270);
+static_assert([] {
+    net::NetFx a{}, b{};
+    if (!same_phase(a, b)) return false;
+    b.armed = 1;
+    if (same_phase(a, b)) return false;
+    b.armed = 0, b.vstage = 2;
+    return !same_phase(a, b);
+}());
+} // namespace
+
 void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     ui_ = &ui;
     tip_used_ = false;  // [U-747] (a frame that ended early never showed its tooltips: they are not this frame's)
@@ -1311,7 +1336,6 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     }
     track_corpses(net, now_s);  // [U-713]
     // [U-389] effects + companions on the same delayed timeline as the units (they ran ahead of their casters)
-    auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
     fx_draw_ = cur.fx;
     comp_draw_ = cur.companions;
     if (const char* at = SDL_getenv("EM_PICKUP_SHOWCASE"))  // [U-663] (a test: x,y in cells — every rune, a dropped item, a neutral item, my courier, every companion)
@@ -1338,32 +1362,56 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
         const double flight = pace > 0 && gap > 0 && gap <= .15 ? std::clamp((now_s - cur.arrived) * pace / gap, 0., 1.) : 1.;
         for (auto& f : fx_draw_) {  // [U-597] place, size, turn and life of each effect glide every frame (its shape grew in 64 Hz steps)
             if (FxKind(f.kind) == FxKind::Auto || FxKind(f.kind) == FxKind::TowerShot) {
-                if (const auto it = prev.fx.find(f.id); flight < 1 && it != prev.fx.end()) {
-                    f.x = std::int32_t(std::lround(std::lerp(double(it->second.x), double(f.x), flight)));
-                    f.y = std::int32_t(std::lround(std::lerp(double(it->second.y), double(f.y), flight)));
-                }
+                // Homing shots advance toward a live target without updating
+                // Effect::dir. Their round collision footprint is independent
+                // of yaw. Only infer heading from two visible positions.
+                const auto it = prev.fx.find(f.id);
+                if (it != prev.fx.end() && same_phase(it->second, f) && gap > 0 && gap <= .15) {
+                    const auto& a = it->second;
+                    const float dx = float(f.x - a.x), dy = float(f.y - a.y);
+                    if (const float distance = std::hypot(dx, dy); distance > .5f) {
+                        f.dx = std::int16_t(std::lround(dx * kOne / distance));
+                        f.dy = std::int16_t(std::lround(dy * kOne / distance));
+                    } else f.dx = f.dy = 0;
+                    f.x = std::int32_t(std::lround(std::lerp(double(a.x), double(f.x), flight)));
+                    f.y = std::int32_t(std::lround(std::lerp(double(a.y), double(f.y), flight)));
+                } else f.dx = f.dy = 0;
                 continue;
             }
-            const auto ia = fa->fx.find(f.id), ib = fb->fx.find(f.id);
-            if (ib == fb->fx.end()) continue;
+            // The live list is the visibility gate. A new shot is already
+            // in that list before the delayed unit history reaches its birth.
+            // Use one complete pair of samples throughout its flight.
+            const bool flying = FxKind(f.kind) == FxKind::Bolt || FxKind(f.kind) == FxKind::Wave;
+            const auto& left = flying ? prev : *fa;
+            const auto& right = flying ? net.pos_hist.back() : *fb;
+            const auto ia = left.fx.find(f.id), ib = right.fx.find(f.id);
+            if (ib == right.fx.end()) continue;
             const net::NetFx& b = ib->second;
-            if (ia == fa->fx.end()) {
-                f.x = b.x, f.y = b.y;
-                continue;
-            }
+            if (!same_phase(f, b)) continue;
+            f = b;
+            if (ia == left.fx.end() || !same_phase(ia->second, b)) continue;
             const net::NetFx& a = ia->second;
+            const float blend = flying ? float(flight) : alpha;
+            const auto mix = [blend](auto x, auto y) { return decltype(x)(std::lround(float(x) + float(y - x) * blend)); };
             f.x = mix(a.x, b.x), f.y = mix(a.y, b.y), f.radius = mix(a.radius, b.radius), f.width = mix(a.width, b.width), f.length = mix(a.length, b.length);
             f.inner = mix(a.inner, b.inner), f.life = mix(a.life, b.life);
             // [U-726] the phase of its keys glides too; a repeating one goes on round its loop (255 → 0), never back through it
-            f.keyq = std::uint8_t(int(a.keyq) + int(std::lround(float(std::int8_t(std::uint8_t(b.keyq - a.keyq))) * alpha)));
+            f.keyq = std::uint8_t(int(a.keyq) + int(std::lround(float(std::int8_t(std::uint8_t(b.keyq - a.keyq))) * blend)));
             const float dx = float(mix(a.dx, b.dx)), dy = float(mix(a.dy, b.dy)), n = std::hypot(dx, dy), nb = std::hypot(float(b.dx), float(b.dy));
-            if (n > 1.f) f.dx = std::int16_t(std::lround(dx / n * nb)), f.dy = std::int16_t(std::lround(dy / n * nb));
+            // A returning shot reverses abruptly. Averaging opposite
+            // directions can point the picture sideways for a whole frame.
+            if (std::int64_t(a.dx) * b.dx + std::int64_t(a.dy) * b.dy < 0) {
+                if (blend < .5f) f.dx = a.dx, f.dy = a.dy;
+            } else if (n > 1.f) f.dx = std::int16_t(std::lround(dx / n * nb)), f.dy = std::int16_t(std::lround(dy / n * nb));
         }
         for (auto& c : comp_draw_) {
             const auto ia = fa->comp.find(c.owner), ib = fb->comp.find(c.owner);
             if (ib == fb->comp.end()) continue;
             if (ia == fa->comp.end()) c.x = ib->second.first, c.y = ib->second.second;
-            else c.x = mix(ia->second.first, ib->second.first), c.y = mix(ia->second.second, ib->second.second);
+            else {
+                const auto mix = [alpha](auto a, auto b) { return decltype(a)(std::lround(float(a) + float(b - a) * alpha)); };
+                c.x = mix(ia->second.first, ib->second.first), c.y = mix(ia->second.second, ib->second.second);
+            }
         }
     }
     if (!auto_sent_) {  // [U-158] my autoattack setting → server, once per match
@@ -1787,8 +1835,18 @@ void GameView::draw_indicator(NetClient& net) {
                 return !league_combat() && (c.element == Element::Water || c.avatar);
             }();
             for (const auto& f : fx_draw_) {  // [U-453] every visible skill's hitbox: mine / allies' blue, enemies' red
-                const Shape fs = fx_shape_now(FxKind(f.kind), f.x, f.y, f.radius, f.width, f.length, Dir{f.dx, f.dy}, Flow(f.flow), f.seed, f.geo, f.inner);
-                if (!fs.empty()) outline_shape(r_, view_, fs, f.team == net.my_team ? Rgba{110, 190, 255, 200} : Rgba{255, 90, 80, 220}, 1.5f);
+                if (FxKind(f.kind) == FxKind::Bolt &&
+                    indicators::landing_travel(fx_def(f), FxKind(f.kind), f.vstage)) continue;
+                const auto colour = f.team == net.my_team ? Rgba{110, 190, 255, 200} : Rgba{255, 90, 80, 220};
+                const net::NetFxPoly* poly = nullptr;
+                if (Geo(f.geo) == Geo::Custom) {
+                    const auto it = std::ranges::find(net.cur.fx_polys, f.id, &net::NetFxPoly::id);
+                    if (it == net.cur.fx_polys.end()) continue;
+                    poly = &*it;
+                }
+                const auto hit = net::fx_script(f, poly);
+                if (geo_is_poly(hit.geo)) outline_poly(r_, view_, script_poly(hit), colour, 1.5f);
+                else if (const auto fs = script_shape_at(hit, tick_f_); !fs.empty()) outline_shape(r_, view_, fs, colour, 1.5f);
             }
             for (const DrawUnit& du : draw_) {
                 if (!du.u.alive) continue;
@@ -1858,19 +1916,52 @@ void GameView::draw_indicator(NetClient& net) {
         text(r_, lx + 1, ly + 1, t, {0, 0, 0});  // (a shadow: readable on any ground)
         text(r_, lx, ly, t, c);
     };
-    const Dir dir = snap_dir(dir_of(std::int64_t(mx) - ux, std::int64_t(my) - uy), d->base_dirs);  // [U-614] base directions
-    const float dist = std::hypot(mx - mine->x, my - mine->y);
-    const float clamped = range > 0 ? std::min(dist, range) : 0;
-    const std::int32_t px = ux + std::int32_t(float(dir.x) / kOne * clamped), py = uy + std::int32_t(float(dir.y) / kOne * clamped);
+    auto tx = std::int32_t(mx), ty = std::int32_t(my);
+    const Dir facing{mine->u.fx, mine->u.fy};
+    if (d->aim == Aim::Facing) {
+        const auto reach = std::max<std::int64_t>(1, isqrt(dist2(tx, ty, ux, uy)));
+        tx = ux + std::int32_t(facing.x * reach / kOne);
+        ty = uy + std::int32_t(facing.y * reach / kOne);
+    }
+    const auto dist = isqrt(dist2(tx, ty, ux, uy));
+    const Dir dir = snap_dir(dist == 0 ? facing : dir_of(tx - ux, ty - uy), d->base_dirs);
+    const float clamped = range > 0 ? std::min(float(dist), range) : 0;
+    // Keep an in-range point exact. Casting only projects it when the
+    // direction is snapped or the aim is clamped to maximum reach.
+    const bool project = d->base_dirs || (float(dist) > range && !targeted_flip(*d));
+    const auto px = range <= 0 ? ux : project ? ux + std::int32_t(std::int64_t(dir.x) * int(clamped) / kOne) : tx;
+    const auto py = range <= 0 ? uy : project ? uy + std::int32_t(std::int64_t(dir.y) * int(clamped) / kOne) : ty;
     const Flow flow = flow_of(d->sub);
     const Rgba edge{255, 255, 255, 230};
     if (range > 0) ground_ring(r_, view_, float(ux), float(uy), range, {255, 255, 255, 90}, 72);
     // [U-720] the numbers the cast will give its effect: the sim's own rule (cast_shape), not a minimum of the preview's
     const CastShape cs = cast_shape(d->kind, std::int64_t(range), std::int64_t(width), std::int64_t(radius));
+    if (d->kind == SkillKind::Dash && d->dash_landing && radius > 0) {
+        const auto landing = fx_shape_now(FxKind::Burst, px, py, int(radius), 0, 0, dir, flow, 1, std::uint8_t(Geo::Circle));
+        fill_shape(r_, view_, landing, {255, 255, 255, 40});
+        outline_shape(r_, view_, landing, edge, 2);
+        return;
+    }
+    if (d->targeted && ((d->kind == SkillKind::Dash && d->dash_target_only) ||
+                        (league_combat() && d->kind == SkillKind::Bolt && !d->ally))) {
+        // Target-locked delivery has no free-aim corridor. Mark only the
+        // visible body under the cursor, using the same picking rules as cast.
+        const int side = target_side_of(*d);
+        const bool allies = side == 1 || side == 3 || (side == 2 && allows(Mech::AllyTargets));
+        const auto* t = side == 3 ? mine : unit_at(mx, my, !allies, champs_only());
+        if (t && !(t->u.vis & (net::kVisShimmer | net::kVisObscured)) &&
+            (side != 1 || t->u.team == net.my_team)) {
+            const auto body = place_body(body_by_index(t->u.body), int(t->x), int(t->y),
+                                         {t->u.fx, t->u.fy}, t->u.walk, t->u.size_pct);
+            outline_shape(r_, view_, body, edge, 2);
+        }
+        return;
+    }
     Shape s;
     switch (d->kind) {
         case SkillKind::Bolt: case SkillKind::Dash: case SkillKind::Tornado: case SkillKind::Lantern: {
-            const float len = d->kind == SkillKind::Lantern || d->kind == SkillKind::Dash ? clamped : range;
+            const float len = d->kind == SkillKind::Dash ? float(dash_distance(int(range), int(dist))) :
+                              d->kind == SkillKind::Lantern ? clamped : range;
             const std::int32_t ex = ux + std::int32_t(float(dir.x) / kOne * len), ey = uy + std::int32_t(float(dir.y) / kOne * len);
             const float hw = float(cs.radius);
             const Dir side{-dir.y, dir.x};
@@ -1882,8 +1973,8 @@ void GameView::draw_indicator(NetClient& net) {
         }
         case SkillKind::Wave: {
             const std::int32_t ex = ux + std::int32_t(float(dir.x) / kOne * range), ey = uy + std::int32_t(float(dir.y) / kOne * range);
-            s = fx_shape_now(FxKind::Wave, ex, ey, 0, std::int32_t(width), 0, dir, flow, 1);
-            const Shape start = fx_shape_now(FxKind::Wave, ux, uy, 0, std::int32_t(width), 0, dir, flow, 1);
+            s = fx_shape_now(FxKind::Wave, ex, ey, cs.radius, cs.width, 0, dir, flow, 1);
+            const Shape start = fx_shape_now(FxKind::Wave, ux, uy, cs.radius, cs.width, 0, dir, flow, 1);
             outline_shape(r_, view_, start, {255, 255, 255, 120});
             break;
         }
@@ -2844,24 +2935,22 @@ void GameView::play_sounds(NetClient& net) {
         }
         return played;
     };
-    // One release per swing, even when it fires multiple pellets. A short
-    // voice take fills occasional gaps where the pack has no weapon sound.
+    // One release per swing. Indexed voice lines wait for a confirmed local hit.
     auto attack_at = [&](int champion, float x, float y, const DrawUnit* owner) {
-        bool spoken = false;
         if (enabled && owner && std::hypot(x-lx, y-ly) <= float(kHearLoud)) {
             auto& gate = cues.gates[(std::uint64_t(owner->u.id) << 8) | 'a'];
-            if (!gate.accept(now, 0, 80)) return gate.handled;
+            if (!gate.accept(now, 0, 80)) return true;  // the first pellet already took the weapon or generic release
             // Weapon release has no reliable defender ID. Defer the local
             // attack line until the server confirms the target of the hit.
             const auto mapped = cue(owner, "attack", x, y, false);
-            gate.handled = bool(mapped);
             if (mapped.effect) return true;
-            spoken = mapped.voice;
         }
         const auto prefix = "champions/" + Resources::champion_id(champion) + "/";
         const auto weapon = prefix + "attack";
         const bool voice = !res_.sound(weapon);
-        if (voice && spoken) return false; // keep the generic weapon sound on the effects bus
+        // An indexed match reserves speech for the local confirmed hit.
+        // Never replay an unindexed attack voice from an obscured actor.
+        if (voice && enabled) return false;
         const auto clip = voice ? prefix + "attack_voice" : weapon;
         if (!res_.sound(clip)) return false;
         auto& next = next_attack_audio_[champion];
@@ -2892,11 +2981,12 @@ void GameView::play_sounds(NetClient& net) {
             auto letters = own_sound_letters(champions()[std::size_t(f.vchamp)], f.vslot);
             // A delayed part is a separate effect. It must not repeat a parent utterance.
             if (enabled && f.vslot >= 10 && f.vslot < 14 && letters.size()>1) letters.resize(1);
-            const auto mapped = enabled ? cast_at(actor(f.vchamp, f.team),letters,f.vstage,float(f.x),float(f.y)) : Audio::Cue{};
+            const auto* owner = enabled ? actor(f.vchamp, f.team) : nullptr;
+            const auto mapped = cast_at(owner, letters, f.vstage, float(f.x), float(f.y));
             if (mapped.effect) continue;
             // Keep the generic shape sound even when a voice takes the place of
             // an older spoken recording stored under the legacy cast name.
-            if (set_.fx_own_pictures && !mapped.voice) for (const char letter : letters) {
+            if (set_.fx_own_pictures && !mapped.voice && (!enabled || owner)) for (const char letter : letters) {
                 own_name = "champions/" + Resources::champion_id(f.vchamp) + "/cast_" + letter;
                 if ((own = res_.sound(own_name))) break;
             }

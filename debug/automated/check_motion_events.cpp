@@ -40,6 +40,11 @@ static_assert([] {
     constexpr float origin[] = {0,0,0};
     auto valid = paint::parse("EMUV1 1 1253111735 1024 1024\n0 65535\n",origin);
     return valid.uv.size()==2 && valid.uv[0]==0.f && valid.uv[1]==1.f && valid.width==1024 &&
+           valid.accepts(1024,1024,false) && valid.accepts(2048,2048,true) &&
+           !valid.accepts(2048,2048,false) && !valid.accepts(1024,1024,true) &&
+           !valid.accepts(2048,1024,true) && !valid.accepts(2049,2048,true) &&
+           !paint::Chart{}.accepts(0,0,false) &&
+           !paint::parse("EMUV1 1 1253111735 4096 4096 0 0",origin).accepts(8192,8192,true) &&
            paint::parse("EMUV1 1 1253111735 1024 1024 1 65536",origin).uv.empty() &&
            paint::parse("EMUV1 1 1253111735 32 32 9",origin).uv.empty() &&
            paint::parse("EMUV1 1 1253111735 32 32 0 0 7",origin).uv.empty() &&

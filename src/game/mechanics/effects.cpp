@@ -155,6 +155,8 @@ bool World::area_hits(const Effect& e, const Unit& o) const {
 }
 
 void World::effect_hits(Effect& e) {
+    if (e.dash && e.landing_radius) return;  // Crossing or colliding with a body is not a landing.
+    if (e.dash && e.def && e.def->dash_target_only && !e.target) return;
     int refunded_ms = 0;  // one cooldown refund per strike, even across a group
     struct HitState {  // [U-588] a "very" hit / an unavoidable CC never outlives the skill's hits (every return)
         World& w;
@@ -269,6 +271,26 @@ void World::effect_hits(Effect& e) {
             return;
         }
         if (o.is_structure() && e.def && !e.auto_shot && !cur_rules().skills_hit_structures) continue;  // [U-614] a map rule
+        // An unmarked unit must not consume a spell shield or a target-specific hit.
+        const auto slot = owner && e.def && !e.auto_shot && !e.mix_out ? slot_of(*owner, e.def) : std::size_t(Slot::Count);
+        const bool active = owner && owner->kind == UnitKind::Champion && slot >= std::size_t(Slot::Q) &&
+                            slot <= std::size_t(Slot::R) && o.team != owner->team && league_combat();
+        const SkillDef* effect = nullptr;
+        std::size_t stack_slot = 0;
+        int count = 0;
+        if (active && allows(Mech::Stacks)) {
+            for (std::size_t sl = 0; sl <= std::size_t(Slot::R); ++sl) {
+                const auto* rule = owner->skill[sl];
+                if (!rule || !rule->hit_stack_max || (sl && !owner->ab[sl].rank)) continue;
+                if (rule->hit_stack_spend != slot && rule->hit_stack_spend != 5) continue;
+                effect = rule;
+                stack_slot = sl;
+                for (const auto& m : o.hit_stacks)
+                    if (m.source == owner->id && m.slot == sl && m.until > now_ms) count = m.count;
+                break;
+            }
+            if (effect && !count && effect->hit_stack_spend == slot) continue;
+        }
         mark_hit(e, o.id);
         if (e.def && o.team != e.team && o.st.has(StatusKind::SpellShield)) {  // [U-614] a spell shield eats the whole skill
             const std::uint16_t kinds = std::uint16_t((e.cc != StatusKind::Count || e.knock || e.def->pull_to ? kSpellCc : 0) | (e.damage > 0 ? kSpellDamage : 0) |
@@ -332,6 +354,29 @@ void World::effect_hits(Effect& e) {
             dmg = dmg * (100 + (o.st.has(StatusKind::Wet) ? elements::kLightningVsWetPct : 0) + (iron ? elements::kLightningVsIronPct : 0)) / 100;
         }
         dmg = dmg * (100 + mix_pct(e.mix_lv, e.mix_n)) / 100;  // [U-640] its combination's level: + % per ability in it
+        std::int64_t mark_magic = 0;
+        if (active && (on & kFxDamage)) {
+            if (effect && count) {
+                const int rk = stack_slot ? std::max<int>(1, owner->ab[stack_slot].rank) - 1 : e.rank_steps;
+                const auto n = std::int64_t(std::max(0, count - int(effect->hit_stack_skip_first)));
+                const auto ad = effect->hit_stack_ad_bp + rk * effect->hit_stack_ad_rank_bp;
+                const auto phys = std::int64_t(e.src.attack.total()) * ad +
+                                  std::int64_t(e.src.attack.bonus) * effect->hit_stack_bonus_ad_bp +
+                                  std::int64_t(e.src.ability_power) * effect->hit_stack_ap_bp;
+                const auto bonus = n * (effect->hit_stack_damage + rk * effect->hit_stack_rank) + n * phys / 1'000'000;
+                dmg += std::int32_t(std::clamp<std::int64_t>(bonus, 0, 1'000'000));
+                const auto hp_bp = effect->hit_stack_hp_bp + rk * effect->hit_stack_hp_rank_bp +
+                                   std::int64_t(e.src.ability_power) * effect->hit_stack_hp_ap_bp / 10'000;
+                mark_magic = n * (std::int64_t(e.src.ability_power) * effect->hit_stack_magic_ap_bp +
+                                  std::int64_t(o.stats.health.total()) * hp_bp) / 1'000'000;
+                if (effect->hit_stack_consume)
+                    std::erase_if(o.hit_stacks, [&](const auto& m) { return m.source == owner->id && m.slot == stack_slot; });
+            }
+            for (std::size_t sl = 0; sl <= std::size_t(Slot::R); ++sl) {
+                const auto* rule = owner->skill[sl];
+                if (rule && rule->hit_stack_apply == slot && (!sl || owner->ab[sl].rank)) add_hit_stack(*owner, o, sl, *rule);
+            }
+        }
         dmg = (on & kFxDamage) ? dmg * land_pct / 100 : 0;  // [U-588] a chance / an evasion took it (or a part of it)
         if (e.def && !e.auto_shot && (!e.physical || e.def->arcane) && e.def->dmg_type == 0 && blocks_effect(o, Block::MagicDamage, o.team != e.team)) dmg = 0;  // [U-614] spell immunity: no magic (elemental, arcane) ([U-695] D10)
         bool crit = false;  // [U-588] criticals and "very" (chances.cpp): last, on the whole damage
@@ -369,6 +414,11 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
+        if (mark_magic > 0 && o.alive && owner) {
+            dmg_tag_ = {DmgFrom::Skill, key};
+            deal_damage(owner, o, std::int32_t(std::min<std::int64_t>(1'000'000, mark_magic) * land_pct / 100),
+                        SubElement::Physical, false, false, &e.src);
+        }
         if (owner && owner->duelist_era() >= 813 && e.def && !e.auto_shot && o.team != e.team && hp_before > o.hp &&
             (o.kind == UnitKind::Champion || o.kind == UnitKind::Boss || (o.kind == UnitKind::Monster && o.camp_group >= 0))) {
             const bool edge_hit = key == std::uint8_t(Slot::Q) && sweet;
@@ -391,7 +441,41 @@ void World::effect_hits(Effect& e) {
             tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
         if (owner && o.team != owner->team && !e.auto_shot) {  // [U-416] passives that trigger on a skill hit
             const DmgTag keep = dmg_tag_;
-            passive_proc(*owner, &o, 2);
+            const auto* p = owner->skill[std::size_t(Slot::P)];
+            const bool spell = e.def && !e.def->summoner && !e.mix_out;
+            if (p && p->proc_champion_stack && spell && owner->alive && o.kind == UnitKind::Champion &&
+                !o.master && !owner->st.has(StatusKind::Break) && allows(Mech::Stacks)) {
+                SkillDef stack{};
+                stack.stack_key = p->stack_key;
+                stack.stack_value = p->proc_champion_stack * 100;
+                lol_add_stack(*owner, stack);
+            }
+            if (p && p->practice_slot && spell && !o.is_structure() && !owner->st.has(StatusKind::Break) &&
+                allows(Mech::Stacks) && key >= std::uint8_t(Slot::Q) && key <= std::uint8_t(Slot::R)) {
+                if (key == p->practice_slot && o.alive && owner->practice_count) {
+                    const int crit = std::clamp(owner->stats.crit_chance, 0, 10'000);
+                    const int ratio = p->practice_ratio * 10'000 + p->practice_crit_ratio * crit;
+                    const int extra = int(std::int64_t(owner->practice_count) * ratio / 1'000'000);
+                    if (extra > 0) {
+                        dmg_tag_ = {DmgFrom::Skill, key};
+                        deal_damage(owner, o, extra, SubElement::Physical, false, false, &e.src);
+                    }
+                }
+                const bool mob = o.kind == UnitKind::Minion || o.kind == UnitKind::Monster || o.kind == UnitKind::Boss;
+                if ((o.kind == UnitKind::Champion && !o.master) || (mob && key == p->practice_slot && hp_before > 0 && !o.alive))
+                    owner->practice_count = std::min(1'000'000, owner->practice_count + 1);
+            }
+            if (spell && hp_before > 0 && !o.alive && !e.kill_mana_paid && e.def->kill_mana_once &&
+                owner->stats.resource == ResourceKind::Mana) {
+                owner->res = std::int32_t(std::min<std::int64_t>(owner->res_max, std::int64_t(owner->res) + 100 * e.def->kill_mana_once));
+                e.kill_mana_paid = true;
+            }
+            const bool passive_hit = !p || ((!p->proc_skill_damage_only || (spell && hp_before > o.hp)) &&
+                ((p->proc_also != 2 && !p->proc_dot_hp_bp) || spell) && (!p->proc_skill_slot || (spell && key == p->proc_skill_slot)));
+            if (passive_hit) {
+                if (p && p->proc_skill_slot) dmg_tag_.slot = key;
+                passive_proc(*owner, &o, 2, hp_before);
+            }
             dmg_tag_ = keep;
         }
         hit_flags_ = hit_popup_ = 0;
@@ -869,7 +953,7 @@ void World::step_effects() {
             e.nhit = 0;
         }
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
-        if (e.kind == FxKind::Bolt && e.target && e.def && e.def->targeted && !e.back) {
+        if (e.kind == FxKind::Bolt && !e.dash && e.target && e.def && e.def->targeted && !e.back) {
             const Unit* locked = find(e.target);
             if (!locked || !locked->alive || !targetable(*locked) || locked->team == e.team) {
                 e.dead = true;
@@ -934,6 +1018,10 @@ void World::step_effects() {
         }
         if (drawn) {
             // (moved by follow_drawn)
+        } else if (e.dash && e.landing_radius && e.travel_left <= step) {
+            e.x = e.landing_x;
+            e.y = e.landing_y;
+            e.travel_left = 0;
         } else if (e.travel_left > 0) {
             e.x += e.vx;
             e.y += e.vy;
@@ -1069,6 +1157,31 @@ void World::step_effects() {
                 e.dead = true;
                 continue;
             }
+        }
+        if (e.dash && e.landing_radius && e.def) {
+            if (e.travel_left > 0) continue;
+            // Keep the effect ID through the impact so snapshots show the same circle as collision.
+            e.dash = e.dead = false;
+            e.kind = FxKind::Burst;
+            e.geo = std::uint8_t(Geo::Circle);
+            e.radius = e.landing_radius;
+            e.vx = e.vy = 0;
+            e.born_ms = now_ms;
+            e.arm_ms = now_ms + e.def->delay_ms;
+            e.end_ms = e.arm_ms + 250;
+            e.next_tick_ms = 0;
+            if (e.arm_ms <= now_ms) {
+                e.next_tick_ms = std::max<std::int64_t>(1, now_ms);
+                effect_hits(e);
+            }
+            continue;
+        }
+        if (e.dash && e.def && e.def->dash_target_only && e.travel_left <= 0) {
+            // Terminal dashes normally expire before hit resolution. Keep this final contact eligible.
+            e.dead = false;
+            effect_hits(e);
+            e.dead = true;
+            continue;
         }
         if (e.kind == FxKind::Lantern) continue;
         if (e.def && !e.dash) cond_flight(e);  // [U-602] passing over my marked ground (a gate …)

@@ -281,8 +281,9 @@ private:
     // per effect id: when it was first seen and what the look keeps between frames
     struct Track {
         double born = 0, seen = 0;
+        int team = -1;  // a reflection can keep its id and change team
         Vec3 start, hand;      // [U-632] its first point, the hand it left
-        bool from_hand = false, burst_done = false, shatter_done = false;
+        bool allow_hand = false, from_hand = false, burst_done = false, shatter_done = false;
         std::array<Vec3, 8> hist{};
         int nh = 0;
         float x = 0, z = 0, r = 0;   // its last place (the impact flash / mark when it vanishes)

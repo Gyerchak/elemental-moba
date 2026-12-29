@@ -618,6 +618,8 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
+    if (d->cooldown_attack_period) res.cooldown_ms = attack_period_ms(u);
+    res.range += SkillDef::level_gain(d->range_growth, u.level);
     if (later_cast_free(*d,runtime,now_ms)) res.cost=0;
     // [U-339][U-752] A shared water Q on an Avatar without a primary bar already pays
     // from carried water or a source in finish_cast. Keep custom keys and mode costs intact.
@@ -765,6 +767,12 @@ bool World::in_base(const Unit& u) const {
 
 std::int32_t World::attack_period_ms(const Unit& u) const {
     std::int64_t bonus = u.stats.attack_speed.bonus;
+    if (const auto* p = u.skill[std::size_t(Slot::P)]; p && p->missing_as_bp &&
+        !u.st.has(StatusKind::Break) && allowed().stat(StatKey::AttackSpeed)) {
+        const int max_hp = std::max(1, u.stats.health.total());
+        const int full = p->missing_as_bp + SkillDef::level_gain(p->missing_as_growth_bp, u.level);
+        bonus += std::int64_t(full) * (max_hp - std::clamp(u.hp, 0, max_hp)) / max_hp;
+    }
     // Keep repeating fractions such as 5/6 and 25/12 attacks/s exact. as100 is the rounded display value.
     if (u.kind == UnitKind::Turret && mode_on(MB::Match))
         if (const int ms = mode_rules().at(ML::TurretPeriodMs, u.tier, 0))
@@ -1104,6 +1112,35 @@ void World::recompute_stats(Unit& u) {
         u.attack_range += 25;
         if (allow.stat(StatKey::AttackSpeed)) s.attack_speed.bonus += (10 + 5 * rank) * 100;
         if (u.blade.nearby && allow.stat(StatKey::MoveSpeedPct)) s.move_speed_pct += (1 + 2 * rank) * 100;
+    }
+    if (const auto* p = u.skill[std::size_t(Slot::P)]; p && !u.st.has(StatusKind::Break)) {
+        u.attack_range += SkillDef::level_gain(p->attack_range_growth, u.level);
+        // Snapshot both inputs so health and power cannot feed back into one another.
+        const int hp = std::max(0, s.health.bonus);
+        const int ap = std::max(0, s.ability_power);
+        if (allow.stat(StatKey::Attack)) {
+            if (p->speed_ad_pct) {
+                const auto speed = std::int64_t(s.move_speed.total()) * (10'000 + s.move_speed_pct) / 10'000;
+                const int pct = p->speed_ad_pct + SkillDef::level_gain(p->speed_ad_growth, u.level);
+                s.attack.bonus += std::int32_t(std::max<std::int64_t>(0, speed - s.move_speed.base) * pct / 100);
+            }
+            if (p->bonus_hp_per_ad) s.attack.bonus += hp / p->bonus_hp_per_ad;
+            if (p->defences_to_ad_pct) {
+                const auto def = std::int64_t(s.defence.total()) + s.elemental_defence.total();
+                s.attack.bonus += std::int32_t(std::max<std::int64_t>(0, def) * p->defences_to_ad_pct / 100);
+            }
+        }
+        if (allow.stat(StatKey::AbilityPower) && p->bonus_hp_per_ap) s.ability_power += hp / p->bonus_hp_per_ap;
+        if (allow.stat(StatKey::Health)) {
+            if (p->bonus_hp_per_ad) s.health.bonus -= hp;
+            s.health.bonus += std::int32_t(std::int64_t(ap) * p->ap_to_hp_pct / 100);
+        }
+        if (allow.stat(StatKey::CritChance) && p->crit_multiplier) {
+            const auto chance = std::int64_t(s.crit_chance) * p->crit_multiplier;
+            if (allow.stat(StatKey::Attack) && chance > 10'000)
+                s.attack.bonus += std::int32_t((chance - 10'000) * p->excess_crit_ad_pct / 100);
+            s.crit_chance = std::int32_t(std::clamp<std::int64_t>(chance, 0, 10'000));
+        }
     }
     if (u.duelist_era()) duel_stats(u, s);
     u.stats = s;

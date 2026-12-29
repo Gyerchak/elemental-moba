@@ -530,3 +530,9 @@ Four native effects and deterministic per-kit settings work on desktop without a
 ## Starter voice catalog [U-831]
 
 The speaker can opt into a separate five-model catalog. Its source, digests and installer are documented in [voice setup](tools/voice/SETUP.md). The worker supports RVC v2 with and without explicit pitch input. Existing personal slot numbers and kit assignments remain independent.
+
+## Champion surfaces and skillshots [U-832–834]
+
+The renderer now accepts double-resolution atlases over the existing position-checked charts. Aim guides and world cues distinguish in-flight projectiles, single-target contact and ground impacts. The simulation reads optional per-slot rules for mark ownership, ranked scaling, timed effects and movement. Model and kit files remain in their own game profiles.
+
+[Material format and match checks](docs/champion-surfaces.md)

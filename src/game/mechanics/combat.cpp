@@ -797,6 +797,20 @@ bool restart_hits(const Unit& u, const Unit& t, const SkillDef& d, std::size_t i
 }
 }  // namespace
 
+void World::add_hit_stack(Unit& source, Unit& target, std::size_t slot, const SkillDef& d) {
+    if (!d.hit_stack_max || !d.hit_stack_ms || !target.alive || target.is_structure() || target.ward ||
+        source.team == target.team || source.st.has(StatusKind::Break) || !allows(Mech::Stacks)) return;
+    auto& list = target.hit_stacks;
+    std::erase_if(list, [&](const auto& m) { return m.until <= now_ms; });
+    for (auto& m : list) {
+        if (m.source != source.id || m.slot != slot) continue;
+        m.count = std::min<int>(d.hit_stack_max, m.count + 1);
+        m.until = now_ms + d.hit_stack_ms;
+        return;
+    }
+    list.push_back({source.id, std::uint8_t(slot), 1, now_ms + d.hit_stack_ms});
+}
+
 void World::league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats* src) {
     if (!league_combat()) return;
     const auto apply = [&](AttackBonus hit, const Stats* snapshot) {
@@ -811,6 +825,19 @@ void World::league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats
     };
     apply(bonus, src);
     if (t.is_structure() || u.st.has(StatusKind::Break)) return;
+    for (std::size_t sl = 0; sl <= std::size_t(Slot::R); ++sl) {
+        const auto* rule = u.skill[sl];
+        if (!rule || (sl && !u.ab[sl].rank)) continue;
+        if (rule->hit_stack_max) add_hit_stack(u, t, sl, *rule);
+        if (rule->hit_refund_ms) refund_cooldown(u, sl, 0, rule->hit_refund_ms);
+        if (rule->hit_magic_hp_bp && t.alive) {
+            const auto bp = rule->hit_magic_hp_bp + std::int64_t(std::max(0, u.stats.attack.bonus)) * rule->hit_magic_hp_bonus_ad_bp / 10'000;
+            auto amount = std::int64_t(t.stats.health.total()) * bp / 1'000'000;
+            if (t.kind != UnitKind::Champion && rule->hit_magic_cap >= rule->hit_magic_min && rule->hit_magic_cap)
+                amount = std::clamp<std::int64_t>(amount, rule->hit_magic_min, rule->hit_magic_cap);
+            apply({std::int32_t(std::min<std::int64_t>(1'000'000,amount)), std::uint8_t(sl), 0, true}, src);
+        }
+    }
     for (std::size_t i = 0; i < u.learned_hits.size() && t.alive; ++i) {
         const auto s = i + std::size_t(Slot::Q);
         const auto* d = learned_hit(u, s);
@@ -841,6 +868,36 @@ void World::league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats
     }
 }
 
+void World::apply_passive_dot(Unit& source, Unit& target, const SkillDef& p) {
+    if (p.tick_ms <= 0 || p.dur_ms < p.tick_ms) return;
+    const auto slot = std::uint8_t(Slot::P);
+    auto& dots = target.learned_dots;
+    const auto it = std::ranges::find_if(dots, [&](const Unit::LearnedDot& dot) {
+        return dot.source == source.id && dot.slot == slot;
+    });
+    auto& dot = it == dots.end() ? dots.emplace_back() : *it;
+    const bool refresh = dot.next && dot.until >= now_ms;
+    const int stacks = refresh ? std::min<int>(dot.stacks + 1, std::max<int>(1, p.proc_dot_stack_max)) : 1;
+    const auto next = refresh ? dot.next : now_ms + p.tick_ms;
+    const int ticks = p.dur_ms / p.tick_ms;
+    const int carry = refresh && dot.ticks == ticks ? dot.carry : 0;
+    const auto hp_bp = p.proc_dot_hp_bp + std::int64_t(std::max(0, source.stats.ability_power)) * p.proc_dot_hp_ap_bp / 10'000;
+    std::int64_t total = p.proc_dot_total + SkillDef::level_gain(p.proc_dot_growth, source.level)
+                       + std::int64_t(source.stats.attack.bonus) * p.proc_dot_bonus_ad_bp / 1'000'000
+                       + std::int64_t(target.stats.health.total()) * hp_bp / 1'000'000;
+    if (p.proc_dot_camp_cap && (target.kind == UnitKind::Monster || target.kind == UnitKind::Boss))
+        total = std::min<std::int64_t>(total, p.proc_dot_camp_cap + SkillDef::level_gain(p.proc_dot_camp_growth, source.level));
+    if (target.kind == UnitKind::Turret) total = total * p.proc_dot_tower_pct / 100;
+    total = total * (100 + (stacks - 1) * p.proc_dot_stack_pct) / 100;
+    dot = {source.id, slot, p.dmg_type, p.arcane, 0, p.tick_ms, next, next + (ticks - 1) * p.tick_ms};
+    dot.total = std::int32_t(std::clamp<std::int64_t>(total, 0, 1'000'000));
+    dot.ticks = ticks;
+    dot.carry = carry;
+    dot.stacks = stacks;
+    dot.heal_pct = p.proc_dot_heal_pct;
+    dot.death_heal_pct = p.proc_dot_death_heal_pct;
+}
+
 void World::tick_learned_dots(Unit& target) {
     if (!league_combat() || !target.alive) return;
     for (auto& dot : target.learned_dots) {
@@ -852,7 +909,15 @@ void World::tick_learned_dots(Unit& target) {
             const auto type = dmg_type_;
             dmg_tag_ = {DmgFrom::Burn, dot.slot};
             dmg_type_ = dot.type;
-            deal_damage(source, target, dot.amount, SubElement::Physical, !dot.magic, false);
+            int amount = dot.amount;
+            if (dot.ticks) {
+                dot.carry += dot.total;
+                amount = dot.carry / dot.ticks;
+                dot.carry %= dot.ticks;
+                ++dot.elapsed;
+                if (source->alive && dot.heal_pct) heal(*source, amount * dot.heal_pct, source);
+            }
+            if (amount > 0) deal_damage(source, target, amount, SubElement::Physical, !dot.magic, false);
             dmg_type_ = type;
             dmg_tag_ = tag;
             if (!target.alive || target.hp <= 0) return;
@@ -1033,7 +1098,7 @@ std::int64_t World::auto_damage_preview(const Unit& a, const Unit& t) const {
 
 // [U-217] the special shapes of an autoattack, after the main hit: splash around the target, a line behind it,
 // or chain jumps. Champions use their AutoAttackDef; plain single hits do nothing here.
-void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
+void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger, std::int32_t pre_hit_hp) {
     if (u.kind != UnitKind::Champion || !u.alive || now_ms < u.proc_ready_ms || u.st.has(StatusKind::Break)) return;  // [U-476]
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
     if (!p || ((trigger == 5 || trigger == 6) && !allows(Mech::Takedowns))) return;  // ([U-594] takedown triggers: League section)
@@ -1041,15 +1106,35 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (!cond_refuses(u, *p, false).empty()) return;     // [avl-b5] [U-719] its refuse rows stop it while they hold (Desna: only with Eska near)
     if (p->proc_every > 1 && (trigger == 1 || trigger == 2) && (p->proc == 1 || p->proc == 2)) {  // [U-614] only every N-th counted hit (kit.cpp)
         if (!count_hit(u, target, trigger)) return;
-    } else if (p->proc != trigger || ((trigger == kProcOnCast || trigger == kProcOnMobKill) &&
+    } else if ((p->proc != trigger && p->proc_also != trigger) || ((trigger == kProcOnCast || trigger == kProcOnMobKill) &&
                                       p->proc_every > 1 && !count_hit(u, nullptr, 0))) {
         return;
+    }
+    if (p->proc_champion_only && (!target || target->kind != UnitKind::Champion || target->master || target->team == u.team)) return;
+    if (trigger == 2 && p->proc_skill_slot && dmg_tag_.slot != p->proc_skill_slot) return;
+    if ((p->proc_dot_total || p->proc_dot_hp_bp) && (!target || !target->alive || target->team == u.team ||
+        (target->is_structure() && (target->kind != UnitKind::Turret || !p->proc_dot_tower_pct)))) return;
+    if (trigger == 1 && p->travel_charge_units) {
+        const bool full = u.travel_charge == 100;
+        u.travel_charge = full ? 0 : std::max(0, u.travel_charge - p->charge_auto_cost);
+        if (!full) return;
+    }
+    if (p->proc_target_below && (pre_hit_hp <= 0 || !target || !target->alive || target->team == u.team ||
+        std::int64_t(pre_hit_hp) * 100 >= std::int64_t(target->stats.health.total()) * p->proc_target_below)) return;
+    if (p->proc_mana_base100 && u.stats.resource == ResourceKind::Mana) {
+        if (target && (target->team == u.team || target->is_structure())) return;
+        auto mana = p->proc_mana_base100 + SkillDef::level_gain(p->proc_mana_growth100, u.level);
+        if (target && target->kind == UnitKind::Champion && p->proc_mana_champion_pct)
+            mana = mana * p->proc_mana_champion_pct / 100;
+        u.res = std::int32_t(std::min<std::int64_t>(u.res_max, std::int64_t(u.res) + mana));
     }
     if (trigger == 4 && std::int64_t(u.hp) * 100 > std::int64_t(u.stats.health.total()) * p->proc_hp_pct) return;
     if (trigger == 3 && p->mark_sides && !vital_near(u, *p)) return void(u.proc_ready_ms = now_ms + 500);  // [fin-kits] a side mark: needs an enemy near
     // A team-wide marker must not disclose a hit outside the team's vision.
     if (!target || target->team == u.team || visible_to(u.team, *target)) u.extra_cue_ms[0] = now_ms;
-    u.proc_ready_ms = now_ms + p->proc_cd_ms;  // first: the hits below can never trigger it again
+    u.proc_ready_ms = now_ms + std::max(0, p->proc_cd_ms - SkillDef::level_gain(p->proc_cd_reduction, u.level));
+    if (p->proc_speed_decay_ms) u.passive_speed_until = now_ms + p->proc_speed_decay_ms;
+    if (target && league_combat() && (p->proc_dot_total || p->proc_dot_hp_bp)) apply_passive_dot(u, *target, *p);
     std::int64_t dealt = 0;
     if (target && target->alive && target->team != u.team && (p->proc_dmg > 0 || p->proc_pct_max_hp > 0)) {
         const std::int64_t dmg = p->proc_dmg + std::int64_t(target->stats.health.total()) / 100 * p->proc_pct_max_hp / 10'000;
@@ -1066,9 +1151,12 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         apply_cc(u.stats, u.id, *target, p->proc_cc, p->proc_cc_ms, p->cc_val, p->sub);
         lol_brittle(u, *target, p->brittle_pct, p->proc_cc_ms);
     }
-    const std::int64_t h = p->proc_healing(u.level, u.stats.ability_power) +
+    const std::int64_t h = p->proc_healing(u.level, u.stats.ability_power) + SkillDef::level_gain(p->proc_heal_growth100, u.level) +
                            dealt * p->proc_heal_pct / 100 + std::int64_t(u.stats.health.total()) * p->proc_heal_max_hp / 10'000;
     if (h > 0) heal(u, std::int32_t(h), &u);  // [U-484] a self-heal
+    if (p->proc_attached_heal && u.attached_to && h > 0)
+        if (Unit* ally = find(u.attached_to); ally && ally->alive && ally->team == u.team && ally->kind == UnitKind::Champion)
+            heal(*ally, std::int32_t(h), &u);
     if (p->proc_heal_ally > 0 || p->proc_shield_ally > 0) {  // [U-719] … and the ally champion nearest to me ([avl-b4] proc 8: the ally it cleansed)
         Unit* best = trigger == 8 ? target : nullptr;
         std::int64_t bd = 700LL * 700;
@@ -1093,6 +1181,16 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
     if (p->empower_hits) empower_autos(u, *p);  // [avl-b5] [U-719] its proc empowers my next autoattacks (Bumi II's charge after a dash)
     if (p->self_cc != StatusKind::Count && p->self_cc_ms > 0)  // [avl-b4] [U-719] its own status on me at every proc (a spell shield every 10 s)
         u.st.add(p->self_cc, now_ms + p->self_cc_ms, status_value(p->self_cc, p->self_cc_val, p->cc_groups), u.id, status_rule(*p));  // ([U-739])
+    if (p->kill_attack_power_pct && (trigger == 6 || trigger == kProcOnMobKill)) {
+        const auto& buff = p->stat_changes[0];
+        if (buff.key == StatKey::AttackSpeed && buff.ms > 0) {
+            add_timed_stat(u, buff.key, buff.value, buff.pct, buff.ms, 1, u.id, status_rule(*p));
+            const int power = std::max(0, u.stats.attack_speed.bonus) * p->kill_attack_power_pct / 100;
+            for (const auto key : {StatKey::Attack, StatKey::AbilityPower})
+                add_timed_stat(u, key, power, false, buff.ms, 1, u.id, status_rule(*p));
+            return;
+        }
+    }
     if (trigger == 5 || trigger == 6) lol_proc_self(u, *p);  // [U-594] a takedown passive's buffs, resets, stacks ([U-694] 7: on-attack)
     else  // [fin-kits] its own stat changes on me ("self") at every proc too: stacks that build on hits (Volibear-like attack speed)
         for (const SkillDef::StatChange& c : p->stat_changes) {
@@ -1103,7 +1201,7 @@ void World::passive_proc(Unit& u, Unit* target, std::uint8_t trigger) {
         }
 }
 
-void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical) {
+void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical, std::int32_t pre_hit_hp) {
     if (u.terrain_blade()) {
         blade_reveal(u);
         blade_hit(u, primary, u.blade.edge, u.blade.edge != Unit::Edge::None);
@@ -1122,7 +1220,7 @@ void World::auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub
     if (u.kind != UnitKind::Champion) return;
     champ_stack_hit(u, primary);   // [sec-roles] [U-614] champion stacks (kit.cpp)
     if (u.duelist_era()) duel_hit(u, primary);
-    else passive_proc(u, &primary, 1);  // [U-416] on-hit passives (empowered autoattack)
+    else passive_proc(u, &primary, 1, pre_hit_hp);  // [U-416] on-hit passives (empowered autoattack)
     lol_on_hit(u, primary, dmg, sub, physical);  // [U-473] on-hit damage (lol.cpp; [U-614] charged, double hits, cards)
     dota_on_hit(u, primary);           // [U-476] bash, mana break (dota.cpp)
     dota_item_on_hit(u, primary, dmg); // [U-657] the Dota-like item passives (cleave, armour cut, slows, procs …)
@@ -1223,7 +1321,37 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     resolve_path::death(*this, dead);
     dead.alive = false;
     dead.hp = 0;
+    for (const auto& dot : dead.learned_dots) {
+        if (!dot.death_heal_pct || !dot.ticks || dot.elapsed >= dot.ticks || dot.until < now_ms) continue;
+        if (Unit* by = find(dot.source); by && by->alive && by->team != dead.team) {
+            const auto left = dot.total - std::int64_t(dot.total) * dot.elapsed / dot.ticks;
+            heal(*by, std::int32_t(left * dot.death_heal_pct), by);
+        }
+    }
     dead.casting = false;
+    if (mob || (dead.kind == UnitKind::Champion && !dead.master)) {
+        for (Unit& by : units) {
+            if (!by.alive || by.kind != UnitKind::Champion || by.master || by.team == dead.team || by.st.has(StatusKind::Break)) continue;
+            const auto* p = by.skill[std::size_t(Slot::P)];
+            if (!p) continue;
+            if (p->near_death_heal_bp && p->radius > 0 && dist2(by.ux(), by.uy(), dead.ux(), dead.uy()) <= std::int64_t(p->radius) * p->radius) {
+                const int bp = p->near_death_heal_bp + SkillDef::level_gain(p->near_death_growth_bp, by.level);
+                heal(by, std::int32_t(std::int64_t(dead.stats.health.total()) * bp / 10'000), &by);
+            }
+            if (&by != killer) continue;
+            if (p->kill_gold_die) {
+                int gold = 1 + int(random() % p->kill_gold_die);
+                const int crit = std::clamp(by.stats.crit_chance, 0, 10'000);
+                if (crit && int(random() % 10'000) < crit) gold += 1 + int(random() % p->kill_gold_die);
+                earn_gold(by, gold);
+            }
+            if (p->kill_skill_mana && dmg_tag_.from == DmgFrom::Skill && by.stats.resource == ResourceKind::Mana &&
+                dmg_tag_.slot >= std::uint8_t(Slot::Q) && dmg_tag_.slot <= std::uint8_t(Slot::R)) {
+                const int mana = p->kill_skill_mana + SkillDef::level_gain(p->kill_skill_mana_growth, by.level);
+                by.res = std::int32_t(std::min<std::int64_t>(by.res_max, std::int64_t(by.res) + mana * 100));
+            }
+        }
+    }
     if (mob && killer && killer->kind == UnitKind::Champion && killer->team != dead.team) {
         const auto* passive = killer->skill[std::size_t(Slot::P)];
         if (passive && passive->proc == kProcOnMobKill) passive_proc(*killer, nullptr, kProcOnMobKill);
@@ -1479,10 +1607,29 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
             }
             const auto near = champs_near(kt, dead.ux(), dead.uy(), rules::kXpRange);  // [U-195] XP range 1 000
             const std::int64_t share = kXp[t] * 130 / 100 / std::int64_t(std::max<std::size_t>(1, near.size())) + kXp[t] / 4;
+            Unit* partner = nullptr;
+            int refund = 0;
+            if (k && k->kind == UnitKind::Champion && !k->st.has(StatusKind::Break) &&
+                near.size() > 1 && std::ranges::find(near, k) != near.end()) {
+                const auto* p = k->skill[std::size_t(Slot::P)];
+                if (p && p->shared_xp_refund_pct && p->radius > 0) {
+                    refund = p->shared_xp_refund_pct;
+                    auto nearest = std::int64_t(p->radius) * p->radius;
+                    for (Unit* ally : near) {
+                        if (ally == k || ally->master) continue;
+                        const auto gap = dist2(k->ux(), k->uy(), ally->ux(), ally->uy());
+                        if (gap <= nearest) nearest = gap, partner = ally;
+                    }
+                }
+            }
             std::int32_t k_gold = 0;
             for (Unit* c : near) {  // gold: last hit only ([U-614] XP kept)
                 std::int32_t g = c == k ? mode_unit_gold(kGold[t]) : 0;  // ([sec-modes] the mode's %)
                 std::int64_t x = kept_xp(*c, share, kXp[t] * 130 / 100 + kXp[t] / 4);
+                if (refund && (c == k || c == partner)) {
+                    const std::int64_t solo = kXp[t] * 130 / 100 + kXp[t] / 4;
+                    x += std::max<std::int64_t>(0, solo - x) * refund / 100;
+                }
                 lol_minion_reward(*c, dead, g, x);  // [sec-roles] [U-687] League: lane-swap, jungle and support penalties (lol_roles.cpp)
                 if (c == k) k_gold = g;
                 reward(*c, dead, g, x);

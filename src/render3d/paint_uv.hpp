@@ -19,6 +19,15 @@ constexpr std::uint32_t position_tag(std::span<const float> xyz) noexcept {
 struct Chart {
     std::vector<float> uv;
     int width{}, height{};
+
+    // Both resolutions sample the same normalized, position-checked coordinates.
+    // A partially updated or mismatched layer must leave the next fallback usable.
+    constexpr bool accepts(int w, int h, bool high_resolution) const noexcept {
+        const int scale = high_resolution ? 2 : 1;
+        return !uv.empty() && width > 0 && height > 0 &&
+               width <= 4096 / scale && height <= 4096 / scale &&
+               w == scale * width && h == scale * height;
+    }
 };
 
 constexpr Chart parse(std::string_view text, std::span<const float> xyz) {

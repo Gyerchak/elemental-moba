@@ -191,6 +191,15 @@ FxDecal script_decal(const FxScript& script, double tick) {
     return geo_is_poly(script.geo) ? fx_decal(script_poly(script)) : fx_decal(script_shape_at(script, tick));
 }
 
+// A projectile seen mid-flight, returning or emerging from fog has no
+// reliable hand position. A team alone does not identify its source.
+constexpr bool hand_launch(FxKind kind, int champion, int slot, int life) {
+    return champion >= 0 && ((kind == FxKind::Auto && slot == 9) ||
+                             (kind == FxKind::Bolt && life <= 24));
+}
+static_assert(hand_launch(FxKind::Bolt, 0, 6, 0) && !hand_launch(FxKind::Bolt, -1, 0, 0));
+static_assert(!hand_launch(FxKind::Bolt, 1, 6, 120) && !hand_launch(FxKind::Auto, 0, 0, 0));
+
 constexpr int effect_frame(int life, float age, const FxOwn& own) {
     const int frames = std::max(1, own.frames);
     if (own.mode == 1) return std::min(int(life * frames / 255), frames - 1);
@@ -243,7 +252,13 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     } fading{fading_};
     auto [it, fresh] = tracks_.try_emplace(f.id);
     Track& tr = it->second;
-    if (fresh || tr.seen < now_ - 1.0) tr = Track{}, tr.born = now_;  // (seen again after a long time: a new one)
+    const bool reflected = !fresh && tr.team != int(f.team);
+    if (fresh || reflected || tr.burst_done || tr.seen < now_ - 1.0 || tr.seen > now_) {
+        tr = Track{};
+        tr.born = now_;
+        tr.team = f.team;
+        tr.allow_hand = fresh;  // reflections and returns from fog have no new release
+    }
     tr.seen = now_;
     if (f.armed && tr.armed < 0) tr.armed = now_;
     // Delayed effects begin their active animation when their telegraph arms.
@@ -275,6 +290,13 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     if (!v.dev && k == FxKind::Burst && !f.armed && Team(f.team) == Team::Neutral && sub == SubElement::Lava) return skill_object(f, col, age);
     const Shape footprint = script_shape_at(actual, v.tick);
     if (!f.armed && (k == FxKind::Burst || k == FxKind::Field)) {
+        // A delayed cast previews frame zero at the actual landing site.
+        // Leave the active playback clock untouched until it arms.
+        if (!v.dev && v.level > 0 && own.picture >= 0) {
+            auto preview = picture_decal(actual, v.tick, 0, 0.f, own);
+            preview.fill = fx_fade(kWhite, .32f);
+            decal(preview);
+        }
         FxDecal d = geo_is_poly(actual.geo) ? fx_decal(script_poly(actual)) : fx_decal(footprint);
         d.edge = fx_fade(v.dev || v.hitbox_line ? fx_mix(col, kWhite, .55f) : col, .9f), d.edge_px = 2;
         if (!v.dev && v.level > 0) {
@@ -361,7 +383,13 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     }
     if (!pictured && !posed_look) body.fill = fx_fade(col, float(a) / 255.f);
     body.edge = fx_mix(col, kWhite, 0.4f), body.edge_px = 1.5f;
-    if (surfaces_ && pictured && !v.hitbox_line) body.edge = fx_fade(col, .5f), body.edge_px = 1;
+    // A transparent frame (including a growing picture) still has a live footprint.
+    if (pictured && (k == FxKind::Bolt || k == FxKind::Wave || k == FxKind::Cone ||
+                     k == FxKind::Burst || k == FxKind::Field)) {
+        body.fill = fx_fade(col, .095f);
+        body.edge = fx_mix(col, kWhite, .47f);
+        body.edge_px = 1.75f;
+    }
     if (v.hitbox_line) body.edge = fx_mix(col, kWhite, .72f), body.edge_px = 2;
     if (!v.dev && v.level > 0) mark_hitbox(body, float(actual.dir.x), float(actual.dir.y));
     if (v.dev) body.fill = fx_fade(col, float(std::max<int>(a, 120)) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
@@ -385,6 +413,22 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     if (v.dev) return;
     if (f.feeds) label({x, ground(x, z) + 20, z}, std::format("x{}", f.feeds + 1), kWhite);
     if (k == FxKind::Lantern) sprite({.at = {x, ground(x, z) + 140, z}, .size = 12, .col = {255, 220, 120, 255}, .shape = FxShape::Disc});
+    if (k == FxKind::Wave && v.level > 0 && (surfaces_ || pictured) && actual.geo == Geo::Auto && footprint.n > 1) {
+        // Follow the same cross-section as collision, including its wobble.
+        // Keep a narrow raised crest visible above the terrain without
+        // lighting the entire swept path or depending on particle quality.
+        std::array<FxPoint, kMaxCircles> crest{};
+        const int n = std::min(int(crest.size()), int(footprint.n));
+        for (int i = 0; i < n; ++i) {
+            const auto& c = footprint.c[std::size_t(i)];
+            const float px = float(c.x), pz = float(c.y);
+            const float height = std::clamp(.65f * float(c.r), 4.f, 24.f);
+            const float t = std::sin(3.14159265f * float(i) / float(n - 1));
+            crest[std::size_t(i)] = {{px, ground(px, pz) + height * (.6f + .4f * t), pz},
+                                     height * (.15f + .22f * t), fx_mix(col, kWhite, .3f + .44f * t)};
+        }
+        ribbon(std::span<const FxPoint>(crest.data(), std::size_t(n)), FxBlend::Alpha, FxPattern::Smooth);
+    }
     if (pictured && k != FxKind::Bolt && k != FxKind::Boulder) return;
     if (k == FxKind::Boulder) {  // [U-399][U-406] the boulder is pulled out of the ground (0.4 s), with broken earth round it
         const float up = std::min(1.f, age / 0.4f), h = -20.f + 60.f * up;
@@ -404,7 +448,10 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
             at = at + (tr.hand - tr.start) * (q * q * (3 - 2 * q));
         }
-        auto_projectile(f, tr, at, {dx, 0, dz}, own.auto_look ? own.auto_look : std::uint8_t(auto_look_for(SubElement(f.sub), true)));
+        if (f.dx || f.dy)
+            auto_projectile(f, tr, at, {dx, 0, dz}, own.auto_look ? own.auto_look : std::uint8_t(auto_look_for(SubElement(f.sub), true)));
+        else // The first sample has no measured heading. Never normalize a zero axis.
+            sprite({.at = at, .size = std::max(5.f, float(f.radius) * .8f), .col = fx_mix(col, kWhite, .55f), .shape = FxShape::Disc});
     } else if (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot) {  // a ball at its flight height, out of the hand [U-632]
         const float h = k == FxKind::TowerShot ? 240.f : 40.f;
         Vec3 at{x, ground(x, z) + h, z};
@@ -413,7 +460,12 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
             at = at + (tr.hand - tr.start) * (q * q * (3 - 2 * q));
         }
-        if (surfaces_ && k == FxKind::TowerShot && !v.dev) {
+        if (k == FxKind::Bolt && v.level >= 2 && quality_ > 0 && (surfaces_ || pictured) && (actual.dir.x || actual.dir.y)) {
+            const float size = std::clamp(float(actual.radius), 6.f, 96.f);
+            const auto axis = normalize(Vec3{float(actual.dir.x), 0, float(actual.dir.y)});
+            shard(at, axis, size * 1.45f, size * .42f, fx_mix(col, kWhite, .62f),
+                  fx_mix(col, fx_hex(0x171c34), .55f), 1.f, false);
+        } else if (surfaces_ && k == FxKind::TowerShot && (f.dx || f.dy) && !v.dev) {
             const auto glass = f.team == 0 ? fx_hex(0x67d9ff) : fx_hex(0xd686fc);
             const float length = std::clamp(float(f.radius) * 3.2f, 60.f, 115.f);
             const auto direction = normalize(Vec3{dx, -.15f, dz});
@@ -485,17 +537,57 @@ void Effects::fx_look(const net::NetFx& f, const FxScript& sc, const FxView& v, 
     const Circle bounds = script_bounds(sc);  // [U-726] its glow, flash, sparks and mark lie round its whole shape (a cone's on the cone)
     const float bx = float(bounds.x), bz = float(bounds.y), rad = float(std::max(8, bounds.r));
     const bool fresh = tr.nh == 0;
-    if (fresh && (k == FxKind::Bolt || k == FxKind::Auto || k == FxKind::TowerShot)) {  // [U-632] the nearest hand of its team
-        tr.start = {x, ground(x, z) + (k == FxKind::TowerShot ? 240.f : 40.f), z};
-        float best = 400.f * 400.f;
-        // Non-champion shots have no hand. Their default vchamp can be zero.
-        if (k == FxKind::Bolt || (k == FxKind::Auto && f.vslot == 9))
-            for (const FxHand& h : hands_)
-                if (h.team == f.team && (f.vchamp < 0 || h.champ == f.vchamp))  // Keep a known caster's bolt on that caster's hand.
-                    if (const float d = (h.at.x - x) * (h.at.x - x) + (h.at.z - z) * (h.at.z - z); d < best) best = d, tr.hand = h.at, tr.from_hand = true;
+    if (fresh) tr.start = {x, ground(x, z) + 40.f, z};
+    if (fresh && tr.allow_hand && hand_launch(k, f.vchamp, f.vslot, f.life)) {
+        const float reach = k == FxKind::Bolt ? 125.f : 400.f;
+        const float reach2 = reach * reach;
+        for (const FxHand& h : hands_) {
+            if (h.team != f.team || h.champ != f.vchamp) continue;
+            const float dx = h.at.x - x, dz = h.at.z - z;
+            if (dx * dx + dz * dz >= reach2) continue;
+            if (tr.from_hand) { // indistinguishable nearby clones or duplicate picks
+                tr.from_hand = false;
+                break;
+            }
+            tr.hand = h.at;
+            tr.from_hand = true;
+        }
     }
+    if (k == FxKind::Bolt && tr.from_hand && (f.life > 48 || std::hypot(x - tr.start.x, z - tr.start.z) >= 250.f))
+        tr.from_hand = false;  // never glide back into the hand on the return trip
     if (surfaces_) {
-        tr.nh = 1;
+        // Surface pictures replace particle emitters. Give a flying cast a
+        // short wake built only from its observed collision centres. The
+        // width tapers to zero, leaving the live outline distinct from it.
+        const bool travelling = (k == FxKind::Bolt || k == FxKind::Wave) && f.vchamp >= 0;
+        const Vec3 head{float(actual.x), 0, float(actual.y)};
+        if (travelling && v.level > 0) {
+            const float span = std::clamp(float(actual.radius), 8.f, 64.f);
+            const float step = fresh ? 0.f : length(head - tr.hist[0]);
+            if (step > 240.f) tr.nh = 0;
+            if (!tr.nh || step > 6.f) {
+                std::move_backward(tr.hist.begin(), tr.hist.end() - 1, tr.hist.end());
+                tr.hist[0] = head;
+                tr.nh = std::min(int(tr.hist.size()), tr.nh + 1);
+            }
+            const int count = std::min(tr.nh, std::min(f.vtrail ? int(f.vtrail) + 1 : 6,
+                                                       2 + std::min(v.level, quality_ + 1)));
+            if (count > 1) {
+                std::array<FxPoint, 8> stroke{};
+                for (int i = 0; i < count; ++i) {
+                    const auto& p = i ? tr.hist[std::size_t(i)] : head;
+                    const float t = 1.f - float(i) / float(count - 1);
+                    const float lift = k == FxKind::Bolt ? 10.f + 30.f * t : 8.f;
+                    stroke[std::size_t(i)] = {{p.x, ground(p.x, p.z) + lift, p.z}, span * .38f * t,
+                                              fx_fade(fx_mix(col, kWhite, t * .45f), t * .68f)};
+                }
+                ribbon(std::span<const FxPoint>(stroke.data(), std::size_t(count)), FxBlend::Alpha, FxPattern::Smooth);
+            }
+        } else {
+            tr.nh = 1;
+            tr.hist[0] = head;
+        }
+        tr.sub = f.sub;
         tr.x = bx, tr.z = bz, tr.r = rad, tr.col = col;
         tr.flash = tr.mark_ms = 0;
         return;
@@ -1574,9 +1666,32 @@ void Effects::auto_projectile(const net::NetFx& f, Track& tr, Vec3 at, Vec3 dir,
     const AutoPal pal = auto_pal(look);
     const float s = std::max(10.f, float(f.radius)) * 1.7f;
     if (surfaces_) {
-        const auto colour = f.team == 0 ? fx_hex(0x67bee0) : fx_hex(0xc985d8);
+        const auto team = f.team == 0 ? fx_hex(0x67bee0) : fx_hex(0xc985d8);
+        const bool champion = f.vchamp >= 0 && f.vslot == 9;
+        const auto light = champion ? fx_mix(pal.core, team, .32f) : fx_mix(team, kWhite, .32f);
+        const auto dark = champion ? fx_mix(pal.rim, team, .35f) : fx_mix(team, fx_hex(0x322c49), .45f);
         const float len = std::clamp(s * 2.4f, 27.f, 95.f);
-        shard(at, dir, len, len * .24f, fx_mix(colour, kWhite, .32f), fx_mix(colour, fx_hex(0x322c49), .45f), 1.f);
+        // Keep the selected attack silhouette when particles are disabled.
+        // Minions and other unassigned shots retain their team crystal.
+        if (champion) {
+            switch (look) {
+                case AutoLook::Arrow: case AutoLook::Bullet: case AutoLook::ChiDart: {
+                    const float shaft = look == AutoLook::Arrow ? .84f : .45f;
+                    const std::array<FxPoint, 2> stem{{{at - dir * (len * shaft), s * .06f, dark},
+                                                       {at, s * .13f, light}}};
+                    ribbon(stem, FxBlend::Alpha);
+                    shard(at, dir, len * .58f, s * .28f, light, dark, 1.f);
+                    return;
+                }
+                case AutoLook::WaterOrb: case AutoLook::Fireball: case AutoLook::BlueFlame:
+                case AutoLook::Blood: case AutoLook::MudBall: case AutoLook::Steam:
+                    sprite({.at = at, .size = s * .8f, .col = dark, .shape = FxShape::Disc});
+                    sprite({.at = at + dir * (s * .12f), .size = s * .5f, .col = light, .shape = FxShape::Disc});
+                    return;
+                default: break;
+            }
+        }
+        shard(at, dir, len, len * .24f, light, dark, 1.f);
         return;
     }
     const Vec3 side = normalize(Vec3{-dir.z, 0, dir.x});

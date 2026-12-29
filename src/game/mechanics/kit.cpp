@@ -123,6 +123,7 @@ void World::release_auto(Unit& u, Unit& t, std::int32_t dmg, SubElement sub, boo
 bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src, AttackBonus bonus) {
     if (u && u->st.has(StatusKind::Blind) && allows(Mech::BlindMiss)) return false;  // [U-694] League: a blinded attacker's autoattacks miss
     if (u && auto_evaded(*u, t, sub, auto_ranged(*u))) return false;  // [U-476][U-588] evasion (chances.cpp)
+    const auto pre_hit_hp = t.hp;
     hit_flags_ = crit ? kHitCrit : 0;     // [U-463]
     std::int32_t part = 0;
     if (u) {
@@ -139,7 +140,7 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
         league_attack_bonus(*u, t, bonus, src);
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
     item_stack_event(*u, 1);  // [U-657] item stacks per hit ([U-694] only one that lands: on-hit)
-    auto_extras(*u, t, dmg, sub, physical);  // [U-217]
+    auto_extras(*u, t, dmg, sub, physical, pre_hit_hp);  // [U-217]
     if (u->kind == UnitKind::Champion && has_passive(*u, PassiveId::Frostbite)) apply_cc(src ? *src : u->stats, u->id, t, StatusKind::Cooling, 1'000, 15, SubElement::Ice);  // ([fin-bending] [U-59] a cold slow)
     return true;
 }

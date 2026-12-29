@@ -392,8 +392,21 @@ struct Unit {
         std::uint8_t slot = 0, type = 0;
         bool magic = false;
         std::int32_t amount = 0, interval = 0;
+        // For P only: spread the whole application across ticks, retaining fractional carry.
         std::int64_t next = 0, until = 0;
+        int total = 0, ticks = 0, elapsed = 0, stacks = 1, carry = 0;
+        int heal_pct = 0, death_heal_pct = 0;
     };
+    struct HitStack {
+        std::uint32_t source;
+        std::uint8_t slot;
+        int count;
+        std::int64_t until;
+    };
+    std::vector<HitStack> hit_stacks;
+    const SkillDef* stealth_pending = nullptr;
+    std::int64_t stealth_start = 0;
+    int stealth_duration = 0;
     std::vector<LearnedDot> learned_dots;
     struct Ignite {
         std::uint32_t source = 0;
@@ -578,6 +591,11 @@ struct Unit {
     CompanionKind companion = CompanionKind::SkyBison;  // [U-407] chosen travel animal
     bool riding = false;                // [U-407] carried home by the companion: no moving, casting or attacking
     std::int64_t companion_ready_ms = 0; // [U-491] the companion can be called again (3 min from the call)
+    std::int32_t practice_count = 0;
+    std::vector<std::pair<std::uint32_t, std::int64_t>> proximity_cooldowns;
+    int travel_charge = 100;
+    std::int64_t travel_remainder = 0;
+    std::int64_t passive_speed_until = 0;
     std::int64_t proc_ready_ms = 0;     // [U-416] the passive's own cooldown (procs)
     // [U-828] Successful passive proc, followed by parts 1..4. Presentation only.
     std::array<std::int64_t,5> extra_cue_ms{-1, -1, -1, -1, -1};
@@ -1052,6 +1070,8 @@ struct Effect {
     std::int32_t draw_step = 0;     // [U-686] a drawn skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
+    std::int32_t landing_x = 0, landing_y = 0, landing_radius = 0;
+    bool kill_mana_paid = false;
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
     std::uint8_t armed = 0;         // [U-694] the on-attack marks its autoattack got when it left (kArm… bits: what its hit sets off)
     bool only_damage = false;       // [U-694] a homing shot that only deals its damage (no autoattack hit, no on-hit): on-attack companion bolts
@@ -1813,12 +1833,12 @@ public:
     bool follow_target(Unit& u, const Unit* t, bool ok);  // [U-628] remember / walk to the last seen spot; false = this step is done
     void end_target_order(Unit& u);                       // [U-628] the target is gone: back to the attack-move it came from, or idle
     void update_attack_wall(Unit& u);  // [U-393]
-    void passive_proc(Unit& u, Unit* target, std::uint8_t trigger);  // [U-416] the champion passive's proc (with its cooldown)
+    void passive_proc(Unit& u, Unit* target, std::uint8_t trigger, std::int32_t pre_hit_hp = 0);  // [U-416] the champion passive's proc (with its cooldown)
     void fire_auto(Unit& u, Unit& target);
     // [U-765] one autoattack of `a` on `t` after its defences, hundredths of HP, as fire_auto + land_auto + deal_damage would deal it now
     // without crits, dice (a chance block) or on-hit extras (the last-hit marker, the bots' last hits)
     [[nodiscard]] std::int64_t auto_damage_preview(const Unit& a, const Unit& t) const;
-    void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical);
+    void auto_extras(Unit& u, Unit& primary, std::int32_t dmg, SubElement sub, bool physical, std::int32_t pre_hit_hp = 0);
     // [U-217][U-614] jumps from `from` to up to `count` more enemies within `range` of the last one, each pct % of the one before
     void chain_hits(Unit& u, Unit& from, std::int32_t dmg, int count, std::int32_t range, int pct, SubElement sub, bool physical);
     // ---- [U-614] attacks / states / resources worker (coreB): mechanics/kit.cpp
@@ -1828,6 +1848,8 @@ public:
     bool land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool physical, bool crit, const Stats* src, AttackBonus bonus = {});
     [[nodiscard]] AttackBonus attack_bonus(const Unit& u, const Unit& t, const SkillDef& d) const;
     void league_attack_bonus(Unit& u, Unit& t, AttackBonus bonus, const Stats* src);
+    void add_hit_stack(Unit& source, Unit& target, std::size_t slot, const SkillDef& d);
+    void apply_passive_dot(Unit& source, Unit& target, const SkillDef& passive);
     void tick_learned_dots(Unit& target);
     struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
     std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks

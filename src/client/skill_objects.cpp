@@ -105,14 +105,24 @@ const SkillDef* GameView::cast_skill(const net::NetUnit& u) const {
 void GameView::windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out) {
     for (const DrawUnit& du : draw_) {
         const net::NetUnit& u = du.u;
-        const SkillDef* d = u.alive ? cast_skill(u) : nullptr;
+        if (!u.alive || !u.casting || (u.vis & (net::kVisShimmer | net::kVisObscured))) continue;
+        const SkillDef* d = cast_skill(u);
+        // The local loadout knows which evolution or borrowed skill is active.
+        // Enemy casts expose only the visible kit and its current form.
+        if (d && u.id == net.my_unit && u.casting <= kSkillSlots)
+            if (const auto* active = skill_of(net, u.casting - 1); active && active->kind != SkillKind::None) d = active;
         if (!d || u.cast_ms < 150 || targeted_flip(*d)) continue;  // [U-726] its real cast time (the server's: stats, items, ranks)
         const std::size_t stage = u.cast_stage & ~net::kCastMulti;  // [U-763] (the flag: a skill with more casts)
         const SkillDef::CastStage* st = cast_stage_of(*d, stage);
         const SkillKind kind = st ? st->kind : d->kind;
         const Geo geo = st && st->geo != Geo::Auto ? st->geo : d->geo;
         const bool point_blast = kind == SkillKind::Burst && geo == Geo::Circle && !d->trap_ms && u.cast_radius > 0;
-        if (kind != SkillKind::Cone && !point_blast) continue;
+        // Only show the initial travelling footprint. Walls, interception,
+        // homing and steering can all change the path after release.
+        const bool launch = kind == SkillKind::Bolt || kind == SkillKind::Wave;
+        if (kind != SkillKind::Cone && !point_blast && !launch) continue;
+        if (launch && (d->targeted || (d->ball & 2) || source_first(*d) || !d->turns_caster ||
+                       (!u.fx && !u.fy))) continue;
         const auto am = anim_mem_.find(u.id);
         const double pose_now = u.kind == std::uint8_t(UnitKind::Champion) ? motion_clock_.now : now_s;
         const float q = am == anim_mem_.end() ? 0.f : std::clamp(float((pose_now - am->second.motion.cast_from) * 1000.0 / u.cast_ms), 0.f, 1.f);
@@ -122,8 +132,10 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         const CastShape cs = cast_shape(kind, u.cast_range, u.cast_width, u.cast_radius);
         sc.kind = cs.kind;
         sc.geo = geo, sc.x = std::int32_t(du.x), sc.y = std::int32_t(du.y);
-        sc.dir = Dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))};
+        sc.dir = snap_dir(Dir{std::int32_t(float(u.fx) / fl * float(kOne)), std::int32_t(float(u.fy) / fl * float(kOne))}, d->base_dirs);
+        sc.flow = flow_of(d->sub);
         sc.length = cs.length, sc.width = cs.width, sc.radius = cs.radius, sc.inner = st && st->inner >= 0 ? st->inner : d->inner;
+        if (launch && geo != Geo::Auto) sc.length = u.cast_range;
         if (point_blast) {
             sc.x += std::int32_t(std::int64_t(sc.dir.x) * u.cast_range / kOne);
             sc.y += std::int32_t(std::int64_t(sc.dir.y) * u.cast_range / kOne);
@@ -139,7 +151,7 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
         const auto& cd = champions()[std::size_t(u.champ)];
         const auto look = picture_look(*d, key_skill(cd, Slot(u.casting - 1)), stage);
         Windup w{
-            .s = script_shape(sc, 0),
+            .s = script_shape_at(sc, tick_f_),
             .col = look.colour ? hex(look.colour) : u.team == net.my_team ? Rgba{120, 190, 255, 255} : Rgba{255, 90, 70, 255},
             .q = q,
             .picture = set_.fx_own_pictures ? skill_picture(u.champ, look.sheet) : std::string{},

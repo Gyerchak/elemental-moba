@@ -294,12 +294,19 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
             // Optional sibling atlases for single-image models. Retain the embedded fallback.
             SDL_Surface* s = nullptr;
             if (imgs->size() == 1 && path.ends_with(".glb")) {
-                for (const std::string_view suffix : {".override.png", ".paint.png", ".albedo.png", ".packed.png", ".detail.png"}) {
-                    const auto sibling = path.substr(0, path.size() - 4).append(suffix);
+                const auto stem = path.substr(0, path.size() - 4);
+                paint::Chart chart;
+                bool checked_chart = false;
+                for (const std::string_view suffix : {".override.png", ".surface.png", ".paint.png", ".albedo.png", ".packed.png", ".detail.png"}) {
+                    const auto sibling = std::string(stem).append(suffix);
                     if (!SDL_GetPathInfo(sibling.c_str(), nullptr)) continue;
-                    paint::Chart chart;
-                    if (suffix == ".paint.png") {
-                        chart = painted_coordinates(path.substr(0,path.size()-4)+".paint.uv");
+                    const bool high_resolution = suffix == ".surface.png";
+                    const bool fitted = high_resolution || suffix == ".paint.png";
+                    if (fitted) {
+                        if (!checked_chart) {
+                            chart = painted_coordinates(stem + ".paint.uv");
+                            checked_chart = true;
+                        }
                         if (chart.uv.empty()) continue;
                     }
                     if (suffix == ".packed.png") {
@@ -307,8 +314,8 @@ std::unique_ptr<ModelData> load_glb(const std::string& path, std::string* err, b
                         if (packed_uv.empty()) continue;
                     }
                     s = rgba(SDL_LoadPNG(sibling.c_str()));
-                    if (s && !chart.uv.empty()) {
-                        if (s->w != chart.width || s->h != chart.height) {
+                    if (s && fitted) {
+                        if (!chart.accepts(s->w, s->h, high_resolution)) {
                             SDL_DestroySurface(s);
                             s = nullptr;
                             SDL_SetError("paint atlas and UV dimensions differ");
