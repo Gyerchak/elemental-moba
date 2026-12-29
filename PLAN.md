@@ -518,3 +518,11 @@ An opt-in edition list groups related champion IDs and exposes the model status 
 ## 28 December 2026 · Cast, passive and follow-up signals [U-828]
 
 Timed completions carry their stage without repeating the cast animation. Manually split projectiles retain the recast stage. Allied champions can signal an accepted passive and secondary shields, blinks, transforms and terrain-only rings through five short-lived snapshot stamps. [Event mapping](docs/champion-audio.md)
+
+## Live voice conversion [U-829]
+
+[Voice settings](docs/live-voice.md) select a local GPU model or an exact game and champion assignment. The desktop voice helper converts outgoing audio before network encoding, with bounded buffering and independent receive playback. Missing models or errors mute transmission. Training from authorized speech is a separate opt-in tool.
+
+## Portable voice effects [U-830]
+
+Four native effects and deterministic per-kit settings work on desktop without an external runtime. The optional [GPU setup](tools/voice/SETUP.md) and model importer are available from the main menu. The installer ships code and documentation. Personal voices and checkpoints remain local.

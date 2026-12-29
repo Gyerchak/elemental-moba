@@ -29,6 +29,9 @@
 #endif
 
 #include "client/voice.hpp"
+#include "apps/rvc_stream.hpp"
+#include "apps/voice_effect.hpp"
+#include <csignal>
 
 namespace {
 
@@ -146,7 +149,7 @@ int run_server(int port) {
                         }
                         if (ch == 0 && !p_near) ch = p_all ? 2 : 1;  // what the server does not allow goes the allowed way
                         if (ch == 2 && !p_all) ch = p_near ? 0 : 1;
-                        if (ch == 1 && !p_team) ch = p_near ? 0 : 2;
+                        // A disabled team channel is private. Never widen its audience.
                         if ((ch == 0 && !p_near) || (ch == 1 && !p_team) || (ch == 2 && !p_all)) {
                             enet_packet_destroy(ev.packet);
                             continue;
@@ -198,8 +201,12 @@ std::vector<std::int16_t> chirp(bool start) {  // the radio: a click with a shor
     return s;
 }
 
-int run_client(const std::string& host_name, int port, int my_id, std::uint32_t token, bool tone) {
-    keep_to(2);
+int run_client(const std::string& host_name, int port, int my_id, std::uint32_t token, bool tone, bool replace) {
+    // GPU workers need their own CPU threads during model loading.
+    if (!replace) keep_to(2);
+#ifdef SIGPIPE
+    if (replace) std::signal(SIGPIPE,SIG_IGN);
+#endif
     if (!SDL_Init(SDL_INIT_AUDIO)) {
         std::printf("err %s\n", SDL_GetError());
         std::fflush(stdout);
@@ -225,8 +232,23 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
     float master = 1.f;
     bool deaf = false, beeps = true, talking = false, sent_self = false;
     int mode = 1, channel = 0, want_ch = 0;
-    double voice_until = 0;
+    static_assert(kFrame == em::rvc::Stream::frame);
+    double voice_until = 0, self_until = 0;
+    int capture_channel = -1, sent_channel = -1;
     std::vector<std::int16_t> pending;
+    em::rvc::Stream converter;
+    em::rvc::VoiceEffect effect;
+    bool effect_live = false, configured = false;
+    em::rvc::Selection selected{em::rvc::Selection::unassigned};
+    const auto close_mic = [&] {
+        if (mic) SDL_DestroyAudioStream(mic);
+        mic=nullptr;
+        effect.reset();
+        effect_live=false;
+        pending.clear();
+        voice_until=0;
+        capture_channel=-1;
+    };
     Input& in = *new Input;  // (kept to the end of the program: its detached reader thread still writes to it after we return)
     bool connected = false;
     const auto now = [] { return double(SDL_GetTicks()) / 1000.0; };
@@ -251,11 +273,42 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
             std::istringstream s(l);
             std::string cmd;
             s >> cmd;
-            if (cmd == "talk") {
-                int t = 0;
-                s >> t >> want_ch;
-                talking = t != 0;
-            } else if (cmd == "mode") s >> mode;
+            if (cmd=="capture") {
+                int next=0, push=0, route=0;
+                em::rvc::Selection request;
+                if (!(s>>next>>push>>route>>request.slot>>request.pitch>>request.revision>>request.preset>>request.seed) ||
+                    next<0 || next>2 || route<0 || route>2 || (push!=0 && push!=1) ||
+                    request.enabled()!=replace || request.pitch < -24 || request.pitch > 24 ||
+                    request.preset<0 || request.preset>3) {
+                    close_mic();
+                    converter.cancel();
+                    mode=0;
+                    talking=false;
+                    continue;
+                }
+                if (next!=mode || (replace && selected!=request) ||
+                    ((push || next==2) && route!=want_ch)) {
+                    close_mic();
+                    converter.cancel();
+                    self_until=0;
+                }
+                mode=next;
+                talking=push!=0;
+                want_ch=route;
+                if (replace && (!configured || selected!=request)) {
+                    configured=true;
+                    if (request.native()) {
+                        converter.close();
+                        std::printf("rvc native\n");
+                        std::fflush(stdout);
+                    } else converter.configure(request);
+                    selected=request;
+                }
+            } else if (cmd=="talk" && !replace) { // existing standalone test and older game clients
+                int t=0;
+                s>>t>>want_ch;
+                talking=t!=0;
+            } else if (cmd=="mode" && !replace) s>>mode;
             else if (cmd == "vol") {
                 int id = 0, pct = 100;
                 s >> id >> pct;
@@ -280,53 +333,106 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
                 in.closed = true;
             }
         }
+        if (in.closed) break;
         SDL_PumpEvents();
         if (SDL_HasEvent(SDL_EVENT_QUIT)) break;  // SIGTERM / SIGINT (SDL turns them into this; they used to be ignored)
-        // ---- my voice: push to talk / the camera (the game says talk), or always on (it listens for speech here)
-        const bool want_mic = !tone && mode != 0 && (talking || mode == 2);
-        if (want_mic && !mic) {
+        // Filtered sessions have no direct path from capture to the encoder.
+        const bool neural = replace && !selected.native();
+        const bool armed = connected && !tone && mode != 0 && (talking || mode == 2);
+        const int chosen = want_ch;
+        // An open mic can detect speech locally without occupying the GPU.
+        if (neural) converter.tick(now(),armed && (talking || now()<voice_until));
+        const bool capture = armed && (!neural || converter.ready() || (mode==2 && converter.can_detect()));
+        if (mic && (!capture || capture_channel != chosen)) {
+            if (neural && (!connected || mode == 0 || (armed && capture_channel != chosen))) converter.cancel();
+            if (neural && !armed && connected && mode != 0 && !pending.empty()) {
+                pending.resize(kFrame,0);
+                converter.push(pending.data(),capture_channel,now());
+            }
+            close_mic();
+        }
+        if (capture && !mic) {
             mic = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &mono, nullptr, nullptr);
-            if (!mic) std::printf("err no microphone: %s\n", SDL_GetError()), std::fflush(stdout), mode = 0;
-            else SDL_ResumeAudioStreamDevice(mic);
+            if (!mic || !SDL_ResumeAudioStreamDevice(mic)) {
+                std::printf("err no microphone: %s\n",SDL_GetError());
+                std::fflush(stdout);
+                close_mic();
+                mode=0;
+                converter.cancel();
+            } else capture_channel=chosen;
         }
         bool sending = false;
-        if (tone && talking && connected) {  // (a test tone instead of the microphone: to check it without a person)
+        const auto transmit = [&](const std::int16_t* data, int route) {
+            if (!connected || route<0 || route>2) return;
+            const std::string enc = em::Voice::encode(data,kFrame);
+            std::vector<std::uint8_t> pk(2+enc.size());
+            pk[0]=kVoice;
+            pk[1]=std::uint8_t(route);
+            std::memcpy(pk.data()+2,enc.data(),enc.size());
+            if (auto* packet=enet_packet_create(pk.data(),pk.size(),0)) {
+                if (enet_peer_send(peer,1,packet)<0) enet_packet_destroy(packet);
+                else {
+                    sending=true;
+                    channel=route;
+                    self_until=now()+(replace ? .155 : .075);
+                }
+            }
+        };
+        if (tone && !replace && talking && connected) {
             static double ph = 0, next = 0;
             if (now() >= next) {
                 next = now() + 0.04;
-                std::vector<std::int16_t> f(kFrame);
+                em::rvc::Stream::Frame f;
                 for (auto& v : f) v = std::int16_t(std::sin(ph += 2 * 3.14159265 * 440 / kRate) * 8000);
-                const std::string enc = em::Voice::encode(f.data(), kFrame);
-                std::vector<std::uint8_t> pk(2 + enc.size());
-                pk[0] = kVoice, pk[1] = std::uint8_t(channel = want_ch);
-                std::memcpy(pk.data() + 2, enc.data(), enc.size());
-                enet_peer_send(peer, 1, enet_packet_create(pk.data(), pk.size(), 0));
+                transmit(f.data(),want_ch);
             }
-            sending = true;
         }
+        bool speech = false;
         if (mic) {
             std::int16_t buf[kFrame];
-            for (int got; (got = SDL_GetAudioStreamData(mic, buf, sizeof buf)) > 0;) pending.insert(pending.end(), buf, buf + got / 2);
-            while (int(pending.size()) >= kFrame) {
-                double sum = 0;
-                for (int i = 0; i < kFrame; ++i) sum += double(pending[std::size_t(i)]) * pending[std::size_t(i)];
-                const double rms = std::sqrt(sum / kFrame);
-                if (mode == 2 && rms > 700) voice_until = now() + 0.4;  // speech, and a moment after it
-                const bool send = mode != 0 && (talking || (mode == 2 && now() < voice_until));
-                if (send && connected) {
-                    channel = talking ? want_ch : 0;
-                    const std::string enc = em::Voice::encode(pending.data(), kFrame);
-                    std::vector<std::uint8_t> pk(2 + enc.size());
-                    pk[0] = kVoice, pk[1] = std::uint8_t(channel);
-                    std::memcpy(pk.data() + 2, enc.data(), enc.size());
-                    enet_peer_send(peer, 1, enet_packet_create(pk.data(), pk.size(), 0));
-                    sending = true;
-                }
-                pending.erase(pending.begin(), pending.begin() + kFrame);
+            // Do not play catch-up after a stall. Drop obsolete microphone
+            // data rather than queueing seconds of uncancellable speech.
+            if (SDL_GetAudioStreamAvailable(mic)>int(12*sizeof buf)) {
+                SDL_ClearAudioStream(mic);
+                pending.clear();
+                if (neural) converter.cancel();
+                effect.reset();
+                effect_live=false;
             }
+            for (int got; (got=SDL_GetAudioStreamData(mic,buf,sizeof buf))>0;)
+                pending.insert(pending.end(),buf,buf+got/2);
+            while (int(pending.size())>=kFrame) {
+                double sum=0;
+                for (int i=0;i<kFrame;++i) sum+=double(pending[std::size_t(i)])*pending[std::size_t(i)];
+                if (mode==2 && std::sqrt(sum/kFrame)>700) voice_until=now()+.4;
+                speech=talking || (mode==2 && now()<voice_until);
+                if (speech) {
+                    if (neural) converter.push(pending.data(),chosen,now());
+                    else if (replace) {
+                        em::rvc::Stream::Frame filtered{};
+                        effect.process(pending.data(),filtered.data(),selected.preset,selected.pitch,selected.seed);
+                        effect_live=true;
+                        transmit(filtered.data(),chosen);
+                    } else transmit(pending.data(),chosen);
+                }
+                pending.erase(pending.begin(),pending.begin()+kFrame);
+            }
+            speech=talking || (mode==2 && now()<voice_until);
         }
-        if (sending != sent_self) {  // my own radio click, and the game shows that I talk
-            if (beeps && channel == 1 && out) put(255, chirp(sending), 0.6f * master, 0.f);
+        if (effect_live && !speech) {
+            effect.reset();
+            effect_live=false;
+        }
+        if (neural && connected && mode!=0) {
+            if (!speech) converter.finish(now());
+            em::rvc::Stream::Frame converted;
+            int route=0;
+            if (converter.pop(converted,route,now())) transmit(converted.data(),route);
+        }
+        sending = sending || (connected && mode!=0 && now()<self_until);
+        if (sending != sent_self || (sending && channel!=sent_channel)) {
+            if (beeps && out && (sent_channel==1 || channel==1)) put(255, chirp(sending && channel==1),0.6f*master,0.f);
+            sent_channel=sending ? channel : -1;
             std::printf("self %d %d\n", sending ? 1 : 0, channel);
             std::fflush(stdout);
             sent_self = sending;
@@ -364,6 +470,7 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
                 enet_packet_destroy(ev.packet);
             } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
                 connected = false;
+                in.closed = true; // VoiceLink can now reconnect with fresh authentication.
                 std::printf("err the voice server closed\n");
                 std::fflush(stdout);
             }
@@ -374,7 +481,8 @@ int run_client(const std::string& host_name, int port, int my_id, std::uint32_t 
                 sp.radio_open = false;
             }
     }
-    if (mic) SDL_DestroyAudioStream(mic);
+    close_mic();
+    converter.close();
     for (auto& [id, sp] : speakers)
         if (sp.s) SDL_DestroyAudioStream(sp.s);
     if (out) SDL_CloseAudioDevice(out);
@@ -390,8 +498,10 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 1 ? argv[1] : "";
     int rc = 1;
     if (mode == "--server" && argc > 2) rc = run_server(std::atoi(argv[2]));
-    else if (mode == "--client" && argc > 5) rc = run_client(argv[2], std::atoi(argv[3]), std::atoi(argv[4]), std::uint32_t(std::strtoul(argv[5], nullptr, 10)), argc > 6 && std::string(argv[6]) == "--tone");
-    else std::printf("err use: em_voice --server PORT | --client HOST PORT ID TOKEN\n");
+    // A distinct mode prevents an old helper from ignoring an unknown
+    // conversion option and sending unprocessed microphone audio instead.
+    else if ((mode == "--client" || mode == "--rvc-client") && argc > 5) rc = run_client(argv[2], std::atoi(argv[3]), std::atoi(argv[4]), std::uint32_t(std::strtoul(argv[5], nullptr, 10)), argc > 6 && std::string(argv[6]) == "--tone", mode == "--rvc-client");
+    else std::printf("err use: em_voice --server PORT | --client HOST PORT ID TOKEN | --rvc-client HOST PORT ID TOKEN\n");
     enet_deinitialize();
     std::fflush(stdout);
     std::_Exit(rc);  // (not exit(): it locks stdin to flush it, while the reader thread sits in a read holding that lock → hung forever)

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "client/hand_gestures.hpp"
@@ -321,6 +322,13 @@ struct Settings {
     bool voice_on = true;                  // [X-23] voice chat: hear the others
     int voice_mic = 1;                     // [U-553] my microphone: 0 off, 1 push to talk, 2 always on (it listens for speech), 3 when the camera sees me speaking
     int voice_volume = 100;                // all voices, %
+    int voice_rvc = 0;                     // 0 original, 1 by kit, 2 GPU RVC, 3 built-in
+    int voice_preset = 0;                  // 0 stone, 1 ember, 2 gale, 3 tide
+    int voice_rvc_slot = 0;                // local model ID, independent of catalog order
+    int voice_rvc_pitch = 0;               // semitones
+    std::vector<std::pair<std::string, int>> voice_rvc_pins;  // exact scope/id -> local slot
+    [[nodiscard]] int voice_rvc_pin(std::string_view key) const;  // -1 when unassigned
+    void set_voice_rvc_pin(std::string_view key, int slot);       // -1 removes the assignment
     bool voice_beeps = true;               // the radio's sound at the start and the end
     std::vector<std::string> voice_muted, text_muted;  // [U-553] players I do not hear / whose chat I do not see (by name)
     std::vector<std::pair<std::string, int>> voice_gain;  // each player's own volume, %

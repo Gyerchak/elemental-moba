@@ -6,6 +6,10 @@
 #include "client/app.hpp"
 #include "client/presentation.hpp"
 #include "client/locale.hpp"
+#if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)
+#include "client/rvc_catalog.hpp"
+#include "client/rvc_setup.hpp"
+#endif
 
 namespace em {
 
@@ -34,7 +38,13 @@ void reset_options_page(Settings& s, int page) {
         case 6: s.language = d.language; s.voice_follows_text = d.voice_follows_text; s.voice_language = d.voice_language; break;
         case 7: s.fx_bloom = d.fx_bloom; s.fx_glow = d.fx_glow; s.fx_grade = d.fx_grade; s.fx_own_pictures = d.fx_own_pictures; s.fx_particles = d.fx_particles; s.fx_preset = d.fx_preset; s.fx_shadows = d.fx_shadows; s.fx_sharpen = d.fx_sharpen; s.fx_skills = d.fx_skills; s.fx_style = d.fx_style; s.fx_vignette = d.fx_vignette; break;
         case 8: s.arrow_move = d.arrow_move; s.camera_mode = d.camera_mode; s.eyes_first = d.eyes_first; s.eyes_third = d.eyes_third; s.face_camera = d.face_camera; s.face_camera_name = d.face_camera_name; s.face_indicator = d.face_indicator; s.face_down = d.face_down; s.face_eyes_reset = d.face_eyes_reset; s.face_left = d.face_left; s.face_mirror = d.face_mirror; s.face_mouth = d.face_mouth; s.face_mouth_stop = d.face_mouth_stop; s.face_move = d.face_move; s.face_on = d.face_on; s.face_right = d.face_right; s.face_slide = d.face_slide; s.face_slide_turn = d.face_slide_turn; s.face_up = d.face_up; s.hands_on = d.hands_on; s.hands_mode = d.hands_mode; s.hands_indicator = d.hands_indicator; s.gesture_do = d.gesture_do; s.hands_swap = d.hands_swap; s.mouse_look = d.mouse_look; s.turn_map = d.turn_map; s.turn_speed = d.turn_speed; s.zoom_smooth = d.zoom_smooth; s.watch_zoom_smooth = d.watch_zoom_smooth; s.zoom_out_max = d.zoom_out_max; s.cam_tune = d.cam_tune; break;
-        case 9: s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; s.voice_keys_on = d.voice_keys_on; s.voice_keys_device = d.voice_keys_device; s.voice_keys_gate = d.voice_keys_gate; s.voice_keys_do = d.voice_keys_do; s.voice_keys_cal = d.voice_keys_cal; break;
+        case 9:
+            s.voice_rvc = d.voice_rvc;
+            s.voice_preset = d.voice_preset;
+            s.voice_rvc_slot = d.voice_rvc_slot;
+            s.voice_rvc_pitch = d.voice_rvc_pitch;
+            s.voice_rvc_pins.clear();
+            s.face_on = d.face_on; s.voice_beeps = d.voice_beeps; s.voice_mic = d.voice_mic; s.voice_on = d.voice_on; s.voice_volume = d.voice_volume; s.voice_keys_on = d.voice_keys_on; s.voice_keys_device = d.voice_keys_device; s.voice_keys_gate = d.voice_keys_gate; s.voice_keys_do = d.voice_keys_do; s.voice_keys_cal = d.voice_keys_cal; break;
         default: break;
     }
 }
@@ -705,6 +715,113 @@ void App::options(bool in_game) {
             for (const std::string& l : wrap_lines(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
             y += 14;
+#if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)
+section(tr("My outgoing voice"));
+            constexpr const char* modes[] = {"Original (off)", "By champion", "RVC model", "Built-in"};
+            constexpr const char* presets[] = {"Stone", "Ember", "Gale", "Tide"};
+            for (int i=0;i<4;++i)
+                if (button(ren_,ui_,x+float(i)*161,y,157,30,fit_text(tr(modes[i]),148),set_.voice_rvc==i))
+                    set_.voice_rvc=i, changed=true;
+            y+=36;
+            rvc::poll_setup();
+            if (set_.voice_rvc != 0) {
+                const bool automatic=set_.voice_rvc==1;
+                const auto key = in_game ? rvc::champion_key(net_) : std::string{};
+                if (set_.voice_rvc==3) {
+                    text_fit(ren_,x,y+4,tr("Built-in effects work locally without a GPU model."),640,chrome::soft,1.2f);
+                    y+=25;
+                    for (int i=0;i<4;++i)
+                        if (button(ren_,ui_,x+float(i)*161,y,157,28,tr(presets[i]),set_.voice_preset==i))
+                            set_.voice_preset=i, changed=true;
+                    y+=34;
+                } else if (automatic) {
+                    text_fit(ren_,x,y+4,tr("Uses the assigned RVC model or a built-in effect for an unassigned champion."),640,chrome::soft,1.2f);
+                    y+=26;
+                }
+                slide(93,tr("Pitch (semitones)"),set_.voice_rvc_pitch,-24,24);
+                if (automatic || set_.voice_rvc==2) {
+                    if (button(ren_,ui_,x+510,y,130,28,tr("Refresh"))) rvc::refresh_slots();
+                    const auto& models=rvc::slots();
+                    const int pin=set_.voice_rvc_pin(key);
+                    const int slot=automatic ? (pin>=0 ? pin : rvc::assigned_slot(key)) : set_.voice_rvc_slot;
+                    const auto selected=std::ranges::find(models,slot,&rvc::Slot::id);
+                    const char* issue=nullptr;
+                    const char* hint="Choose a model on this computer";
+                    if (automatic && slot==rvc::Selection::effect) hint="No model assigned. Built-in effect selected.";
+                    else if (automatic && key.empty()) hint="Select a champion in a match to see its voice.";
+                    else if (!rvc::installed()) issue="Local RVC worker unavailable";
+                    else if (models.empty()) issue="No local models found";
+                    else if (selected==models.end()) issue="Selected model missing. Choose a model below.";
+                    else if (automatic) hint="Using your local champion assignment.";
+                    text_fit(ren_,x,y+8,tr(issue ? issue : hint),502,issue ? chrome::brass : chrome::jade,1.2f);
+                    y+=36;
+                    text_fit(ren_,x,y+4,tr("If conversion fails, your microphone audio is not sent."),640,chrome::paper,1.2f);
+                    y+=24;
+                    if (key.empty()) {
+                        text_fit(ren_,x,y+4,tr("Choose RVC model in a match to assign a voice to your champion."),640,chrome::soft,1.2f);
+                        y+=24;
+                    } else {
+                        std::string label=key;
+                        if (automatic && slot==rvc::Selection::effect)
+                            label+="  /  "+std::string(tr(presets[rvc::character_seed(key)%4u]));
+                        else if (selected!=models.end()) label+=std::format("  /  #{}  {}",slot,selected->name);
+                        text_fit(ren_,x,y+4,label,640,chrome::paper,1.2f);
+                        y+=24;
+                        if (!automatic && button(ren_,ui_,x,y,316,28,tr("Use for this champion"),false,selected!=models.end())) {
+                            set_.set_voice_rvc_pin(key,slot);
+                            set_.voice_rvc=1;
+                            changed=true;
+                        }
+                        if (pin>=0 && button(ren_,ui_,x+324,y,316,28,tr("Remove my assignment"))) {
+                            set_.set_voice_rvc_pin(key,-1);
+                            changed=true;
+                        }
+                        if (!automatic || pin>=0) y+=34;
+                    }
+                    if (!automatic) {
+                        for (std::size_t i=0;i<models.size();++i) {
+                            const auto& model=models[i];
+                            if (y+28>top && y<bot && button(ren_,ui_,x+324*float(i%2),y,316,28,
+                                    fit_text(std::format("#{}  {}",model.id,model.name),306),model.id==set_.voice_rvc_slot))
+                                set_.voice_rvc_slot=model.id, changed=true;
+                            if (i%2==1 || i+1==models.size()) y+=32;
+                        }
+#if defined(__linux__) || defined(_WIN32)
+                        if (!in_game) {
+                            y+=4;
+                            if (!rvc::installed()) {
+                                text_fit(ren_,x,y+4,tr("Optional CUDA setup needs Python 3.11 or 3.12 and downloads several GB."),640,chrome::soft,1.2f);
+                                y+=24;
+                                if (button(ren_,ui_,x,y,316,28,tr("Install GPU support"),false,!rvc::setup_busy()))
+                                    rvc::confirm_install(win_);
+                                y+=34;
+                            } else {
+                                text_fit(ren_,x,y+4,tr("Import an authorized RVC v2 voice. Select its sample rate."),640,chrome::soft,1.2f);
+                                y+=24;
+                                for (int i=0;i<3;++i) {
+                                    const int rate=32000+i*8000;
+                                    if (button(ren_,ui_,x+215*float(i),y,210,28,std::format("{} {} kHz",tr("Import"),rate/1000),
+                                               false,!rvc::setup_busy())) rvc::confirm_import(win_,rate);
+                                }
+                                y+=34;
+                            }
+                        } else {
+                            text_fit(ren_,x,y+4,tr("Install GPU support and import voices from the main menu."),640,chrome::soft,1.2f);
+                            y+=24;
+                        }
+                        if (const char* msg=rvc::setup_status()) {
+                            text_fit(ren_,x,y+4,tr(msg),640,chrome::brass,1.2f);
+                            y+=24;
+                        }
+#endif
+                    }
+                } else if (set_.voice_rvc!=3) {
+                    text_fit(ren_,x,y+4,tr("Invalid voice setting. Select a mode."),640,chrome::brass,1.2f);
+                    y+=24;
+                }
+            }
+
+#endif
             // [U-705] control by the voice: short sounds = keys
             y += 10;
             text(ren_, x, y, tr("Control by the voice (sounds = keys)"), {255, 220, 150}, 1.5f);

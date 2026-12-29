@@ -1,10 +1,12 @@
 // Settings file + default key bindings. See settings.hpp.
 #include "client/settings.hpp"
+#include "client/rvc_catalog.hpp"
 #include "game/world.hpp"
 #include "game/own_games.hpp"
 #include "game/loadout/rune_page.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -100,6 +102,11 @@ std::vector<std::string> split(const std::string& s, char sep) {
     }
     out.push_back(cur);
     return out;
+}
+int rvc_number(std::string_view s, int fallback) {
+    int value = 0;
+    const auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), value);
+    return error == std::errc{} && end == s.data() + s.size() ? value : fallback;
 }
 int to_int(const std::string& s, int fallback = -1) {
     char* end = nullptr;
@@ -321,9 +328,25 @@ int Settings::skin_policy(SkinWho who, std::string_view nick, std::string_view c
     return show_other_skins && (skin_see_groups & bit) ? 1 : 0;
 }
 
+int Settings::voice_rvc_pin(std::string_view key) const {
+    for (const auto& [id, slot] : voice_rvc_pins)
+        if (id == key) return slot;
+    return -1;
+}
+
+void Settings::set_voice_rvc_pin(std::string_view key, int slot) {
+    if (!rvc::valid_key(key) || slot < -1 || slot > 499) return;
+    auto it = std::ranges::find_if(voice_rvc_pins, [key](const auto& pin) { return pin.first == key; });
+    if (it == voice_rvc_pins.end()) {
+        if (slot >= 0) voice_rvc_pins.emplace_back(key, slot);
+    } else if (slot == -1) voice_rvc_pins.erase(it);
+    else it->second = slot;
+}
+
 bool Settings::load(const std::string& path) {
     std::ifstream in(path);
     if (!in) return false;
+    voice_rvc_pins.clear();
     bool directional = wasd;
     use_wasd(false);
     // Reconstruct the old pairs before reading a partial file. The layout marker
@@ -340,6 +363,7 @@ bool Settings::load(const std::string& path) {
     int file_version = 1;
     std::string line;
     while (std::getline(in, line)) {
+        if (!line.empty() && line.back()=='\r') line.pop_back();
         const auto eq = line.find('=');
         if (eq == std::string::npos || line.starts_with('#')) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
@@ -511,6 +535,20 @@ bool Settings::load(const std::string& path) {
         else if (k == "voice_on") voice_on = v == "1";
         else if (k == "voice_mic") voice_mic = std::clamp(to_int(v, 1), 0, 3);
         else if (k == "voice_volume") voice_volume = std::clamp(to_int(v, 100), 0, 200);
+        else if (k == "voice_rvc") voice_rvc = v == "0" ? 0 : v == "1" ? 1 : v == "2" ? 2 : v == "3" ? 3 : 4;
+        else if (k == "voice_preset") voice_preset = std::clamp(rvc_number(v,0),0,3);
+        else if (k == "voice_rvc_slot") {
+            const int parsed = rvc_number(v,-1);
+            voice_rvc_slot = parsed>=0 && parsed<500 ? parsed : -1;
+        }
+        else if (k == "voice_rvc_pitch") voice_rvc_pitch = std::clamp(rvc_number(v, 0), -24, 24);
+        else if (k == "voice_rvc_pin") {
+            if (const auto sp = v.find(' '); sp != std::string::npos) {
+                const std::string_view pin(v);
+                const int slot = rvc_number(pin.substr(sp + 1), -1);
+                if (slot >= 0) set_voice_rvc_pin(pin.substr(0, sp), slot);
+            }
+        }
         else if (k == "voice_beeps") voice_beeps = v == "1";
         else if (k == "mute_voice") voice_muted.push_back(v);
         else if (k == "mute_text") text_muted.push_back(v);
@@ -731,7 +769,9 @@ void Settings::save(const std::string& path) const {
         << "\nface_on=" << face_on << "\nface_move=" << face_move << "\nface_mouth_stop=" << face_mouth_stop << "\nface_eyes_reset=" << face_eyes_reset << "\nface_slide_turn=" << face_slide_turn
         << "\nface_mirror=" << face_mirror << "\nface_up=" << face_up << "\nface_down=" << face_down << "\nface_left=" << face_left << "\nface_right=" << face_right << "\nface_slide=" << face_slide
         << "\nface_mouth=" << face_mouth << "\nface_camera=" << face_camera << "\nface_camera_name=" << face_camera_name << "\nface_indicator=" << face_indicator << "\nhands_on=" << (hands_on ? 1 : 0) << "\nhands_mode=" << hands_mode << "\nhands_indicator=" << hands_indicator << "\nhands_swap=" << (hands_swap ? 1 : 0) << "\nhands_python=" << hands_python << "\neyes_first=" << eyes_first << "\neyes_third=" << eyes_third
-        << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
+        << "\npredict_move=" << predict_move << "\nvoice_on=" << voice_on << "\nvoice_mic=" << voice_mic << "\nvoice_volume=" << voice_volume << "\nvoice_beeps=" << voice_beeps
+        << "\nvoice_rvc=" << voice_rvc << "\nvoice_preset=" << voice_preset << "\nvoice_rvc_slot=" << voice_rvc_slot << "\nvoice_rvc_pitch=" << voice_rvc_pitch
+        << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_level=" << auto_level << '\n';
     // [U-765] autoattacks (new keys: a file without them keeps the defaults, no settings_version step needed)
     out << "attack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
@@ -751,6 +791,8 @@ void Settings::save(const std::string& path) const {
             << t.zoom_far << ',' << t.height << ',' << t.look_h << ',' << t.fov << ',' << t.smooth << ',' << t.shoulder << '\n';
     }
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
+    for (const auto& [key, slot] : voice_rvc_pins)
+        if (rvc::valid_key(key) && slot >= 0 && slot <= 499) out << "voice_rvc_pin=" << key << ' ' << slot << '\n';
     for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';

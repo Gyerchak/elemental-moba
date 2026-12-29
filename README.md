@@ -29,6 +29,8 @@ For a shorter match, choose **Play → 3v3 · Hollow Altars**. Pick a champion a
 
 **Play → Host a match** starts a lobby for friends. Click **Invite** and share the link. Other players paste it into **Play → Multiplayer → Direct connect**. See the [player guide](docs/playing.md) for controls, bot settings, spectating and replays.
 
+**[Live voice effects](docs/live-voice.md)** are included in every desktop installation. Choose **Options → Voice → Built-in** for four local effects or **By champion** for a kit-specific voice. The speaker can also select an optional local RVC model. Listeners need only the game.
+
 ## Install
 
 **[Download the latest release](https://github.com/Gyerchak/elemental-moba/releases/latest)** · [Install and update](docs/install.md) · [Build from source](#build-from-source)

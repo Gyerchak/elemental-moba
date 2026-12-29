@@ -3,6 +3,7 @@
 #include "client/player_label.hpp"
 #include "client/votes.hpp"
 #include "client/game_view.hpp"
+#include "client/rvc_catalog.hpp"
 #include "client/fog_filter.hpp"
 #include "game/match/maps.hpp"
 #include "game/mobs/mob_looks.hpp"
@@ -1565,33 +1566,43 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     draw_scoreboard(net, ui);  // [U-583] (watching and replays have no panels, but Tab works there too)
     draw_director(net, now_ms, ui);  // [U-549]
     {  // [U-553][U-554] voice: em_voice runs on its own; here: when I talk, who I mute, who speaks
-        const bool want = net.voice_port != 0 && !net.spectator && (set_.voice_on || set_.voice_mic != 0);
-        if (want && !voice_.running() && net.state == NetClient::State::Match) voice_.start(net.address, net.voice_port, net.my_id, net.voice_token);
-        if (!want && voice_.running()) voice_.stop();
+        const bool want = net.state==NetClient::State::Match && net.voice_port != 0 && !net.spectator && (set_.voice_on || set_.voice_mic != 0);
+        const bool convert = set_.voice_rvc != 0;
+        if (voice_.running() && (!want || voice_.replacing()!=convert)) voice_.stop();
+        if (want && !voice_.running() && voice_.can_start(now_s))
+            voice_.start(net.address, net.voice_port, net.my_id, net.voice_token, convert);
         voice_.poll(now_s);
+        if (want && !voice_.running() && convert && !voice_.problem().empty())
+            text(r_, view_.sw/2-160,44,fit_text(tr(voice_.problem()),420),{255,160,120},1.5f);
         if (voice_.running()) {
             const bool* kb = SDL_GetKeyboardState(nullptr);
             const bool k_near = !wants_text() && kb[set_.keys[std::size_t(Action::PushToTalk)]], k_radio = !wants_text() && kb[set_.keys[std::size_t(Action::TeamRadio)]];
             const bool by_face = set_.voice_mic == 3 && face_.mouth_moving();
-            const bool near_ok = net.voice_allows & 2, all_ok = net.voice_allows & 4;
+            const bool team_ok = net.voice_allows & 1, near_ok = net.voice_allows & 2, all_ok = net.voice_allows & 4;
             const int ch = k_radio ? 1 : near_ok ? 0 : all_ok ? 2 : 1;
-            const bool talk = set_.voice_mic != 0 && (k_near || k_radio || by_face);
-            // what em_voice should know; only the changes are sent
-            std::string state = std::format("talk {} {}\nmode {}\nmaster {}\ndeaf {}\nbeeps {}", talk ? 1 : 0, ch, set_.voice_mic == 3 ? 1 : set_.voice_mic, set_.voice_volume,
-                                            set_.voice_on ? 0 : 1, set_.voice_beeps ? 1 : 0);
+            // Do not redirect a denied radio request to a public channel, even in voice-activated mode.
+            const int mode = ch==1 && !team_ok ? 0 : set_.voice_mic==3 ? 1 : set_.voice_mic;
+            const bool talk = mode!=0 && (k_near || k_radio || by_face);
+            const auto pick = convert ? rvc::select(set_,net) : rvc::Selection{};
+            // One line switches the microphone, channel and local model together.
+            std::string state = std::format("capture {} {} {} {} {} {} {} {}\nmaster {}\ndeaf {}\nbeeps {}",
+                                            mode,int(talk),ch,pick.slot,pick.pitch,pick.revision,pick.preset,pick.seed,
+                                            set_.voice_volume,set_.voice_on ? 0 : 1,int(set_.voice_beeps));
             for (const auto& sl : net.lobby)
                 if (sl.id != net.my_id) state += std::format("\nvol {} {}\nmute {} {}", int(sl.id), set_.gain_of(sl.name), int(sl.id), set_.muted_voice(sl.name) ? 1 : 0);
             if (state != voice_.last_state) {
-                voice_.last_state = state;
-                for (std::size_t a = 0, b; a < state.size(); a = b + 1) {
-                    b = state.find('\n', a);
-                    if (b == std::string::npos) b = state.size();
-                    voice_.say(state.substr(a, b - a));
-                }
+                // A failed release or mute command must never leave the old
+                // microphone state active. Restart with capture closed.
+                if (voice_.say(state)) voice_.last_state = state;
+                else voice_.stop();
             }
             if (voice_.self_talking)
-                text(r_, view_.sw / 2 - 60, 44, voice_.self_channel == 1 ? tr("Radio: talking...") : tr("Talking..."), {120, 240, 140}, 1.5f);
-            else if (talk && !voice_.problem().empty()) text(r_, view_.sw / 2 - 160, 44, fit_text(tr(voice_.problem()), 420), {255, 160, 120}, 1.5f);
+                text(r_, view_.sw / 2 - 60, 44, convert ? (pick.native() ? (voice_.self_channel==1 ? tr("Filtered radio") : tr("Voice effect")) : (voice_.self_channel==1 ? tr("RVC team radio") : tr("RVC speaking"))) : (voice_.self_channel == 1 ? tr("Radio: talking...") : tr("Talking...")), {120, 240, 140}, 1.5f);
+            else if ((talk || (convert && set_.voice_mic!=0)) && !voice_.problem().empty())
+                text(r_, view_.sw/2-160,44,fit_text(tr(voice_.problem()),420),{255,160,120},1.5f);
+            else if (convert && set_.voice_mic!=0 && !voice_.rvc_status().empty() &&
+                     (talk || (voice_.rvc_status()!="Voice effect" && voice_.rvc_status()!="RVC ready" && voice_.rvc_status()!="RVC starts when you speak")))
+                text(r_, view_.sw/2-160,44,fit_text(tr(voice_.rvc_status()),420),{255,205,125},1.35f);
             float vy = 66;
             for (const auto& s2 : net.lobby)
                 if (const auto it = voice_.speaking.find(s2.id); it != voice_.speaking.end() && now_s - it->second.first < 0.5) {

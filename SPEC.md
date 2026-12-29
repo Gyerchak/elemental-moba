@@ -1151,3 +1151,7 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-827] Identify each available champion edition by its own model and skin keys. Make related kits discoverable, preserve appearances in matches and replays, and label shared and missing historical bodies.
 
 - [U-828] Keep numbered cast audio and follow-up cues aligned with the actual release. Support passive triggers and actions without a separate visible projectile.
+
+- [U-829] Optional local GPU conversion of the speaking player’s microphone. Use the player’s RVC model for manual or per-character selection. Receivers and the voice relay require no model.
+
+- [U-830] Include voice replacement with every desktop game installation. Keep local GPU setup and authorized model import optional. Shared code belongs in the public engine repository.

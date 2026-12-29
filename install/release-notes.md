@@ -2,6 +2,9 @@
 
 ### What’s new
 
+- **[Voice chat effects](@SOURCE@/docs/live-voice.md)** are ready in Options → Voice on desktop. Try Stone, Ember, Gale or Tide, or choose By champion. The effects run locally on the speaking computer.
+- **[Optional GPU conversion](@SOURCE@/tools/voice/SETUP.md)** supports compatible local RVC v2 models on NVIDIA desktops. The main menu offers a separate installer and model importer for Windows and Linux. It asks before downloading the runtime. No voice model, Python or GPU is required by listeners. A missing or failed assigned model mutes outgoing speech.
+
 - **[Skill sounds](@SOURCE@/docs/champion-audio.md)** now follow the stage of timed recasts and manual projectile splits. Passive triggers and secondary shields, blinks, transformations and terrain-only rings can signal audio without a projectile. Update the server and client together to receive the new cues.
 
 - **[Choose an edition](@SOURCE@/docs/own-games.md#champion-editions)** in a local game. The draft panel groups related kits and labels an earlier, shared, missing or unconfirmed model. If the first champion is unavailable, starting an unfilled draft respects the active roster.
