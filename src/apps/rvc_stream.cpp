@@ -25,6 +25,7 @@ void Stream::cancel() {
     // Let an already-started exchange finish, then reject its generation.
     // Truncating a partially written packet would desynchronize the stream.
     ++generation_;
+    post_.reset();
     work_.clear();
     converted_.clear();
     partial_ = {};
@@ -60,14 +61,14 @@ void Stream::configure(Selection request) {
     selected_ = request;
     if (request.slot==Selection::unassigned) fail("unassigned");
     else if (request.slot==Selection::missing) fail("missing");
-    else if (request.slot<0 || request.slot>499 || request.pitch < -24 || request.pitch > 24) fail("unavailable");
+    else if (request.slot<0 || request.slot>Selection::last || request.pitch < -24 || request.pitch > 24) fail("unavailable");
     else status("idle");
 }
 void Stream::start(double now) {
     const Runtime rt = Runtime::locate();
     if (!rt.available()) return fail("unavailable");
-    const auto python = rt.python.string(), worker = rt.worker.string(), root = rt.root.string();
-    const auto slot = std::to_string(selected_.slot), pitch = std::to_string(selected_.pitch);
+    const auto python = rt.python.string(), worker = rt.worker.string(), root = (selected_.starter() ? starter_root() : rt.root).string();
+    const auto slot = std::to_string(selected_.physical_slot()), pitch = std::to_string(selected_.pitch);
     const auto runtime = rt.applio.string();
     const auto code = (regular(rt.root/"voice_changer/RVC/inferencer/rvc_models/infer_pack/models.py")
                        ? rt.root : managed_root()/"server").string();
@@ -210,7 +211,11 @@ bool Stream::pop(Frame& frame_out, int& channel, double now) {
         return false;
     }
     channel=next.channel;
-    frame_out=next.pcm;
+    // The starter checkpoint has no pitch input. Apply manual pitch (or
+    // the automatic kit colour) to converted samples, never to the raw mic.
+    if (selected_.starter() && (selected_.pitch || selected_.seed))
+        post_.process(next.pcm.data(),frame_out.data(),selected_.preset,selected_.pitch,selected_.seed,!selected_.seed);
+    else frame_out=next.pcm;
     converted_.pop_front();
     // Recover small scheduling delays without bursting the queued packets.
     due_=std::max(now+.030,due_+.040);

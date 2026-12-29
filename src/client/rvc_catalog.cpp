@@ -18,7 +18,7 @@ struct Catalog {
     std::vector<Slot> slots;
     std::map<std::string,Assignment,std::less<>> assignments;
     unsigned revision = 0;
-    bool available = false;
+    bool available = false, starters = false;
 };
 Catalog cache;
 
@@ -35,13 +35,15 @@ std::string read_small(const fs::path& path) {
     std::string bytes(std::size_t(size),'\0');
     return in.read(bytes.data(),std::streamsize(size)) ? bytes : std::string{};
 }
-bool slot_at(const fs::path& dir, int id, Slot& result) {
+bool slot_at(const fs::path& dir, int id, Slot& result, bool is_starter=false) {
     std::error_code ec;
     if (fs::is_symlink(dir,ec) || ec) return false;
     const auto json = parse_json(read_small(dir/"params.json"));
     const auto* m = json.get();
-    if (!m || str(m,"voiceChangerType") != "RVC" || str(m,"modelType") != "pyTorchRVCv2" ||
-        !m->get("f0") || !m->get("f0")->boolean() || !m->get("isONNX") || m->get("isONNX")->boolean()) return false;
+    if (!m || str(m,"voiceChangerType")!="RVC" || !m->get("f0") || !m->get("isONNX") ||
+        !std::holds_alternative<bool>(m->get("f0")->v) || !std::holds_alternative<bool>(m->get("isONNX")->v) ||
+        m->get("isONNX")->boolean() || m->get("f0")->boolean()==is_starter ||
+        str(m,"modelType")!=(is_starter ? "pyTorchRVCv2Nono" : "pyTorchRVCv2")) return false;
     const double sample = num(m,"samplingRate"), index = num(m,"slotIndex",-2);
     if ((sample != 32000 && sample != 40000 && sample != 48000) || (index != id && index != -1)) return false;
     auto model = std::string(str(m,"modelFile"));
@@ -79,6 +81,7 @@ void refresh_slots() {
     ++cache.revision;
     const auto rt = Runtime::locate();
     cache.available = rt.available();
+    cache.starters = false;
     if (rt.root.empty()) return;
     std::error_code ec;
     for (fs::directory_iterator it(rt.root/"model_dir",fs::directory_options::skip_permission_denied,ec),end;
@@ -89,6 +92,17 @@ void refresh_slots() {
         Slot slot;
         if (slot_at(it->path(),id,slot)) cache.slots.push_back(std::move(slot));
     }
+    if (read_small(starter_root()/"READY")=="1\n") {
+        const auto count=cache.slots.size();
+        for (int id=0;id<Selection::starter_count;++id) {
+            Slot extra;
+            if (!slot_at(starter_root()/"model_dir"/std::to_string(id),id,extra,true)) break;
+            extra.id+=Selection::starter_first;
+            cache.slots.push_back(std::move(extra));
+        }
+        cache.starters=cache.slots.size()==count+Selection::starter_count;
+        if (!cache.starters) cache.slots.resize(count);
+    }
     std::ranges::sort(cache.slots,{},&Slot::id);
     read_assignments(rt.root/"elemental-voices.tsv");
 }
@@ -97,10 +111,14 @@ const std::vector<Slot>& slots() {
     return cache.slots;
 }
 bool installed() { (void)slots(); return cache.available; }
+bool starters_ready() { (void)slots(); return cache.starters; }
 int assigned_slot(std::string_view key) {
     (void)slots();
     auto it=cache.assignments.find(key);
-    return it==cache.assignments.end() ? Selection::effect : it->second.id;
+    if (it!=cache.assignments.end()) return it->second.id;
+    if (cache.starters && valid_key(key))
+        return Selection::starter_first+int(character_seed(key)%Selection::starter_count);
+    return Selection::effect;
 }
 
 std::string champion_key(const NetClient& net) {
@@ -133,6 +151,10 @@ Selection select(const Settings& settings, const NetClient& net) {
             const auto found = cache.assignments.find(key);
             if (found==cache.assignments.end()) {
                 const auto seed = character_seed(key);
+                if (cache.starters) {
+                    if (!cache.available) return {Selection::unavailable,0,cache.revision};
+                    return {assigned_slot(key),pitch,cache.revision,int(seed % 4u),seed};
+                }
                 return {Selection::effect,pitch,cache.revision,int(seed % 4u),seed};
             }
             if (found->second.id<0) return {Selection::unassigned,0,cache.revision};

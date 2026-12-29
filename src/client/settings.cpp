@@ -335,7 +335,7 @@ int Settings::voice_rvc_pin(std::string_view key) const {
 }
 
 void Settings::set_voice_rvc_pin(std::string_view key, int slot) {
-    if (!rvc::valid_key(key) || slot < -1 || slot > 499) return;
+    if (!rvc::valid_key(key) || slot < -1 || slot > rvc::Selection::last) return;
     auto it = std::ranges::find_if(voice_rvc_pins, [key](const auto& pin) { return pin.first == key; });
     if (it == voice_rvc_pins.end()) {
         if (slot >= 0) voice_rvc_pins.emplace_back(key, slot);
@@ -539,7 +539,7 @@ bool Settings::load(const std::string& path) {
         else if (k == "voice_preset") voice_preset = std::clamp(rvc_number(v,0),0,3);
         else if (k == "voice_rvc_slot") {
             const int parsed = rvc_number(v,-1);
-            voice_rvc_slot = parsed>=0 && parsed<500 ? parsed : -1;
+            voice_rvc_slot = parsed>=0 && parsed<=rvc::Selection::last ? parsed : -1;
         }
         else if (k == "voice_rvc_pitch") voice_rvc_pitch = std::clamp(rvc_number(v, 0), -24, 24);
         else if (k == "voice_rvc_pin") {
@@ -792,7 +792,7 @@ void Settings::save(const std::string& path) const {
     }
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
     for (const auto& [key, slot] : voice_rvc_pins)
-        if (rvc::valid_key(key) && slot >= 0 && slot <= 499) out << "voice_rvc_pin=" << key << ' ' << slot << '\n';
+        if (rvc::valid_key(key) && slot >= 0 && slot <= rvc::Selection::last) out << "voice_rvc_pin=" << key << ' ' << slot << '\n';
     for (const auto& n : voice_muted) out << "mute_voice=" << n << '\n';  // [U-553]
     for (const auto& n : text_muted) out << "mute_text=" << n << '\n';
     for (const auto& [n, g] : voice_gain) out << "voice_gain=" << n << ' ' << g << '\n';

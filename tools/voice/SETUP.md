@@ -32,3 +32,11 @@ The installer leaves an existing runtime untouched. If setup fails, read the fir
 ## Download sources
 
 The installer fetches six Python files from [w-okada/voice-changer](https://github.com/w-okada/voice-changer/tree/f1caf8e7c39fd0d6866202be27bf142790191a51/server/voice_changer/RVC/inferencer/rvc_models/infer_pack) and [IAHispano/Applio](https://github.com/IAHispano/Applio/blob/085197e738ce9dd4c0bae1e0a74df5de25b89444/rvc/lib/predictors/RMVPE.py). ContentVec and RMVPE come from [Applio on Hugging Face](https://huggingface.co/IAHispano/Applio/tree/fa013c74c160d5d9964da9b128b0485f3312a105/Resources). The installer pins SHA-256 digests for these files and the [PyTorch 2.11 CUDA 12.8 wheel](https://download.pytorch.org/whl/cu128/torch/). It pins direct PyPI package versions and lets pip resolve their dependencies from [PyPI](https://pypi.org/) using binary wheels only. Transitive versions can change.
+
+## Starter voices
+
+Once GPU setup succeeds, choose **Options → Voice → RVC model → Get five starter voices**. This additional 275 MB fetch is opt-in. The [publisher](https://booth.pm/en/items/4701666) describes a composite voice with five variations. [License and source](AISO-LICENSE.md). The optional weight files stay on the speaking PC.
+
+Alternatively, run `python3.11 -I tools/voice/starter_voices.py` or `py -3.11 -I tools/voice/starter_voices.py` and approve the prompt. Add `--from-dir DIRECTORY` for offline installation from an extracted folder of matching V2-AISO files. The script verifies size and SHA-256 for each file before writing the completion marker. It retains complete matching slots on retry. It never writes to the personal W-Okada model directory.
+
+Keep the application open while the in-game installer runs. The five voices use non-F0 RVC v2 models. The low-latency adapter works with a rolling context. The publisher recommends long analysis windows, so check the result on your own GPU before relying on it in a match.

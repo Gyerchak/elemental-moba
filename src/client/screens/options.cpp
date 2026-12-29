@@ -735,7 +735,7 @@ section(tr("My outgoing voice"));
                             set_.voice_preset=i, changed=true;
                     y+=34;
                 } else if (automatic) {
-                    text_fit(ren_,x,y+4,tr("Uses the assigned RVC model or a built-in effect for an unassigned champion."),640,chrome::soft,1.2f);
+                    text_fit(ren_,x,y+4,tr("Uses your assignment, then installed starter voices or a built-in effect."),640,chrome::soft,1.2f);
                     y+=26;
                 }
                 slide(93,tr("Pitch (semitones)"),set_.voice_rvc_pitch,-24,24);
@@ -796,6 +796,11 @@ section(tr("My outgoing voice"));
                                     rvc::confirm_install(win_);
                                 y+=34;
                             } else {
+                                if (!rvc::starters_ready()) {
+                                    if (button(ren_,ui_,x,y,316,28,tr("Get five starter voices"),false,!rvc::setup_busy()))
+                                        rvc::confirm_starters(win_);
+                                    y+=34;
+                                }
                                 text_fit(ren_,x,y+4,tr("Import an authorized RVC v2 voice. Select its sample rate."),640,chrome::soft,1.2f);
                                 y+=24;
                                 for (int i=0;i<3;++i) {

@@ -149,7 +149,7 @@ endif()
 add_executable(em_voice src/apps/voice_app.cpp src/apps/rvc_stream.cpp src/client/voice.cpp)
 # Only the trusted scripts ship. Voice checkpoints belong to the local player.
 # Refresh copies on every configure, even when no C++ source was touched.
-foreach(voice_file IN ITEMS rvc_worker.py setup_rvc.py import_voice.py train_voice.py TRAINING.md SETUP.md)
+foreach(voice_file IN ITEMS rvc_worker.py setup_rvc.py import_voice.py train_voice.py starter_voices.py TRAINING.md SETUP.md AISO-LICENSE.md)
   if(CMAKE_CONFIGURATION_TYPES)
     foreach(voice_config IN LISTS CMAKE_CONFIGURATION_TYPES)
       configure_file("tools/voice/${voice_file}" "${voice_config}/tools/voice/${voice_file}" COPYONLY)

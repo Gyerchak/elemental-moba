@@ -526,3 +526,7 @@ Timed completions carry their stage without repeating the cast animation. Manual
 ## Portable voice effects [U-830]
 
 Four native effects and deterministic per-kit settings work on desktop without an external runtime. The optional [GPU setup](tools/voice/SETUP.md) and model importer are available from the main menu. The installer ships code and documentation. Personal voices and checkpoints remain local.
+
+## Starter voice catalog [U-831]
+
+The speaker can opt into a separate five-model catalog. Its source, digests and installer are documented in [voice setup](tools/voice/SETUP.md). The worker supports RVC v2 with and without explicit pitch input. Existing personal slot numbers and kit assignments remain independent.

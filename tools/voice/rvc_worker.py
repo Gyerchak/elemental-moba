@@ -11,8 +11,9 @@ RATE = 16000
 BLOCK = 1920
 OVERLAP = 320
 GUARD = 320
-WINDOW = BLOCK * 5
-FRAMES = WINDOW // 160
+F0_WINDOW = BLOCK * 5
+NONO_WINDOW = BLOCK * 17
+NONO_DECODE = BLOCK * 3
 HEADER = struct.Struct("<II")
 
 
@@ -39,14 +40,17 @@ def arguments():
     return args
 
 
-def load_voice(path, rate, synthesizer):
+def load_voice(path, rate, synthesizer, use_f0):
     checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     state = checkpoint["weight"]
     config = list(checkpoint["config"])
-    require(len(config) == 18 and checkpoint.get("f0", 1) == 1)
+    require(len(config) == 18 and checkpoint.get("f0", 1) == int(use_f0))
     require(checkpoint.get("version", "v2") == "v2")
     require(state["enc_p.emb_phone.weight"].shape[1] == 768)
-    require(state["enc_p.emb_pitch.weight"].shape[0] == 256)
+    if use_f0:
+        require(state["enc_p.emb_pitch.weight"].shape[0] == 256)
+    else:
+        require("enc_p.emb_pitch.weight" not in state)
     require(config[-1] in (rate, f"{rate // 1000}k") and math.prod(config[12]) * 100 == rate)
     config[-1] = rate
     config[-3] = state["emb_g.weight"].shape[0]
@@ -82,9 +86,12 @@ class Stream:
         self.voice = voice
         self.rate = rate
         self.shift = 2 ** (pitch / 12)
-        self.length = torch.tensor([FRAMES], device="cuda")
+        # Older samples provide context immediately, with zero padding on reset.
+        window = F0_WINDOW if predictor is not None else NONO_WINDOW
+        self.frames = window // 160
+        self.length = torch.tensor([self.frames], device="cuda")
         self.speaker = torch.tensor([0], device="cuda")
-        self.history = np.zeros(WINDOW, dtype=np.float32)
+        self.history = np.zeros(window, dtype=np.float32)
         self.tail = np.zeros(OVERLAP, dtype=np.float32)
         self.fade = np.sin(np.linspace(0, math.pi / 2, OVERLAP, dtype=np.float32)) ** 2
 
@@ -92,33 +99,42 @@ class Stream:
         self.history.fill(0)
         self.tail.fill(0)
 
-    def synthesize(self):
-        audio = torch.from_numpy(self.history).cuda().unsqueeze(0)
+    def estimate_pitch(self, audio):
         mel = self.predictor.mel_extractor(audio, center=True)
         salience = self.predictor.mel2hidden(mel)[0].cpu().numpy()
-        require(salience.shape == (FRAMES + 1, 360) and np.isfinite(salience).all())
+        require(salience.shape == (self.frames + 1, 360) and np.isfinite(salience).all())
         hz = self.predictor.decode(salience[:-1], thred=0.03) * self.shift
         require(np.isfinite(hz).all() and (hz >= 0).all())
         f0 = torch.as_tensor(hz, device="cuda", dtype=torch.float32).unsqueeze(0)
         low, high = math.log1p(50 / 700), math.log1p(1100 / 700)
         indices = 1 + (torch.log1p(f0 / 700) - low) * (254 / (high - low))
         pitch = indices.clamp(1, 255).round().long()
+        return pitch, f0
 
-        # HuBERT's 400-sample receptive field needs 80 extra samples for 30 hops.
+    def synthesize(self):
+        audio = torch.from_numpy(self.history).cuda().unsqueeze(0)
+        pitch, f0 = self.estimate_pitch(audio) if self.predictor is not None else (None, None)
+        # HuBERT's receptive field is 80 samples wider than its 320-sample hop.
         padded = torch.nn.functional.pad(audio, (40, 40), mode="reflect")
         features = self.encoder(padded).last_hidden_state.repeat_interleave(2, dim=1)
-        require(features.shape == (1, FRAMES, 768))
-        # Decode the entire window so resampling and the crossfade have full context.
+        require(features.shape == (1, self.frames, 768))
         g = self.voice.emb_g(self.speaker).unsqueeze(-1)
         mean, logs, mask = self.voice.enc_p(features, pitch, self.length)
         latent = (mean + logs.exp() * torch.randn_like(mean) * 0.66666) * mask
         z = self.voice.flow(latent, mask, g=g, reverse=True)
-        result = self.voice.dec(z * mask, f0, g=g)[0, 0]
-        require(result.is_cuda and result.numel() == FRAMES * self.rate // 100)
+        if f0 is None:
+            # Keep 2.04 s for HuBERT and the flow. Decode just the last 360 ms,
+            # including 200 ms of context before the overlap, block and guard.
+            decoded = NONO_DECODE
+            result = self.voice.dec((z * mask)[:, :, -(decoded // 160):], g=g)[0, 0]
+        else:
+            decoded = F0_WINDOW
+            result = self.voice.dec(z * mask, f0, g=g)[0, 0]
+        require(result.is_cuda and result.numel() == decoded * self.rate // RATE)
         waveform = result.float().cpu().numpy()
         require(np.isfinite(waveform).all())
         converted = resample_poly(waveform, RATE, self.rate)
-        require(converted.shape == (WINDOW,) and np.isfinite(converted).all())
+        require(converted.shape == (decoded,) and np.isfinite(converted).all())
         return converted
 
     def convert(self, raw):
@@ -126,7 +142,7 @@ class Stream:
         self.history[:-BLOCK] = self.history[BLOCK:]
         self.history[-BLOCK:] = np.frombuffer(raw, dtype="<i2") / 32768.0
         # Hold back 20 ms of future context and 20 ms of converted overlap.
-        start = WINDOW - BLOCK - OVERLAP - GUARD
+        start = -(BLOCK + OVERLAP + GUARD)
         if not self.history[start:].any():
             self.tail.fill(0)
             return bytes(BLOCK * 2)
@@ -183,8 +199,9 @@ def main(output):
         info = json.loads(metadata.read_text(encoding="utf-8"))
         # W-Okada's generated slots can defer assigning an index until discovery.
         require(info["slotIndex"] in (-1, args.slot) and info["voiceChangerType"] == "RVC")
-        require(info["modelType"] == "pyTorchRVCv2")
-        require(info["f0"] is True and info["isONNX"] is False)
+        use_f0 = info["f0"]
+        require(isinstance(use_f0, bool) and info["isONNX"] is False)
+        require(info["modelType"] == ("pyTorchRVCv2" if use_f0 else "pyTorchRVCv2Nono"))
         name = info["modelFile"]
         require(Path(name).suffix.lower() == ".pth" and not any(c in name for c in "/\\:"))
         rate = info["samplingRate"]
@@ -202,26 +219,32 @@ def main(output):
         # Leave space for the game. This estimate is only an early warning,
         # since actual CUDA allocations also depend on decoder and drivers.
         free, _ = torch.cuda.mem_get_info()
-        required = sum(f.stat().st_size for f in (weights, encoder_weights, predictor_weights))
+        required = weights.stat().st_size + encoder_weights.stat().st_size
+        if use_f0:
+            required += predictor_weights.stat().st_size
         error = b"VRAM"
         require(free > required + 512 * 1024**2)
         torch.set_num_threads(1)
         torch.set_float32_matmul_precision("high")
         error = b"DEPS"
-        sys.path.extend([str(code / pack.parent), str(predictor_module.parent)])
-        from infer_pack.models import SynthesizerTrnMs768NSFsid
-        from RMVPE import RMVPE0Predictor
+        sys.path.append(str(code / pack.parent))
+        if use_f0:
+            sys.path.append(str(predictor_module.parent))
+            from infer_pack.models import SynthesizerTrnMs768NSFsid as Synthesizer
+            from RMVPE import RMVPE0Predictor
+        else:
+            from infer_pack.models import SynthesizerTrnMs768NSFsid_nono as Synthesizer
 
         error = b"LOAD"
-        voice = load_voice(weights, rate, SynthesizerTrnMs768NSFsid)
+        voice = load_voice(weights, rate, Synthesizer, use_f0)
         encoder = load_encoder(config, encoder_weights)
-        predictor = RMVPE0Predictor(str(predictor_weights), device="cuda")
+        predictor = RMVPE0Predictor(str(predictor_weights), device="cuda") if use_f0 else None
         stream = Stream(encoder, predictor, voice, rate, args.pitch)
         error = b"WARM"
         with torch.inference_mode():
             tone = np.sin(np.arange(BLOCK) * (2 * math.pi * 200 / RATE))
             probe = (tone * 6000).astype("<i2").tobytes()
-            stream.history[:] = np.tile(tone, WINDOW // BLOCK) * (6000 / 32768)
+            stream.history[:] = np.tile(tone, stream.history.size // BLOCK) * (6000 / 32768)
             require(any(stream.convert(probe)))
             stream.reset()
             torch.cuda.synchronize()

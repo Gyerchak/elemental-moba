@@ -36,6 +36,8 @@ docs/champion-audio.md
 docs/live-voice.md
 tools/voice/rvc_worker.py
 tools/voice/setup_rvc.py
+tools/voice/starter_voices.py
+tools/voice/AISO-LICENSE.md
 tools/voice/import_voice.py
 tools/voice/SETUP.md
 tools/voice/train_voice.py

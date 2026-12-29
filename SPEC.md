@@ -1155,3 +1155,5 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 - [U-829] Optional local GPU conversion of the speaking player’s microphone. Use the player’s RVC model for manual or per-character selection. Receivers and the voice relay require no model.
 
 - [U-830] Include voice replacement with every desktop game installation. Keep local GPU setup and authorized model import optional. Shared code belongs in the public engine repository.
+
+- [U-831] Offer optional verified RVC v2 starter voices from their online source without requiring personal checkpoint files.

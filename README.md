@@ -29,7 +29,7 @@ For a shorter match, choose **Play → 3v3 · Hollow Altars**. Pick a champion a
 
 **Play → Host a match** starts a lobby for friends. Click **Invite** and share the link. Other players paste it into **Play → Multiplayer → Direct connect**. See the [player guide](docs/playing.md) for controls, bot settings, spectating and replays.
 
-**[Live voice effects](docs/live-voice.md)** are included in every desktop installation. Choose **Options → Voice → Built-in** for four local effects or **By champion** for a kit-specific voice. The speaker can also select an optional local RVC model. Listeners need only the game.
+**[Live voice effects](docs/live-voice.md)** are included in every desktop installation. Choose **Options → Voice → Built-in** for four local effects or **By champion** for a kit-specific voice. On a supported NVIDIA desktop, the speaker can install GPU support and choose **Get five starter voices** or import an authorized RVC model. Listeners need only the game.
 
 ## Install
 

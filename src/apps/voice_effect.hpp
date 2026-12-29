@@ -104,8 +104,9 @@ public:
     void reset() noexcept { *this = VoiceEffect{}; }
 
     void process(const std::int16_t* in, std::int16_t* out, int preset, int pitch,
-                 std::uint32_t seed) noexcept {
-        const Color& color = colors[static_cast<unsigned>(std::clamp(preset, 0, 3))];
+                 std::uint32_t seed, bool pitch_only=false) noexcept {
+        constexpr Color neutral{0.f,500.f,0.f,2400.f,0.f,1.f};
+        const Color& color = pitch_only ? neutral : colors[static_cast<unsigned>(std::clamp(preset, 0, 3))];
         // Spread consecutive character IDs over independent pitch and EQ ranges.
         seed ^= seed >> 16;
         seed *= 0x9e3779b9u;
@@ -114,7 +115,7 @@ public:
             return static_cast<float>((seed >> shift) & 255u) / 127.5f - 1.f;
         };
         const float semis = static_cast<float>(std::clamp(pitch, -24, 24))
-                          + color.semitones + .8f * variation(0);
+                          + color.semitones + (pitch_only ? 0.f : .8f * variation(0));
         const float ratio = std::exp2(std::clamp(semis, -24.f, 24.f) / 12.f);
         // A fourth-order Butterworth filter suppresses aliases on upward shifts.
         const float cutoff = 7050.f / std::max(1.f, ratio);

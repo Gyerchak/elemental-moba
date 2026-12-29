@@ -20,7 +20,7 @@ FileChoice& choice() {
     static auto* value = new FileChoice;
     return *value;
 }
-enum class Job { None, Choosing, Install, Import };
+enum class Job { None, Choosing, Install, Import, Starters };
 Job job = Job::None;
 SDL_Process* process = nullptr;
 int model_rate = 0;
@@ -67,7 +67,7 @@ fs::path setup_python() {
 void launch(Job next, const std::string& model={}) {
     job=Job::None;
     const auto rt=Runtime::locate();
-    const auto script=rt.worker.parent_path()/(next==Job::Install ? "setup_rvc.py" : "import_voice.py");
+    const auto script=rt.worker.parent_path()/(next==Job::Install ? "setup_rvc.py" : next==Job::Starters ? "starter_voices.py" : "import_voice.py");
     const auto python=next==Job::Install ? setup_python() : rt.python;
     if (!regular(python)) {
         message="Python 3.11 or 3.12 required. See the voice setup guide.";
@@ -79,7 +79,7 @@ void launch(Job next, const std::string& model={}) {
     }
     const auto py=python.string(), tool=script.string(), hz=std::to_string(model_rate);
     std::vector<const char*> args{py.c_str(),"-I",tool.c_str()};
-    if (next==Job::Install) args.push_back("--install");
+    if (next==Job::Install || next==Job::Starters) args.push_back("--install");
     else args.insert(args.end(),{"--rate",hz.c_str(),"--confirm-authorized","--",model.c_str()});
     args.push_back(nullptr);
     auto props=SDL_CreateProperties();
@@ -97,7 +97,8 @@ void launch(Job next, const std::string& model={}) {
         return;
     }
     job=next;
-    message=job==Job::Install ? "Installing local GPU tools. Keep the game open." : "Importing a local voice model...";
+    message=job==Job::Install ? "Installing local GPU tools. Keep the game open." :
+        job==Job::Starters ? "Downloading five starter voices..." : "Importing a local voice model...";
 }
 } // namespace
 
@@ -106,8 +107,13 @@ const char* setup_status() { return message; }
 
 void confirm_install(SDL_Window* win) {
     if (setup_busy() || !confirm(win,"Install GPU support",
-        "Download several GB of Python packages and two helper models from GitHub, PyTorch, PyPI and Hugging Face? This optional installation uses your local user folder. No voice recordings are uploaded. An authorized RVC model is required separately.")) return;
+        "Download several GB of Python packages and two helper models from GitHub, PyTorch, PyPI and Hugging Face? This optional installation uses your local user folder. No voice recordings are uploaded. Starter voices or your own model can be added separately.")) return;
     launch(Job::Install);
+}
+void confirm_starters(SDL_Window* win) {
+    if (setup_busy() || !confirm(win,"Get five starter voices",
+        "Download 275 MB from the W-Okada sample library on Hugging Face? The five AISO voices by Tsuruno use the MIT license. They are stored separately from your own models. By champion will use them for unassigned kits.")) return;
+    launch(Job::Starters);
 }
 void confirm_import(SDL_Window* win,int rate) {
     if (setup_busy() || (rate!=32000 && rate!=40000 && rate!=48000) ||
@@ -140,8 +146,10 @@ void poll_setup() {
     SDL_DestroyProcess(process);
     process=nullptr;
     refresh_slots();
-    if (job==Job::Install)
-        message=rc==0 && installed() ? "GPU tools installed. Import a voice model." : "GPU setup failed. See the voice setup guide.";
+    if (job==Job::Starters)
+        message=rc==0 && starters_ready() ? "Five starter voices are ready. Choose By champion or a model." : "Voice download failed. Check your connection and try again.";
+    else if (job==Job::Install)
+        message=rc==0 && installed() ? "GPU tools installed. Choose starter voices or import a model." : "GPU setup failed. See the voice setup guide.";
     else
         message=rc==0 ? "Model copied. Select the new slot to verify it on your GPU." : "Voice import failed. Check the file and available slots.";
     job=Job::None;

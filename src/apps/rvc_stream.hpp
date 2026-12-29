@@ -1,5 +1,6 @@
 #pragma once
 #include "client/rvc_catalog.hpp"
+#include "apps/voice_effect.hpp"
 #include <SDL3/SDL.h>
 #include <array>
 #include <cstddef>
@@ -64,6 +65,7 @@ private:
     struct Played { Frame pcm; int channel; double queued; };
     enum class State { Idle, Loading, Ready, Failed };
     Selection selected_{Selection::unassigned};
+    VoiceEffect post_;
     State state_ = State::Idle;
     SDL_Process* child_ = nullptr;
     Job partial_{}, current_{};

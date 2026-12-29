@@ -31,6 +31,9 @@ inline fs::path managed_root() {
     return home_directory()/".local"/"share"/"elemental-moba"/"rvc";
 #endif
 }
+inline fs::path starter_root() {
+    return managed_root().parent_path()/"rvc-starters";
+}
 struct Runtime {
     fs::path root, applio, python, worker;
     static Runtime locate() {

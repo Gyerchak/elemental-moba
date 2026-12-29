@@ -2,6 +2,8 @@
 
 ### What’s new
 
+- **[Five optional GPU starter voices](@SOURCE@/docs/live-voice.md#optional-gpu-setup)** are available from the main menu under Options → Voice → RVC model. Choose Install GPU support, then Get five starter voices. The 275 MB voice set downloads directly from the upstream sample library with your confirmation. Each file is verified before use. [Credits and license](@SOURCE@/tools/voice/AISO-LICENSE.md).
+
 - **[Voice chat effects](@SOURCE@/docs/live-voice.md)** are ready in Options → Voice on desktop. Try Stone, Ember, Gale or Tide, or choose By champion. The effects run locally on the speaking computer.
 - **[Optional GPU conversion](@SOURCE@/tools/voice/SETUP.md)** supports compatible local RVC v2 models on NVIDIA desktops. The main menu offers a separate installer and model importer for Windows and Linux. It asks before downloading the runtime. No voice model, Python or GPU is required by listeners. A missing or failed assigned model mutes outgoing speech.
 
