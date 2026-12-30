@@ -24,10 +24,18 @@ struct MotionClock {
     }
 };
 
+// Only a completion newer than the observed windup can finish it. Older
+// markers for the same key can still be present on a cancellation snapshot.
+constexpr bool cast_released(std::uint8_t casting, std::uint8_t part, std::uint16_t hints,
+                             std::int64_t snapshot_ms, std::int64_t observed_ms) {
+    return casting && part == (net::kLastAction | (casting - 1)) && (hints & net::kCastFinished) &&
+           snapshot_ms - (hints & net::InstantCast::age_mask) > observed_ms;
+}
+
 // Presentation time advances with the match, including pauses and replay speed.
 // Normal windups carry a zero-based stage. Completed instant casts carry 1..7.
 struct CastSurface {
-    std::int64_t last_instant = -1;
+    std::int64_t last_instant = -1, observed_ms = -1;
     double start = -1;
     std::uint8_t slot = 0, stage = 0; // slot + 1 as in NetUnit::casting
     bool casting = false, form = false;
@@ -45,14 +53,19 @@ struct CastSurface {
                 stage = part;
                 form = changed_form;
                 start = now;
+                observed_ms = snapshot_ms;
             }
             casting = true;
             return;
         }
+        // The server transmits release markers only for regular Q–R casts.
+        // Leave other slots and a transition into channeling alone.
+        if (casting && slot > int(Slot::Q) && slot <= int(Slot::R) + 1 && u.cast_stage != net::kOtherChannel &&
+            !cast_released(slot, u.cast_stage, u.cast_ms, snapshot_ms, observed_ms)) slot = 0;
         casting = false;
         const auto cue = net::InstantCast::read(u);
         const auto stamp = snapshot_ms - cue.age_ms;
-        if (!cue.slot || stamp <= last_instant) return;
+        if (!cue.slot || stamp <= last_instant || stamp <= observed_ms) return;
         last_instant = stamp;
         start = double(stamp) * .001;
         slot = std::uint8_t(cue.slot + 1);
@@ -168,8 +181,7 @@ struct MotionEvents {
     constexpr void cast(std::uint8_t slot, std::uint8_t part, double now, std::int64_t snapshot_ms = -1, std::uint16_t hints = 0) {
         // World::step advances the tick before finishing windups. A release
         // at the first observed windup tick belongs to the previous cast.
-        completed = !slot && casting && part == (net::kLastAction | (casting - 1)) &&
-                    (hints & net::kCastFinished) && snapshot_ms - (hints & net::InstantCast::age_mask) > casting_ms;
+        completed = !slot && cast_released(casting, part, hints, snapshot_ms, casting_ms);
         if (slot && (slot != casting || part != stage)) cast_from = now, casting_ms = snapshot_ms;
         casting = slot;
         stage = part;

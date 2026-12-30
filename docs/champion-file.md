@@ -180,6 +180,8 @@ Any existing skill works too: `w = Fire Whip`.
 - **Charges** — `charges charge_ms charge_gap_ms`; [U-746] `cost_first = 1`: only the first cast pays its cost (a charge taken from a
   full stock, a multicast's first cast); the later charges / recasts are free (0, the default: every cast pays).
 - **Chains** — `tether_ms tether_radius pull`, then `cc2 cc2_ms`. [U-719] On any other skill `cc2 cc2_ms` is a second crowd control on every hit (e.g. a blindfold and a bind at once).
+- `keep_windup = 1` preserves an attack in progress against the same target. Use `move = Free` for casts that allow the attack to land during the cast. With `turns_caster = 0` the caster can place an effect off to one side while facing the attack target. The usual range and attack checks still apply.
+- `field_silence = 1` with an enemy Field and `cc = Silence` blocks hostile champions' spells during contact, from arming up to expiry. Leaving clears the field effect. Reentry restores it while the field lasts. Damage still follows `tick_ms`.
 - **Switches (0 / 1)** — `free_cast` (usable during another cast), `pass_units`, `through_walls`, `aa_reset`,
   `arcane` (non-elemental magic), `melee pierce targeted ally ground`.
 - **Transform** — `buff_attack_pct buff_heal_pct`, speed = `cc_val`, size = `size_bonus`; `cc` + `radius` + `hits`
@@ -662,6 +664,18 @@ form_run 0 form_walk
 ```
 
 `ground` is the vertical correction in metres. It moves only the rendered mesh. Existing collision, aim and pickup rules remain in force. A skin can have its own file beside its model.
+
+### Fitting the visible body
+
+If a rig's idle body is too small or large in the world, put a single optional line within the first 16 lines of its `<model>.gait.txt`.
+
+```text
+rig_fit 1.25 0.38 1.51 1.33
+```
+
+The four values are a uniform scale (0.25–4), a picking radius (over 0 to 5 m), the top of the body (over 0 to 8 m) and the idle head joint’s Y coordinate (0–8 m). Measure these coordinates on the first posed idle frame in unscaled model metres, before applying `ground`. Use the body without held weapons or wings. A head coordinate of zero keeps the top fixed for rigs without a useful head joint. In this example the head marker follows the joint with 0.18 m of clearance before scaling. Missing or invalid settings keep the legacy dimensions.
+
+The fit follows the selected champion rig. It multiplies the model scale and growth applied by the game. Keep the existing stride distances and ground correction in the model's original units. The match renderer scales them together with the rig. The picking radius is a visual aid for cursor selection and has the gameplay reach as its lower bound before the usual picking multiplier. It does not change hit detection, walking collision, attack ranges or server stats.
 
 ### Animation overrides
 

@@ -1167,3 +1167,6 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 
 - [U-837] Fix the ten issues from the 1405 review, including casts at expiry, short interruptions, queued movement, targeting, slot controls, terrain boundaries and rank and form indicators. Add regression checks.
 - [U-838] Use historical fixes to check for repeated champion issues. Track sources and edition differences in the game profile. Check ally attachment range for both explicit targets and point casts.
+
+- [U-839] Allow a silent attack-move cursor, a choice of closest target and a separate nearest-enemy key for kiting. Keep the optional Tab attack and Caps Lock scoreboard bindings local.
+- [U-840] Recheck movement, aiming, camera tilt, rune choices, the shop and custom games across versions. Keep settings editable per player.

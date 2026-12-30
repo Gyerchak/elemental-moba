@@ -2,18 +2,13 @@
 
 ### What’s new
 
-- **[Five optional GPU starter voices](@SOURCE@/docs/live-voice.md#optional-gpu-setup)** are available from the main menu under Options → Voice → RVC model. Choose Install GPU support, then Get five starter voices. The 275 MB voice set downloads directly from the upstream sample library with your confirmation. Each file is verified before use. [Credits and license](@SOURCE@/tools/voice/AISO-LICENSE.md).
+- **[Kiting and controls](@SOURCE@/docs/match-controls.md#kiting-and-attack-move)**. Turn on the optional Tab shortcut to attack the closest enemy already in reach and hold Caps Lock for scores. Choose which enemy attack-move prefers, or hide its cursor prompt separately.
+- **[Camera and movement](@SOURCE@/docs/RENDER3D.md)**. Fine-tune classic camera tilt in tenths of a degree. Selection follows the visible body across detail changes. Ground picking follows the rendered terrain triangles.
+- **Shop and runes**. Buying recipe components now uses the same price and available rune credit as buying directly. Optional match mechanics stay with the selected combat profile and preset.
+- **[Local games](@SOURCE@/docs/own-games.md)**. Games can share a roster by explicit opt-in. Maps can position each side’s defenses independently. Fixed queues retain their map and assigned teams.
+- **Lane behavior**. Minions keep their route while engaging the same target, advance from the final waypoint and check reach at structure edges. A first wave created before a player joins now uses the selected hitbox system.
 
-- **[Voice chat effects](@SOURCE@/docs/live-voice.md)** are ready in Options → Voice on desktop. Try Stone, Ember, Gale or Tide, or choose By champion. The effects run locally on the speaking computer.
-- **[Optional GPU conversion](@SOURCE@/tools/voice/SETUP.md)** supports compatible local RVC v2 models on NVIDIA desktops. The main menu offers a separate installer and model importer for Windows and Linux. It asks before downloading the runtime. No voice model, Python or GPU is required by listeners. A missing or failed assigned model mutes outgoing speech.
-
-- **[Skill sounds](@SOURCE@/docs/champion-audio.md)** now follow the stage of timed recasts and manual projectile splits. Passive triggers and secondary shields, blinks, transformations and terrain-only rings can signal audio without a projectile. Update the server and client together to receive the new cues.
-
-- **[Choose an edition](@SOURCE@/docs/own-games.md#champion-editions)** in a local game. The draft panel groups related kits and labels an earlier, shared, missing or unconfirmed model. If the first champion is unavailable, starting an unfilled draft respects the active roster.
-- **[Model-only skins](@SOURCE@/docs/skin-transport.md)** can travel by kit and skin ID without a portrait. Remote players and replay viewers with the matching files can see the selected look. Changing kits clears the previous appearance.
-- **[Champion media](@SOURCE@/docs/champion-media/README.md)** includes the voice and skill effects from 0.47.1399. Open `ChampionMedia.html` in the desktop game folder.
-
-The network version remains **protocol 47**. Update clients and servers together to use appearance keys. Earlier clients can still show the base model. Private games and player skins stay outside the installers.
+The network version remains **protocol 47**. Update clients and servers together. This public download includes the shared engine and public content. Private game data and player settings stay separate.
 
 ### Downloads
 

@@ -106,7 +106,7 @@ public:
     [[nodiscard]] FxColor ground_mean(int layer) const { return layer >= 0 && std::size_t(layer) < ground_mean_.size() ? ground_mean_[std::size_t(layer)] : FxColor{0, 0, 0, 0}; }
     // [U-326] one picture for the whole map (stretched over the 512 × 512 cells), `pct` % of the ground's colour (100 = instead of the
     // surfaces' textures); "" or pct 0 = none. False: it could not be read / made.
-    bool set_map_picture(const std::string& png, int pct);
+    bool set_map_picture(const std::string& png, int pct, std::vector<FxColor>* minimap = nullptr);
     void set_terrain(const Grid& g);                   // the first time: all of it; then only what changed
     void adopt_terrain(Terrain&& built, std::span<const TerrainVertex> vertices);
     void set_places(std::vector<std::uint8_t> places) { terrain_.set_places(std::move(places)); }  // [U-667] (Terrain::set_places)
@@ -200,6 +200,8 @@ private:
     SDL_GPUTexture* white_ = nullptr, *ground_ = nullptr, *cells_ = nullptr, *lightmap_ = nullptr, *map_pic_ = nullptr;
     SDL_GPUTexture* overlay_ = nullptr;  // [U-667] (the SDL renderer's: not ours to release)
     float overlay_map_[4] = {0, 0, -1, -1};
+    float map_relief_ = 0;     // Optional painted detail, disabled for legacy maps and preview stages.
+    float cliff_wear_ = 0;
     float map_pic_pct_ = 0;  // [U-326]
     SDL_GPUBuffer* terrain_vb_ = nullptr, *terrain_ib_ = nullptr;
     SDL_GPUBuffer* inst_buf_ = nullptr, *joint_buf_ = nullptr;

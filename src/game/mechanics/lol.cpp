@@ -286,7 +286,28 @@ std::int64_t World::lol_post_block(std::int64_t hund, std::int64_t block) const 
 }
 
 // Silence: no abilities at all (bending or not); autoattacks still work.
-bool World::lol_silenced(const Unit& u) const { return u.st.has(StatusKind::Silence); }
+bool World::lol_silenced(const Unit& u) const {
+    if (u.st.has(StatusKind::Silence)) return true;
+    if (u.kind != UnitKind::Champion || !targetable(u) || u.spirit_body) return false;
+    // Ground effects are tested at spell input and release. A cleanse removes
+    // timed statuses. It cannot remove a field or change its damage cadence.
+    for (const Effect& e : fx) {
+        if (e.kind != FxKind::Field || !e.def || !e.def->field_silence || e.def->cc != StatusKind::Silence ||
+            e.dead || e.ally || e.team == u.team || now_ms < e.arm_ms || now_ms >= e.end_ms) continue;
+        if (e.def->hits && !(e.def->hits & cat_bit(u.category()))) continue;
+        if (blocks_effect(u, Block::Cc, true, StatusKind::Silence) || smite_cc_immune(u, StatusKind::Silence)) return false;
+        if (const Mech m = status_mech(StatusKind::Silence); m != Mech::Count && !allows(m)) return false;
+        const auto shape = hitbox(u);
+        const bool overlap = geo_is_poly(Geo(e.geo)) ? touches(script_poly(script_of(e)), shape) : touches(shape_of(e), shape);
+        if (!overlap || !area_hits(e, u)) continue;
+        if (Geo(e.geo) == Geo::Ring && e.inner > 0) {
+            const std::int64_t gap = std::int64_t(e.inner) - reach_of(u);
+            if (gap > 0 && dist2(u.ux(), u.uy(), e.ux(), e.uy()) < gap * gap) continue;
+        }
+        if (!zone_protects(find(e.owner), u)) return true;
+    }
+    return false;
+}
 
 // ======================================================================== [U-589 … U-614] League section worker
 // Every block works only where its League mechanic (Mech::…) is allowed: EM_RULESET 0 (the base game) has none of them.

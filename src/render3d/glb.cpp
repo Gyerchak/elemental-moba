@@ -543,6 +543,12 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                 }
                 continue;
             }
+            if (slot == "rig_fit") {
+                RigFit fit{value};
+                if (row >> fit.radius >> fit.top >> fit.head_y && fit.valid() && !(row >> source))
+                    m->rig_fit = fit;
+                continue;
+            }
             if (slot == "ground" && std::abs(value) <= 2.f) {
                 m->floor_offset = value;
                 continue;

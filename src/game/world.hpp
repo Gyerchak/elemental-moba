@@ -563,6 +563,8 @@ struct Unit {
     bool returning_home = false;
     std::int64_t next_scan_ms = 0;
     std::int32_t lane_wp = 0;
+    // Snapshot only on lane wave spawns. Zero keeps each existing default.
+    std::uint16_t wave_rate_milli = 0, wave_contact_bp = 0, wave_acquire = 0;
     int player = -1;  // network player slot, −1 = none
     bool bot = false;
     BotMem botm;
@@ -974,6 +976,7 @@ struct Unit {
     std::int64_t cap_block_until = 0;      // … a broken channel: not again until then
     std::int64_t mark_until = 0;           // Mark of Resolve (+ damage) until then (−1 until death)
     std::int64_t core_until = 0, core_next_ms = 0;  // the Great Spirit Core's strike until then / the next one possible
+    std::int64_t crest_ghost_until = 0;    // boss reward independent of shorter dash and stance timers
     std::int64_t crest_until = 0;          // Crest of Wrath recipient or minion empowered by one
     bool crest_feared = false;             // [tune-3v3] … its first contact feared the enemy minions (boss.fear_ms)
     std::uint8_t pup_treats = 0;           // Pup Treats held ([merge] not treats: the roles' hatchling offerings)
@@ -1118,7 +1121,7 @@ struct Effect {
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
     std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
-    std::int32_t draw_step = 0;     // [U-686] a drawn skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
+    std::int32_t draw_step = 0;     // [U-686] a drawn or pursuing skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
     std::uint8_t cond_on = 0;       // [U-602] bit per SkillDef::conds row: its OverGround passed for this effect (at the cast or in flight)
     std::int32_t landing_x = 0, landing_y = 0, landing_radius = 0;
@@ -2268,8 +2271,8 @@ public:
     void step_ground_marks();
     // a cast-time row: passes for the cast aimed at (tx, ty) within `range`? to_x / to_y: where the thing that passes is
     bool cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
-                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr, std::uint32_t* who = nullptr) const;  // ([fin-kits] who: the unit)
-    [[nodiscard]] std::string_view cond_refuses(const Unit& u, const SkillDef& d, bool recast) const;  // CondDo::Refuse / Recast ("" = may cast)
+                   std::int32_t* to_x = nullptr, std::int32_t* to_y = nullptr, std::uint32_t* who = nullptr, bool protect_mark = false) const;
+    [[nodiscard]] std::string_view cond_refuses(const Unit& u, const SkillDef& d, bool recast, Slot slot = Slot::Count) const;  // CondDo::Refuse / Recast ("" = may cast)
     // the hit-time rows for the target t of e (checked BEFORE the hit) + the scaling
     struct CondHit { std::int32_t dmg_pct = 0, cc_time_pct = 0, knock = 0, cc_val = -1; StatusKind cc = StatusKind::Count; bool cc_set = false, reset = false; };
     [[nodiscard]] CondHit cond_hit(const Effect& e, const Unit& me, const Unit& t) const;
@@ -2560,6 +2563,8 @@ public:
     // [U-695] when a dead monster comes back, for the timers: a Dota-like camp on its next minute; a Smite-like camp member waiting for
     // the rest of its camp: −1 (no time yet); else its own respawn
     [[nodiscard]] std::int64_t respawn_at(const Unit& u) const {
+        // A grouped member waits for the last kill. No countdown exists yet.
+        if (!u.alive && u.camp_group >= 0 && u.respawn_ms == 0) return -1;
         if (u.camp >= 0 && u.respawn_ms <= 0) return camp_next_ms;
         return u.respawn_ms >= INT64_MAX / 4 ? -1 : u.respawn_ms;
     }

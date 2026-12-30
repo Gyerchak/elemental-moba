@@ -132,11 +132,33 @@ void main() {
     float value = dot(col,vec3(0.2126,0.7152,0.0722));
     col = mix(col,vec3(value)*vec3(0.91,1.00,1.09),paint*distant*0.17);
     col *= mix(vec3(1.0),vec3(0.85,0.91,1.05),paint*occlusion*0.6);
-    if (f.mappic.x>0.0) col = mix(col,texture(u_mappic,v_world.xz*f.map.x).rgb,f.mappic.x);
+    // Resolve shallow relief from the local stone joints. The texture's
+    // own mip levels attenuate distant detail. Never offset projected decals.
+    vec2 normalSlope = vec2(0.0);
+    if (f.mappic.x>0.0) {
+        vec2 st = v_world.xz*f.map.x;
+        vec2 du = dFdx(st), dv = dFdy(st);
+        vec3 painted = textureGrad(u_mappic,st,du,dv).rgb;
+        float relief = f.mappic.w*f.mappic.x*(1.0-smoothstep(0.18,0.65,footprint));
+        if (relief>0.0001 && f.mappic.z>0.5) {
+            vec2 texel = 1.0/vec2(textureSize(u_mappic,0));
+            const vec3 lum = vec3(0.2126,0.7152,0.0722);
+            float west = dot(textureGrad(u_mappic,st-vec2(texel.x,0),du,dv).rgb,lum);
+            float east = dot(textureGrad(u_mappic,st+vec2(texel.x,0),du,dv).rgb,lum);
+            float north = dot(textureGrad(u_mappic,st-vec2(0,texel.y),du,dv).rgb,lum);
+            float south = dot(textureGrad(u_mappic,st+vec2(0,texel.y),du,dv).rgb,lum);
+            float center = dot(painted,lum);
+            float contrast = 1.0 / (0.18+center*1.6);
+            normalSlope = clamp(vec2(west-east,north-south)*contrast,vec2(-0.45),vec2(0.45))*relief;
+            float seam = clamp((0.25*(west+east+north+south)-center)*contrast,-0.05,0.16);
+            painted *= 1.0-relief*seam;
+        }
+        col = mix(col,painted,f.mappic.x);
+    }
     col *= 1.0-0.35*shade_k-0.4*dent-0.18*snow;
     // [U-777] Cast shadows cut the warm key, leaving the blue skylight.
     // Water reflects the sky uniformly, even on a sloping bank.
-    vec3 n = normalize(v_nrm);
+    vec3 n = normalize(v_nrm+vec3(normalSlope.x,0.0,normalSlope.y));
     float cover = castShade(f,v_world,u_shadow,0.8);
     float exposure = 1.0-0.85*cover;
     vec3 direct = sunWash(f)*exposure;

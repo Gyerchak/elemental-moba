@@ -21,10 +21,65 @@ namespace em {
 
 namespace {
 constexpr std::int32_t kCapFull = 1'000'000;  // a capture's progress when done
+
+constexpr void reset_capture(ModeObj& point) {
+    point.progress = 0;
+    point.fraction = 0;
+    point.period_ms = 0;
+    point.toward = Team::Neutral;
+}
+
+// Carry sub-point progress across changes in team size and contested ticks.
+// A negative rate unwinds exactly the progress a positive rate contributed.
+constexpr void advance_capture(ModeObj& point, int hz, int period_ms, int speed_pct) {
+    if (speed_pct == 0 || period_ms <= 0) return;
+    if (point.period_ms && point.period_ms != period_ms)
+        point.fraction = point.fraction * period_ms / point.period_ms;
+    point.period_ms = period_ms;
+    const auto denominator = 100LL * hz * period_ms;
+    const auto scaled = point.fraction + 1'000LL * kCapFull * speed_pct;
+    const auto whole = scaled / denominator - (scaled % denominator < 0);
+    point.fraction = scaled - whole * denominator;
+    point.progress += std::int32_t(whole);
+    if (point.progress <= 0 && speed_pct < 0) reset_capture(point);
+}
+
+constexpr void sync_capture(const ModeObj& point, Unit& body) {
+    body.res = point.progress / 100;
+    body.level = std::uint16_t(team_index(point.toward) + 1);
+}
+
+static_assert([] {
+    for (int hz : {16, 60, 128, 256}) {
+        for (int rate : {100, 150, 190}) {
+            ModeObj point;
+            const int ticks = (900 * hz + rate - 1) / rate;
+            for (int i = 1; i < ticks; ++i) advance_capture(point, hz, 9000, rate);
+            if (point.progress >= kCapFull) return false;
+            advance_capture(point, hz, 9000, rate);
+            if (point.progress < kCapFull) return false;
+        }
+    }
+    ModeObj point;
+    point.toward = Team::FireNation;
+    for (int i = 0; i < 10; ++i) advance_capture(point, 128, 9000, 150);
+    const auto before = point.fraction;
+    advance_capture(point, 128, 9000, 0);
+    if (point.fraction != before) return false;
+    for (int i = 0; i < 15; ++i) advance_capture(point, 128, 9000, -100);
+    return !point.progress && !point.fraction && point.toward == Team::Neutral;
+}());
+
 constexpr std::int64_t kForever = std::numeric_limits<std::int64_t>::max() / 4;
 std::int32_t cell_mid_units(int c) { return c * kCellUnits + kCellUnits / 2; }
 bool champ_alive(const Unit& u) { return u.kind == UnitKind::Champion && u.alive && !u.master && !u.clone; }
 std::int64_t d2(const Unit& a, std::int32_t x, std::int32_t y) { return dist2(a.ux(), a.uy(), x, y); }
+// Compare sub-unit positions before rounding. A half-unit outside the
+// eastern edge must be rejected just as it is on the western edge.
+constexpr std::int64_t objective_distance(std::int32_t x, std::int32_t y, int cx, int cy) {
+    return dist2(x, y, std::int64_t(cx) * kSub, std::int64_t(cy) * kSub);
+}
+static_assert(objective_distance(1400 * kSub + 1, 0, 1000, 0) == objective_distance(600 * kSub - 1, 0, 1000, 0));
 MB obj_block(ModeObjKind k) {
     switch (k) {
         case ModeObjKind::Point: case ModeObjKind::Altar: return MB::Capture;
@@ -387,7 +442,7 @@ std::int64_t World::mode_respawn_ms(const Unit& dead, std::int64_t normal) const
 
 void World::mode_respawned(Unit& u) {
     u.shop_open = true;
-    u.cap_point = 0, u.claim_since = 0;
+    u.cap_point = 0, u.cap_block_until = 0, u.claim_since = 0;
     if (u.mark_until < 0) u.mark_until = 0;  // Mark of Resolve: until death
 }
 std::pair<std::int32_t, std::int32_t> World::mode_spawn(Team t) const {
@@ -401,10 +456,9 @@ std::pair<std::int32_t, std::int32_t> World::mode_spawn(Team t) const {
 // ================================================================ capture points (S-DOM-1, S-TT-1; Ascension's relics)
 void World::step_capture() {
     const ModeRules& m = mode_rules();
-    const std::int64_t r = m[MK::CapRadius], r2 = r * r;
+    const std::int64_t r = std::int64_t(m[MK::CapRadius]) * kSub, r2 = r * r;
     const std::int32_t hz = std::int32_t(cfg.tick_hz);
-    const auto decay = m[MK::CapRevertMs] > 0
-        ? std::int32_t(std::int64_t(kCapFull) * 1'000 / (std::int64_t(hz) * m[MK::CapRevertMs])) : 0;
+    const int revert_ms = m[MK::CapRevertMs];
     bool changed = false;
     for (ModeObj& o : modes.objs) {
         if (o.kind != ModeObjKind::Point && o.kind != ModeObjKind::Altar) continue;
@@ -415,7 +469,7 @@ void World::step_capture() {
         int n[kMaxTeams] = {};
         bool interrupted[kMaxTeams] = {};
         for (Unit& u : units) {
-            if (!u.alive || u.team == Team::Neutral || u.still || d2(u, o.x, o.y) > r2) {
+            if (!u.alive || u.team == Team::Neutral || u.still || objective_distance(u.x, u.y, o.x, o.y) > r2) {
                 if (u.cap_point == o.unit && u.kind == UnitKind::Champion) u.cap_point = 0;
                 continue;
             }
@@ -454,17 +508,15 @@ void World::step_capture() {
             if (n[t] > 0 || interrupted[t]) ++teams_in, who = t;
         if (teams_in == 1 && n[who] > 0 && now_ms >= o.sealed_until) {
             const Team T = team_of_index(who);
-            const std::int64_t spd = std::clamp(m.at(ML::CapSpeed, n[who], 100), 0, 10'000);
-            const std::int32_t add = std::int32_t(std::int64_t(kCapFull) * spd * 1'000 / (100LL * hz * std::max(1, m[MK::CapMs])));
+            const int spd = std::clamp(m.at(ML::CapSpeed, n[who], 100), 0, 10'000);
             if (T == owner || (o.progress > 0 && o.toward != T)) {
-                const auto undo = m[MK::CapFixedRevert] && decay ? decay : add;
-                o.progress = std::max(0, o.progress - undo);
-                if (!o.progress) o.toward = Team::Neutral;
-            } else {
+                const bool fixed = m[MK::CapFixedRevert] && revert_ms > 0;
+                advance_capture(o, hz, fixed ? revert_ms : m[MK::CapMs], fixed ? -100 : -spd);
+            } else if (spd > 0) {
                 o.toward = T;
-                o.progress += add;
+                advance_capture(o, hz, m[MK::CapMs], spd);
                 if (o.progress >= kCapFull) {
-                    o.progress = 0;
+                    reset_capture(o);
                     const bool neutralise = owner != Team::Neutral && m[MK::CapTwoStep];
                     const std::string what = o.name.empty() ? std::string(p->name) : o.name;
                     if (neutralise) {
@@ -488,12 +540,10 @@ void World::step_capture() {
                     changed = true;
                 }
             }
-        } else if (teams_in <= 1 && o.progress > 0 && decay) {  // empty, or every participant interrupted
-            o.progress = std::max(0, o.progress - decay);
-            if (!o.progress) o.toward = Team::Neutral;
+        } else if (teams_in <= 1 && o.progress > 0) {  // empty, or every participant interrupted
+            advance_capture(o, hz, revert_ms, -100);
         }
-        p->res = o.progress / 100;
-        p->level = std::uint16_t(team_index(o.toward) + 1);  // (who the progress belongs to: the snapshot's level field)
+        sync_capture(o, *p);
         // an owned point shoots the nearest enemy champion it sees
         if (p->team != Team::Neutral && m[MK::CapShoot] && now_ms >= o.next_shot_ms) {
             Unit* best = nullptr;
@@ -657,10 +707,25 @@ void World::step_pads() {
                 if (!p->alive) {
                     if (now_ms < o.ready_at || o.beam_at) break;
                     p->alive = true, p->hp = p->stats.health.total();
+                    o.by = 0;
                     if (!wisp) break;
                 }
+                // A shared pickup has one winner. A simultaneous touch goes
+                // to the nearest centre, with a stable ID tie-break. Ordinary
+                // heal pads keep their original first-touch rule.
+                Unit* taker = nullptr;
+                constexpr std::int64_t radius = kPickupReach + 60;
+                auto nearest = radius * radius * (wisp ? kSub * kSub : 1);
                 for (Unit& c : units) {
-                    if (!champ_alive(c) || d2(c, o.x, o.y) > std::int64_t(kPickupReach + 60) * (kPickupReach + 60)) continue;
+                    if (!champ_alive(c)) continue;
+                    const auto distance = wisp ? objective_distance(c.x, c.y, o.x, o.y) : d2(c, o.x, o.y);
+                    if (distance > nearest || (distance == nearest && taker && c.id >= taker->id)) continue;
+                    taker = &c;
+                    nearest = distance;
+                    if (!wisp) break;
+                }
+                if (taker) {
+                    Unit& c = *taker;
                     if (wisp) {
                         const int levels = std::clamp(c.level - 1, 0, 17);
                         heal_missing(c, m[MK::WispMissingPct], 0, m[MK::WispFlat] + m[MK::WispFlatLevel] * levels, &c);
@@ -686,7 +751,6 @@ void World::step_pads() {
                     o.by = c.id;
                     p->alive = false;
                     add_feed(std::format("{} took a {}", c.name, wisp ? "Wisp Bloom" : "Life Bloom"));
-                    break;
                 }
                 break;
             }
@@ -850,10 +914,10 @@ void World::mode_damage_dealt(Unit* src, Unit& dst, std::int32_t hund) {
     // Only HP damage on an open, capturable circle interrupts this participant.
     // Entering from combat elsewhere, attacking and recalling leave capture intact.
     if (mode_on(MB::Capture) && !m[MK::CapStyle] && m[MK::CapDamageInterrupt] && champ_alive(dst)) {
-        const std::int64_t radius = m[MK::CapRadius];
+        const std::int64_t radius = std::int64_t(m[MK::CapRadius]) * kSub;
         for (const ModeObj& o : modes.objs) {
             if ((o.kind != ModeObjKind::Point && o.kind != ModeObjKind::Altar) ||
-                now_ms < o.sealed_until || d2(dst, o.x, o.y) > radius * radius) continue;
+                now_ms < o.sealed_until || objective_distance(dst.x, dst.y, o.x, o.y) > radius * radius) continue;
             if (const Unit* p = find(o.unit); p && p->team != dst.team) {
                 dst.cap_block_until = now_ms + m[MK::CapInterruptMs];
                 break;
@@ -993,7 +1057,7 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
             if (std::ranges::none_of(units, [](const Unit& u) { return u.mantle; })) modes.boss_back_ms = now_ms + m[MK::AscReturnMs];
         }
         if (dead.mark_until < 0) dead.mark_until = 0;
-        dead.cap_point = 0;
+        dead.cap_point = 0, dead.cap_block_until = 0;
     } else if (dead.kind == UnitKind::Minion && !dead.still) {
         if (kti >= 0 && killer && killer->kind == UnitKind::Champion) ++modes.team[std::size_t(kti)].cs;
         if (mode_on(MB::Economy) && m[MK::NearMinionGold] > 0)  // [S-ARAM-1] gold for every enemy minion that dies near you
@@ -1033,7 +1097,7 @@ void World::mode_on_kill(Unit* killer, Unit& dead, Team kt) {
                 if (u.kind == UnitKind::Minion && u.alive && !u.still && !u.master) mode_minion_spawned(u);
                 if (champ_alive(u)) {
                     u.crest_until = now_ms + classic510::extend(m[MK::BossBuffMs], u.classic_state.extras.buff_pct);
-                    u.ghost_until = std::max(u.ghost_until, now_ms + std::int64_t(classic510::extend(m[MK::BossGhostMs], u.classic_state.extras.buff_pct)));
+                    u.crest_ghost_until = now_ms + classic510::extend(m[MK::BossGhostMs], u.classic_state.extras.buff_pct);
                 }
             }
             if (m[MK::BossRespawnMs] > 0) dead.respawn_ms = now_ms + m[MK::BossRespawnMs];
@@ -1252,11 +1316,14 @@ bool World::mode_summoner(Unit& u, const SkillDef& d, const data::SummonerRow& r
         Unit* p = best ? find(best->unit) : nullptr;
         if (!p || !mode_on(MB::Capture)) return give_back("no Spirit Seal near");
         if (p->team == u.team) {
-            best->sealed_until = std::max(best->sealed_until, now_ms + row.base), best->progress = 0;
+            best->sealed_until = std::max(best->sealed_until, now_ms + row.base);
+            reset_capture(*best);
         } else {
-            if (best->toward != u.team) best->progress = 0, best->toward = u.team;
+            if (best->toward != u.team) reset_capture(*best);
+            best->toward = u.team;
             best->progress = std::min(kCapFull - 1, best->progress + kCapFull / 100 * row.per_level);
         }
+        sync_capture(*best, *p);
         add_glow(best->x, best->y, 400, 140, 1'000);
         return true;
     }

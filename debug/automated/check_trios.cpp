@@ -1,3 +1,4 @@
+#include "game/own_games.hpp"
 // U-784. Run check_trios server PORT and check_trios client PORT in separate empty working directories.
 // The guest's normal NetClient cache stays in its own directory. No display, audio or installed packs.
 #include "client/net_client.hpp"
@@ -138,12 +139,40 @@ void exercise(std::uint16_t port) {
     std::cout << "PASS 6v6 -> 3v3, switch refusal, reconnect, full lobby, spectator, 3+3 after bot fill\n";
 }
 
+// Optional standalone check. Use a fresh, empty directory, as for the other fixtures.
+void fixed_queue(std::uint16_t port) {
+    require(std::filesystem::is_empty(std::filesystem::current_path()), "Choose an empty test directory");
+    games::Version spec;
+    spec.map = "ember_pit";
+    spec.preset = "ember_pit_8";
+    spec.packs = "none";
+    spec.systems = 1;
+    std::string id;
+    require(games::create("Queue fixture", spec, id).empty() && games::activate(id).empty(), "queue fixture");
+    net::ServerConfig cfg;
+    cfg.own_game = id;
+    cfg.version = games::active().version.id;
+    cfg.port = port;
+    cfg.queue_mode = cfg.loopback_only = true;
+    cfg.voice_team = cfg.voice_near = cfg.voice_all = cfg.ranked = cfg.record_replays = false;
+    {
+        auto server = std::make_unique<net::Server>(cfg);
+        std::string why;
+        if (!server->start(&why, {})) throw std::runtime_error(why);
+        require(cur_map().id == spec.map && mode_preset() == mode_preset_index(spec.preset), "initial map and preset");
+        require(mode_team_count() == 8 && mode_rules()[MK::TeamSize] == 2, "queue needs eight teams before the first join");
+    }
+    require(games::activate({}).empty(), "restore test directory");
+    std::cout << "PASS initial queue preset and team sizes\n";
+}
+
 int main(int argc, char** argv) try {
-    require(argc == 3, "check_trios server|client PORT");
+    require(argc == 3, "check_trios server|client|queue PORT");
     const int port = std::stoi(argv[2]);
     require(port > 0 && port < 65536 && SDL_Init(0) && enet_initialize() == 0, "port or init");
     if (std::string_view(argv[1]) == "server") serve(std::uint16_t(port));
     else if (std::string_view(argv[1]) == "client") exercise(std::uint16_t(port));
+    else if (std::string_view(argv[1]) == "queue") fixed_queue(std::uint16_t(port));
     else throw std::runtime_error("unknown role");
     enet_deinitialize();
     SDL_Quit();

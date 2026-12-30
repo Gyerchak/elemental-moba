@@ -135,6 +135,11 @@ Light sky_light(const SkyState& s) {
 }
 
 Renderer::~Renderer() {
+    // Stop taking new jobs, then let in-flight decodes publish their results.
+    // Join without read_mu_: a finishing worker needs it for read_. GPU-owned
+    // partial uploads in making_ and waiting_ are reclaimed below.
+    for (auto& reader : readers_) reader.request_stop();
+    readers_.clear();
     if (uploads_.enabled && uploads_.frames) {
         constexpr double mb = 1.0 / (1024 * 1024);
         constexpr double full = kGridSize * kGridSize * 4 * mb;
@@ -361,7 +366,7 @@ int Renderer::add_model(std::unique_ptr<ModelData> d) {
 
 void Renderer::update_cliff(int chunk, const Grid& grid) {
     auto& handle = cliff_handles_[std::size_t(chunk)];
-    auto mesh = cliff_mesh(grid, chunk);
+    auto mesh = cliff_mesh(grid, chunk, cliff_wear_);
     if (!handle) {
         if (mesh) handle = 1 + add_model(std::move(mesh));
         return;
@@ -430,7 +435,7 @@ int Renderer::load_model_async(const std::string& path, int max_tex) {
                     Making m;
                     {
                         std::unique_lock lock(read_mu_);
-                        if (!read_cv_.wait(lock, st, [&] { return !to_read_.empty(); })) return;
+                        if (!read_cv_.wait(lock, st, [&] { return !to_read_.empty(); }) || st.stop_requested()) return;
                         m = std::move(to_read_.front());
                         to_read_.pop_front();
                     }
@@ -551,7 +556,8 @@ bool Renderer::set_ground(const std::function<std::string(std::string_view layer
     return true;
 }
 
-bool Renderer::set_map_picture(const std::string& png, int pct) {
+bool Renderer::set_map_picture(const std::string& png, int pct, std::vector<FxColor>* minimap) {
+    if (minimap) minimap->clear();
     if (map_pic_) SDL_ReleaseGPUTexture(dev_, map_pic_), map_pic_ = nullptr;
     map_pic_pct_ = float(std::clamp(pct, 0, 100)) / 100.f;
     if (png.empty() || pct <= 0) return true;
@@ -563,6 +569,24 @@ bool Renderer::set_map_picture(const std::string& png, int pct) {
             SDL_DestroySurface(rgba), rgba = sc;
     }
     if (rgba) map_pic_ = texture(rgba, true, true);
+    // Downsample the already decoded pack image once. Do not retain another
+    // full-resolution texture. A failed scale falls back to the cell palette.
+    if (map_pic_ && minimap) {
+        if (auto* small = SDL_ScaleSurface(rgba, kGridSize, kGridSize, SDL_SCALEMODE_LINEAR)) {
+            if (SDL_LockSurface(small)) {
+                minimap->resize(std::size_t(kGridSize) * kGridSize);
+                for (int y = 0; y < kGridSize; ++y) {
+                    const auto* row = static_cast<const std::uint8_t*>(small->pixels) + std::size_t(y)*std::size_t(small->pitch);
+                    for (int x = 0; x < kGridSize; ++x) {
+                        const auto* c = row + 4*x;
+                        (*minimap)[std::size_t(y)*kGridSize + std::size_t(x)] = {c[0], c[1], c[2], c[3]};
+                    }
+                }
+                SDL_UnlockSurface(small);
+            }
+            SDL_DestroySurface(small);
+        }
+    }
     SDL_DestroySurface(rgba), SDL_DestroySurface(s);
     return map_pic_ != nullptr;
 }
@@ -756,6 +780,7 @@ void Renderer::draw_skinned(int model, const Instance& in, std::span<const Joint
 // [U-773] A pack may override one artistic control without replacing the other textures.
 void Renderer::set_landscape(const std::string& path) {
     std::ranges::fill(landscape_, 1.f);
+    map_relief_ = cliff_wear_ = 0.f;
     if (path.empty()) return;
     std::ifstream in(path);
     for (std::string line; std::getline(in, line);) {
@@ -766,6 +791,8 @@ void Renderer::set_landscape(const std::string& path) {
         std::string name;
         int value = 0;
         if (!(row >> name >> value)) continue;
+        if (name == "map_relief") map_relief_ = float(std::clamp(value,0,100)) * .01f;
+        if (name == "cliff_wear") cliff_wear_ = float(std::clamp(value,0,100)) * .01f;
         for (std::size_t k = 0; k < std::size(landscape_keys); ++k)
             if (name == landscape_keys[k]) landscape_[k] = float(std::clamp(value, 0, 100)) / 100.f;
     }
@@ -965,7 +992,7 @@ SDL_Texture* Renderer::end() {
     fu.mappic[0] = map_pic_ ? map_pic_pct_ : 0.f;  // [U-326]
     std::memcpy(fu.landscape, landscape_, sizeof(fu.landscape));
     fu.mappic[2] = float(quality_);
-    fu.mappic[3] = stage_ ? 1.f : 0.f;
+    fu.mappic[3] = stage_ ? 0.f : map_relief_;  // opt-in relief, no extra uniform or texture
     // [U-773] Only submitted models cast. Reuse the exact instance stream, poses and
     // cutouts. Project onto world XZ along the light and keep the highest surface.
     if (!stage_ && scene_shadows_ && !models_hidden_ && quality_ >= 2 && landscape_[3] > 0 && sh_[7] && stats_.instances &&

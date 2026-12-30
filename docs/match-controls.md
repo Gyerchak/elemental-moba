@@ -2,6 +2,25 @@
 
 On Elemental World in base mode, Korg is the evil spirit at the main neutral camp. He attacks the nearest champion who comes within 950 units and can switch targets as players approach. Defeating him pays his usual bounty and an additional 150 gold to each allied champion on the first kill.
 
+## Kiting and attack-move
+
+Open **Options → Game → Autoattacks**. Enable **Tab attacks the nearest enemy in range** for the current keyboard layout. Hold **Caps Lock** to show scores. If either key belongs to a different action, rebind that action under **Controls** first. Mouse and WASD layouts have separate bindings. New installations keep **Tab** for scores until you change the layout.
+
+Press **Tab** once while moving. The client looks among living enemies in the latest visible snapshot, including minions, monsters and structures. It checks attack range from body edge to body edge and picks the nearest centre, breaking ties by unit ID. The server validates that attack. No target in range leaves your movement alone. Right-click to resume movement between attacks. **Finish the attack before moving** lets the current swing release first. The gamepad attack button retains its champion priority.
+
+The attack-move button cycles through four choices.
+
+| Choice | Behavior |
+|---|---|
+| Click near a target | Press A and left-click. Prefer the enemy nearest the click, then search near your character. |
+| Classic instant | The primary key attacks champions. The second key allows all eligible targets. The cursor preference applies here. |
+| Click, nearest to me | Press A and left-click to attack-move toward a point. Look for an enemy closest to your character. |
+| Closest in range | Press the key to attack immediately using the same in-range test as the kiting shortcut. |
+
+In either click mode, disable **Show the attack-move prompt by the cursor** for a quiet cursor. The cursor still changes shape. The champions-only modifier remains available. Press Escape or right-click to cancel an armed click.
+
+**Shift+Tab** still cycles a multi-unit selection, and **Ctrl+Tab** still switches shop tabs. The classic camera's angle is under **Options → Camera**. For 51.7°, choose 51° and a fine adjustment of 7. The default is 51°. Higher angles give a more overhead view.
+
 ## Pause and surrender
 
 On the loading screen press **Pause start**. Press **Ready again** to release your own hold. Loading continues while you wait. The original maximum still applies. At the deadline the server starts if everyone loaded, or returns an incomplete group to champion selection. Time and votes on this screen never use the in-game allowance.

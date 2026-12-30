@@ -183,14 +183,16 @@ void check_relic() {
     a.x += 1'000 * kSub;
     at(239'999);
     assert(!pad.alive && !b.res);
+    a.x = (relic->x + 1) * kSub;  // lower ID is farther from the pickup
     at(240'000);
+    a.x += 1'000 * kSub;
     assert(relic->by == second && !pad.alive && b.hp == 41'500 && b.res == 32'800);
     b.st.remove(StatusKind::Haste);
     at(241'000);
     assert(!b.st.has(StatusKind::Haste));  // a dispelled speed bonus never reappears
     b.x = (relic->x + kPickupReach + 61) * kSub;
     at(330'000);
-    assert(pad.alive);
+    assert(pad.alive && !relic->by);
     b.x -= kSub;  // exactly on the pickup boundary
     b.level = 25;  // custom level cap, restoration still stops scaling at 18
     b.stats.resource = ResourceKind::Energy;
@@ -301,6 +303,34 @@ void check_targeted_items() {
     set_server_rules("");
 }
 
+void check_profile_modes() {
+    // Switching games must only enable the preset's optional mechanics.
+    set_server_rules("combat.profile league\nallow.league 1\n");
+    {
+        World w(config("crescent_hollow", "hollow_altars", true));
+        assert(mode_on(MB::Capture) && mode_on(MB::Boss) && mode_on(MB::Pads));
+        assert(!mode_on(MB::Star) && !mode_on(MB::Rounds) && !mode_on(MB::Score));
+    }
+    {
+        World w(config("seal_ring", "dying_star", true));
+        assert(mode_on(MB::Score) && mode_on(MB::Star) && !mode_on(MB::Rounds));
+    }
+    {
+        World w(config("ember_pit", "ember_pit_8", true));
+        assert(mode_on(MB::Rounds) && mode_on(MB::Augments) && !mode_on(MB::Star));
+    }
+    {
+        World w(config("elemental_world", "", true));
+        assert(!mode_on(MB::Star) && !mode_on(MB::Score) && !mode_on(MB::Ring));
+    }
+    set_server_rules("combat.profile league\nallow.star_well 0\nallow.round_phases 1\n");
+    {
+        World w(config("seal_ring", "dying_star", true));
+        assert(!mode_on(MB::Star) && mode_on(MB::Rounds));
+    }
+    set_server_rules("");
+}
+
 void check_combat_profile() {
     set_server_rules("combat.profile league\nstats.system league\nallow.elemental_power 1\nallow.dota 1\n");
     {
@@ -379,6 +409,110 @@ void check_camp_mirror() {
     }
     set_server_rules("");
     set_custom_maps(original);
+}
+
+// The last authored point can be outside acquisition range. Progress
+// through the base still uses normal visibility and tier protection.
+void check_end_of_lane(MinionType role) {
+    for (const auto side : {Team::FireNation, Team::EarthNation}) {
+        auto cfg = config("crescent_hollow", "hollow_altars", true);
+        cfg.first_wave_ms = 0;
+        World world(cfg);
+        world.mode_setup();
+        world.step_match();
+        Unit *creep = nullptr, *core = nullptr;
+        for (auto& u : world.units) {
+            if (u.kind == UnitKind::Minion && u.team == side && u.mtype == role && !creep) {
+                creep = &u;
+            } else if (u.kind == UnitKind::Nexus && u.team != side) core = &u;
+            else u.alive = false;
+        }
+        assert(creep && core && world.vulnerable(*core));
+        const auto& route = lane_path(creep->lane);
+        const auto start = side == Team::FireNation ? route.back() : route.front();
+        creep->x = (start.first * kCellUnits + kCellUnits / 2) * kSub;
+        creep->y = (start.second * kCellUnits + kCellUnits / 2) * kSub;
+        creep->lane_wp = side == Team::FireNation ? int(route.size()) - 1 : 0;
+        creep->order = {};
+        creep->path.clear();
+        creep->next_scan_ms = 0;
+        const auto first_gap = world.edge_gap(*creep, *core);
+        for (int i = 0; i < 10 * cfg.tick_hz && creep->order.target != core->id; ++i) {
+            world.now_ms = 2'000 + i * 1'000 / cfg.tick_hz;
+            ++world.tick;
+            if (i % 8 == 0) world.step_vision();
+            world.step_minion(*creep);
+        }
+        assert(creep->order.kind == OrderKind::Attack && creep->order.target == core->id);
+        const auto final_gap = world.edge_gap(*creep, *core);
+        if (first_gap > creep->attack_range) assert(final_gap < first_gap);
+        else assert(final_gap <= first_gap && creep->windup_target == core->id);
+    }
+}
+
+// A 550-range caster can hit the core from 902 units centre to centre,
+// just beyond the 900-unit chase limit. A disabled or shorter scan still
+// applies. A chase path should survive rescans only for the same target.
+void check_base_targeting() {
+    for (const int scan : {650, 500, 0}) {
+        set_server_rules("hitbox.system league\nrule.nexus.guard 3\nrule.minion.acquire " + std::to_string(scan));
+        auto cfg = config("crescent_hollow", scan == 500 ? "hollow_altars_2015" : "hollow_altars", true);
+        cfg.first_wave_ms = 0;
+        World world(cfg);
+        world.mode_setup();
+        world.step_match();
+        Unit *creep = nullptr, *core = nullptr;
+        for (auto& u : world.units) {
+            if (!creep && u.kind == UnitKind::Minion && u.team == Team::FireNation && u.mtype == MinionType::Ranged) creep = &u;
+            else if (u.team == Team::EarthNation && u.kind == UnitKind::Nexus) core = &u;
+            else u.alive = false;
+        }
+        assert(creep && core && world.vulnerable(*core));
+        const auto reach = world.reach_of(*creep) + world.reach_of(*core);
+        assert(reach == 352 && creep->attack_range == 550);
+        creep->lane_wp = int(lane_path(creep->lane).size());
+        creep->y = core->y;
+        const auto probe = [&](int gap) {
+            creep->x = core->x - (reach + gap) * kSub;
+            creep->next_scan_ms = 0;
+            world.now_ms += 1'000;
+            ++world.tick;
+            assert(world.edge_gap(*creep, *core) == gap);
+            world.step_minion(*creep);
+        };
+        if (!scan) {
+            probe(100);
+            assert(!creep->order.target);
+            continue;
+        }
+        const auto limit = std::min(scan, creep->attack_range);
+        probe(limit + 1);
+        assert(!creep->order.target);
+        probe(limit);
+        assert(creep->order.target == core->id && creep->windup_target == core->id);
+        // A rescan during windup must keep the same target's path.
+        const auto strike = creep->windup_end_ms;
+        creep->path = {{10, 10}, {11, 10}};
+        creep->path_i = 1;
+        creep->slot_ms = world.now_ms + 400;
+        creep->next_scan_ms = ++world.now_ms;
+        ++world.tick;
+        world.step_minion(*creep);
+        assert(creep->order.target == core->id && creep->windup_end_ms == strike);
+        assert(creep->path.size() == 2 && creep->path_i == 1 && creep->slot_ms > world.now_ms);
+        // All inhibitors return between scans. The core is immediately
+        // protected and its cached path must not steer the next lane step.
+        for (auto& u : world.units)
+            if (u.team == core->team && u.kind == UnitKind::Inhibitor) u.alive = true;
+        assert(!world.vulnerable(*core));
+        ++world.now_ms;
+        ++world.tick;
+        assert(world.now_ms < creep->next_scan_ms);
+        world.step_minion(*creep);
+        assert(!creep->order.target && !creep->windup_end_ms);
+        assert(creep->path.empty() && !creep->path_i && !creep->slot_ms);
+    }
+    set_server_rules("");
 }
 
 // A lane creep pressed into a one-cell ledge. The first proposed
@@ -494,7 +628,10 @@ void check_camps() {
     for (auto id : ids) {
         world.now_ms += 1'000;
         world.on_kill(&a, *world.find(id));
-        if (id != ids.back()) assert(!world.find(id)->respawn_ms);
+        if (id != ids.back()) {
+            assert(!world.find(id)->respawn_ms);
+            assert(world.respawn_at(*world.find(id)) == -1);  // no phantom one-second countdown
+        }
     }
     for (auto id : ids) assert(world.find(id)->respawn_ms == world.now_ms + 75'000);
     world.now_ms += 74'999;
@@ -520,6 +657,19 @@ void check_minion_focus() {
     Unit& ally = *world.find(home);
     Unit& a = *world.find(first);
     Unit& b = *world.find(second);
+    const auto tower = std::ranges::find_if(world.units, [&](const Unit& u) { return u.team == guard.team && u.kind == UnitKind::Turret; });
+    assert(tower != world.units.end());
+    guard.x = tower->x;
+    guard.y = tower->y;
+    rival.last_victim_ms = a.last_victim_ms = world.now_ms;
+    rival.last_victim = a.last_victim = tower->id;
+    using Priority = rules::MinionPriority;
+    assert(world.minion_priority(guard, rival) == Priority::ClosestMinion);
+    assert(world.minion_priority(guard, a) == Priority::ClosestChampion);
+    rival.last_victim = a.last_victim = guard.id;
+    assert(world.minion_priority(guard, rival) == Priority::MinionHittingAllyMinion);
+    assert(world.minion_priority(guard, a) == Priority::ChampionHittingAllyMinion);
+    rival.last_victim = a.last_victim = 0;
     guard.x = ally.x;
     guard.y = rival.y = a.y = b.y = ally.y;
     rival.x = a.x = b.x = ally.x + 100 * kSub;
@@ -587,6 +737,8 @@ void check_capture() {
     assert(world.find(altar->unit)->team == ally.team && world.find(altar->unit)->sight > 0);
     assert(world.now_ms >= 158'990 && world.now_ms < 159'020 && altar->sealed_until == world.now_ms + 90'000);
     assert(ally.gold == 930 && foe.gold == 850);
+    assert(altar->toward == Team::Neutral && !altar->progress && !altar->fraction);
+    assert(!world.find(altar->unit)->res && !world.find(altar->unit)->level);
     ally.x += 1'000 * kSub;
     foe.x = altar->x * kSub;
     world.now_ms = altar->sealed_until - 1;
@@ -758,6 +910,9 @@ void check_hollow() {
     wave.attack_range = 450;
     const auto siege = world.spawn_unit(wave).id;
     world.on_kill(world.find(id), *world.find(web_id));
+    Unit& bearer = *world.find(id);
+    bearer.ghost_until = world.now_ms;  // a shorter dash has finished
+    assert(bearer.crest_ghost_until == world.now_ms + 180'000 && !(world.collide_mask(bearer) & kCollUnit));
     world.step_crest();
     assert(world.find(siege)->attack_range == 1200);
     world.find(id)->alive = false;
@@ -767,6 +922,7 @@ void check_hollow() {
     world.step_crest();
     assert(world.find(siege)->attack_range == 1200);
     world.now_ms += 180'000;
+    assert(world.collide_mask(bearer) & kCollUnit);
     world.step_crest();
     assert(world.find(siege)->attack_range == 450);
 }
@@ -789,10 +945,14 @@ int main() {
     check_swamp("twin_altars");
     check_swamp("old_altars");
     check_relic();
+    check_profile_modes();
     check_combat_profile();
     check_targeted_items();
     check_camp_mirror();
     check_corner_exit();
+    check_end_of_lane(MinionType::Melee);
+    check_end_of_lane(MinionType::Ranged);
+    check_base_targeting();
     check_individual_focus();
     check_camps();
     check_minion_focus();

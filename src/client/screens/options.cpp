@@ -19,7 +19,7 @@ using namespace gfx;
 void reset_options_page(Settings& s, int page) {
     const Settings d;
     switch (page) {
-        case 0: s.attack_move_style = d.attack_move_style; s.swing_move = d.swing_move; s.attack_timer_bar = d.attack_timer_bar; s.last_hit_marker = d.last_hit_marker;  // [U-765]
+        case 0: s.attack_move_hint = d.attack_move_hint; s.attack_move_style = d.attack_move_style; s.swing_move = d.swing_move; s.attack_timer_bar = d.attack_timer_bar; s.last_hit_marker = d.last_hit_marker;  // [U-765]
             s.load_min_s = d.load_min_s;
             s.load_max_s = d.load_max_s;
             s.load_pauses = d.load_pauses;
@@ -149,10 +149,23 @@ void App::options(bool in_game) {
                 y += 30;
                 toggle(tr("Show attack timer under my health bar"), set_.attack_timer_bar);
                 const auto attack_key = set_.key_name(Action::AttackMoveChamp);
-                const auto attack_label = set_.attack_move_style == 0 ? trf("Attack-move with {} + click near the target", attack_key)
+                const auto attack_label = set_.attack_move_style == 3 ? trf("{} to attack the closest enemy in range", attack_key)
+                    : set_.attack_move_style == 2 ? trf("{} + click to attack the enemy closest to me", attack_key)
+                    : set_.attack_move_style == 0 ? trf("Attack-move with {} + click near the target", attack_key)
                     : trf("Instant attack-move ({} for champions, {} for all)", attack_key, set_.key_name(Action::AttackMoveAny));
                 if (button(ren_, ui_, x, y, 640, 26, fit_text(attack_label, 630), false))
-                    set_.attack_move_style = 1 - set_.attack_move_style, changed = true;
+                    set_.attack_move_style = (set_.attack_move_style + 1) % 4, changed = true;
+                y += 30;
+                if (set_.attack_move_style == 0 || set_.attack_move_style == 2)
+                    toggle(tr("Show the attack-move prompt by the cursor"), set_.attack_move_hint);
+                const bool free_keys = set_.kite_keys_free();
+                const bool kite = set_.kite_layout();
+                const auto kite_label = free_keys ? tr("Tab attacks the nearest enemy in range · Hold Caps Lock for scores")
+                                                  : tr("Rebind Tab or Caps Lock in Controls first");
+                if (button(ren_, ui_, x, y, 640, 26, fit_text(kite_label, 630), kite, free_keys)) {
+                    set_.set_kite_layout(!kite);
+                    changed = true;
+                }
                 y += 30;
                 if (set_.attack_move_style == 1) toggle(tr("Attack-move: the enemy nearest the cursor (off = nearest to me)"), set_.attack_move_cursor);  // [U-303]
                 const bool server_off = in_game && !net_.last_hit_ok;
@@ -712,7 +725,7 @@ void App::options(bool in_game) {
             if (set_.voice_mic == 3 && !set_.face_on) text(ren_, x, y + 2, tr("This needs control by the face on (Camera page)."), {255, 200, 140}), y += 22;
             slide(90, tr("Volume of voices %"), set_.voice_volume, 0, 200);
             toggle(tr("Radio sound at the start and the end"), set_.voice_beeps);
-            for (const std::string& l : wrap_lines(tr("K: talk to who is near (or the whole channel, as the server allows). L: the team radio. Tab: mute or set the volume of each player."), 640))
+            for (const std::string& l : wrap_lines(trf("{} for nearby voice, {} for team radio. Hold {} to adjust player volume or mute.", set_.key_name(Action::PushToTalk), set_.key_name(Action::TeamRadio), set_.key_name(Action::Score)), 640))
                 text(ren_, x, y + 4, l, {160, 160, 180}), y += 13;  // [fin-ui] (wrapped: it was cut off)
             y += 14;
 #if !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_IOS)

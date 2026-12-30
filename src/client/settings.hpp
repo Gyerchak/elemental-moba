@@ -32,6 +32,7 @@ struct CamTune {
     int fov = 51;                      // degrees: the view's height (classic has no perspective)
     int smooth = 0;                    // following: 0 = at once … 100 = slowest
     int shoulder = -46;                // behind: the camera this far right of the champion (units; below 0 = left of it)
+    int pitch_tenths = 0;            // fractional part for the classic camera only
     [[nodiscard]] bool operator==(const CamTune&) const = default;
 };
 [[nodiscard]] CamTune cam_tune_default(int mode);
@@ -45,6 +46,7 @@ struct CamField {
 };
 inline constexpr CamField kCamFields[] = {
     {"Angle (degrees down)", &CamTune::pitch, 20, 89, 0b0010011},
+    {"Fine angle (tenths of a degree)", &CamTune::pitch_tenths, 0, 9, 0b0000001},
     {"Look starts at (degrees down)", &CamTune::pitch, -40, 80, 0b0001100},
     {"Angle (degrees down)", &CamTune::pitch, -40, 80, 0b1100000},
     {"Mouse look: highest (degrees)", &CamTune::pitch_lo, -60, 30, 0b0001100},
@@ -93,6 +95,7 @@ enum class Action : std::uint8_t {
     AttackMoveChampsHold,  // [U-765] ` (hold): the League-like attack-move (A + click) picks champions only (and the range circle shows)
     AttackNearest,     // [U-771] the phone's and the gamepad's attack button: the nearest enemy in range, champions first (no key by default)
     TargetLock,        // [U-771] lock on the nearest enemy champion: skills and the attack button take it while it is seen (no key by default)
+    KiteNearest,       // closest visible enemy already in attack range, independent of lock and champion priority
     Count
 };
 inline constexpr int kActions = int(Action::Count);
@@ -193,7 +196,11 @@ struct Settings {
     // key: champions only), 1 classic [U-148] (A champions only, D anything, at once); a move clicked during the windup 0 cancels the swing
     // (League-like, no cost), 1 waits for the hit (finish the swing); the small attack-timer bar under my health bar; the last-hit marker
     // (only where the server allows it)
-    int attack_move_style = 0;
+    int attack_move_style = 0;  // 2 = click, nearest to player. 3 = instant in-range attack.
+    bool attack_move_hint = true;
+    [[nodiscard]] bool kite_layout() const;
+    [[nodiscard]] bool kite_keys_free() const;
+    void set_kite_layout(bool enabled);
     int swing_move = 0;
     bool attack_timer_bar = true;
     bool last_hit_marker = false;

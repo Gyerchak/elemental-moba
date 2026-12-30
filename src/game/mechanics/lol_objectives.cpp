@@ -304,6 +304,8 @@ void World::obj_spawn(Unit& u, std::string_view monster) {
     m.camp_group = u.camp_group;
     if (is_obj(m, ObjKind::Vilemaw)) m.obj_form = 0;  // never inherit a pending web from the last fight
     apply_unit_tweak(m);  // [U-546] (as spawn_unit does)
+    // Rebuilding an objective replaces both bodies, including on first appearance.
+    apply_hitbox_system(m);
     if (is_obj(m, ObjKind::Vilemaw) && ek(K::VilemawPitRange)) {
         m.stats.move_speed = {};
         m.attack_range = std::int32_t(ek(K::VilemawPitRange));
@@ -1227,7 +1229,8 @@ bool World::obj_unit_step(Unit& u) {
         u.aggro = target->id;
         u.order = {OrderKind::Attack, target->id};
         const auto cooldown = E[K::VilemawWebMs];
-        if (cooldown && !u.obj_next_ms) u.obj_next_ms = now_ms + cooldown;
+        if (!cooldown) u.obj_form = 0, u.obj_next_ms = 0;  // disabling the web cancels an outstanding warning
+        else if (!u.obj_next_ms) u.obj_next_ms = now_ms + cooldown;
         if (cooldown && now_ms >= u.obj_next_ms) {
             if (!u.obj_form) {
                 u.obj_form = 1;  // NetCamp::form while winding up

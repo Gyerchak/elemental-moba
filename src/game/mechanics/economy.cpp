@@ -390,7 +390,12 @@ void World::buy(Unit& u, int item) {
 void World::buy_parts(Unit& u, int item) {
     if (item < 0 || item >= int(kItems.size())) return;
     if (!item_available(kItems[std::size_t(item)], cfg.features, cfg.ruleset)) return buy(u, item);
-    if (!has_parts(kItems[std::size_t(item)]) || u.gold >= plan_buy(u.items, item).price) return buy(u, item);  // (no parts: buy() says why not)
+    const auto affordable = [&](int id) {
+        const auto& def = kItems[std::size_t(id)];
+        const int price = dota_item_price(def, lol_price(u, def, plan_buy(u.items, id).price));
+        return u.gold + inspiration::credit(u.loadout.league, now_ms) >= price;
+    };
+    if (!has_parts(kItems[std::size_t(item)]) || affordable(item)) return buy(u, item);
     bool tried = false;
     std::array<bool, kItemSlots> mine{};  // bag places already counted as parts of the item
     const auto have = [&](int it) {
@@ -405,7 +410,7 @@ void World::buy_parts(Unit& u, int item) {
         std::ranges::stable_sort(parts, std::greater<>{}, [](int p) { return p < 0 ? -1 : kItems[std::size_t(p)].cost; });
         for (const int p : parts) {
             if (p < 0 || have(p)) continue;
-            if (const std::int32_t before = u.gold; u.gold >= plan_buy(u.items, p).price) {
+            if (const std::int32_t before = u.gold; affordable(p)) {
                 tried = true;
                 buy(u, p);
                 if (u.gold != before) {

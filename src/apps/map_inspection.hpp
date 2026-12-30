@@ -64,20 +64,24 @@ public:
         };
         trees_ = scale(RuleKey::SizeChampion);
         buildings_ = scale(RuleKey::SizeStructure);
-        auto landmark = [&](CellPt p, const char* name) {
+        auto landmark = [&](CellPt p, const char* name, bool earth) {
             if (!Grid::in_bounds(p.first, p.second)) return;
-            sites_.push_back({p, std::string(name) + "_fire"});
-            sites_.push_back({mirror(p), std::string(name) + "_earth"});
+            sites_.push_back({p, std::string(name) + (earth ? "_earth" : "_fire")});
         };
         for (const auto& [p, model] : d.decor) {  // [U-775] Neutral buildings share a model on both sides.
             sites_.emplace_back(p, model);
             sites_.emplace_back(mirror(p), model);
         }
-        landmark(d.nexus, "nexus");
-        for (auto p : d.nexus_turrets) landmark(p, "turret");
-        for (auto lane : d.lane_structs) {
-            for (auto p : {lane.t1, lane.t2, lane.t3}) landmark(p, "turret");
-            landmark(lane.inhib, "inhibitor");
+        landmark(d.nexus, "nexus", false);
+        landmark(d.away.core(d.nexus), "nexus", true);
+        for (auto p : d.nexus_turrets) landmark(p, "turret", false);
+        d.away.each_turret(d.nexus_turrets, [&](CellPt p) { landmark(p, "turret", true); });
+        for (std::size_t i = 0; i < d.lane_structs.size(); ++i) {
+            for (bool earth : {false, true}) {
+                const auto lane = earth ? d.away.lane(d.lane_structs, i) : d.lane_structs[i];
+                for (auto p : {lane.t1, lane.t2, lane.t3}) landmark(p, "turret", earth);
+                landmark(lane.inhib, "inhibitor", earth);
+            }
         }
     }
 

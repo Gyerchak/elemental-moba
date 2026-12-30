@@ -17,6 +17,7 @@
 #include <span>
 
 #include "client/game_view.hpp"
+#include "client/unit_scale.hpp"
 #include "client/skill_indicators.hpp"
 #include "client/locale.hpp"
 #include "core/sky_effects.hpp"
@@ -29,6 +30,7 @@
 #include "render3d/fx_noise.hpp"
 #include "render3d/cliffs.hpp"
 #include "render3d/motion_slots.hpp"
+#include "render3d/lod_pose.hpp"
 
 namespace em {
 
@@ -150,7 +152,13 @@ bool GameView::world3d_ready() {
         r3d_->set_landscape(res_.file("textures/landscape.txt"));  // [U-773]
         r3d_ground_ = r3d_->set_ground([&](std::string_view layer) { return res_.file(std::format("textures/{}.png", layer)); });
         const int pic_pct = SDL_getenv("EM_MAP_PICTURE") ? std::atoi(SDL_getenv("EM_MAP_PICTURE")) : cur_map().ground_picture;  // (EM_MAP_PICTURE=<%>: a test without a map file)
-        r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct);  // [U-326] the map's one picture
+        std::ifstream panel(res_.file("fx/minimap.txt"));
+        map_frame_ = read_map_frame(panel, cur_map().id);
+        map_art_.clear();
+        r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct,
+                              map_frame_.paint ? &map_art_ : nullptr);
+        std::ranges::fill(map_raw_, 0xffffffffu);
+        initial_fog_ready_ = false;
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
         std::vector<std::uint8_t> places(std::size_t(kGridSize) * kGridSize, 0);
         for (const PlaceKind k : {PlaceKind::Swamp, PlaceKind::Volcano})
@@ -387,6 +395,7 @@ bool GameView::drawn_fx() {
     if (key != fx_style_pack_) {
         fx_style_pack_ = key;
         fx_style_drawn_ = true;
+        minion_scale_ = {};
         fx_surfaces_ = ground_altars_ = anchored_nest_ = painted_minions_ = false;
         if (const std::string path = res_.file("fx/style.txt"); !path.empty()) {
             std::ifstream in(path);
@@ -399,6 +408,7 @@ bool GameView::drawn_fx() {
                 if (w == "ground_altars") ground_altars_ = true;
                 else if (w == "anchored_nest") anchored_nest_ = true;
                 else if (w == "painted_minions") painted_minions_ = true;
+                else if (minion_scale_.read(w, in)) continue;
                 else if (w == "soft" || w == "drawn" || w == "animated") {
                     fx_style_drawn_ = w != "soft";
                     fx_surfaces_ = w == "animated";
@@ -753,6 +763,12 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
         if (const auto mid = m3d_id_.find(model); mid != m3d_id_.end())
             if (const int lod = model3d(mid->second + "_lod"); r3d_->model(lod)) model = lod;
     const r3d::ModelData* md = model >= 0 ? r3d_->model(model) : nullptr;
+    // Take the fit from the selected detailed rig once, before distance-driven
+    // gait and any LOD swap. The network size and the collision body stay intact.
+    const r3d::RigFit fit = md && kind == UnitKind::Champion ? md->rig_fit : r3d::RigFit{};
+    size *= fit.scale;
+    if (md && kind == UnitKind::Minion && !u.name_id && id.starts_with("minion_"))
+        size *= minion_scale_.scale(u.team, u.mtype, std::max(md->hi.x - md->lo.x, md->hi.z - md->lo.z), md->hi.y - md->lo.y);
     Unit3D& s = u3d_[u.id];
     if (s.mdl != model) {
         // Clip indices are local to the skeleton, including a skin or late LOD swap.
@@ -886,6 +902,15 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                         instant = -1;
                 }
             }
+            // Keep the distance phase running underneath a moving entrance
+            // or recovery. Waits, idle exits and hovering retain authored timing.
+            double gait_time = 0;
+            if (stepping && clip >= 0 && instant < 0) {
+                const auto& gait_clip = md->clips[std::size_t(clip)];
+                auto [it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
+                if (fresh) it->second = gait_clip.travel_m >= 0 ? gait_clip.travel_m : r3d::clip_stride(*md, clip);
+                gait_time = s.gait.advance(travel, it->second, kUnitsPerMetre * size, gait_clip.duration, dt);
+            }
             if (kind == UnitKind::Champion) {
                 std::string action;
                 if (u.alive && !mounted && motion.frame == frame3d_ && !motion.channel && u.cc_kind == 255) {
@@ -905,7 +930,9 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 s.exit.change(action, form, frame3d_, pose_now, motion.completed, exact, instant >= 0 || bound_dash);
                 if (s.exit.clip >= 0) {
                     const auto duration = md->clips[std::size_t(s.exit.clip)].duration;
-                    if (duration > 2.f || pose_now - s.exit.from >= duration) s.exit.clip = -1;
+                    const float limit = stepping && clip >= 0 ?
+                        r3d::Gait::transition_limit(duration, md->clips[std::size_t(clip)].duration, s.gait.grounded) : duration;
+                    if (duration > 2.f || pose_now - s.exit.from >= limit) s.exit.clip = -1;
                 }
             }
             if (base != "idle" || instant >= 0 || s.exit.clip >= 0) s.idle_cycle = 0;
@@ -953,7 +980,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 left_hand = action.name.ends_with("attack2");
                 const float duration = action.duration;
                 speed = duration * am.attack.rate;
-                const float phase = r3d::strike_phase(am.attack.phase, kStrikeAt, action.hide_at, duration);
+                const float phase = r3d::attack_sample(am.attack.phase, kStrikeAt, action.hide_at, duration,
+                                                       u.attack_span && !am.attack.released);
                 start = pose_now - double(phase / am.attack.rate);
                 loop = false;
                 // Even a very short windup must finish blending before the strike.
@@ -998,10 +1026,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 fade = .05f;
             }
             else if (stepping && clip >= 0) {
-                const auto& action = md->clips[std::size_t(clip)];
-                auto [st_it, fresh] = stride3d_.try_emplace({model, clip}, 0.f);
-                if (fresh) st_it->second = action.travel_m >= 0 ? action.travel_m : r3d::clip_stride(*md, clip);
-                start = pose_now - s.gait.advance(travel, st_it->second, kUnitsPerMetre * size, action.duration, dt);
+                start = pose_now - gait_time;
                 timed_step = true;
                 fade = was_stepping ? .13f : .07f;
             }
@@ -1035,7 +1060,8 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
     // ---- the place: on the ground (the terrain's height), lifted (thrown up, riding), half in the water while swimming
     const float height = unit_height(u) * size;
     const float k_m = kUnitsPerMetre * size;  // model metres → units
-    const float tall = md ? (md->hi.y - md->lo.y) * k_m : height;
+    const float tall = fit.active() ? std::max(.1f, fit.top + md->floor_offset) * k_m :
+                       md ? (md->hi.y - md->lo.y) * k_m : height;
     r3d::Vec3 foot{du.x, r3d_->terrain().height(du.x, du.y) + lift + bob * tall, du.y};
     const float rig_offset = md ? md->floor_offset * k_m : 0.f;
     if (k.name.ends_with("swim")) foot.y -= tall * 0.45f;
@@ -1049,20 +1075,24 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
         fx.sprite({.at = {du.x, gy + 4, du.y}, .size = tall * (0.35f + 0.5f * home), .col = {150, 215, 255, std::uint8_t(170 * fade)}, .shape = r3d::FxShape::Ring, .blend = r3d::FxBlend::Add, .param = 200, .flat = true});
         fx.sprite({.at = {du.x, gy + tall * 0.3f * home, du.y}, .size = tall * 0.45f, .col = {120, 190, 255, std::uint8_t(140 * fade)}, .shape = r3d::FxShape::Glow, .blend = r3d::FxBlend::Add});
     }
+    // Use the same dimensions for the selection capsule and HUD as for
+    // placement. A simplified mesh can omit silhouette vertices at distance.
+    const auto* body_model = md;
     // ---- small on the screen: its far model (the same skeleton, the clips by name); the pose sampled now
     if (md && md->skinned()) {
         r3d::AnimState st = s.st;
+        // [U-765] hit-stop (Options): my champion and the target of my autoattack hold the pose of the hit a moment
+        if (set_.hit_stop && (u.id == me_id_ || u.id == feel_target_) && now_s >= feel_hit_ && now_s - feel_hit_ < set_.hit_stop_ms / 1000.0) at = pose_now - (now_s - feel_hit_);
         if (const Lod3D& l = lod3d(model); l.lod >= 0) {
             float fx = 0, fy = 0, tx = 0, ty = 0;
             s.far = cam3_.to_screen(foot, fx, fy) && cam3_.to_screen(foot + r3d::Vec3{0, tall, 0}, tx, ty) && far3d(std::abs(fy - ty), s.far);
             if (s.far) {
-                const auto to_lod = [&](int c) { return c >= 0 && std::size_t(c) < l.clips.size() ? l.clips[std::size_t(c)] : c; };
-                model = l.lod, md = r3d_->model(model), st.clip = to_lod(st.clip), st.from = to_lod(st.from);
+                const auto* reduced = r3d_->model(l.lod);
+                if (reduced && r3d::remap_lod_pose(*md, *reduced, l.clips, st, at))
+                    model = l.lod, md = reduced;
             }
         }
         rows3d_.resize(md->joints.size());
-        // [U-765] hit-stop (Options): my champion and the target of my autoattack hold the pose of the hit a moment
-        if (set_.hit_stop && (u.id == me_id_ || u.id == feel_target_) && now_s >= feel_hit_ && now_s - feel_hit_ < set_.hit_stop_ms / 1000.0) at = pose_now - (now_s - feel_hit_);
         r3d::evaluate(*md, st, at, rows3d_);
     }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);
@@ -1123,29 +1153,33 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
         }
         hands3d_.push_back({hand, u.team, u.champ});  // [U-684] (whose: its own autoattack leaves this one)
     }
-    r3d::Vec3 top = r3d::transform_point(in.world, {0, md ? md->hi.y : 1.f, 0});
+    r3d::Vec3 top = r3d::transform_point(in.world, {0, fit.active() ? fit.top : body_model ? body_model->hi.y : 1.f, 0});
     if (md && md->skinned()) {  // the real head: the "head" joint as posed now, and the rest body's top above it
         for (std::size_t j = 0; j < md->joints.size(); ++j)
-            if (md->joints[j].name == "head") {
+            if (md->joints[j].name == "head" || (fit.active() && fit.head_y > 0 &&
+                (md->joints[j].name == "Head" || md->joints[j].name == "HEAD"))) {
                 const r3d::Mat4 bind = r3d::inverse(md->joints[j].inverse_bind);
                 const r3d::Vec3 rest{bind.at(0, 3), bind.at(1, 3), bind.at(2, 3)};
                 const r3d::JointRows& rw = rows3d_[j];
                 const r3d::Vec3 posed{rw.r[0][0] * rest.x + rw.r[0][1] * rest.y + rw.r[0][2] * rest.z + rw.r[0][3],
                                       rw.r[1][0] * rest.x + rw.r[1][1] * rest.y + rw.r[1][2] * rest.z + rw.r[1][3],
                                       rw.r[2][0] * rest.x + rw.r[2][1] * rest.y + rw.r[2][2] * rest.z + rw.r[2][3]};
-                top = r3d::transform_point(in.world, posed + r3d::Vec3{0, md->hi.y - rest.y, 0});
+                const float above = fit.active() ? fit.top - fit.head_y : body_model->hi.y - rest.y;
+                if (!fit.active() || fit.head_y > 0) top = r3d::transform_point(in.world, posed + r3d::Vec3{0, above, 0});
                 break;
             }
     }
-    s.radius = 0.75f * std::max(reach, md ? std::max(md->hi.x - md->lo.x, md->hi.z - md->lo.z) * 0.5f * k_m : std::max(reach, 12.f));  // [U-627] its body for picking
+    const float extent = fit.active() ? fit.radius * k_m :
+                         body_model ? std::max(body_model->hi.x - body_model->lo.x, body_model->hi.z - body_model->lo.z) * 0.5f * k_m : 0.f;
+    s.radius = 0.75f * std::max(reach, md ? extent : 12.f);  // [U-627] its body for picking
     s.foot = foot + r3d::Vec3{0, s.radius, 0}, s.top = top - r3d::Vec3{0, s.radius * 0.5f, 0}, s.drawn = frame3d_;
     if (s.top.y < s.foot.y) s.top = s.foot;
     float tx = 0, ty = 0, fx = 0, fy = 0, rx = 0, ry = 0;
     const r3d::Vec3 right{cam3_.view.m[0], cam3_.view.m[4], cam3_.view.m[8]};
-    const float half = std::max(reach, md ? std::max(md->hi.x - md->lo.x, md->hi.z - md->lo.z) * 0.5f * k_m : reach);
+    const float half = std::max(reach, extent);
     if (!cam3_.to_screen(top, tx, ty) || !cam3_.to_screen(foot, fx, fy) || !cam3_.to_screen(foot + right * half, rx, ry)) return {};
     const float w = std::abs(rx - fx);
-    return {std::min(tx, fx) - w, std::min(ty, fy), 2 * w, std::abs(fy - ty)};
+    return {std::min(tx, fx) - w, std::min(ty, fy), std::abs(tx - fx) + 2 * w, std::abs(fy - ty)};
 }
 
 void GameView::unit_ground3d(NetClient& net) {
@@ -1881,9 +1915,22 @@ void GameView::effects3d(NetClient& net, double now_s) {
         if (!set_.dev_mode && mode_on(MB::Capture)) {
             const auto& rules = mode_rules();
             const bool altar = std::ranges::any_of(rules.objects, [](const ModeObject& o) { return o.kind == ModeObjKind::Altar; });
+            // The optional open rim is authored at unit capture radius. The
+            // server and the ground indicator still own the playable boundary.
+            const float radius = float(rules[MK::CapRadius]);
+            const int rim = ground_altars_ && altar && radius > 0 && !net.cur.points.empty() ? model3d("capture_rim") : -1;
             for (const auto& p : net.cur.points) {
                 if (!altar) break;
-                auto d = r3d::fx_disc_decal(float(p.x), float(p.y), float(rules[MK::CapRadius]));
+                if (rim >= 0 && r3d_->model(rim)) {
+                    r3d::Instance rail;
+                    rail.world = r3d::trs(at_h(float(p.x), float(p.y), 0.f), {}, {radius, radius, radius});
+                    if (p.owner < 2) {
+                        const auto tc = team_colour(p.owner);
+                        rail.team[0] = tc.r, rail.team[1] = tc.g, rail.team[2] = tc.b, rail.team[3] = 255;
+                    }
+                    r3d_->draw(rim, rail);
+                }
+                auto d = r3d::fx_disc_decal(float(p.x), float(p.y), radius);
                 d.look = r3d::FxDecalLook::Altar;
                 d.fill = p.owner < 2 ? col3(team_colour(p.owner)) : r3d::fx_hex(0x82c2bc);
                 d.edge = p.toward < 2 ? col3(team_colour(p.toward)) : r3d::fx_hex(0xdac28e);

@@ -271,9 +271,14 @@ struct SkillDef {
     using Ranks = std::array<std::int32_t, 6>;
     Ranks exact_cost{-1,-1,-1,-1,-1,-1}, exact_dmg{-1,-1,-1,-1,-1,-1}, exact_cd{-1,-1,-1,-1,-1,-1};
     std::int32_t charge_ms_rank = 0, charges_rank = 0;
+    bool charge_haste = false;           // scale timed refills, leave the fixed gap alone
+    bool empower_refresh_on_use = false; // renew remaining charges on an empowered attack
+    bool cooldown_from_first = false;    // later casts retain the first release's deadline
     std::int32_t hp_cost = 0, hp_cost_rank = 0, hp_cost_max_pct = 0, hp_cost_current_pct = 0;
     std::int32_t hp_cost_ad = 0, hp_min_pct = 0;
     bool arcane = false;     // [U-464] non-elemental MAGIC (arcane power); physical sub = martial; else elemental
+    bool keep_windup = false;  // leave a basic attack already in progress on its original clock
+    bool field_silence = false;  // silence for as long as a hostile champion overlaps this field
     bool aa_reset = false;   // [U-465] using it resets the autoattack timer (rare)
     std::int16_t ap = 0;     // [U-475] damage + this % of ability power (LoL)
     // [U-492] damage type: 0 normal (physical / elemental), 1 TRUE (ignores every defensive stat), 2 ABSOLUTE (also
@@ -391,6 +396,8 @@ struct SkillDef {
     std::uint16_t cooldown_attack_period = 0;
     std::uint16_t dash_landing = 0;
     std::uint16_t dash_target_only = 0;
+    std::uint16_t dash_pursuit = 0;  // follow one enemy, within the original range and time budget
+    std::uint16_t mark_recast_protection = 0;  // recheck targetability and protection zones for marked dash recasts
     std::uint16_t hit_stack_max = 0;
     std::uint16_t hit_stack_ms = 0;
     std::uint16_t hit_stack_apply = 0;
@@ -1048,6 +1055,10 @@ inline constexpr const char* kStealthRuleNames[] = {"Casts keep it", "Autoattack
     if (d.ally) return 1;
     return d.kind == SkillKind::Dash || d.kind == SkillKind::Blink ? 2 : 0;  // (a dash / blink to a unit: to an ally too, like Jax / Lee Sin)
 }
+[[nodiscard]] constexpr bool pursuit_dash(const SkillDef& d) {
+    return d.dash_pursuit && d.kind == SkillKind::Dash && d.targeted && d.dash_target_only &&
+           !d.dash_landing && !d.ally && target_side_of(d) == 0 && !d.control && !d.returns;
+}
 [[nodiscard]] constexpr std::int32_t drawn_ms(const SkillDef& d) { return d.draw_ms > 0 ? d.draw_ms : 3'000; }  // [U-686]
 // [fin-bending] [U-242] a skill's number for "one source = one skill" (its name: the same skill on every champion)
 [[nodiscard]] constexpr std::uint16_t skill_tag(const SkillDef& d) { return stack_tag(d.name); }  // ([U-739] core/stat_rules.hpp)
@@ -1298,6 +1309,30 @@ constexpr int skill_recharge(const SkillDef& d,int rank) {
     if (!d.charge_ms) return 0;
     return int(std::clamp<std::int64_t>(d.charge_ms + std::int64_t(std::max(0,rank-1))*d.charge_ms_rank,1,600'000));
 }
+// Called at the start of each refill. Event-only charges have no refill timer.
+constexpr int timed_recharge(const SkillDef& d, int rank, Slot slot, const Stats& stats) {
+    const int base = skill_recharge(d, rank);
+    if (!base || !d.charge_haste || d.summoner) return base;
+    const auto kind = d.ultimate ? stats.ultimate_haste : slot < Slot::F ? stats.basic_haste : 0;
+    const auto haste = base_element(d.sub) == Element::None ? stats.non_elemental_haste : stats.elemental_haste;
+    return int(std::clamp<std::int64_t>(hasted_duration_ms(base, std::int64_t(haste) + kind), 1, INT32_MAX));
+}
+
+constexpr std::int64_t empower_deadline(const SkillDef& d, std::int64_t now) {
+    return now + (d.empower_ms > 0 ? d.empower_ms : 6'000);
+}
+
+constexpr std::int64_t empower_after_use(const SkillDef& d, std::int64_t now, std::int64_t deadline, int remaining) {
+    return remaining && d.empower_refresh_on_use && now < deadline ? empower_deadline(d, now) : deadline;
+}
+
+constexpr std::int64_t multicast_deadline(const SkillDef& d, const MulticastState& mc, std::int64_t now,
+                                          std::int64_t previous, std::int64_t cooldown) {
+    // Preserve any refund, lock or reset applied while the recast was open.
+    if (d.cooldown_from_first) return mc.casts_used > 1 ? previous : now + cooldown;
+    return (mc.casts_used >= d.casts ? now : mc.window_end_ms) + cooldown;
+}
+
 // HP, maximum HP, AD and the result are expressed in hundredths. A health
 // payment is not damage and cannot kill the payer.
 constexpr int health_payment(const SkillDef& d,int rank,int hp,int maximum,int ad,int mode_pct = 100) {

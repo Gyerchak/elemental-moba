@@ -1,5 +1,7 @@
 #include "game/own_games.hpp"
 #include "game/versions.hpp"
+#include "game/packs.hpp"
+#include "game/champions/custom.hpp"
 #include "game/match/modes.hpp"
 #include "game/match/setup_parts.hpp"
 #include <algorithm>
@@ -82,27 +84,74 @@ Keys fields(const Version& v) {
     return {{"name",v.name},{"description",v.description},{"map",v.map},{"preset",v.preset},
             {"systems",std::to_string(v.systems)},{"packs",v.packs},{"parts",v.parts},{"features",std::to_string(v.features)}};
 }
+// Validate the selected trees once, before exposing them to the normal pack
+// readers. A sibling may export installed folders, never links or another game.
+bool pack_tree(const fs::path& dir) {
+    if (!directory(dir.parent_path()) || !directory(dir)) return false;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) {
+        const auto status=it->symlink_status(ec);
+        if (ec || (!fs::is_regular_file(status) && !fs::is_directory(status))) return false;
+    }
+    return !ec;
+}
+std::string bind_packs(Profile& next, const fs::path& path, const std::vector<Game>& installed) {
+    const auto source=read(path / "game.cfg")["pack_source"];
+    if (source.empty() || next.version.packs=="none" || next.version.packs.empty()) return {};
+    if (source==next.game.id || std::ranges::find(installed,source,&Game::id)==installed.end())
+        return "Choose another installed game as the pack source.";
+    const auto root=library() / source;
+    const auto exported=split_pack_list(read(root / "game.cfg")["share_packs"]);
+    for (const auto& id : split_pack_list(next.version.packs)) {
+        if (!valid_id(id) || id.contains("..")) return "Invalid resource pack name.";
+        const auto local=path / "resourcepacks" / id;
+        std::error_code ec;
+        if (fs::is_symlink(local.parent_path(),ec) || fs::is_symlink(local,ec))
+            return "Cannot use linked resource packs.";
+        if (directory(local)) {
+            if (!pack_tree(local)) return "Cannot read local pack safely: " + id;
+            continue;
+        }
+        if (std::ranges::find(exported,id)==exported.end()) {
+            if (!pack_tree(home() / "resourcepacks" / id)) return "Pack is missing or not shared: " + id;
+            continue;
+        }
+        if (!pack_tree(root / "resourcepacks" / id)) return "Cannot read shared pack safely: " + id;
+        next.pack_source=root;
+        next.inherited_packs.push_back(id);
+    }
+    return {};
+}
+fs::path resolve_pack(const Profile& profile, std::string_view name) {
+    const auto relative=fs::path("resourcepacks") / name;
+    if (std::ranges::find(profile.inherited_packs,name)!=profile.inherited_packs.end())
+        return profile.pack_source / relative;
+    const auto local=library() / profile.game.id / relative;
+    return directory(local) ? local : home() / relative;
+}
 // Fingerprint only the selected build's public gameplay data at activation.
 // Never scan settings, player identities, moderation data, or recordings.
-std::string fingerprint(const fs::path& path, const Version& version) {
+std::string fingerprint(const fs::path& path, const Profile& profile) {
+    const auto& version=profile.version;
     std::uint64_t state = 1469598103934665603ull;
     const auto mix = [&](std::string_view s) {
         for (const unsigned char c : s) state = (state ^ c) * 1099511628211ull;
         state *= 1099511628211ull;
     };
     for (const auto& [key,v] : fields(version)) { mix(key); mix(v); }
-    const auto include = [&](const fs::path& root, std::string_view ext) {
+    const auto include = [&](const fs::path& root, std::string_view ext, bool recursive=false) {
         if (!directory(root)) return;
         std::error_code ec;
         std::vector<fs::path> files;
-        for (fs::directory_iterator it(root,ec),end; !ec && it != end; it.increment(ec)) {
+        for (fs::recursive_directory_iterator it(root,ec),end; !ec && it != end; it.increment(ec)) {
+            if (!recursive) it.disable_recursion_pending();
             const auto& f = it->path();
             if (regular(f) && (ext.empty() || f.extension() == ext)) files.push_back(f);
         }
         std::ranges::sort(files);
         for (const auto& file : files) {
             std::ifstream in(file, std::ios::binary);
-            mix(file.filename().string());
+            mix(file.lexically_relative(root).generic_string());
             mix(std::string(std::istreambuf_iterator<char>(in), {}));
         }
     };
@@ -113,11 +162,15 @@ std::string fingerprint(const fs::path& path, const Version& version) {
         const auto comma = packs.find(',');
         const auto id = trim(packs.substr(0,comma));
         if (valid_id(id)) {
-            fs::path dir = path / "resourcepacks" / id;
-            if (!directory(dir)) dir = home() / "resourcepacks" / id;
+            const auto dir=resolve_pack(profile,id);
+            if (!profile.pack_source.empty()) {
+                mix(id);
+                mix(dir.parent_path().parent_path()==profile.pack_source ? profile.pack_source.filename().string() : "");
+                include(dir / "skills_data", ".skill");
+            }
             include(dir / "champions_data", ".champ");
-            include(dir / "data", ".txt");
-            include(dir / "data", ".json");
+            include(dir / "data", ".txt", !profile.pack_source.empty());
+            include(dir / "data", ".json", !profile.pack_source.empty());
         }
         if (comma == packs.npos) break;
         packs.remove_prefix(comma+1);
@@ -227,12 +280,8 @@ bool valid_id(std::string_view s) {
            s.find_first_of("/\\:\t\r\n") == s.npos && s.find(char(0)) == s.npos;
 }
 fs::path pack_dir(std::string_view name) {
-    const auto local = fs::path("resourcepacks") / name;
-    if (selected.enabled() && valid_id(name)) {
-        if (directory(local)) return fs::current_path() / local;
-        return home() / local;
-    }
-    return local;
+    if (!valid_id(name)) return fs::path("resourcepacks") / ".invalid";
+    return selected.enabled() ? resolve_pack(selected,name) : fs::path("resourcepacks") / name;
 }
 std::string resolve(const fs::path& root, std::string_view id, Version& out) {
     Version version;
@@ -325,7 +374,7 @@ std::size_t step_version(const std::vector<Version>& versions, std::size_t index
 
 std::vector<Game> list() {
     std::vector<Game> out;
-    if (!directory(library())) return out;
+    if (!directory(home() / "versions") || !directory(library())) return out;
     std::error_code ec;
     for (fs::directory_iterator it(library(), ec), end; !ec && it != end; it.increment(ec)) {
         const auto& dir = it->path();
@@ -368,13 +417,20 @@ std::string activate(std::string_view id, std::string_view version) {
         path = library() / g->id;
         next.game = *g;
         next.version = *v;
-        next.fingerprint = fingerprint(path,*v);
+        if (auto why=bind_packs(next,path,library_games); !why.empty()) return why;
+        next.fingerprint = fingerprint(path,next);
         if (g->editions) {
-            std::ifstream old(path / "old.txt");
-            for (std::string s; std::getline(old,s);) if (valid_id(trim(s))) next.old.insert(trim(s));
+            const auto metadata=[&](const char* name) {
+                const auto local=path / name;
+                return regular(local) || next.pack_source.empty() ? local : next.pack_source / name;
+            };
+            if (const auto file=metadata("old.txt"); regular(file)) {
+                std::ifstream old(file);
+                for (std::string s; std::getline(old,s);) if (valid_id(trim(s))) next.old.insert(trim(s));
+            }
             // IDs are the pack's own resource names. No display-name or
             // trailing-number heuristics: e.g. 8.12 and 8.13 can change rigs.
-            const auto file = path / "editions.tsv";
+            const auto file = metadata("editions.tsv");
             if (regular(file)) {
                 std::error_code error;
                 if (fs::file_size(file,error)>2*1024*1024 || error) return "Cannot read edition index.";
@@ -401,7 +457,9 @@ std::string activate(std::string_view id, std::string_view version) {
     std::error_code ec;
     fs::current_path(path,ec);
     if (ec) return "Cannot open the game folder.";
+    next.session=selected.session+1;
     selected = std::move(next);
+    reload_saved_skills();
     return {};
 }
 

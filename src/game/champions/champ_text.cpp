@@ -91,6 +91,9 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
         if (d.exact_dmg[i] >= 0) o.push_back({std::format("dmg_rank{}",i+1), whole(d.exact_dmg[i])});
         if (d.exact_cd[i] >= 0) o.push_back({std::format("cd_rank{}",i+1), whole(d.exact_cd[i])});
     }
+    if (d.charge_haste) n("charge_haste", d.charge_haste);
+    if (d.empower_refresh_on_use) n("empower_refresh_on_use", d.empower_refresh_on_use);
+    if (d.cooldown_from_first) n("cooldown_from_first", d.cooldown_from_first);
     if (d.charge_ms_rank) n("charge_ms_rank", d.charge_ms_rank);
     if (d.charges_rank) n("charges_rank", d.charges_rank);
     if (d.hp_cost) n("hp_cost", d.hp_cost);
@@ -124,7 +127,7 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     // ---- aiming and casting
     n("targeted", d.targeted), n("ally", d.ally), t("aim", d.aim == Aim::Facing ? "Facing" : "Cursor"), n("turns_caster", d.turns_caster);
     t("move", d.move == CastMove::Free ? "Free" : d.move == CastMove::Slowed ? "Slowed" : "Rooted"), n("free_cast", d.free_cast), n("interrupt", d.interrupt);
-    n("melee", d.melee), n("ground", d.ground), n("sensed_target", d.sensed_target), n("aa_reset", d.aa_reset), n("arcane", d.arcane), n("group", d.group);
+    n("melee", d.melee), n("ground", d.ground), n("sensed_target", d.sensed_target), n("aa_reset", d.aa_reset), n("keep_windup", d.keep_windup), n("field_silence", d.field_silence), n("arcane", d.arcane), n("group", d.group);
     n("source_first", d.source_first), n("air_use", d.air_use), n("full_moon_only", d.full_moon_only), n("self_root_ms", d.self_root_ms);
     t("needs", bits(kNeedNames, d.needs)), n("needs_range", d.needs_range);
     t("target_side", d.target_side < 0 ? "auto" : d.target_side == 0 ? "enemy" : d.target_side == 1 ? "ally" : d.target_side == 2 ? "both" : "self");
@@ -263,6 +266,8 @@ std::vector<ChampLine> skill_fields(const SkillDef& d) {
     if (d.cooldown_attack_period) n("cooldown_attack_period", d.cooldown_attack_period);
     if (d.dash_landing) n("dash_landing", d.dash_landing);
     if (d.dash_target_only) n("dash_target_only", d.dash_target_only);
+    if (d.dash_pursuit) n("dash_pursuit", d.dash_pursuit);
+    if (d.mark_recast_protection) n("mark_recast_protection", d.mark_recast_protection);
     if (d.hit_stack_max) n("hit_stack_max", d.hit_stack_max);
     if (d.hit_stack_ms) n("hit_stack_ms", d.hit_stack_ms);
     if (d.hit_stack_apply) n("hit_stack_apply", d.hit_stack_apply);

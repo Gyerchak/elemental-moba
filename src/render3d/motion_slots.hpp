@@ -24,6 +24,18 @@ constexpr float strike_phase(float phase, float contact, float hide_at, float du
                            : cut + (1.f - cut) * ((phase - contact) / (1.f - contact));
 }
 
+// The normalized phase can reach the strike before the release packet.
+// Keep a small margin around the prop boundary through the subsequent
+// phase -> start time -> float clip time round trip.
+constexpr float attack_sample(float phase, float contact, float hide_at, float duration, bool awaiting_release) {
+    const float sample = strike_phase(phase, contact, hide_at, duration);
+    if (!(contact > 0 && contact < 1 && hide_at > 0 && hide_at < duration)) return sample;
+    const float cut = hide_at / duration;
+    constexpr float margin = .000001f;
+    if (awaiting_release) return std::min(sample, std::max(0.f, cut - margin));
+    return phase >= contact ? std::max(sample, std::min(1.f, cut + margin)) : sample;
+}
+
 constexpr bool prop_hidden(float sample, float hide_at, float return_at) {
     return sample >= hide_at && sample < return_at;
 }

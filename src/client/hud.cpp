@@ -944,7 +944,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
     fill_rect(r_, x0+lw, y0, skills_w-(compact ? 8.f : 12.f), 2, hudAmber);
     fill_rect(r_, x0+panel_w-buttonsw-6, y0+7, 1, ph-14, hudEdge);
     panel_x_ = x0, panel_w_ = panel_w, panel_top_ = y0;  // [U-771] (the touch layer keeps off it)
-    mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8)) ||
+    mouse_on_hud_ = hover(ui, x0, y0 - 70, panel_w, 200) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().w + 8, mini_rect().h + 8)) ||
                     (show_shop_ && hover(ui, shop_x_, shop_y_ - 24, std::min(W - 80, 1100.f), ItemBrowser::match_height(H) + 24));  // [U-389] the real shop rect
 
     // [U-776] A dragged or compact shop can cover the bottom panel. The window gets the pointer.
@@ -1628,14 +1628,15 @@ void GameView::draw_portraits(NetClient& net, Ui& ui) {
     // [U-592] the right column ends above the minimap: at 1280 x 720 the last two enemies were drawn over it (from 180 px down,
     // 60 apart). Short windows start it higher and pack it closer.
     const auto mini = mini_rect();
-    const float right_end = set_.minimap ? mini.y-10 : view_.sh-158;
+    const float right_end = set_.minimap ? mini.y - (map_frame_.custom() ? 24.f : 10.f) : view_.sh-158;
     const bool small = view_.sh < 480;
     const float step = small ? 28.f : 54.f;
     // At 960×540 the portraits sit beside the minimap and reach into the
     // translated capture banner, which occupies y=120..180.
     const float right_start = !small && twin_altar_ribbon(net) ? 186.f : 76.f;
     const bool beside = set_.minimap && !small && right_end < right_start + float(n_right) * step;
-    const float right_top = small || beside ? right_start : std::clamp(right_end - float(n_right) * step, right_start, 180.f);
+    const float right_top = small || beside ? right_start :
+        std::clamp(right_end - float(n_right) * step, right_start, std::max(right_start, 180.f));
     const float right_edge = beside ? mini.x-5 : W-2;
     const float pw = small ? 19.f : std::clamp(W*.072f, 78.f, 104.f), barw = small ? 11.f : pw-12;
     for (const auto& s : cur.scores) {

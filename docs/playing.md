@@ -60,7 +60,7 @@ The table below gives the default **Click to move** bindings. Some game modes ch
 | View a teammate | F1–F12, except keys assigned to another action |
 | Zoom | Mouse wheel |
 | Inspect a unit | Left-click it, then use C for detailed stats |
-| See the scoreboard | Hold Tab |
+| See the scoreboard | Hold Tab by default, or Caps Lock in the [kiting layout](match-controls.md#kiting-and-attack-move) |
 | Open the game menu | Esc. Press again if the first press dismisses aiming or a panel. |
 
 For a traditional immediate attack-move, switch to **Classic** in the game options. In that mode A targets champions and D can target any enemy.

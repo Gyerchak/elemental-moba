@@ -70,16 +70,19 @@ void prepare_match_grid(Grid& g) {
     }
     // [U-349] water fountains in both bases: a pond next to every inhibitor (towards the base) and one by the shrine,
     // so waterbenders have a source at home
-    auto pond = [&](CellPt c, int r) {
-        clear_disc(c, r, Surface::Water, true);
-        clear_disc(mirror(c), r, Surface::Water, true);
-    };
-    for (const LaneStructs& l : cur_map().lane_structs) {
-        const int dx = cur_map().base.first - l.inhib.first, dy = cur_map().base.second - l.inhib.second;
+    const auto& map = cur_map();
+    auto pond = [&](CellPt inhib, CellPt base) {
+        const int dx = base.first - inhib.first, dy = base.second - inhib.second;
         const double len = std::max(1.0, std::hypot(double(dx), double(dy)));
-        pond({l.inhib.first + int(dx / len * 7), l.inhib.second + int(dy / len * 7)}, 3);
+        clear_disc({inhib.first + int(dx / len * 7), inhib.second + int(dy / len * 7)}, 3, Surface::Water, true);
+    };
+    for (std::size_t i = 0; i < map.lane_structs.size(); ++i) {
+        pond(map.lane_structs[i].inhib, map.base);
+        pond(map.away.lane(map.lane_structs, i).inhib, mirror(map.base));
     }
-    pond({cur_map().nexus.first - 8, cur_map().nexus.second + 9}, 3);
+    const CellPt away = map.away.core(map.nexus);
+    clear_disc({map.nexus.first - 8, map.nexus.second + 9}, 3, Surface::Water, true);
+    clear_disc({away.first + 8, away.second - 9}, 3, Surface::Water, true);
     for (int k = 0; k < 2 && cur_map().portal.first >= 0; ++k) {  // portals: keep the pole centre open [X-54]
         const CellPt p = k ? mirror(cur_map().portal) : cur_map().portal;
         clear_disc(p, 6, Surface::Glacier, true);

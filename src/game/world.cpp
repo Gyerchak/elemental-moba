@@ -46,6 +46,9 @@ World::World(MatchConfig c, bool legacy_epics) : cfg(c), grid((set_map(c.map), s
         next_wave_ms = cfg.first_wave_ms != MatchConfig{}.first_wave_ms ? std::min(cfg.first_wave_ms, first) : first;  // test / server one wins)
     modes.teams = mode_team_count();          // [U-695] the teams of this match …
     vision.resize(std::size_t(modes.teams));  // … each with its own sight
+    // Read the selected hitbox system before the first structure or wave.
+    // Empty lobbies and simulations can create units before a champion joins.
+    refresh_size_rules();
     setup_match(legacy_epics);
     make_fixed_bodies();  // [U-678]
     rebuild_collision_maps();
@@ -775,6 +778,26 @@ bool World::in_base(const Unit& u) const {
     return dist2(u.ux(), u.uy(), fx_, fy_) <= std::int64_t(kShopRange) * kShopRange;
 }
 
+namespace {
+// Preserve thousandths of an attack/s through the bonus calculation. Only
+// round the final period, subject to the usual 0.2–5 attacks/s limits.
+constexpr std::int32_t wave_period(std::uint16_t rate_milli, std::int64_t bonus_bp) {
+    const auto rate = std::clamp<std::int64_t>(rate_milli * (10'000 + bonus_bp), 2'000'000, 50'000'000);
+    return std::int32_t((10'000'000'000LL + rate / 2) / rate);
+}
+
+constexpr std::int32_t wave_contact(std::int32_t period, std::uint16_t fraction_bp) {
+    return std::clamp(std::int32_t((std::int64_t(period) * fraction_bp + 5'000) / 10'000), 1, period);
+}
+
+static_assert(wave_contact(wave_period(1250, 0), 4913) == 393);
+static_assert(wave_period(667, 0) == 1499 && wave_contact(1499, 3133) == 470);
+static_assert(wave_contact(wave_period(1000, 0), 3000) == 300);
+static_assert(wave_period(850, 0) == 1176 && wave_contact(1176, 3472) == 408);
+static_assert(wave_period(1250, 10'000) == 400 && wave_contact(400, 4913) == 197);
+static_assert(wave_period(5000, 1000) == 200 && wave_period(200, -10'000) == 5000);
+}  // namespace
+
 std::int32_t World::attack_period_ms(const Unit& u) const {
     std::int64_t bonus = u.stats.attack_speed.bonus;
     if (const auto* p = u.skill[std::size_t(Slot::P)]; p && p->missing_as_bp &&
@@ -791,6 +814,8 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
         bonus += u.stats.elemental_haste * kEAutoHastePct / 100;  // [U-55]
     const int hail = domination::speed(*this, u);
     bonus += hail;
+    if (u.kind == UnitKind::Minion && u.wave_rate_milli)
+        return wave_period(u.wave_rate_milli, bonus) * std::max<int>(10, auto_def(u).period_pct) / 100;
     const std::int64_t per_s100 = std::max<std::int64_t>(20, u.as100 * (10'000 + bonus) / 10'000);
     const bool tempo = u.loadout.league.era == 2 && u.rune_state.stacks_end > now_ms && u.rune_state.tempo_ready;
     return std::int32_t(std::max<std::int64_t>(hail || tempo ? 1 : 200, 100'000 / per_s100) * std::max<int>(10, auto_def(u).period_pct) / 100);  // [U-614] a merged hit: slower
@@ -800,6 +825,7 @@ std::int32_t World::attack_period_ms(const Unit& u) const {
 // attack time); other units 30 % as before. The recovery is the rest of the attack time.
 std::int32_t World::attack_windup_ms(const Unit& u) const {
     const std::int32_t period = attack_period_ms(u);
+    if (u.kind == UnitKind::Minion && u.wave_contact_bp) return wave_contact(period, u.wave_contact_bp);
     if (u.champ < 0) return period * 30 / 100;
     const std::int32_t pct = auto_def(u).windup_pct
                                  ? auto_def(u).windup_pct
@@ -875,7 +901,7 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (recast && d->fixed_recast_gap_ms > 0 && now_ms < a.last_cast_ms + d->fixed_recast_gap_ms && !u.no_cooldowns)
         return no("cooldown");
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
-    if (const std::string_view w = cond_refuses(u, *d, recast); !w.empty()) return no(w.data());  // [U-602]
+    if (const std::string_view w = cond_refuses(u, *d, recast, s); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
     if (!health_available(*d,u.hp,u.stats.health.total())) return no("not enough health");
     const std::int64_t cost = later_cast_free(*d, a, now_ms) ? 0  // [U-746] a later charge / recast of a cost_first skill

@@ -814,6 +814,48 @@ void World::follow_drawn(Effect& e, Unit& by) {
     e.travel_left -= std::int32_t(moved);
 }
 
+namespace {
+struct PursuitStep {
+    Dir dir;
+    std::int32_t dx, dy, remaining;
+};
+
+// All distances are sub-units. Turning never renews the travel allowance.
+// Snap only if the target is reachable in this tick and within the budget.
+constexpr PursuitStep pursuit_step(std::int64_t dx, std::int64_t dy, int step, int budget) {
+    const auto dir = dir_of(dx, dy);
+    const int move = std::min(step, budget);
+    if (dx * dx + dy * dy <= std::int64_t(move) * move)
+        return {dir, int(dx), int(dy), 0};
+    return {dir, int(std::int64_t(dir.x) * move / kOne), int(std::int64_t(dir.y) * move / kOne), budget - move};
+}
+
+static_assert([] {
+    SkillDef skill{};
+    skill.kind = SkillKind::Dash;
+    skill.targeted = true;
+    skill.dash_target_only = 1;
+    skill.target_side = 0;
+    skill.pass_units = true;
+    if (pursuit_dash(skill) || dash_passes_terrain(skill) || dash_passes_units(skill) != kAllCategories) return false;
+    skill.dash_pursuit = 1;
+    if (!pursuit_dash(skill)) return false;
+    skill.targeted = false;
+    if (pursuit_dash(skill)) return false;
+    skill.targeted = true;
+    skill.dash_landing = 1;
+    if (pursuit_dash(skill)) return false;
+    // A turn and a reversal cost the same as continuing straight.
+    constexpr auto straight = pursuit_step(1200, 0, 100, 1200);
+    constexpr auto sideways = pursuit_step(0, 300, 100, straight.remaining);
+    constexpr auto reverse = pursuit_step(-500, 0, 100, sideways.remaining);
+    constexpr auto close = pursuit_step(3, -4, 100, 5);
+    constexpr auto limit = pursuit_step(5000, 0, 100, 7);
+    return straight.dx == 100 && sideways.dy == 100 && reverse.dx == -100 && reverse.remaining == 900 &&
+           close.dx == 3 && close.dy == -4 && close.remaining == 0 && limit.dx == 7 && limit.remaining == 0;
+}());
+}  // namespace
+
 void World::step_effects() {
     step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
@@ -1073,7 +1115,23 @@ void World::step_effects() {
             }
         }
         const bool glide = e.dust.slot == Slot::W && growth::channeling(*this, e.owner);
-        if (drawn) {
+        const bool pursuing = e.dash && e.def && pursuit_dash(*e.def);
+        if (pursuing) {
+            const Unit* locked = find(e.target);
+            const Unit* caster = find(e.owner);
+            if (!locked || !caster || !caster->alive || !targetable(*locked) || locked->team == e.team ||
+                zone_protects(caster, *locked) || e.draw_step <= 0 || e.travel_left <= 0) {
+                e.dead = true;
+                continue;
+            }
+            const auto leg = pursuit_step(std::int64_t(locked->x) - e.x, std::int64_t(locked->y) - e.y, e.draw_step, e.travel_left);
+            e.dir = leg.dir;
+            e.x += leg.dx;
+            e.y += leg.dy;
+            e.vx = leg.dx;
+            e.vy = leg.dy;
+            e.travel_left = leg.remaining;
+        } else if (drawn) {
             // (moved by follow_drawn)
         } else if (e.dash && e.landing_radius && e.travel_left <= step) {
             e.x = e.landing_x;
@@ -1122,6 +1180,11 @@ void World::step_effects() {
                 // first free spot behind it; anything else (a unit it does not pass, a structure) stops it
                 const std::uint8_t over = dash_passes_terrain(*e.def);
                 if (!over || e.travel_left <= 0 || !walkable_at(*owner, e.x, e.y, over)) {
+                    // A unit-phasing pursuit stopped by terrain has no victim at the blocked step.
+                    if (pursuing && dash_passes_units(*e.def) == kAllCategories) {
+                        e.dead = true;
+                        continue;
+                    }
                     // [U-707] what stopped it is hit first, as wide as the dasher's body: a dash at an enemy stopped at its body (the
                     // bodies touch long before the dash's own circle does) and never hit it ("rush, hitting on the way" did nothing)
                     e.radius = std::max(e.radius, reach_of(*owner) + 8);
@@ -1133,6 +1196,7 @@ void World::step_effects() {
                 owner->x = e.x;
                 owner->y = e.y;
             }
+            if (pursuing) owner->face = e.dir;
             owner->moving = true;
             owner->walk_phase += 24;
             if (e.travel_left <= 0) e.dead = true;
@@ -1253,6 +1317,7 @@ void World::step_effects() {
         if (e.kind == FxKind::Lantern) continue;
         if (e.def && !e.dash) cond_flight(e);  // [U-602] passing over my marked ground (a gate …)
         effect_hits(e);
+        if (pursuing && already_hit(e, e.target)) e.dead = true;
         if (e.dead) continue;
 
         effect_interactions(e, i);  // skill vs skill: see mechanics/interactions.cpp

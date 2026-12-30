@@ -266,7 +266,8 @@ void Server::voice_positions() {
 }
 
 bool Server::start(std::string* error, ChampionFiles enabled) {
-    if (cfg_.replay_file.empty() && cfg_.map != kTutorialMap && games::active().enabled()) {
+    const bool own_game = cfg_.replay_file.empty() && cfg_.map != kTutorialMap && games::active().enabled();
+    if (own_game) {
         const auto& build = games::active();
         const auto& v = build.version;
         if (cfg_.version != v.id || cfg_.own_game != build.game.id) {
@@ -300,7 +301,7 @@ bool Server::start(std::string* error, ChampionFiles enabled) {
         return false;
     }
     set_server_rules(cfg_.rules);
-    if (replaying_ || hollow_trios(cfg_.preset)) {
+    if (own_game || replaying_ || hollow_trios(cfg_.preset)) {
         set_map(cfg_.map);
         set_match_ruleset(cfg_.ruleset);
         set_mode_preset(cfg_.preset, cfg_.blocks);

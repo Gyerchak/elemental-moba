@@ -253,6 +253,7 @@ void App::champ_select() {
     // A changed lobby pack can shorten the roster between snapshots.
     const auto known = [&](int id) { return id >= 0 && id < int(roster.size()); };
     const auto& game = games::active();
+    const bool fixed_queue = game.enabled() && net_.queue_mode;
     const bool grove = game.enabled() && game.game.editions;
     if (!net_.spectator && (game.enabled() || res_.champion_audio_enabled())) {
         for (const auto& seat : net_.lobby) {
@@ -588,7 +589,7 @@ void App::champ_select() {
         }
         if (!tip.empty()) text(ren_, 16, py0 + 96, fit_text(tip, 250), {190, 190, 210});
     }
-    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"))) pick_team_ = (pick_team_ + 1) % nteams, send_pick();  // ([U-695] the next team)
+    if (button(ren_, ui_, 16, H - 46, 250, 32, tr("Switch team"), false, !fixed_queue)) pick_team_ = (pick_team_ + 1) % nteams, send_pick();
     if (const int left = rule_value(RuleKey::GodRerolls) / 100 - rerolls_used_; random_god && left > 0 && pick_champ_ >= 0 &&  // [U-690] (sec-smite)
                                                                                  button(ren_, ui_, 16, H - 118, 250, 30, std::format("{} ({})", tr("Reroll my champion"), left)))
         ++rerolls_used_, net_.send_pick(pick_team_, -2, pick_q_, pick_f_, pick_g_, ready_, pick_for_server(pick_loadout_));
@@ -606,7 +607,9 @@ void App::champ_select() {
     static bool filters = false;
     static const char* kEl[] = {"Water", "Earth", "Fire", "Air", "Non-bender"};
     const auto previous_query = search_;
-    const bool editions = grove && !game.old.empty() && cur_map().id == game.version.map;
+    // Family membership comes from editions.tsv independently of old.txt.
+    const bool editions = grove && cur_map().id == game.version.map && (!game.old.empty() || !game.editions.empty());
+    const bool legacy_filters = editions && !game.old.empty();
     const auto edition_of = [&](int id) -> const games::Edition* {
         return editions && !game.editions.empty() && known(id) ? game.edition(Resources::champion_id(id)) : nullptr;
     };
@@ -618,7 +621,7 @@ void App::champ_select() {
     int family_count = 0;
     if (family) for (int i=0; i<int(roster.size()); ++i)
         if (champion_available(i) && in_family(i)) ++family_count;
-    if (!editions || (filter_edition_ == 3 && family_count < 2)) filter_edition_ = 0;
+    if (filter_edition_ == 3 ? family_count < 2 : !legacy_filters) filter_edition_ = 0;
     if (league_combat()) filter_element_ = -1, filter_non_mage_ = false, filter_avatar_ = 0;
     const auto legacy = [&](int id) { return game.old.contains(Resources::champion_id(id)); };
     const int active = (filter_role_ >= 0) + (filter_element_ >= 0) + filter_non_mage_ + (filter_avatar_ != 0) + (filter_edition_ != 0);
@@ -630,7 +633,7 @@ void App::champ_select() {
     if (button(ren_, ui_, gx + gw - chip, 82, chip, 28, active ? trf("Filters ({})", active) : tr("Filters"), filters || active))
         filters = !filters;
     float y = 118;
-    if (editions) {
+    if (legacy_filters) {
         const float width = (gw-8)/3;
         const char* labels[] = {"All", "Old", "New"};
         for (int k = 0; k < 3; ++k)
@@ -1104,20 +1107,22 @@ void App::champ_select() {
     // [U-420][U-422] the map + rules: the owner changes them (a click = the next one); others see them
     // [U-423] queue mode: each player chooses map + mode for the queue and joins / leaves it
     {
+        if (fixed_queue) queue_map_ = map_index(cur_map().id);
         queue_map_ = std::clamp(queue_map_, 0, int(maps().size()) - 1);
         const MapDef& md = net_.queue_mode ? maps()[std::size_t(queue_map_)] : cur_map();
         if (net_.queue_mode) {
-            bool queued = false;
+            bool queued = false, playing = false;
             for (const auto& s : net_.lobby)
-                if (s.id == net_.my_id) queued = s.queued;
-            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Queue map"), tr(maps()[std::size_t(queue_map_)].name)), false, !queued))
+                if (s.id == net_.my_id) queued = s.queued, playing = s.plays;
+            const bool can_queue = !fixed_queue || (!net_.spectator && !playing);
+            if (button(ren_, ui_, bx, H - 278, 250, 26, std::format("{}: {}", tr("Queue map"), tr(md.name)), false, !queued && !fixed_queue))
                 queue_map_ = (queue_map_ + 1) % int(maps().size());
-            if (button(ren_, ui_, bx, H - 248, 250, 26, std::format("{}: {}", tr("Mode"), tr(kGameModeNames[queue_rules_])), false, !queued))
+            if (button(ren_, ui_, bx, H - 248, 250, 26, std::format("{}: {}", tr("Mode"), tr(kGameModeNames[queue_rules_])), false, !queued && can_queue))
                 queue_rules_ = (queue_rules_ + 1) % int(GameMode::Count);  // [U-454] the queue is map + game mode
             int same = 0;
             for (const auto& s : net_.lobby) same += s.queued && s.q_map == queue_map_ && s.q_rules == queue_rules_;
             if (button(ren_, ui_, bx, H - 218, 250, 30, queued ? std::format("{} ({} {})", tr("Leave the queue"), same, tr("in it"))
-                                                              : std::format("{} ({} {})", tr("Find a match"), same, tr("waiting")), queued))
+                                                              : std::format("{} ({} {})", tr("Find a match"), same, tr("waiting")), queued, can_queue))
                 net_.send_queue(!queued, queue_map_, queue_rules_);
         } else if (game.enabled()) {
             fill_rect(ren_,bx,H-308,250,116,{15,32,42,225});

@@ -39,13 +39,13 @@ One `Camera` = view + projection + eye. The same world for every mode (U-637):
 
 | mode | camera |
 |---|---|
-| Classic | orthographic, 51.7° above the ground (the old ground squash 0.78 / height 0.62), `zoom` px per unit, north up; flipped 180° for the Earth side |
+| Classic | orthographic, 51° down by default, adjustable from 20° to 89° in 0.1° steps. The side setting and the map control 180° rotation for team 1. |
 | Turning (1) | perspective, 51° tall, 1500 units / zoom away, 0.92 rad high; the map turns with yaw |
 | Behind (2) | over the shoulder, as far back as the body is big (×3 champions) |
 | First person (3) | from the model's eyes |
 | Free | director / spectator: any eye, yaw, pitch, fov |
 
-The numbers are the ones `camera3d.cpp` uses today, so the switch keeps the framing.
+Practice and matches read the classic pitch from `cam_tune_0`. The client scales north–south distances by the sine of the angle and heights by its cosine. The renderer uses the same ground scale for the 3D camera. Its 51.7° fallback only applies when the caller omits tilt. Debug view looks straight down and the director can override the angle.
 `Camera::ray(px, py)` gives the picking ray; `to_screen` places names and health bars.
 
 ## 4. Terrain (`terrain.hpp`)

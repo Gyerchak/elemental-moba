@@ -21,9 +21,11 @@ struct ModeObj {
     std::uint32_t unit = 0;            // its still unit (0: a place only — a pit, a spawn, a claim)
     std::int32_t x = 0, y = 0;         // game units
     std::string name;
-    // capture points: owner = the unit's team; progress toward `toward` (0 … 10'000)
+    // capture points: owner = the unit's team; progress toward `toward` (0 … 1'000'000)
     Team toward = Team::Neutral;
     std::int32_t progress = 0;
+    std::int64_t fraction = 0;  // sub-point remainder, denominator = tick rate × 100 × period_ms
+    std::int32_t period_ms = 0;
     std::int64_t sealed_until = 0, next_shot_ms = 0, next_wave_ms = 0;
     // pads / battle objects: ready from then on (0 = never placed yet), the beam of a Life Bloom, its taker
     std::int64_t ready_at = 0, beam_at = 0;

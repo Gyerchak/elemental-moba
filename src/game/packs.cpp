@@ -110,6 +110,10 @@ PackManifest read_pack_manifest(const std::string& dir, bool check_files) {
     if (const std::string_view d = str(root.get(), "description"); !d.empty()) m.desc = std::string(d);
     if (const std::string_view k = str(root.get(), "kind"); !k.empty()) m.kind = std::string(k);
     auto check = [&](std::string_view path, double size) {
+        if (!safe_pack_path(path)) {
+            m.problem="invalid manifest path";
+            return;
+        }
         m.paths.insert(std::string(path));
         if (!check_files || !m.problem.empty()) return;
         std::error_code e;
@@ -172,6 +176,13 @@ const PackManifest* pack_manifest(const std::string& dir) {
     static std::mutex mu;
     static std::map<std::string, std::unique_ptr<PackManifest>> cache;
     std::scoped_lock lock(mu);
+    // An OwnGames session can reuse a previous session's relative version
+    // directory or an edited pack with the same ID. Switch only between sessions.
+    static std::uint64_t session=0;
+    if (session!=games::active().session) {
+        cache.clear();
+        session=games::active().session;
+    }
     auto [it, fresh] = cache.try_emplace(dir);
     if (fresh) {
         it->second = std::make_unique<PackManifest>(read_pack_manifest(dir));
@@ -198,6 +209,8 @@ std::vector<std::string> pack_folders() {
     for (const auto& e : fs::directory_iterator("resourcepacks", ec))
         if (e.is_directory()) out.push_back(e.path().filename().string());
     if (games::active().enabled()) {
+        for (const auto& id : games::active().inherited_packs)
+            if (std::ranges::find(out,id)==out.end()) out.push_back(id);
         for (const auto& entry : fs::directory_iterator(games::home() / "resourcepacks", ec)) {
             const auto id = entry.path().filename().string();
             if (entry.is_directory(ec) && std::ranges::find(out, id) == out.end()) out.push_back(id);
@@ -237,7 +250,7 @@ std::string pack_data_text(const std::vector<std::string>& packs, std::string* e
         }
         for (const std::string& f : files) {
             const fs::path path(f);
-            if (!f.starts_with("data/") || path.lexically_normal() != path || !path.has_filename()) continue;
+            if (!f.starts_with("data/") || !safe_pack_path(f) || path.lexically_normal() != path || !path.has_filename()) continue;
             std::string ext = path.extension().string();
             std::ranges::transform(ext, ext.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
             if (ext != ".txt" && ext != ".json") continue;

@@ -7,6 +7,17 @@
 namespace em {
 
 namespace {
+// The protection rule applies to the destination only. Other conditions
+// (including a mark used to modify damage) retain their original semantics.
+constexpr bool mark_destination(bool enabled, bool enemy, bool targetable, auto protected_by_zone) {
+    return !enabled || (enemy && targetable && !protected_by_zone());
+}
+static_assert(!mark_destination(true, true, true, [] { return true; }) &&
+              mark_destination(true, true, true, [] { return false; }) &&
+              !mark_destination(true, true, false, [] { return false; }) &&
+              !mark_destination(true, false, true, [] { return false; }) &&
+              mark_destination(false, true, false, [] { return true; }));
+
 // the element a unit bends now (an awakened non-bender: its new element)
 Element element_of(const Unit& u) {
     if (u.kind != UnitKind::Champion || u.champ < 0) return Element::None;
@@ -184,12 +195,12 @@ int World::effect_targets(const Effect& e) const {
 }
 
 bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, std::int32_t ty, std::int64_t range, std::uint32_t target,
-                      std::int32_t* to_x, std::int32_t* to_y, std::uint32_t* who) const {
+                      std::int32_t* to_x, std::int32_t* to_y, std::uint32_t* who, bool protect_mark) const {
     const CondIf what = CondIf(c.what);
     auto at = [&](std::int32_t x, std::int32_t y) {
         if (to_x) *to_x = x, *to_y = y;
     };
-    range = std::max<std::int64_t>(range, 300);
+    if (!protect_mark) range = std::max<std::int64_t>(range, 300);
     if (cond_uses_ground(what) && !(what == CondIf::OnGround && target)) {
         // marked ground: under me / at the aimed point / crossed by the aimed line (the nearest such mark)
         const GroundMark* hit = nullptr;
@@ -212,9 +223,15 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
         at(u.ux(), u.uy());
         return cond_passes(c, u, nullptr, nullptr, tx, ty) != c.negate;
     }
+    // A marked recast and its DashTo destination use the same test. Exclude
+    // protected candidates before nearest selection, even with multiple marks.
+    const auto eligible = [&](const Unit& t) {
+        return mark_destination(protect_mark, t.team != u.team, !protect_mark || targetable(t), [&] { return zone_protects(&u, t); });
+    };
     // about a unit: the clicked one, else the nearest enemy to me within range for which it passes ([U-614] an ally: the ally nearest
     // the aimed point, within range of me)
     if (const Unit* t = target ? find(target) : nullptr; t && (what != CondIf::AllyUnit || cond_passes(c, u, t, nullptr, tx, ty) != c.negate)) {
+        if (!eligible(*t)) return false;
         at(t->ux(), t->uy());
         if (who) *who = t->id;  // [fin-kits]
         return cond_passes(c, u, t, nullptr, tx, ty) != c.negate;
@@ -223,7 +240,7 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
     const Unit* best = nullptr;
     std::int64_t bd = ally ? -1 : range * range + 1;
     for (const Unit& o : units)
-        if (o.alive && (ally ? o.team == u.team : o.team != u.team) && cond_passes(c, u, &o, nullptr, tx, ty) != c.negate) {
+        if (o.alive && (ally ? o.team == u.team : o.team != u.team) && cond_passes(c, u, &o, nullptr, tx, ty) != c.negate && eligible(o)) {
             if (!ally) {
                 if (const std::int64_t d2 = dist2(o.ux(), o.uy(), u.ux(), u.uy()); d2 < bd) best = &o, bd = d2;
             } else if (dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= range * range) {
@@ -235,13 +252,24 @@ bool World::cast_cond(const SkillDef::Cond& c, const Unit& u, std::int32_t tx, s
     return best != nullptr;
 }
 
-std::string_view World::cond_refuses(const Unit& u, const SkillDef& d, bool recast) const {
+std::string_view World::cond_refuses(const Unit& u, const SkillDef& d, bool recast, Slot slot) const {
     for (const SkillDef::Cond& c : d.conds) {
         if (!c.what) continue;
         const std::int64_t range = d.range > 0 ? d.range : d.radius;
         if (CondDo(c.then) == CondDo::Refuse && cast_cond(c, u, u.ux(), u.uy(), range, 0)) return "not now: its condition stops it";
-        if (CondDo(c.then) == CondDo::Recast && recast && !cast_cond(c, u, u.ux(), u.uy(), std::max(range, std::int64_t(d.stages[1].range)), 0))
-            return "the recast needs its condition";
+        if (CondDo(c.then) == CondDo::Recast && recast) {
+            const bool protect = d.mark_recast_protection && CondIf(c.what) == CondIf::Mark && !c.negate;
+            auto reach = std::max(range, std::int64_t(d.stages[1].range));
+            if (protect && slot != Slot::Count) {
+                // A stage override scales with rank and cast modifiers. Use the
+                // same range here as at release, before consuming the recast.
+                auto resolved_stage = resolved(u, slot);
+                cast_sized(u, d, u.ab[std::size_t(slot)].mc.casts_used, resolved_stage);
+                reach = resolved_stage.range;
+            }
+            if (!cast_cond(c, u, u.ux(), u.uy(), reach, 0, nullptr, nullptr, nullptr, protect))
+                return "the recast needs its condition";
+        }
     }
     return {};
 }

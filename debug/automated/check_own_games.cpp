@@ -60,6 +60,47 @@ constexpr bool check_ability_curves() {
 static_assert(check_ability_curves());
 static_assert([] {
     SkillDef s{};
+    s.empower_ms = 6000;
+    auto end = empower_deadline(s, 0);
+    if (empower_after_use(s, 5000, end, 2) != 6000) return false;
+    s.empower_refresh_on_use = true;
+    if (empower_after_use(s, 6000, end, 2) != 6000 || empower_after_use(s, 5000, end, 0) != end) return false;
+    end = empower_after_use(s, 5000, end, 2);
+    if (end != 11000 || empower_after_use(s, 7000, end, 1) != 13000) return false;
+    Stats stats{};
+    s.sub = SubElement::Physical;
+    s.charge_ms = 16000;
+    s.charge_ms_rank = -1000;
+    stats.non_elemental_haste = 2000;
+    stats.basic_haste = 500;
+    if (timed_recharge(s, 1, Slot::Q, stats) != 16000) return false;
+    s.charge_haste = true;
+    if (timed_recharge(s, 1, Slot::Q, stats) != 12800 || timed_recharge(s, 5, Slot::Q, stats) != 9600) return false;
+    stats.non_elemental_haste = -1500;
+    if (timed_recharge(s, 1, Slot::Q, stats) != 17600) return false;
+    s.charge_ms = 0;
+    return timed_recharge(s, 1, Slot::Q, stats) == 0;
+}());
+static_assert([] {
+    SkillDef s{};
+    s.casts = 2;
+    const MulticastDef def{.max_casts = 2, .recast_window_ms = 2000};
+    MulticastState mc;
+    if (!mc.try_cast(def, 1000) || multicast_deadline(s, mc, 1000, 0, 10000) != 13000) return false;
+    s.cooldown_from_first = true;
+    const auto launched = multicast_deadline(s, mc, 1000, 0, 10000);
+    if (launched != 11000) return false;
+    for (const int time : {1500, 3000}) {
+        auto second = mc;
+        if (!second.try_cast(def, time)) return false;
+        if (multicast_deadline(s, second, time, launched, 9000) != launched ||
+            multicast_deadline(s, second, time, 7000, 9000) != 7000 ||
+            multicast_deadline(s, second, time, 0, 9000) != 0) return false;
+    }
+    return mc.try_cast(def, 12000) && multicast_deadline(s, mc, 12000, launched, 9000) == 21000;
+}());
+static_assert([] {
+    SkillDef s{};
     s.proc_heal_base = 35; s.proc_heal_growth = 60; s.proc_heal_ap = 20;
     s.mana_pct_per_100_ap = 10;
     return s.proc_healing(1,0) == 3500 && s.proc_healing(18,10000) == 11500 &&
@@ -186,6 +227,59 @@ void rune_pages() {
         for (const auto& pick : rune_page::picks(fixed)) check(pick.id!=0,"empty repaired choice");
     }
 }
+void shared_packs() {
+    namespace fs = std::filesystem;
+    static_assert(safe_pack_path("icons/trail.png") && !safe_pack_path("icons/../private.txt") &&
+                  !safe_pack_path("../outside") && !safe_pack_path("C:/absolute") && !safe_pack_path("path\\escape"));
+    games::Version spec;
+    spec.packs="demo";
+    std::string source, child, sibling;
+    check(games::create("Source",spec,source).empty() && games::create("Child",spec,child).empty() &&
+          games::create("Sibling",spec,sibling).empty(),"create independent games");
+    const auto root=games::library()/source, leaf=games::library()/child;
+    const auto pack=root/"resourcepacks/demo";
+    fs::create_directories(pack/"data/nested");
+    fs::create_directories(pack/"champions_data");
+    fs::create_directories(pack/"skills_data");
+    fs::create_directories(root/"resourcepacks/hidden");
+    std::ofstream(root/"old.txt")<<"probe\n";
+    std::ofstream(root/"editions.tsv")<<"probe\tprobe\tbase\n";
+    std::ofstream(pack/"skills_data/check.skill")<<"name = Shared fixture\ndmg = 37\n";
+    std::ofstream(pack/"champions_data/test.champ")<<"name = Probe\nw = Shared fixture\n";
+    std::ofstream(pack/"data/nested/rules.txt")<<"rule.crit_damage=168\n";
+    std::ofstream(leaf/"game.cfg",std::ios::app)<<"editions=1\npack_source=source\n";
+    check(!games::activate(child).empty(),"source has not opted in");
+    std::ofstream(root/"game.cfg",std::ios::app)<<"share_packs=demo\n";
+    check(games::activate(child).empty() && fs::current_path()==leaf && games::pack_dir("demo")==pack &&
+          !fs::exists(leaf/"resourcepacks/demo"),"bind shared pack in place");
+    check(games::active().old.contains("probe") && games::active().edition("probe"),"source editions");
+    const auto dirs=pack_folders();
+    check(std::ranges::count(dirs,"demo")==1 && std::ranges::count(dirs,"hidden")==0 &&
+          !fs::exists(games::pack_dir("hidden")),"share declared packs only");
+    const auto roster=pack_champion_files(split_pack_list(default_lobby_packs()));
+    check(roster.size()==1 && roster[0].second.contains("w.dmg = 37") &&
+          pack_data_text({"demo"}).contains("rule.crit_damage=168"),"server sees shared rules, skills and roster");
+    const auto hash=version_id("v1");
+    std::ofstream(pack/"data/nested/rules.txt")<<"rule.crit_damage=169\n";
+    check(!hash.empty() && games::activate(child).empty() && hash!=version_id("v1"),"shared rules change version ID");
+    const auto second=version_id("v1");
+    std::ofstream(pack/"champions_data/test.champ")<<"name = Probe Two\n";
+    check(games::activate(child).empty() && second!=version_id("v1"),"shared roster changes version ID");
+    check(games::activate(sibling).empty() && games::active().pack_source.empty() &&
+          games::active().editions.empty() && pack_champion_files({"demo"}).empty(),"same pack ID stays private");
+    std::ofstream(games::library()/sibling/"game.cfg",std::ios::app)<<"pack_source=../source\n";
+    check(!games::activate(sibling).empty() && games::active().game.id==sibling,"no source traversal");
+    std::error_code ec;
+    fs::create_symlink(root/"old.txt",pack/"data/link.txt",ec);
+    if (!ec) check(!games::activate(child).empty() && games::active().game.id==sibling,"reject linked files");
+    fs::create_directories(leaf/"resourcepacks/demo/champions_data");
+    std::ofstream(leaf/"resourcepacks/demo/champions_data/local.champ")<<"name = Local\nw = Shared fixture\n";
+    check(games::activate(child).empty() && games::pack_dir("demo")==leaf/"resourcepacks/demo","local pack wins");
+    const auto local=pack_champion_files({"demo"});
+    check(local.size()==1 && local[0].second.contains("w = Shared fixture"),"shared skill did not survive switch");
+    check(games::activate({}).empty() && games::active().inherited_packs.empty() &&
+          default_lobby_packs().empty() && pack_champion_files({"demo"}).empty(),"no public auto-load");
+}
 void fixture() {
     rune_pages();
     check(std::filesystem::is_empty(std::filesystem::current_path()), "Choose an empty working directory");
@@ -262,6 +356,7 @@ void fixture() {
     check(games::active().editions.empty(),"edition data must not leak into home");
     check(version_files("own_games").empty(),"private root protected");
     season_patches(g,v);
+    shared_packs();
     std::cout<<"PASS create, copy, configure, defaults, inherit, isolation, compatibility, seasons, patches and return\n";
 }
 void installed(std::string id) {

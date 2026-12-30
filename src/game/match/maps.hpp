@@ -2,7 +2,7 @@
 // [U-420] Maps. Every map is ONE MapDef in the same format: its terrain generator, the bases, the lanes (minion
 // paths) and the structures on them, jungle camps, epic monsters, portals, the minion waves and its own resource pack
 // (resourcepacks/<pack>/ — tried before the default pack while that map is played). Fire Nation side; the Earth Nation
-// side is always the point mirror. Add a map = add a MapDef in maps.cpp.
+// side defaults to the point mirror. Add a map = add a MapDef in maps.cpp.
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -33,6 +33,29 @@ struct MinionWaves {
     std::int64_t first_ms = 65'000, period_ms = 30'000;
 };
 inline constexpr CellPt kNoCell{-1, -1};
+
+// Each populated group replaces its entire Earth-side mirror. Explicit rows
+// follow physical lane order, just like the waypoints and unit lane IDs.
+struct AwayStructures {
+    CellPt nexus = kNoCell;
+    std::vector<CellPt> nexus_turrets;
+    std::vector<LaneStructs> lane_structs;
+
+    [[nodiscard]] CellPt core(CellPt home) const { return nexus == kNoCell ? mirror(home) : nexus; }
+    [[nodiscard]] LaneStructs lane(std::span<const LaneStructs> home, std::size_t i) const {
+        if (i < lane_structs.size()) return lane_structs[i];
+        const auto& s = home[home.size() - 1 - i];
+        const auto flip = [](CellPt p) { return p == kNoCell ? kNoCell : mirror(p); };
+        return {flip(s.t1), flip(s.t2), flip(s.t3), flip(s.inhib)};
+    }
+    void each_turret(std::span<const CellPt> home, auto visit) const {
+        if (nexus_turrets.empty()) {
+            for (CellPt p : home) visit(mirror(p));
+        } else {
+            for (CellPt p : nexus_turrets) visit(p);
+        }
+    }
+};
 // [sec-dota] [U-692][U-693] the Dota-like map objects' places (cells): the Ancient Colossus's day and night pits (as written, not mirrored);
 // Spirit Idols, Eyes of Wan Shi Tong, Watchtower Camps, Spirit Lotus Ponds and the old side shops also at the mirror point. (Spirit Gates:
 // the map's spirit portals, MapDef::portal.) The map file: "<key> x y" lines (kDotaSpotKeys).
@@ -156,6 +179,7 @@ struct MapDef {
     std::vector<std::pair<CellPt, std::uint8_t>> props;
     std::vector<CellPt> smite_sites, teleporters;
     int ground_picture = 0;          // [U-326] the one picture for the whole map (pack file textures/map_picture.png): 0 = none, 1 … 99 = laid over the surfaces' textures, 100 = instead of them
+    AwayStructures away;
 };
 // [U-638] the current map's swamps / volcanoes as its rules (with the version's changes) use them, mirror copies included
 [[nodiscard]] const std::vector<MapPlace>& map_places(PlaceKind k);

@@ -228,7 +228,9 @@ void World::start_cast(Unit& u, const Order& o) {
     u.casting = true;
     u.cast = o;
     u.poise_until = 0;
-    u.windup_end_ms = 0;
+    const SkillDef* started = u.skill[o.slot];
+    if (!started || !started->keep_windup || u.order.kind != OrderKind::Attack || u.order.target != u.windup_target)
+        u.windup_end_ms = 0;
     u.cast_end_ms = now_ms + cast_time(u, s);  // [U-726] (the wind-up the clients see times the same)
     if (const SkillDef* d = u.skill[o.slot]; d && d->charge_up_ms > 0) u.charge_from_ms = now_ms;  // [U-614] charge-up: held until let go (or full)
     if (u.cast_end_ms <= now_ms) finish_cast(u);
@@ -320,6 +322,12 @@ void World::finish_cast(Unit& u) {
         if (!victim || !targetable(*victim) || victim->team == u.team) return;
         u.cast.x = victim->ux(), u.cast.y = victim->uy();
     }
+    if (pursuit_dash(d)) {
+        const Unit* victim = find(u.cast.target);
+        if (!victim || victim->team == u.team || !targetable(*victim) || !can_target(u, d, *victim) ||
+            (d.hits && !(d.hits & cat_bit(victim->category())))) return;
+        u.cast.x = victim->ux(), u.cast.y = victim->uy();
+    }
     if (targeted_flip(d)) {
         const Unit* t = find(u.cast.target);
         if (!t || !targetable(*t) || t->team == u.team || t->is_structure() || t->ward ||
@@ -360,7 +368,7 @@ void World::finish_cast(Unit& u) {
         a.mc.try_cast(md, now_ms);
         if (d.fixed_recast_gap_ms && a.mc.casts_used > 1) a.mc.window_end_ms = first_end;
         u.cast_stage = std::uint8_t(std::max(0, int(a.mc.casts_used) - 1));  // [U-456] (before the reset below)
-        a.cd_end_ms = (a.mc.casts_used >= d.casts ? now_ms : a.mc.window_end_ms) + r.cooldown_ms;
+        a.cd_end_ms = multicast_deadline(d, a.mc, now_ms, a.cd_end_ms, r.cooldown_ms);
         if (a.mc.casts_used >= d.casts) a.mc = {};
     } else if (d.charges > 0) {  // [U-433] one charge used; empty → wait for the next charge
         if (a.charges_used == 0) a.charge_next_ms = d.charge_ms > 0 ? now_ms + duel_recharge(u, std::size_t(s), d) : std::numeric_limits<std::int64_t>::max() / 2;
@@ -559,7 +567,9 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (!c.what || !cond_on_cast(then) || (then == CondDo::Skill || then == CondDo::Kind) != (round == 0)) continue;
             std::int32_t wx = tx, wy = ty;
             std::uint32_t who = 0;
-            if (!cast_cond(c, u, tx, ty, r.range, target, &wx, &wy, &who)) continue;
+            const bool protect = d.mark_recast_protection && u.cast_stage > 0 && then == CondDo::DashTo &&
+                                 CondIf(c.what) == CondIf::Mark && !c.negate;
+            if (!cast_cond(c, u, tx, ty, r.range, protect ? 0 : target, &wx, &wy, &who, protect)) continue;
             if (then == CondDo::Throw && who && !throw_on) throw_on = who, throw_dist = c.amount > 0 ? c.amount : 500;  // [fin-kits]
             cond_on = std::uint8_t(cond_on | (1u << i));
             if (then == CondDo::Skill && cond_depth_ == 0 && c.amount > 0 && std::size_t(c.amount) < u.skill.size()) {
@@ -576,6 +586,7 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             if (then == CondDo::DashTo && !dash_to) dash_to = true, dash_x = wx, dash_y = wy;
             if (then == CondDo::Copies) copies += std::max(0, c.amount);
         }
+    if (d.mark_recast_protection && u.cast_stage > 0 && kind == SkillKind::Dash && !dash_to) return;
     if (dash_to && (kind == SkillKind::Dash || kind == SkillKind::Blink)) tx = dash_x, ty = dash_y;  // ([U-614] a teleport to it too)
     if ((d.borrow == 3 || d.borrow == 4) && cond_depth_ == 0 && allows(Mech::BorrowedSkills))  // [U-614] mimic: my last skill again, on this key
         if (const SkillDef* last = d.borrow == 4 ? seen_skill(u, d) : u.last_cast;  // ([avl-b4] [U-719] 4: the last one I saw another champion cast)
@@ -893,6 +904,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.vy = dir.y * speed_sub / kOne;
             e.travel_left = std::int32_t(std::min<std::int64_t>(r.range, dist == 0 ? r.range : std::max<std::int64_t>(dist, 120)) * kSub);
             if (d.dash_target_only && d.targeted) e.target = target;
+            if (pursuit_dash(d)) {
+                e.travel_left = std::int32_t(r.range * kSub);
+                e.draw_step = speed_sub;  // turning must not lose speed to repeated integer normalisation
+            }
             if (d.dash_landing && r.radius > 0) {
                 e.travel_left = std::int32_t(std::min<std::int64_t>(r.range, dist) * kSub);
                 e.landing_x = px * kSub;
@@ -952,6 +967,10 @@ void World::cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std
             e.arm_ms = now_ms + (d.no_dash || d.ground_root_ms || (league_combat() && kind == SkillKind::Field) ? d.delay_ms : 0);
             e.end_ms = e.arm_ms + dur;
             e.next_tick_ms = e.arm_ms;
+            // The silence check uses live overlap even between damage pulses.
+            // A timed copy here would incorrectly persist after leaving.
+            if (e.kind == FxKind::Field && d.field_silence && !e.ally && e.cc == StatusKind::Silence)
+                e.cc = StatusKind::Count;
             // A continuous slow must refresh before expiry, even when a server tick straddles the interval.
             if (d.no_dash && d.delay_ms && e.cc == StatusKind::Slow && e.cc_ms == e.tick_ms && !e.damage)
                 e.tick_ms = std::max(1, e.tick_ms / 2);

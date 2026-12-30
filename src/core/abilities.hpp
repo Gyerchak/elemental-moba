@@ -90,12 +90,14 @@ struct ResolvedAbility {
 // [X-61] Default light of any fire-family skill (fire, blue fire, lightning, combustion): 6 cells.
 inline constexpr std::int64_t kFireLightRadius = 192;
 
+// Haste is stored in hundredths. A negative modifier extends the duration.
+[[nodiscard]] constexpr std::int64_t hasted_duration_ms(std::int64_t ms, std::int64_t haste) {
+    return haste >= 0 ? ms * 10'000 / (10'000 + haste) : ms * (10'000 - haste) / 10'000;
+}
+
 [[nodiscard]] constexpr ResolvedAbility resolve(const AbilityDef& a, const ScaleCtx& c) {
     const Stats& st = c.stats;
     auto pos = [](std::int64_t v) { return std::max<std::int64_t>(v, 0); };
-    // [X-47] Haste-style: 100.00 points = half time, never reaches 0.
-    // [U-624] a haste below 0 (a cooldown / cast-speed debuff): longer, by the same rule turned round
-    auto hasted = [](std::int64_t v, std::int32_t haste) { return haste >= 0 ? v * 10'000 / (10'000 + haste) : v * (10'000 - haste) / 10'000; };
     // [U-28] 20 % worse in every aspect (cast time / cooldown not touched [X-48]).
     auto nerf = [&](std::int64_t v) { return a.changes_water_state ? v * (100 - kStateChangeNerfPct) / 100 : v; };
     auto big = [&](std::int64_t v, int pct) { return nerf(v * std::max(pct, 0) / 100); };  // [U-123][U-264]
@@ -109,8 +111,8 @@ inline constexpr std::int64_t kFireLightRadius = 192;
         .length = big(pos(scale(a.length, c) + st.skill_length / 100), c.size_pct),
         .radius = big(pos(scale(a.radius, c) + (radius_bonus(st) + st.skill_radius) / 100), c.radius_pct),
         .speed = big(pos(scale(a.speed, c) + st.skill_speed / 100), c.speed_pct),
-        .cast_time_ms = hasted(pos(scale(a.cast_time_ms, c)), st.cast_speed),            // [U-53][U-114]
-        .cooldown_ms = hasted(pos(scale(a.cooldown_ms, c)), haste) * c.cd_pct / 100,  // [U-370] flat, after haste
+        .cast_time_ms = hasted_duration_ms(pos(scale(a.cast_time_ms, c)), st.cast_speed),            // [U-53][U-114]
+        .cooldown_ms = hasted_duration_ms(pos(scale(a.cooldown_ms, c)), haste) * c.cd_pct / 100,  // [U-370] flat, after haste
         .cost = pos(scale(a.cost, c)),
         .light_radius = [&] {
             const std::int64_t r = pos(scale(a.light_radius, c));

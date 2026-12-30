@@ -18,6 +18,7 @@
 
 #include "game/champions/champ_names.hpp"  // [U-769]
 #include "game/packs.hpp"  // [U-769] pack_base_champion
+#include "game/own_games.hpp"
 #include "game/content.hpp"
 #include "game/skills/templates/registry.hpp"  // [U-754]
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
@@ -845,6 +846,11 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                 ok = num(sk.exact_dmg[f.back()-'1'], -1, 100'000);
             else if (f.size()==8 && f.starts_with("cd_rank") && f.back()>='1' && f.back()<='6')
                 ok = num(sk.exact_cd[f.back()-'1'], -1, 600'000);
+            else if (f == "keep_windup") ok = num(sk.keep_windup, 0, 1);
+            else if (f == "field_silence") ok = num(sk.field_silence, 0, 1);
+            else if (f == "charge_haste") ok = num(sk.charge_haste, 0, 1);
+            else if (f == "empower_refresh_on_use") ok = num(sk.empower_refresh_on_use, 0, 1);
+            else if (f == "cooldown_from_first") ok = num(sk.cooldown_from_first, 0, 1);
             else if (f=="charge_ms_rank") ok = num(sk.charge_ms_rank, -600'000, 600'000);
             else if (f=="charges_rank") ok = num(sk.charges_rank, 0, 8);
             else if (f=="hp_cost") ok = num(sk.hp_cost, 0, 10'000);
@@ -1491,6 +1497,8 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
             else if (f == "cooldown_attack_period") ok = num(sk.cooldown_attack_period, 0, 1);
             else if (f == "dash_landing") ok = num(sk.dash_landing, 0, 1);
             else if (f == "dash_target_only") ok = num(sk.dash_target_only, 0, 1);
+            else if (f == "dash_pursuit") ok = num(sk.dash_pursuit, 0, 1);
+            else if (f == "mark_recast_protection") ok = num(sk.mark_recast_protection, 0, 1);
             else if (f == "hit_stack_max") ok = num(sk.hit_stack_max, 0, 254);
             else if (f == "hit_stack_ms") ok = num(sk.hit_stack_ms, 0, 60000);
             else if (f == "hit_stack_apply") ok = num(sk.hit_stack_apply, 0, 4);
@@ -1706,6 +1714,17 @@ std::string parse_text(const std::string& text, ChampionDef& out, bool patch = f
                                 {"evolved2.r", &out.evolved_more[6]}, {"evolved3.r", &out.evolved_more[7]}}) {
             // ([U-614] a form skill replaces one; [fin-kits] an evolved one too; [U-734] a part goes with its key's skill)
             targeted += std::string_view(slot).starts_with("form") || std::string_view(slot).starts_with("evolved") || std::string_view(slot).starts_with("part") ? 0 : sk->targeted;
+            if (sk->mark_recast_protection) {
+                const auto mark = [](const SkillDef::Cond& c, CondDo action) {
+                    return CondIf(c.what) == CondIf::Mark && !c.negate && CondDo(c.then) == action;
+                };
+                const auto gate = std::ranges::find_if(sk->conds, [&](const auto& c) { return mark(c, CondDo::Recast); });
+                if (sk->casts != 2 || sk->stages[1].kind != SkillKind::Dash || gate == sk->conds.end() ||
+                    !std::ranges::any_of(sk->conds, [&](const auto& c) { return mark(c, CondDo::DashTo) && c.value == gate->value; }))
+                    return std::format("{}: mark_recast_protection needs two casts with a Dash second and matching positive Mark Recast and DashTo rows", slot);
+            }
+            if (sk->dash_pursuit && (!pursuit_dash(*sk) || sk->range <= 0 || sk->speed <= 0))
+                return std::format("{}: dash_pursuit needs a positive-range, positive-speed enemy-only targeted Dash with dash_target_only and no landing area, steering or return", slot);
             const bool deals = sk->dmg || sk->dmg_rank || sk->ep || sk->ad || sk->bonus_ad || sk->ap;
             if (!out.league_kit && !out.mage && deals && !sk->ad && !sk->bonus_ad && !sk->ap)
                 return std::format("{} = {}: a non-mage's damaging skill must scale with attack or ability power (add {}.ad / {}.bonus_ad / {}.ap = …, or mage = 1)",
@@ -1800,6 +1819,7 @@ std::vector<SavedSkill> read_saved_skills() {
         if (e.is_directory()) packs.push_back(e.path());
     std::ranges::sort(packs);
     for (const fs::path& p : packs) add_dir(p / "skills_data");
+    for (const auto& id : games::active().inherited_packs) add_dir(games::pack_dir(id) / "skills_data");
     return out;
 }
 std::vector<SavedSkill>& saved_skills() {

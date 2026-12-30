@@ -258,6 +258,7 @@ bool Resources::matches_champion(int champ, std::string_view query) const {
 
 // [U-698] is this file in this pack folder? Its manifest knows (no disk search); a folder without one (or with an old one) is searched
 bool Resources::in_pack(const std::string& dir, const std::string& relative) {
+    if (!safe_pack_path(relative)) return false;
     if (dir.starts_with(".skin_cache")) {
         if (!relative.starts_with("models3d/") && !relative.starts_with("champions/")) return false;
         if (!relative.contains("__") && !relative.contains("/skins/")) return false;
@@ -570,7 +571,11 @@ struct Resources::ChampionBank {
         if (!input) return;
         const auto base = roots.size();
         roots.push_back(pack / "sounds");
-        const auto game = fs::current_path(ec);
+        auto game = fs::current_path(ec);
+        const auto& profile=games::active();
+        if (!profile.pack_source.empty() && pack.parent_path()==profile.pack_source / "resourcepacks" &&
+            std::ranges::find(profile.inherited_packs,pack.filename().string())!=profile.inherited_packs.end())
+            game=profile.pack_source;
         const auto rel = pack.lexically_relative(game);
         const bool local = !ec && !rel.empty() && *rel.begin() != ".." && games::active().enabled();
         roots.push_back(game / "library/audio");

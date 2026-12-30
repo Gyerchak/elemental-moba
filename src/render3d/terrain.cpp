@@ -202,7 +202,11 @@ float Terrain::height(float x, float z) const {
     const float fx = std::clamp(x / float(kCellUnits), 0.f, float(kGridSize) - 0.001f), fz = std::clamp(z / float(kCellUnits), 0.f, float(kGridSize) - 0.001f);
     const int i = int(fx), j = int(fz);
     const float u = fx - float(i), v = fz - float(j);
-    return (corner(i, j) * (1 - u) + corner(i + 1, j) * u) * (1 - v) + (corner(i, j + 1) * (1 - u) + corner(i + 1, j + 1) * u) * v;
+    // The chunk index buffer splits each cell along b-c. Bilinear
+    // interpolation would let the opposite corner lift feet off this face.
+    const float b = corner(i + 1, j), c = corner(i, j + 1);
+    if (u + v <= 1.f) return corner(i, j) * (1.f - u - v) + b * u + c * v;
+    return b * (1.f - v) + c * (1.f - u) + corner(i + 1, j + 1) * (u + v - 1.f);
 }
 
 void Terrain::chunk_vertices(int chunk, std::vector<TerrainVertex>& out) const {

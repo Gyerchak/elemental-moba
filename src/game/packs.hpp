@@ -23,6 +23,13 @@
 
 namespace em {
 
+// Manifest paths and runtime asset names use forward slashes on every host.
+[[nodiscard]] constexpr bool safe_pack_path(std::string_view path) {
+    return !path.empty() && path.front()!='/' && path.back()!='/' && !path.contains('\\') &&
+           !path.contains(':') && !path.contains(char(0)) && path!=".." && !path.starts_with("../") &&
+           !path.contains("/../") && !path.ends_with("/..");
+}
+
 struct PackAsset {
     std::string id, kind, path;          // id = the path without the extension (and without a variant's _NN): "models3d/aang"
     std::uint64_t size = 0;

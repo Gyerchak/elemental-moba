@@ -1,6 +1,7 @@
 // Compile-time checks for visual event timing and slot fallback.
 #include "client/motion_events.hpp"
 #include "render3d/motion_slots.hpp"
+#include "render3d/gait.hpp"
 #include "render3d/paint_uv.hpp"
 
 namespace {
@@ -55,6 +56,14 @@ static_assert(take_translation_limit(true, 100, 1, .1f, .03f) == 3.f);
 static_assert(take_translation_limit(true, 100, 1, 0, 1.f) == 67.f);
 static_assert(take_translation_limit(false, 100, 0, .2f, .03f) == .3f);
 static_assert(take_translation_limit(false, 100, 40, .2f, 0) == 8.f);
+static_assert(Gait::steps(7.2f) == 18);
+static_assert(Gait::transition_limit(1.9333f, .8f, true) == .4f);
+static_assert(Gait::transition_limit(.2f, .8f, true) == .2f);
+static_assert(Gait::transition_limit(1.9333f, .8f, false) == 1.9333f);
+static_assert(attack_sample(kStrikeAt, kStrikeAt, .25f, 1, true) < .25f);
+static_assert(attack_sample(kStrikeAt, kStrikeAt, .25f, 1, false) >= .25f);
+static_assert(attack_sample(kStrikeAt, kStrikeAt, 0, 1, true) == kStrikeAt);
+static_assert(attack_sample(.75f, kStrikeAt, .25f, 1, false) == strike_phase(.75f, kStrikeAt, .25f, 1));
 static_assert(strike_phase(0, kStrikeAt, .25f, 1) == 0);
 static_assert(strike_phase(kStrikeAt, kStrikeAt, .25f, 1) == .25f);
 static_assert(strike_phase(1, kStrikeAt, .25f, 1) == 1);
@@ -218,6 +227,26 @@ constexpr bool instant_frames() {
     return !net::InstantCast::read(u).slot;
 }
 static_assert(instant_frames());
+static_assert([] {
+    net::NetUnit u{};
+    u.alive = 1;
+    u.casting = std::uint8_t(Slot::Q) + 1;
+    CastSurface interrupted{};
+    interrupted.observe(u, 1000, 1.0);
+    auto finished = interrupted;
+    auto stale = interrupted;
+    auto old_instant = interrupted;
+    u.casting = 0;
+    u.cast_stage = net::kLastAction | int(Slot::Q);
+    interrupted.observe(u, 1100, 1.1);
+    u.cast_ms = net::InstantCast::finished(100, 0);
+    stale.observe(u, 1100, 1.1);
+    u.cast_ms = net::InstantCast::pack(110, 0);
+    old_instant.observe(u, 1100, 1.1);
+    u.cast_ms = net::InstantCast::finished(25, 0);
+    finished.observe(u, 1100, 1.1);
+    return !interrupted.slot && !stale.slot && !old_instant.slot && finished.frame(1.1, 18, 12) == 1;
+}());
 static_assert([] {
     CastSurface effect{};
     net::NetUnit u{};

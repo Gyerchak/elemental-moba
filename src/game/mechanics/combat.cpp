@@ -1057,6 +1057,7 @@ void World::fire_auto(Unit& u, Unit& target) {
         if (emp->drop_ms > 0 && allows(Mech::GroundDrops))  // [U-614] a held thing: the hit throws it up, it lands by the target (catch it to hold it again)
             drop_thing(*emp, u.team, u.id, t->x, t->y, dir_of(std::int64_t(t->x) - u.x, std::int64_t(t->y) - u.y), emp->sub, u.stats);
         if (--u.emp_hits == 0) u.emp_def = nullptr, recompute_stats(u);  // (its range bonus ends)
+        else u.emp_until = empower_after_use(*emp, now_ms, u.emp_until, u.emp_hits);
     }
     // [U-614] one autoattack as several hits (or one merged hit): the first leaves now, the others after hit_gap_ms each
     const std::int32_t each = dmg * a.hit_pct / 100;

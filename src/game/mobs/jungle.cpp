@@ -11,6 +11,9 @@ namespace em {
 
 namespace {
 std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; }
+bool camp_visible(const Unit& target, std::int64_t now) {
+    return target.vanish_until <= now && (!target.st.has(StatusKind::Invisible) || target.st.has(StatusKind::Revealed));
+}
 }  // namespace
 
 // [U-308] a monster from the table (game/mobs/monsters.hpp) at a camp
@@ -246,7 +249,7 @@ void World::camp_focus(Unit& u, const Unit* attacker) {
     };
     const auto eligible = [&](const Unit& t) {
         return t.team != Team::Neutral && !t.is_structure() && t.kind != UnitKind::Inhibitor && targetable(t) &&
-               t.vanish_until <= now_ms && (!t.st.has(StatusKind::Invisible) || t.st.has(StatusKind::Revealed));
+               camp_visible(t, now_ms);
     };
     if (attacker && eligible(*attacker) && distance(*attacker) <= leash * leash) {
         if (std::ranges::any_of(group.members, [&](auto id) {
@@ -287,6 +290,7 @@ void World::camp_focus(Unit& u, const Unit* attacker) {
         m->returning_home = !next;
         m->order = {};
         m->windup_end_ms = 0;
+        m->windup_target = 0;
         m->path.clear();
     }
 }
@@ -307,6 +311,9 @@ void World::step_monster(Unit& u) {
         for (const Unit& o : units)
             if (o.alive && o.team != Team::Neutral && targetable(o) && !o.is_structure() && o.kind != UnitKind::Inhibitor &&
                 (!hunt || (o.kind == UnitKind::Champion && !o.master)) &&
+                // Otherwise the nearest hidden unit wins the scan, is rejected
+                // by camp_focus, and screens the next visible enemy indefinitely.
+                (u.camp_group < 0 || camp_visible(o, now_ms)) &&
                 dist2(o.ux(), o.uy(), u.ux(), u.uy()) < bd &&
                 dist2(o.ux(), o.uy(), u.home_x / kSub, u.home_y / kSub) < home * home) {
                 bd = dist2(o.ux(), o.uy(), u.ux(), u.uy());

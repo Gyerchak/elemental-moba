@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "render3d/math3d.hpp"
+#include "render3d/rig_fit.hpp"
 
 namespace em::r3d {
 
@@ -72,6 +73,7 @@ struct ModelData {
     Mat4 skeleton_root;            // what stands above the first joints in the file (the armature object)
     std::vector<Clip> clips;
     Vec3 lo, hi;                   // the rest pose's box (metres)
+    RigFit rig_fit;                // optional champion visual calibration
     float floor_offset = 0;        // rig origin correction, metres along the up axis
     float channel_blend = .15f;    // only the channel entry-to-loop handoff
     std::uint8_t keep_motion = 0;  // bit 1..4 keeps locomotion on an instantaneous self buff

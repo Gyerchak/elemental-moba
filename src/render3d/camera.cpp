@@ -66,16 +66,38 @@ bool Camera::to_screen(Vec3 p, float& sx, float& sy) const {
 }
 
 float ray_capsule(const Ray& r, Vec3 a, Vec3 b, float radius) {
-    // the closest points of the ray and the segment, then the distance between them
-    const Vec3 ab = b - a, ao = r.o - a;
-    const float abab = dot(ab, ab), abd = dot(ab, r.d), abao = dot(ab, ao), dao = dot(r.d, ao);
-    const float den = abab - abd * abd;
-    float t = den > 1e-6f ? (abd * abao - abab * dao) / den : -dao;
-    t = std::max(t, 0.f);
-    const float s = abab > 1e-6f ? std::clamp((abao + t * abd) / abab, 0.f, 1.f) : 0.f;
-    const Vec3 on_ray = r.o + r.d * t, on_seg = a + ab * s;
-    if (length(on_ray - on_seg) > radius) return -1;
-    return t;
+    // Pick the first visible surface. Closest approach to the infinite
+    // axis can be far beyond an end cap, especially in the overhead view.
+    // Use double precision for the discriminant at orthographic distances.
+    const auto product = [](Vec3 u, Vec3 v) {
+        return double(u.x) * v.x + double(u.y) * v.y + double(u.z) * v.z;
+    };
+    const Vec3 axis = b - a, offset = r.o - a;
+    const double length2 = product(axis, axis), dir2 = product(r.d, r.d);
+    if (radius < 0 || dir2 == 0) return -1;
+    const double along = product(offset, axis), slope = product(r.d, axis);
+    const double r2 = double(radius) * radius;
+    const auto entry = [](double aa, double half_b, double cc) {
+        const double disc = half_b * half_b - aa * cc;
+        if (aa <= 0 || disc < 0) return -1.;
+        return (-half_b - std::sqrt(disc)) / aa;
+    };
+    if (length2 > 0) {
+        const double aa = dir2 - slope * slope / length2;
+        const double half_b = product(offset, r.d) - along * slope / length2;
+        const double cc = product(offset, offset) - along * along / length2 - r2;
+        if (cc <= 0 && along >= 0 && along <= length2) return 0;
+        const double t = entry(aa, half_b, cc);
+        const double at = along + t * slope;
+        if (t >= 0 && at >= 0 && at <= length2) return float(t);
+    }
+    const auto cap = [&](Vec3 center) {
+        const Vec3 delta = r.o - center;
+        const double cc = product(delta, delta) - r2;
+        return cc <= 0 ? 0. : entry(dir2, product(delta, r.d), cc);
+    };
+    const double first = cap(a), last = cap(b);
+    return float(first < 0 ? last : last < 0 ? first : std::min(first, last));
 }
 
 }  // namespace em::r3d

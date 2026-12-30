@@ -18,6 +18,8 @@
 #include "render3d/motion_library.hpp"
 #include "render3d/gait.hpp"
 #include "client/cursor.hpp"
+#include "client/map_frame.hpp"
+#include "client/unit_scale.hpp"
 #include "client/draw.hpp"
 #include "client/modifiers.hpp"
 #include "client/postfx.hpp"
@@ -182,7 +184,7 @@ private:
     }
     // [U-765] the AttackMove slot bits of my attack-move style: League-like = the enemy nearest the cursor first; classic [U-148][U-303]
     [[nodiscard]] std::uint8_t amove_bits(bool champs) const {
-        return std::uint8_t((champs ? 1 : 0) | (set_.attack_move_style == 0 ? kAmoveCursorFirst : set_.attack_move_cursor ? 2 : 0));
+        return std::uint8_t((champs ? 1 : 0) | (set_.attack_move_style == 0 ? kAmoveCursorFirst : set_.attack_move_style == 1 && set_.attack_move_cursor ? 2 : 0));
     }
     void draw_health_bar(float x, float y, float w, float h, std::int32_t hp, std::int32_t hp_max, std::int32_t shield,
                          std::uint8_t shield_sub, gfx::Rgba colour, bool ticks);
@@ -331,7 +333,9 @@ private:
     void save_practice_sizes();
     [[nodiscard]] std::string key_of_slot(int slot) const;
     void hint(std::string h);
-    struct MiniRect { float x, y, s; };  // [U-646]
+    MapFrame map_frame_;
+    std::vector<r3d::FxColor> map_art_;
+    struct MiniRect { float x, y, w, h; };  // [U-646]
     [[nodiscard]] MiniRect mini_rect() const;
     bool shop_opened_ = false;  // [U-619] (the shop opens on "Recommended" the first time)
     bool shop_was_open_ = false;  // [U-745] (opening it again empties the search)
@@ -483,6 +487,10 @@ private:
     bool anchored_nest_ = false;
     int nest_boss_ = -1;
     bool painted_minions_ = false;
+    MinionScale minion_scale_{};
+    [[nodiscard]] bool dye_minion(const net::NetUnit& u) const {
+        return UnitKind(u.kind) == UnitKind::Minion && !(painted_minions_ && !u.name_id);
+    }
     int web_caster_ = -1;
     float web_phase_ = 0;
     // [U-503][U-667] bending particles of the game itself (the 3D effects'; only with the Options' particles on)

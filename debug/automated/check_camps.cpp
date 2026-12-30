@@ -64,11 +64,16 @@ int main() {
         const auto& d = kMonsters[std::size_t(m.mob)];
         assert(m.stats.health.base == d.hp_at_18 && m.stats.attack.base == d.attack_at_18);
     }
+    const auto pending = std::ranges::find(w.units, "Web Mother", &Unit::name);
+    assert(pending != w.units.end() && !pending->alive);
+    const auto* hit_body = pending->body;
+    const auto* walk_body = pending->move_body;
     w.now_ms = 600'000;
     w.obj_step();
     auto it = std::ranges::find(w.units, "Web Mother", &Unit::name);
     assert(it != w.units.end() && it->alive && it->camp_group < 0);
     auto& boss = *it;
+    assert(boss.body == hit_body && boss.move_body == walk_body);
     assert(boss.ux() == 252 * kCellUnits + kCellUnits / 2 && boss.uy() == 173 * kCellUnits + kCellUnits / 2);
     assert(!boss.stats.move_speed.total() && boss.attack_range == 900);
     auto& tank = *w.find(a);
@@ -139,6 +144,7 @@ int main() {
     w.now_ms += 360'000;
     w.obj_step();
     const auto& respawn = *w.find(boss_id);
+    assert(respawn.body == hit_body && respawn.move_body == walk_body);
     assert(respawn.alive && !respawn.aggro && !respawn.obj_form && !respawn.stats.move_speed.total());
     assert(respawn.ux() == 252 * kCellUnits + kCellUnits / 2 && respawn.uy() == 173 * kCellUnits + kCellUnits / 2);
     std::puts("PASS named camps, scaling, wire names, pit anchor, retarget, corrosion, slam, web, reset, Crest and respawn");

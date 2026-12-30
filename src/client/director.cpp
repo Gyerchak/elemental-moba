@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "client/game_view.hpp"
+#include "client/classic_camera.hpp"
 #include "client/item_browser.hpp"
 #include "client/locale.hpp"
 
@@ -116,7 +117,7 @@ void GameView::director_preset(int p) {
     const auto own = [&](int cam, int pitch, int yaw, int dist, int height, int shoulder, int fov) {
         d.cam = cam, d.tune.pitch = pitch, d.tune.yaw = yaw, d.tune.dist = dist, d.tune.height = height, d.tune.shoulder = shoulder, d.tune.fov = fov, d.spin = 0, d.spun = 0;
     };
-    const float tilt = float(set_.cam_tune[0].pitch) * 0.0174533f;
+    const float tilt = classic_tilt(set_.cam_tune[0].pitch, set_.cam_tune[0].pitch_tenths);
     switch (p) {
         case 0: d.cam = 0, d.on = true, d.gy = std::sin(tilt), d.hz = std::cos(tilt); break;
         case 1: d.cam = 0, d.on = true, d.gy = 1.f, d.hz = 0.f; break;
@@ -482,7 +483,7 @@ void GameView::draw_watch_panel(NetClient& net, std::int64_t now_ms, Ui& ui) {
     if (btn(std::format("{} ({})", tr("Camera reset"), key_name(Action::WatchReset)), false)) director_reset();
     if (btn(std::format("{} ({})", tr("Follow next"), key_name(Action::WatchFollow)), dir_.follow != 0)) watch_follow_next();
     if (btn(std::format("{} ({})", tr("Hide panels"), key_name(Action::WatchPanels)), false)) watch_panels(false);
-    mouse_on_hud_ = (compact ? hover(ui, 4, by, cbw, cbh) || hover(ui, 0, H - 26, W, 26) : hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty)) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().s + 8, mini_rect().s + 8));
+    mouse_on_hud_ = (compact ? hover(ui, 4, by, cbw, cbh) || hover(ui, 0, H - 26, W, 26) : hover(ui, bx, by, bw, 56) || hover(ui, tx0, ty, 2 * kTab + 8, H - ty)) || (set_.minimap && hover(ui, mini_rect().x - 4, mini_rect().y - 8, mini_rect().w + 8, mini_rect().h + 8));
 }
 
 // A video through ffmpeg, if this computer has it (the picture goes in raw, 30 frames a second).

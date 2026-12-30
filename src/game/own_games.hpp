@@ -37,6 +37,10 @@ struct Edition {
 struct Profile {
     Game game;
     Version version;
+    // One installed source, with the selected version's explicitly shared packs only.
+    fs::path pack_source;
+    std::vector<std::string> inherited_packs;
+    std::uint64_t session = 0;  // Local cache lifetime only, independent of the network fingerprint.
     std::unordered_set<std::string> old;
     std::unordered_map<std::string, Edition> editions;
     [[nodiscard]] const Edition* edition(const std::string& id) const {

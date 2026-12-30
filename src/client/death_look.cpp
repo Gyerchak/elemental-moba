@@ -16,6 +16,7 @@
 #include <unordered_map>
 
 #include "client/game_view.hpp"
+#include "client/unit_scale.hpp"
 #include "core/senses.hpp"
 #include "game/mobs/mob_looks.hpp"
 #include "game/mobs/monsters.hpp"
@@ -141,7 +142,7 @@ void GameView::track_corpses(NetClient& net, double now_s) {
                 if (const auto b = u3d_.find(it->first); b != u3d_.end() && b->second.top.y > b->second.foot.y)  // its height as drawn
                     c.tall = b->second.top.y - b->second.foot.y + b->second.radius * 1.5f, c.wide = b->second.radius;
                 else
-                    c.tall = unit_height(c.du.u) * float(c.du.u.model_pct) / 100.f, c.wide = c.tall * 0.3f;
+                    c.tall = unit_height(c.du.u) * visible_size(c.du.u), c.wide = c.tall * 0.3f;
                 // its own death sound (as the deaths in play_sounds would have played it, had it come dead)
                 if (const DrawUnit* me = me_unit()) {
                     const std::string own = "mobs/" + model_id(c.du.u) + "_death";
@@ -228,10 +229,10 @@ void GameView::draw_corpses(double now_s) {
                 break;
         }
         if (alpha > 0.01f) {
-            Rgba tint = UnitKind(u.kind) == UnitKind::Minion ? mixc({255, 255, 255, 255}, team_colour(u.team), 55) : Rgba{255, 255, 255, 255};
+            Rgba tint = dye_minion(u) ? mixc({255, 255, 255, 255}, team_colour(u.team), 55) : Rgba{255, 255, 255, 255};
             tint = mixc(tint, dark_to, int(100 * dark));
             tint.a = std::uint8_t(255 * alpha);
-            unit3d(du, anim_key(u, AnimSlot::Death, am, now_s), am, lift, tilt, tint, false, float(u.model_pct) / 100.f * size, 0, std::string(), now_s);
+            unit3d(du, anim_key(u, AnimSlot::Death, am, now_s), am, lift, tilt, tint, false, visible_size(u) * size, 0, std::string(), now_s);
         }
         // ---- its effects: the moments once (fired bits), what lasts every frame
         const auto once = [&](int bit, float at) {

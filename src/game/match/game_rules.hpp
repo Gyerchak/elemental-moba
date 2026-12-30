@@ -139,6 +139,12 @@ enum class RuleKey : std::uint16_t {  // ([sec-dota] 16 bits: more than 255 keys
     // League-like hitbox systems, the Dota-like one, the Smite-like one
     AttackWindupMelee, AttackWindupRanged, AttackSwingHold, DotaSwingHold, SmiteSwingHold,
     DotaStandardEvery, DotaStandardFirst, DotaItemSharing, DotaMintGpm,  // [U-692][U-693]
+    // Optional wave defaults, appended to preserve existing rule indices.
+    MinionMoveSpeed,
+    MinionMeleeRate, MinionMeleeContact, MinionMeleeAcquire,
+    MinionRangedRate, MinionRangedContact, MinionRangedAcquire,
+    MinionSiegeRate, MinionSiegeContact, MinionSiegeAcquire,
+    MinionSuperRate, MinionSuperContact, MinionSuperAcquire,
     Count
 };
 struct RuleInfo {
@@ -567,6 +573,16 @@ inline constexpr RuleInfo kRules[] = {
     EM_P("dota.standard_first", "First standard bearer wave", 5, 1, 1000),
     EM_P("dota.item_sharing", "Give consumables directly to nearby allies with Alt and the item key", 1, 0, 1),
     EM_P("dota.mint_gpm", "Old Mint Seal gold per minute (0 = remove from neutral items)", 0, 0, 1000),
+    EM_P("minion.move_speed", "Wave movement speed in units/s (0 = default)", 0, 0, 2'000),
+#define EM_WAVE_ROLE(role, title) \
+    EM_P("minion." role "_rate_milli", title " attacks/s × 1000 (0 = default)", 0, 0, 5'000), \
+    EM_P("minion." role "_contact_bp", title " contact in basis points of an attack cycle (0 = default)", 0, 0, 9'999), \
+    EM_P("minion." role "_acquire", title " acquisition range (0 = minion.acquire)", 0, 0, 3'000)
+    EM_WAVE_ROLE("melee", "Melee minion"),
+    EM_WAVE_ROLE("ranged", "Ranged minion"),
+    EM_WAVE_ROLE("siege", "Siege minion"),
+    EM_WAVE_ROLE("super", "Super minion"),
+#undef EM_WAVE_ROLE
 #undef EM_P
 };
 static_assert(std::size(kRules) == std::size_t(RuleKey::Count));

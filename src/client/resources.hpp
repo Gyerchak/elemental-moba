@@ -80,6 +80,9 @@ public:
     [[nodiscard]] static std::string skin_label(std::string_view id);
     [[nodiscard]] bool matches_champion(int champ, std::string_view folded_query) const;
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
+    // Expire cached paths, including misses, even on a quick rematch with
+    // the same search order. search_dirs rebuilds the indexes on next use.
+    void refresh_match_paths() { found_dirs_.clear(); }
     // [U-636] at most this many pictures are read from the disk until the next call (−1 = no limit): a screen full of new icons
     // (the champion grid: ~80 at once, 260 ms) fills in over a few frames, the not-yet-read ones are nullptr meanwhile
     void load_budget(int n) { budget_ = n; }

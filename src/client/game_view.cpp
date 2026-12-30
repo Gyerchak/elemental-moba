@@ -4,6 +4,8 @@
 #include "client/player_label.hpp"
 #include "client/votes.hpp"
 #include "client/game_view.hpp"
+#include "client/classic_camera.hpp"
+#include "client/kite_target.hpp"
 #include "client/innate_controls.hpp"
 #include "client/skill_indicators.hpp"
 #include "client/rvc_catalog.hpp"
@@ -117,7 +119,19 @@ void GameView::paint_cell(int x, int y, Cell c) {
     Rgba col = cell_colour(c);
     if (r3d_)
         if (const r3d::FxColor m = r3d_->ground_mean(r3d::ground_layer(c, place)); m.a) col = mixc(col, {m.r, m.g, m.b, 255}, 70);
-    map_px_[std::size_t(y) * kGridSize + std::size_t(x)] = pack(col);
+    const auto at = std::size_t(y) * kGridSize + std::size_t(x);
+    if (at < map_art_.size()) {
+        const auto pixel = map_art_[at];
+        const int weight = map_frame_.paint * int(pixel.a) / 255;
+        const bool blocked = c.walk() == Walk::Blocked || c.tree_stands();
+        if (weight) {
+            col = mixc(col, {pixel.r, pixel.g, pixel.b, 255}, weight);
+            if (blocked) col = mixc(col, {10, 14, 24, 255}, 61);
+            else if (c.bush() == Bush::Alive) col = mixc(col, {44, 131, 109, 255}, 60);
+            else col = mixc(col, {176, 187, 198, 255}, 13);
+        }
+    }
+    map_px_[at] = pack(col);
 }
 
 void GameView::reset() {
@@ -178,7 +192,22 @@ void GameView::reset() {
     auto_fx_seen_.clear(), auto_impacts_.clear();
     feel_hit_ = -10, feel_target_ = 0;
     terrain_job_ = {};
+    // This view survives rematches. Even identical model IDs can now resolve
+    // to another pack, variant or quality. Retire the entire world renderer
+    // and its handles before preload, leaving the independent lobby intact.
+    r3d_.reset();
+    r3d_quality_ = -1;
+    r3d_retry_at_ = 0;
+    res_.refresh_match_paths();
+    m3d_.clear(), m3d_id_.clear(), ph3d_.fill(-1);
+    lod3d_.clear(), stride3d_.clear(), hand_bone_.clear();
+    landmarks_.clear(), hands3d_.clear(), rows3d_.clear();
+    fx_pics3d_.clear(), fx_style_pack_.clear(), thunder_heard_.clear();
+    pic_box_.clear();
+    motion_clock_ = {};
     terrain_started_ = initial_fog_ready_ = false;
+    map_frame_ = {};
+    map_art_.clear();
     scenery_next_ = 0;
     shop_next_ = shop_warmed_ = 0;
     preload_started_ = false;
@@ -522,9 +551,20 @@ void GameView::update_controls(NetClient& net, double now_s) {
 
 // [U-646] the minimap's place: bottom right over the panel; in a small window (640 x 360) smaller, left of the portrait column
 GameView::MiniRect GameView::mini_rect() const {
-    if (view_.sh >= 480) return {view_.sw - 208, view_.sh - 350, 200};
-    const float s = std::clamp(view_.sh - 236, 96.f, 200.f);
-    return {view_.sw - s - 8 - 44, view_.sh - s - 150, s};
+    // Wide or tall arenas get a rectangular panel. The playable region
+    // remains uniformly scaled, with the original bottom and right anchors.
+    const bool small = view_.sh < 480;
+    const float limit = small ? std::clamp(view_.sh - 236, 96.f, 200.f) : 200.f;
+    float w = limit, h = limit;
+    if (map_frame_.custom()) {
+        const float cap = std::min(view_.sw * .34f, limit * 1.45f);
+        // The objective ribbon ends at 114. Reserve a gap on short screens.
+        const float max_h = small && map_frame_.sites ? std::clamp(view_.sh - 268.f, 64.f, limit) : limit;
+        const float scale = std::min(cap / float(map_frame_.width), max_h / float(map_frame_.height));
+        w = float(map_frame_.width) * scale;
+        h = float(map_frame_.height) * scale;
+    }
+    return {view_.sw - w - (small ? 52.f : 8.f), view_.sh - h - 150, w, h};
 }
 
 void GameView::hint(std::string h) {
@@ -652,6 +692,9 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
 }
 
 void GameView::handle_event(const SDL_Event& e, NetClient& net) {
+    // Release even when chat or another text input acquired focus after keydown.
+    if ((e.type == SDL_EVENT_KEY_UP && e.key.scancode == set_.keys[std::size_t(Action::Score)]) ||
+        e.type == SDL_EVENT_WINDOW_FOCUS_LOST) show_score_ = false;
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) return pad_event(e, net);  // [U-771]
     if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_MOTION || e.type == SDL_EVENT_FINGER_CANCELED) return touch_event(e, net);
     if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) pad_active_ = pad_cam_set_ = false;  // [U-771] the mouse and keys again
@@ -824,6 +867,7 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
             const SDL_Scancode k = set_.keys[std::size_t(i)];
             if (!(k == sc || (k == by_key && k >= SDL_SCANCODE_A && k <= SDL_SCANCODE_Z))) continue;
             const Action a = Action(i);
+            if (a == Action::KiteNearest && (ctrl || shift || alt || show_shop_ || show_score_ || wants_text())) return;
             if (a == Action::Stance && !ctrl) continue;       // [U-231] Ctrl+Space = stance
             if (a == Action::CenterSelf && ctrl) continue;   //          Space = camera on me
             // [U-654] the practice-tool and watching keys are handled above: here they only hid the playing keys that share
@@ -842,7 +886,6 @@ void GameView::handle_event(const SDL_Event& e, NetClient& net) {
             else wants_menu = true;  // [U-207] the in-game menu (live options) — not leaving
         }
     }
-    if (e.type == SDL_EVENT_KEY_UP && e.key.scancode == set_.keys[std::size_t(Action::Score)]) show_score_ = false;
     // [U-246] ping wheel: hold Ctrl, press the left button, drag towards a ping, release
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && (SDL_GetModState() & SDL_KMOD_CTRL)) {
         ping_wheel_ = true;
@@ -1031,12 +1074,12 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::Portal:  // [X-54] ([U-690] (sec-smite) the cursor: which lane a base teleporter goes to)
             net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
             break;
-        case Action::Shop: show_shop_ = !show_shop_; break;
+        case Action::Shop: attack_move_ = 0; show_shop_ = !show_shop_; break;
         case Action::TalentTree: talents_open_ = talents_on(net) && !talents_open_; break;  // [U-732]
         case Action::CourierDeliver: net.send_cmd({.kind = CmdKind::Courier, .slot = 0}); break;  // [U-657]
         case Action::CourierHome: net.send_cmd({.kind = CmdKind::Courier, .slot = 1}); break;
         case Action::CourierBurst: net.send_cmd({.kind = CmdKind::Courier, .slot = 2}); break;
-        case Action::Score: show_score_ = true; break;
+        case Action::Score: attack_move_ = 0; show_score_ = true; break;
         case Action::CamLock:
             if (set_.camera_mode >= 2) {  // [U-677] behind me / first person: the camera is always on me
                 hint(tr("this camera always follows you (the classic and the turning map camera can be free)"));
@@ -1054,10 +1097,31 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
                 hint(set_.show_attack_range ? tr("attack range: always shown") : tr("attack range: hold ` to see it"));
             }
             break;
-        case Action::AttackMoveChamp:  // [U-148] fires at the cursor at once, champions only
+        case Action::AttackNearest:
+            if (!net.spectator && !show_shop_ && !show_score_ && !wants_text()) attack_nearest(net, 0, 0);
+            break;
+        case Action::TargetLock:
+            if (!net.spectator && !show_shop_ && !show_score_ && !wants_text()) toggle_lock(net, 0, 0);
+            break;
+        case Action::KiteNearest: {
+            if (net.spectator || show_shop_ || show_score_ || wants_text() || !net.have_snapshot) break;
+            const auto& units = net.cur.units;
+            const auto actor = std::ranges::find(units, net.my_unit, &net::NetUnit::id);
+            if (actor == units.end()) break;
+            if (const auto* target = kite_target(*actor, units, net.cur.me.attack_range)) {
+                pending_ = -1;
+                attack_move_ = 0;
+                net.send_cmd({.kind = CmdKind::Attack, .target = target->id});
+                click_x_ = float(target->x), click_y_ = float(target->y), click_t_ = last_frame_;
+            }
+            break;
+        }
+        case Action::AttackMoveChamp:
         case Action::AttackMoveAny:
+            if (net.spectator || show_shop_ || show_score_ || wants_text()) break;
             pending_ = -1;
-            if (set_.attack_move_style == 0) {  // [U-765] League-like: A (or D) + left click; the held key = champions only
+            if (set_.attack_move_style == 3) return on_action(Action::KiteNearest, false, net);
+            if (set_.attack_move_style == 0 || set_.attack_move_style == 2) {
                 attack_move_ = 1;
                 break;
             }
@@ -1076,6 +1140,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             hint(set_.auto_attack ? "autoattack: ON" : "autoattack: OFF");
             break;
         case Action::Chat:
+            attack_move_ = 0;
             chat_open_ = true;
             SDL_StartTextInput(SDL_GetKeyboardFocus());
             break;
@@ -1456,9 +1521,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     // [U-706] Here, before any camera work: restored later, it threw away what this frame did (the director's follow, the camera lock)
     if (cam3d_was_) view_ = classic_view_;
     // camera [U-174] my base is always bottom-left; [U-175] tilted (game) or top-down (debug) view
-    view_.flip = net.my_team == 1 && (set_.map_side == 1 || (set_.map_side == 0 && cur_map().turn_for_team));  // [U-532]
+    view_.flip = classic_flip(net.my_team, set_.map_side, cur_map().turn_for_team);  // [U-532]
     // [U-706] the classic camera's angle (Options): the ground squashed by its sine, heights by its cosine (51° ≈ the old 0.78 / 0.62)
-    const float tilt = float(set_.cam_tune[0].pitch) * 0.0174533f;
+    const float tilt = classic_tilt(set_.cam_tune[0].pitch, set_.cam_tune[0].pitch_tenths);
     view_.gy = set_.tilted() ? std::sin(tilt) : 1.f;
     view_.hz = set_.tilted() ? std::cos(tilt) : 0.f;
     const DrawUnit* mine = nullptr;
@@ -1574,8 +1639,9 @@ void GameView::frame(NetClient& net, double now_s, Ui& ui) {
     if (!std::isfinite(view_.cx) || !std::isfinite(view_.cy)) view_.cx = view_.cy = float(kMapUnits) / 2;
     if (!std::isfinite(view_.zoom) || view_.zoom < 0.05f) view_.zoom = 0.85f;
     // [U-389] terrain changes are shown quickly, but at most 30× a second (fire / wall fights rebuilt every frame → hitches)
-    if (now_s - last_fog_ > 0.1 || (net.grid_dirty && now_s - last_fog_ > 0.033)) {
-        rebuild_textures(net, now_ms, last_fog_ < 0);
+    if (!initial_fog_ready_ || now_s - last_fog_ > 0.1 || (net.grid_dirty && now_s - last_fog_ > 0.033)) {
+        rebuild_textures(net, now_ms, !initial_fog_ready_ || last_fog_ < 0);
+        initial_fog_ready_ = true;
         fog_fade_from_ = now_s;
         fog_fade_t_ = -1;
         last_fog_ = now_s;
@@ -2350,19 +2416,46 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
                 extra += me.trial_done ? tr(lol::kTrials[p].name) + " — " + tr("done") : std::format("{} {}/{}", tr(lol::kTrials[p].name), me.trial / 100, me.trial_need / 100);
             }
         }
-        if (!extra.empty()) text(r_, W - text_w(extra) - 12, H - 200 - 150 - 24, extra, {170, 220, 255});
+        if (!extra.empty()) {
+            if (set_.minimap && map_frame_.custom()) {
+                const auto mini = mini_rect();
+                const float y = H < 480 ? mini.y + mini.h + 4 : mini.y - 20;
+                text_fit(r_, mini.x, y, extra, mini.w, {170, 220, 255});
+            } else text(r_, W - text_w(extra) - 12, H - 200 - 150 - 24, extra, {170, 220, 255});
+        }
     }
 
     // minimap [U-99]
     if (set_.minimap) {
-        const auto [mx, my, ms] = mini_rect();  // [U-646]
-        const SDL_FRect md{mx, my, ms, ms};
-        const double rot = view_.flip ? 180.0 : 0.0;  // [U-174] my base bottom-left on the minimap too
-        SDL_RenderTextureRotated(r_, map_tex_, nullptr, &md, rot, nullptr, SDL_FLIP_NONE);
-        SDL_RenderTextureRotated(r_, fog_tex_, nullptr, &md, rot, nullptr, SDL_FLIP_NONE);
-        const float sc = ms / float(kMapUnits);
-        auto mmx = [&](float wx) { return mx + view_.fx(wx) * sc; };
-        auto mmy = [&](float wy) { return my + view_.fx(wy) * sc; };
+        const auto [mx, my, mw, mh] = mini_rect();
+        const SDL_FRect md{mx, my, mw, mh};
+        const SDL_FRect src{float(map_frame_.left),float(map_frame_.top),float(map_frame_.width),float(map_frame_.height)};
+        // Turning cameras replace view_ with an unflipped cursor projection.
+        // Use the player's chosen side for both the panel and its inverse.
+        const bool flip = cam3d_.on ? classic_view_.flip : view_.flip;
+        const double rot = flip ? 180.0 : 0.0;
+        if (map_tex_) SDL_RenderTextureRotated(r_, map_tex_, &src, &md, rot, nullptr, SDL_FLIP_NONE);
+        if (fog_tex_) SDL_RenderTextureRotated(r_, fog_tex_, &src, &md, rot, nullptr, SDL_FLIP_NONE);
+        const float sc = mw / float(map_frame_.width * kCellUnits);
+        auto mmx = [&](float wx) { return mx + map_frame_.projected(wx, false, flip) * sc; };
+        auto mmy = [&](float wy) { return my + map_frame_.projected(wy, true, flip) * sc; };
+        const SDL_Rect clip{int(mx), int(my), int(std::ceil(mw)), int(std::ceil(mh))};
+        SDL_SetRenderClipRect(r_, &clip);
+        // Only public capture state enters these markers. Keep champion
+        // portraits above the rings even on a crowded point.
+        if (map_frame_.sites) for (const auto& point : cur.points) {
+            const float x = mmx(float(point.x)), y = mmy(float(point.y));
+            const float radius = std::clamp(float(mode_rules()[MK::CapRadius]) * sc, 3.5f, 9.f);
+            const Rgba team = point.owner < 2 ? team_colour(point.owner) : Rgba{173,193,201};
+            fill_circle(r_, x, y, radius + 1.5f, {13,17,28,234}, 20);
+            circle(r_, x, y, radius, team, 20);
+            if (point.sealed_s) fill_rect(r_, x - 1.5f, y - 1.5f, 3, 3, team);
+            if (!point.sealed_s && point.pct && point.toward < 2) {
+                const float fill = 2 * radius * float(point.pct) / 100.f;
+                fill_rect(r_, x-radius, y+radius+2, 2*radius, 2, {12,16,24});
+                fill_rect(r_, x-radius, y+radius+2, fill, 2, team_colour(point.toward));
+            }
+        }
         for (const DrawUnit& du : draw_) {
             if (!du.u.alive || du.u.kind == std::uint8_t(UnitKind::Champion)) continue;
             // [U-695] the Dota-like map objects: their own colour in a ring of their team's (grey: nobody's), bigger than a minion
@@ -2424,9 +2517,9 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         if (cur.objectives.on && cur.objectives.bounty[std::size_t(net.my_team) & 1]) {  // [U-689] [sec-epic] the Spoils are on: a money bag
             const std::string sp = tr("Spoils");
-            fill_rect(r_, mx + ms - text_w(sp, 0.75f) - 18, my + ms - 12, text_w(sp, 0.75f) + 16, 11, {60, 40, 0, 210});
-            fill_circle(r_, mx + ms - text_w(sp, 0.75f) - 12, my + ms - 6, 4, {255, 205, 60, 255}, 10);
-            text(r_, mx + ms - text_w(sp, 0.75f) - 6, my + ms - 10, sp, {255, 220, 120}, 0.75f);
+            fill_rect(r_, mx + mw - text_w(sp, 0.75f) - 18, my + mh - 12, text_w(sp, 0.75f) + 16, 11, {60, 40, 0, 210});
+            fill_circle(r_, mx + mw - text_w(sp, 0.75f) - 12, my + mh - 6, 4, {255, 205, 60, 255}, 10);
+            text(r_, mx + mw - text_w(sp, 0.75f) - 6, my + mh - 10, sp, {255, 220, 120}, 0.75f);
         }
         if (net.have_snapshot && cur.me.scan_active_ms > 0) {  // [sec-dota] [U-692] my team's Spirit Sight: red = enemy champions inside
             const Rgba c = cur.me.scan_found ? Rgba{255, 70, 60, 230} : Rgba{120, 220, 255, 200};
@@ -2434,10 +2527,7 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
         }
         for (const auto& p : cur.pings)  // [U-246]
             if (cur.now_ms - p.ms < 4'500) circle(r_, mmx(float(p.x)), mmy(float(p.y)), 6 + float((cur.now_ms - p.ms) % 1'000) / 100.f, {255, 230, 90, 220}, 12);
-        SDL_SetRenderClipRect(r_, nullptr);
         {  // [U-389] the camera frame stays inside the minimap (far zoom made it huge)
-            const SDL_Rect clip{int(mx), int(my), int(ms), int(ms)};
-            SDL_SetRenderClipRect(r_, &clip);
             if (cam3d_.on && r3d_) {  // [U-703] the turning cameras: what the 3D camera sees of the ground (the flat aiming view's box was another place)
                 const float ground = r3d_->terrain().height(cam3d_.ex, cam3d_.ey), reach = 6000.f;
                 std::vector<std::pair<float, float>> pts;
@@ -2463,12 +2553,13 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
             }
             SDL_SetRenderClipRect(r_, nullptr);
         }
-        rect(r_, mx, my, ms, ms, {140, 140, 160});
+        rect(r_, mx, my, mw, mh, {140, 140, 160});
         // [U-389] the shop window lies over the minimap on small screens: its clicks belong to the shop
         const float shop_w = std::min(W - 80, 1100.f), shop_h = ItemBrowser::match_height(H);
         const bool over_shop = show_shop_ && hover(ui, shop_x_, shop_y_ - 24, shop_w, shop_h + 24);
-        if (!over_shop && hover(ui, mx, my, ms, ms)) {
-            const float wx = view_.fx((ui.mx - mx) / sc), wy = view_.fx((ui.my - my) / sc);
+        if (!over_shop && hover(ui, mx, my, mw, mh)) {
+            const float wx = map_frame_.world((ui.mx - mx) / sc, false, flip);
+            const float wy = map_frame_.world((ui.my - my) / sc, true, flip);
             if (ui.clicked && scan_arm_) {  // [sec-dota] Spirit Sight aimed on the minimap
                 net.send_cmd({.kind = CmdKind::Scan, .x = std::int32_t(wx), .y = std::int32_t(wy)});
                 scan_arm_ = false, ui.clicked = false;
@@ -2657,7 +2748,8 @@ void GameView::draw_hud(NetClient& net, double now_s, Ui& ui) {
     draw_portraits(net, ui);
     draw_tooltip(net, ui);
     draw_loadout_side(net, ui);  // [U-586]
-    if (attack_move_)
+    if (show_shop_ || show_score_ || chat_open_ || net.spectator) attack_move_ = 0;
+    if (attack_move_ && set_.attack_move_hint)
         text(r_, ui.mx + 14, ui.my + 14, tr(attack_move_ == 2 || key_held(Action::AttackMoveChampsHold) ? "attack-move CHAMPIONS ONLY: left click" : "attack-move: left click"), {255, 200, 200});
     if (last_frame_ - hint_t_ < 2.5) {
         const float hs = W < 1400 ? 1.5f : 2.f;  // [U-389] never under the minimap / chat

@@ -12,6 +12,7 @@
 #include "client/anim.hpp"
 #include "client/modifiers.hpp"
 #include "client/game_view.hpp"
+#include "client/unit_scale.hpp"
 #include "core/senses.hpp"
 #include "game/mobs/mob_looks.hpp"
 #include "game/mobs/smite_data.hpp"  // [U-690] (sec-smite)
@@ -451,7 +452,7 @@ Rgba GameView::unit_tint(const NetClient& net, const DrawUnit& du, AnimSlot anim
     const bool statue = has_status(u, StatusKind::Stasis);
     // [U-260] the look of what happens to it: frozen = iced skin, burning = glowing red, wet / slowed = bluish
     Rgba tint{255, 255, 255, 255};
-    if (kind == UnitKind::Minion && !(painted_minions_ && !u.name_id)) tint = mixc(tint, tc, 55);
+    if (dye_minion(u)) tint = mixc(tint, tc, 55);
     if (has_status(u, StatusKind::Wet) || has_status(u, StatusKind::Slow)) tint = mixc(tint, {170, 200, 255, 255}, 35);
     if (anim == AnimSlot::Burning || has_status(u, StatusKind::Burn))
         tint = mixc(tint, {255, 110, 40, 255}, int(35 + 20 * std::sin(now_s * 14)));
@@ -682,7 +683,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         Rgba tc = u.alive ? team_colour(u.team) : Rgba{60, 60, 60, 200};
         const bool statue = has_status(u, StatusKind::Stasis);  // [U-589] a golden statue
         if (anim == AnimSlot::Frozen) tc = statue ? mixc(tc, {255, 205, 70, 255}, 80) : mixc(tc, {200, 240, 255, 255}, 65);
-        float H = unit_height(u) * float(u.model_pct) / 100.f;  // [U-536]
+        float H = unit_height(u) * visible_size(u);  // [U-536]
         float lift = anim == AnimSlot::FlySelf ? 60.f : 0.f;
         float air_tilt = 0;
         {  // [U-508] knocked up: a real arc over its whole time (up, down), a tumble, dust when it leaves and lands the ground
@@ -716,7 +717,6 @@ void GameView::draw_units(NetClient& net, double now_s) {
         {
             if (anim == AnimSlot::Swim) ground_ring(r_, view_, du.x, du.y, 50 + 10 * float(std::sin(now_s * 4)), {200, 230, 255, 160}, 24);
             {  // [U-667] the 3D model (unit3d): its box on the screen for clicks, bars and hits
-                const bool critter = has_status(u, StatusKind::Hex) || has_status(u, StatusKind::Polymorph);
                 const float fall = building && !u.alive ? std::clamp(float(now_s - am.died) / 1.2f, 0.f, 1.f) : 0.f;
                 const AnimKey action = anim_key(u, anim, am, pose_now);
                 if (!action.name.ends_with("idle") || mounted || !u.alive) motion.transition.clear();
@@ -726,8 +726,17 @@ void GameView::draw_units(NetClient& net, double now_s) {
                     motion.instant(net::InstantCast::read(u), net.cur.now_ms, pose_now, can_show);
                 }
                 const SDL_FRect drawn = unit3d(du, action, am, lift, air_tilt, unit_tint(net, du, anim, am, tc, now_s), mounted,
-                                               float(u.model_pct) / 100.f * (critter ? 0.6f : 1.f), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
-                if (u.alive) pic_box_[u.id] = drawn;
+                                               visible_size(u), fall, kind == UnitKind::Champion ? skin3d(net, u) : std::string(), now_s);
+                if (u.alive) {
+                    pic_box_[u.id] = drawn;
+                    // Match status signs and hand cues to the grounded, posed
+                    // body instead of the placeholder's fixed height.
+                    if (const auto it = u3d_.find(u.id); it != u3d_.end() && it->second.drawn == frame3d_) {
+                        const auto& pose = it->second;
+                        lift = pose.foot.y - pose.radius;
+                        if (pose.top.y > pose.foot.y) H = pose.top.y + .5f * pose.radius - lift;
+                    }
+                }
             }
             if (u.alive) {  // [U-396] status animations (every status that changes the body gets a visible cue)
                 const float sx0 = view_.sx(du.x);

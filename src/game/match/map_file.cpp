@@ -72,6 +72,7 @@ MapDef def_of(const MapDoc& d) {
     m.pack = keep(d.pack.empty() ? "map_" + d.id : d.pack);
     m.base = d.base, m.fountain = d.fountain, m.nexus = d.nexus, m.pole = d.pole, m.portal = d.portal, m.spirit_island = d.spirit_island;
     m.lanes = d.lanes, m.lane_structs = d.lane_structs;
+    m.away = d.away;
     m.nexus_turrets = d.nexus_turrets, m.camps = d.camps, m.aggro_camps = d.aggro_camps, m.buff_camps = d.buff_camps, m.dark_spirits = d.dark_spirits;
     for (const auto& [c, name] : d.epics) m.epics.push_back({c, keep(name)});
     for (const MapDoc::Spot& s : d.spots) m.spots.push_back({s.cell, keep(s.monster), s.mirrored});
@@ -136,6 +137,7 @@ MapDoc doc_of(const MapDef& m) {
     d.team_size = m.team_size;
     d.base = m.base, d.fountain = m.fountain, d.nexus = m.nexus, d.pole = m.pole, d.portal = m.portal, d.spirit_island = m.spirit_island;
     d.lanes = m.lanes, d.lane_structs = m.lane_structs;
+    d.away = m.away;
     d.nexus_turrets = m.nexus_turrets, d.camps = m.camps, d.aggro_camps = m.aggro_camps, d.buff_camps = m.buff_camps, d.dark_spirits = m.dark_spirits;
     for (const EpicSpot& e : m.epics) d.epics.push_back({e.cell, std::string(e.monster)});
     for (const MonsterSpot& s : m.spots) d.spots.push_back({s.cell, std::string(s.monster), s.mirrored});
@@ -177,6 +179,11 @@ std::string doc_to_blob(const MapDoc& d) {
         t += std::format("structs {} {} {} {} {} {} {} {}\n", s.t1.first, s.t1.second, s.t2.first, s.t2.second, s.t3.first, s.t3.second, s.inhib.first, s.inhib.second);
     }
     for (const CellPt& p : d.nexus_turrets) line_pt(t, "nexus_turret", p);
+    if (d.away.nexus != kNoCell) line_pt(t, "away_nexus", d.away.nexus);
+    for (CellPt p : d.away.nexus_turrets) line_pt(t, "away_nexus_turret", p);
+    for (const LaneStructs& s : d.away.lane_structs)
+        t += std::format("away_structs {} {} {} {} {} {} {} {}\n", s.t1.first, s.t1.second, s.t2.first, s.t2.second,
+                         s.t3.first, s.t3.second, s.inhib.first, s.inhib.second);
     for (const CellPt& p : d.camps) line_pt(t, "camp", p);
     for (const CellPt& p : d.aggro_camps) line_pt(t, "aggro_camp", p);
     for (const CellPt& p : d.buff_camps) line_pt(t, "buff_camp", p);
@@ -268,6 +275,31 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
             if (d.lane_structs.size() < 8) d.lane_structs.push_back(s);
         }
         else if (key == "nexus_turret") pts(d.nexus_turrets);
+        else if (key == "away_nexus" || key == "away_nexus_turret" || key == "away_structs") {
+            // Legacy points are clamped. An invalid override must never silently
+            // move an objective onto a border or trigger a mirror fallback.
+            auto coordinate = [&](int& v) {
+                if (!(in >> v)) return false;
+                return in.eof() || std::isspace(in.peek());
+            };
+            auto point = [&](CellPt& p, bool optional = false) {
+                return coordinate(p.first) && coordinate(p.second) &&
+                       (Grid::in_bounds(p.first, p.second) || (optional && p == kNoCell));
+            };
+            if (key == "away_structs") {
+                LaneStructs s{};
+                if (d.away.lane_structs.size() >= 8 || !point(s.t1) || !point(s.t2) || !point(s.t3, true) || !point(s.inhib))
+                    return "invalid away_structs row";
+                d.away.lane_structs.push_back(s);
+            } else if (key == "away_nexus") {
+                if (d.away.nexus != kNoCell || !point(d.away.nexus)) return "invalid or repeated away_nexus";
+            } else {
+                CellPt p;
+                if (d.away.nexus_turrets.size() >= 128 || !point(p)) return "invalid away_nexus_turret";
+                d.away.nexus_turrets.push_back(p);
+            }
+            if (!(in >> std::ws).eof()) return "unexpected data after " + key;
+        }
         else if (key == "camp") pts(d.camps);
         else if (key == "aggro_camp") pts(d.aggro_camps);
         else if (key == "buff_camp") pts(d.buff_camps);
@@ -353,6 +385,8 @@ std::string doc_from_blob(std::string_view blob, MapDoc& out) {
     else
         for (const LaneStructs& s : d.lane_structs)
             if (s.t1 == kNoCell || s.t2 == kNoCell || s.inhib == kNoCell) return "every lane needs two turrets and an inhibitor (or none of the lanes has any)";
+    if (!d.away.lane_structs.empty() && d.away.lane_structs.size() != d.lane_structs.size())
+        return "away_structs needs one row per lane with home structures";
     if (d.base == kNoCell || d.fountain == kNoCell || d.nexus == kNoCell) return "a map needs a base, a fountain and a nexus";
     out = std::move(d);
     return {};

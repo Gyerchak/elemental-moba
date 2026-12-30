@@ -58,6 +58,20 @@ const Levels& levels() {
                                  &server_rule_level().allow, &patch_rules().allow};
         c.allowed = resolve_allowed(lv);
         if (league_combat()) {
+            // The combat profile selects statistics and action rules. A
+            // broad League toggle must not opt in to every special mode.
+            // Retain explicit per-block settings, even when a later lobby
+            // level repeats the same section selection. A section disabled
+            // higher up clears its lower settings in the usual way.
+            for (int b = int(MB::Capture); b < int(MB::Count); ++b) {
+                const auto t = std::size_t(StatKey::Count) + std::size_t(mode_mech(MB(b)));
+                bool enabled = false;
+                for (const auto* l : lv) {
+                    if (l->section[std::size_t(Section::League)] == 0) enabled = false;
+                    if (l->thing[t] >= 0) enabled = l->thing[t] == 1;
+                }
+                c.allowed.on.set(t, enabled);
+            }
             // Health, attack and armour are shared Core fields. The two
             // resource modifiers were originally assigned to the Dota section.
             for (std::size_t i = 0; i < std::size_t(StatKey::Count); ++i) {

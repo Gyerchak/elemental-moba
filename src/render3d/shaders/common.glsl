@@ -12,7 +12,7 @@ struct Frame {
     vec4 overlay;   // [U-667] the ground layer's place: uv = world.xz * xy + zw (terrain.frag)
     vec4 shadow;    // [U-773] projected XZ centre, inverse span, world units per texel
     vec4 landscape; // paint mix, foliage, waves, shadow strength
-    vec4 mappic;    // [U-326] x = how much of the map's one picture covers the ground (0 … 1; terrain.frag)
+    vec4 mappic;    // x picture mix, y shadow scale, z quality, w authored relief (0 … 1)
 };
 vec3 to_linear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }

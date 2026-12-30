@@ -8,5 +8,5 @@ namespace em::r3d {
 inline bool cliff_cell(Cell c) {
     return c.walk() == Walk::Blocked && c.surface() == Surface::Stone && c.elevation() > 0 && c.wall() == Wall::Stone;
 }
-[[nodiscard]] std::unique_ptr<ModelData> cliff_mesh(const Grid& g, int chunk);
+[[nodiscard]] std::unique_ptr<ModelData> cliff_mesh(const Grid& g, int chunk, float wear = 0.f);
 }  // namespace em::r3d

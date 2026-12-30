@@ -544,3 +544,9 @@ A passive can now select one of twelve named behaviors. The on-screen passive co
 ## Cast, movement and selection fixes [U-837–838]
 
 Temporary abilities expire with the body. Short disables can end a beam or a hop between pulses. Finish-swing release keeps one pending hop direction. The client handles empty virtual trinkets, concealed mimics, untargetable spirits, paid ranks and tied form progress. Both ally attachment paths now check the same distance and eligibility. Homing bounces switch their target lock on each new leg. A hostile burst bound to an enemy checks that the primary target still exists at release. See the [regression checks](docs/innate-abilities.md#regression-checks).
+
+## Local kiting controls and shared play rules [U-839–840]
+
+The nearest-enemy action uses the local visible snapshot and issues a standard attack only when a target is within body-edge range. The scoreboard shortcut and cursor prompt are local preferences. Test with check_kite_controls and check_classic_camera. Check camera alignment on both map sides and verify a movement order remains in place on an empty scan.
+
+The first wave now uses the selected body system before a player joins. Optional combat-profile modes require explicit selection. Test the mode transitions with check_hollow, wave timing with check_wave_profile and independent defense placements with check_away_structures. Roster sharing requires opt-in at both ends. See docs/own-games.md.

@@ -126,3 +126,33 @@ This profile uses physical damage against armor, magic damage against magic resi
 ## Season and page selection
 
 See [Seasons and patches](season-patches.md) for parent versions and [Rune pages](rune-pages.md) for draft choices. In a strict profile the version controls these choices. During an unrestricted match setup the host can select a page format or fix Q under **Setup parts**.
+
+## Using a pack from another installed game
+
+The source game lists the allowed names in its own game.cfg. Names are comma separated.
+
+    share_packs=practice_roster
+
+The second game can use those definitions alongside a local map pack.
+
+    pack_source=training
+    packs=map_courtyard,practice_roster
+
+Here training is the directory containing the source game's game.cfg. Keep both games beside each other in versions/own_games. Install the same files on every participating machine. The pack link performs no copying or downloading.
+
+A same-name pack in the active game wins. The source must export each inherited pack. A local pack and an exported pack must both be real directories without symbolic links. Unshared names can still use installed common packs. A game cannot name itself as its source. The active game keeps its own versions, configuration, replays and maps. If it has no local editions.tsv or old.txt it can use the source's edition data. Gameplay data in shared packs contributes to the match fingerprint.
+
+### Profile rules and presentation
+
+With combat.profile set to league, selecting the section enables its combat systems. Optional modes from capture through spellbook require explicit switches in the map, version, preset, lobby or server rules. A normal match can use the same roster as a multi-team preset without activating its ring or scoring rules. Economy, team setup and champion selection keep their existing controls.
+
+A map can record the second base independently in EMAP1. Use away_nexus for the core, one away_nexus_turret per guard and one away_structs row per lane in the same physical lane order as lane. The coordinates on each row describe three turrets from outermost inward, then an inhibitor. An absent third turret is written as -1 -1. Omitted groups inherit the usual rotated positions. Both fountains still use rotational symmetry.
+
+A profile can tune wave movement and attacks in version.txt. For example, the following settings give a ranged unit a rate of 0.667 attacks per second, release at 31.33 percent of its attack period and an acquisition radius of 700. They leave its sight and weapon range unchanged.
+
+    rule.minion.move_speed=350
+    rule.minion.ranged_rate_milli=667
+    rule.minion.ranged_contact_bp=3133
+    rule.minion.ranged_acquire=700
+
+Use melee, ranged, siege or super as the role. Zero selects the ordinary fallback. In fx/style.txt the four numbers on each sizing row use that same role order. Use minion_footprints for the horizontal extent, or minion_heights_fire and minion_heights_earth for faction-specific vertical extents. A positive height overrides footprint fitting for that role. Dimensions use world units at the default minion model setting of 200 percent. The fit multiplier stays between 0.5 and 2.0. These visual settings leave collision bodies unchanged.

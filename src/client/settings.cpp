@@ -77,6 +77,7 @@ constexpr ActionInfo kInfo[kActions] = {
     {"attack_move_champs_hold", "Attack-move: champions only (hold)", SDL_SCANCODE_GRAVE},  // [U-765] League's ` (shared with the range circle)
     {"attack_nearest", "Attack the nearest enemy (champions first)", SDL_SCANCODE_UNKNOWN},  // [U-771] (the pad's A, the phone's attack button)
     {"target_lock", "Target lock: the nearest enemy champion", SDL_SCANCODE_UNKNOWN},
+    {"kite_nearest", "Nearest enemy in range", SDL_SCANCODE_UNKNOWN},
 };
 // [U-771] the gamepad's defaults (docs/MOBILE.md): A attack, X Y B = Q W E, RB RT LT = R T Y, the D-pad items / specials / recall
 constexpr std::pair<Action, std::uint8_t> kPadDefaults[] = {
@@ -129,6 +130,7 @@ void clamp_cam_tune(CamTune& t, std::uint8_t bit) {
     for (const CamField& f : kCamFields)
         if (f.cams & bit) t.*f.m = std::clamp(t.*f.m, f.lo, f.hi);
     t.pitch_hi = std::max(t.pitch_hi, t.pitch_lo + 5);
+    if (bit != cam_bit(0, false) || t.pitch >= 89) t.pitch_tenths = 0;
 }
 
 const char* action_name(Action a) {
@@ -225,6 +227,25 @@ void Settings::default_keys() {
     other_keys[std::size_t(Action::WaypointQueue)] = SDL_SCANCODE_RALT;
     summoner_keys(keys);
     summoner_keys(other_keys, &movement.key);
+}
+
+bool Settings::kite_layout() const {
+    return keys[std::size_t(Action::KiteNearest)] == SDL_SCANCODE_TAB &&
+           keys[std::size_t(Action::Score)] == SDL_SCANCODE_CAPSLOCK;
+}
+
+bool Settings::kite_keys_free() const {
+    const auto reserved = [](SDL_Scancode key) { return key == SDL_SCANCODE_TAB || key == SDL_SCANCODE_CAPSLOCK; };
+    if (wasd && std::ranges::any_of(movement.key, reserved)) return false;
+    for (int i = 0; i < kActions; ++i)
+        if (Action(i) != Action::Score && Action(i) != Action::KiteNearest && reserved(keys[std::size_t(i)])) return false;
+    return true;
+}
+
+void Settings::set_kite_layout(bool enabled) {
+    if (!kite_keys_free()) return;
+    keys[std::size_t(Action::KiteNearest)] = enabled ? SDL_SCANCODE_TAB : SDL_SCANCODE_UNKNOWN;
+    keys[std::size_t(Action::Score)] = enabled ? SDL_SCANCODE_CAPSLOCK : SDL_SCANCODE_TAB;
 }
 
 void Settings::use_wasd(bool enable) {
@@ -398,7 +419,8 @@ bool Settings::load(const std::string& path) {
         else if (k == "pick_by_picture") pick_by_picture = b;  // [U-616]
         else if (k == "show_attack_range") show_attack_range = b;
         else if (k == "attack_move_cursor") attack_move_cursor = b;
-        else if (k == "attack_move_style") attack_move_style = std::clamp(to_int(v, 0), 0, 1);  // [U-765]
+        else if (k == "attack_move_hint") attack_move_hint = b;
+        else if (k == "attack_move_style") attack_move_style = std::clamp(to_int(v, 0), 0, 3);  // [U-765]
         else if (k == "swing_move") swing_move = std::clamp(to_int(v, 0), 0, 1);
         else if (k == "attack_timer_bar") attack_timer_bar = b;
         else if (k == "last_hit_marker") last_hit_marker = b;
@@ -498,7 +520,8 @@ bool Settings::load(const std::string& path) {
         else if (k == "zoom_out_max") zoom_out_max = std::clamp(to_int(v, 8), 2, 20);
         else if (k.size() == 10 && k.starts_with("cam_tune_") && k[9] >= '0' && k[9] <= '3') {  // [U-706] the numbers in CamTune's order
             CamTune& t = cam_tune[std::size_t(k[9] - '0')];
-            int* const order[] = {&t.pitch, &t.pitch_lo, &t.pitch_hi, &t.yaw, &t.dist, &t.zoom_near, &t.zoom_far, &t.height, &t.look_h, &t.fov, &t.smooth, &t.shoulder};
+            int* const order[] = {&t.pitch, &t.pitch_lo, &t.pitch_hi, &t.yaw, &t.dist, &t.zoom_near, &t.zoom_far, &t.height, &t.look_h, &t.fov, &t.smooth, &t.shoulder, &t.pitch_tenths};
+            t.pitch_tenths = 0;
             std::size_t i = 0;
             for (const std::string& n : split(v, ','))
                 if (i < std::size(order)) *order[i] = to_int(n, *order[i]), ++i;
@@ -774,7 +797,7 @@ void Settings::save(const std::string& path) const {
         << "\nmap_side=" << map_side << "\nhost_bind=" << host_bind << "\nhost_public=" << host_public
         << "\nauto_level=" << auto_level << '\n';
     // [U-765] autoattacks (new keys: a file without them keeps the defaults, no settings_version step needed)
-    out << "attack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
+    out << "attack_move_hint=" << attack_move_hint << "\nattack_move_style=" << attack_move_style << "\nswing_move=" << swing_move << "\nattack_timer_bar=" << attack_timer_bar << "\nlast_hit_marker=" << last_hit_marker
         << "\nhit_stop=" << hit_stop << "\nhit_stop_ms=" << hit_stop_ms << "\nhit_flash=" << hit_flash << "\nhit_flash_pct=" << hit_flash_pct << "\nhit_flash_ms=" << hit_flash_ms
         << "\nhit_sound=" << hit_sound << "\nhit_sound_vol=" << hit_sound_vol << "\nhit_lean=" << hit_lean << "\nhit_lean_deg=" << hit_lean_deg << "\nhit_lean_ms=" << hit_lean_ms << '\n';
     out << "load_pauses=" << load_pauses << '\n';
@@ -788,7 +811,9 @@ void Settings::save(const std::string& path) const {
     for (std::size_t m = 0; m < cam_tune.size(); ++m) {  // [U-706]
         const CamTune& t = cam_tune[m];
         out << "cam_tune_" << m << '=' << t.pitch << ',' << t.pitch_lo << ',' << t.pitch_hi << ',' << t.yaw << ',' << t.dist << ',' << t.zoom_near << ','
-            << t.zoom_far << ',' << t.height << ',' << t.look_h << ',' << t.fov << ',' << t.smooth << ',' << t.shoulder << '\n';
+            << t.zoom_far << ',' << t.height << ',' << t.look_h << ',' << t.fov << ',' << t.smooth << ',' << t.shoulder;
+        if (m == 0) out << ',' << t.pitch_tenths;
+        out << '\n';
     }
     for (const auto& e : own_emotes) out << "own_emote=" << e << '\n';
     for (const auto& [key, slot] : voice_rvc_pins)

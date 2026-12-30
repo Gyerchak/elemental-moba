@@ -30,6 +30,7 @@
 #include "client/skill_text.hpp"
 #include "apps/makers.hpp"
 #include "apps/maker_ui.hpp"
+#include "apps/model_preview.hpp"
 #include "client/tool_shell.hpp"
 #include "game/champions/custom.hpp"
 #include "game/packs.hpp"  // [U-769] join_pack_champions
@@ -3688,19 +3689,16 @@ void Maker::preview(float x, float y, float w, float h) {
     const bool show_skill = tab_ == 1 || (tab_ == 3 && sk().kind != SkillKind::None);  // ([U-641] a combination's outcome too)
     // [U-629] × the champions' base size (its own rule value, else the game's), as in the game (World::kind_size_pct)
     const std::int32_t kind = (cur_.rules[RuleKey::SizeChampion] != kRuleUnset ? cur_.rules[RuleKey::SizeChampion] : rule_value(RuleKey::SizeChampion)) / 100;
-    const int both_pct = std::max(10, (100 + cur_.model_size / 100) * kind / 100);
-    // [U-775] Frame the loaded mesh without rescaling its body or changing the skill workspace.
-    const auto* md_preview = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr;
-    const bool studio = md_preview && !show_skill && !draw_mode_;
-    const float scene_scale = kUnitsPerMetre * float(both_pct * cur_.model_scale / 100) / 100.f;
-    float height = 0;
+    const auto* detail = model_.loaded && r3d_ ? r3d_->model(model_.near_id) : nullptr;
+    const auto* reduced = detail && model_.far_id >= 0 ? r3d_->model(model_.far_id) : nullptr;
+    const auto* md = model_.far && reduced ? reduced : detail;
+    const bool studio = md && !show_skill && !draw_mode_;
+    const auto placement = detail ? model_preview(*detail, reduced, cur_.model_size, cur_.model_scale, kind) : ModelPreview{};
     if (studio) {
-        const auto extent = (md_preview->hi - md_preview->lo) * scene_scale;
-        height = extent.y;
         if (fit_model_) {
             fit_model_ = false;
-            zoom_ = std::clamp(std::min((w - 64.f) / std::max(1.f, std::hypot(extent.x, extent.z)),
-                                       (h - 156.f) / std::max(1.f, extent.y + .44f * extent.z)), .15f, 5.5f);
+            zoom_ = std::clamp(std::min((w - 64.f) / std::max(1.f, placement.diameter),
+                                       (h - 156.f) / std::max(1.f, placement.height + .45f * placement.diameter)), .15f, 5.5f);
             orbit_.preset(1.5707963f, .46f);
         }
     }
@@ -3709,7 +3707,7 @@ void Maker::preview(float x, float y, float w, float h) {
     orbit_.step(dt);  // [U-733] the view glides to where it was turned / zoomed
     zoom_shown_ += (zoom_ - zoom_shown_) * (1.f - std::exp(-float(dt) * 14.f));
     v.cx = cwx, v.cy = cwy, v.zoom = zoom_shown_;
-    const float rise = studio ? std::min(h * .31f, height * v.zoom * std::cos(orbit_.pitch) * .5f) : h * .05f;
+    const float rise = studio ? std::clamp(placement.center_y * v.zoom * std::cos(orbit_.pitch), -h * .31f, h * .31f) : h * .05f;
     v.sw = (x + w / 2) * 2, v.sh = (y + h * .50f + rise) * 2;
     v.gy = std::sin(orbit_.pitch), v.hz = std::min(0.7f, (1.f - v.gy) * 14.f);  // [U-531] (from straight above: no height)
     for (int i = -40; i <= 40; ++i) {  // the ground: a cell grid
@@ -3729,7 +3727,7 @@ void Maker::preview(float x, float y, float w, float h) {
     const Dir aim = show_skill ? dir_of(std::int64_t(aim_x_) - ux, std::int64_t(aim_y_) - uy)
                                : dir_of(std::int64_t(std::lround(std::cos(dir_a) * 1000)), std::int64_t(std::lround(std::sin(dir_a) * 1000)));
     // ---- the model and its hitbox [U-536] two numbers: the hitbox size does not touch the model
-    const int hit_pct = std::max(10, both_pct * cur_.hitbox_pct / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
+    const int hit_pct = std::max(10, std::max(50, 100 + cur_.model_size / 100) * cur_.hitbox_pct / 100 * kind / 100 * kChampionBodyPct / 100);  // ([U-758] as World::size_pct)
     const Shape body = place_body(*cur_.body, ux, uy, aim, 0, hit_pct);
     if (!show_skill && !draw_mode_)  // [U-531][U-733] a drag turns the model to any side, up / down tilts the view (not on the bars)
         orbit_.input(ui, over && ui.my > y + 64 && ui.my < y + h - 46, false);
@@ -3757,13 +3755,13 @@ void Maker::preview(float x, float y, float w, float h) {
             c.add({std::int32_t(bx), std::int32_t(by), kCircleSizes[std::size_t(hs) - 1][std::size_t(champion_body_class(cur_.body))].hit});
             outline_shape(r, v, c, {120, 200, 255, 255}, 1.5f);
         }
-        if (const r3d::ModelData* md = model_.loaded && r3d_ ? r3d_->model(model_.preview()) : nullptr) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
+        if (md) {  // [U-667] its 3D model, seen as the preview's camera sees the ground
             const float yaw = tab_ == 2 ? r3d::yaw_to(float(std::cos(dir_a)), float(std::sin(dir_a))) : r3d::yaw_to(float(aim.x), float(aim.y));
             r3d::CamInput ci;
             ci.focus = {cwx, 0, v.wy(y + h / 2)}, ci.zoom = v.zoom, ci.tilt = std::asin(std::clamp(v.gy, 0.05f, 1.f));
             const r3d::Camera cam = r3d::make_camera(r3d::CamMode::Classic, ci, std::round(w), std::round(h));
             r3d::Instance in;
-            in.world = r3d::place({bx, 0, by}, yaw, kUnitsPerMetre * float(both_pct * cur_.model_scale / 100) / 100.f);
+            in.world = r3d::place({bx, placement.ground, by}, yaw, placement.units_per_m);
             int clip = md->clip(key);
             if (clip < 0) clip = md->clip("idle");
             r3d::AnimState st;

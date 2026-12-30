@@ -1,5 +1,6 @@
 // Minions [X-08][U-12][U-13]: waves and lane behaviour.
 #include <algorithm>
+#include <array>
 #include <format>
 #include "game/match/layout.hpp"
 #include "game/match/dota_rules.hpp"
@@ -11,7 +12,113 @@
 namespace em {
 
 namespace {
-std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; }
+constexpr std::int32_t cell_mid(int c) { return (c * kCellUnits + kCellUnits / 2) * kSub; }
+
+// Only wave members take these rules. Other minion-kind units include wards,
+// capture-point guards and summoned creatures with their own attack logic.
+void configure_wave_member(Unit& m) {
+    using K = RuleKey;
+    struct Keys { K rate, contact, acquire; };
+    static constexpr Keys keys[] = {
+        {K::MinionMeleeRate, K::MinionMeleeContact, K::MinionMeleeAcquire},
+        {K::MinionRangedRate, K::MinionRangedContact, K::MinionRangedAcquire},
+        {K::MinionSiegeRate, K::MinionSiegeContact, K::MinionSiegeAcquire},
+        {K::MinionSuperRate, K::MinionSuperContact, K::MinionSuperAcquire},
+    };
+    const auto role = keys[std::size_t(m.mtype)];
+    if (const auto speed = rule_value(K::MinionMoveSpeed); speed > 0) m.stats.move_speed.base = speed;
+    if (const auto rate = rule_value(role.rate) / 100; rate > 0) {
+        m.wave_rate_milli = std::uint16_t(std::max(200, rate));
+        m.as100 = (m.wave_rate_milli + 5) / 10;
+    }
+    m.wave_contact_bp = std::uint16_t(rule_value(role.contact) / 100);
+    m.wave_acquire = std::uint16_t(rule_value(role.acquire) / 100);
+}
+
+int acquire_range(const Unit& u) {
+    return u.wave_acquire ? u.wave_acquire : rule_value(RuleKey::MinionAcquire) / 100;
+}
+
+// A structure can already be in reach although its centre is outside
+// the scan. Use the same edge test while approaching and while scanning.
+constexpr bool structure_in_reach(std::int64_t gap, int attack, std::int64_t scan) {
+    return scan > 0 && gap <= attack && gap <= scan;
+}
+
+static_assert([] {
+    constexpr auto caster = kCircleSizes[0][std::size_t(BodyClass::RangedMinion)].hit;
+    constexpr auto core = kCircleSizes[0][std::size_t(BodyClass::Nexus)].hit;
+    constexpr int attack = kMinionRanges[0][std::size_t(MinionType::Ranged)];
+    constexpr int distance = caster + core + attack;
+    constexpr auto gap = edge_gap(Circle{0, 0, caster}, Circle{distance, 0, core});
+    return distance > rules::kMinion.drop_range && structure_in_reach(gap, attack, 650) &&
+           !structure_in_reach(gap + 1, attack, 650) && !structure_in_reach(gap, attack, 500) &&
+           structure_in_reach(500, attack, 500) && !structure_in_reach(0, attack, 0);
+}());
+
+// Each side leaves along its own end of the lane. Scale before normalising
+// to keep adjacent diagonal cells accurate under integer square root.
+constexpr Dir lane_heading(const auto& lane, int step) {
+    const auto first = step > 0 ? lane.front() : lane.back();
+    for (int i = step > 0 ? 1 : int(lane.size()) - 2; i >= 0 && i < int(lane.size()); i += step) {
+        const auto next = lane[std::size_t(i)];
+        if (next != first) return dir_of(cell_mid(next.first) - cell_mid(first.first), cell_mid(next.second) - cell_mid(first.second));
+    }
+    return {step * kOne, 0};
+}
+
+// One role per rank. Centre short ranks (including a lone siege unit)
+// and space consecutive ranks by the sum of their walking radii.
+constexpr void form_wave(std::size_t count, auto role, auto radius, auto place) {
+    int depth = 0, previous = 0;
+    for (std::size_t i = 0; i < count;) {
+        std::size_t end = i + 1;
+        int r = radius(i);
+        while (end < count && end - i < 3 && role(end) == role(i)) {
+            r = std::max(r, radius(end));
+            ++end;
+        }
+        if (i) depth += previous + r + 4;
+        else if (end < count) depth = -(2 * r + 4);
+        for (std::size_t j = i; j < end; ++j)
+            place(j, -depth, (2 * int(j - i) + 1 - int(end - i)) * (r + 2));
+        previous = r;
+        i = end;
+    }
+}
+
+// A short or repeated waypoint consumes no simulation tick. After combat
+// skip points that were overtaken and invalidate the old path in the caller.
+constexpr int lane_target(const auto& lane, int wp, int step, int x, int y) {
+    const auto valid = [&](int i) { return i >= 0 && i < int(lane.size()); };
+    const auto distance = [&](int i) {
+        const auto [cx, cy] = lane[std::size_t(i)];
+        return dist2(x, y, cell_mid(cx) / kSub, cell_mid(cy) / kSub);
+    };
+    constexpr std::int64_t reach = rules::kMinion.waypoint_reached;
+    while (valid(wp)) {
+        const auto d = distance(wp);
+        if (d >= reach * reach && (!valid(wp + step) || distance(wp + step) >= d)) break;
+        wp += step;
+    }
+    return wp;
+}
+
+static_assert([] {
+    constexpr CellPt route[] = {{1, 1}, {1, 1}, {2, 1}, {10, 1}, {10, 12}};
+    constexpr auto lane = std::to_array(route);
+    if (lane_heading(lane, 1).x != kOne || lane_heading(lane, -1).y != -kOne) return false;
+    if (lane_target(lane, 1, 1, 48, 48) != 3 || lane_target(lane, 3, -1, 48, 48) != -1 ||
+        lane_target(lane, 1, 1, 336, 240) != 4 || lane_target(lane, 3, 1, 48, 48) != 3) return false;
+    constexpr auto diagonal = std::array<CellPt, 2>{{{10, 10}, {11, 11}}};
+    const Dir a = lane_heading(diagonal, 1), b = lane_heading(diagonal, -1);
+    if (a.x != a.y || a.x <= 0 || a.x != -b.x || a.y != -b.y || a.x > 11590) return false;
+    constexpr int roles[] = {0, 0, 0, 2, 1, 1};
+    std::array<CellPt, 6> slots{};
+    form_wave(slots.size(), [&](auto i) { return roles[i]; }, [&](auto i) { return roles[i] == 2 ? 56 : 36; },
+              [&](auto i, int fwd, int side) { slots[i] = {fwd, side}; });
+    return slots == std::array<CellPt, 6>{{{76, -76}, {76, 0}, {76, 76}, {-20, 0}, {-116, -38}, {-116, 38}}};
+}());
 }  // namespace
 
 void World::spawn_wave() {
@@ -45,6 +152,9 @@ void World::spawn_wave() {
             for (int k = 0; k < supers; ++k) types.push_back(MinionType::Super);
             for (int k = 0; k < ranged; ++k) types.push_back(MinionType::Ranged);
             const auto& path = lane_path(lane);
+            if (path.size() < 2) continue;
+            const auto first_unit = units.size();
+            const Dir heading = lane_heading(path, side == 0 ? 1 : -1);
             const CellPt start = side == 0 ? path.front() : path.back();
             bool standard = standards;
             int brawler_n = 0;  // [sec-modes]
@@ -56,10 +166,6 @@ void World::spawn_wave() {
                 m.lane = std::uint8_t(lane);
                 m.body = &kMinionBody;
                 m.name = "Minion";
-                // [U-653] apart by their body size (was 20 units: with the ×2 sizes a wave spawned inside each other)
-                const std::int32_t gap = std::max<std::int32_t>(20, 2 * body_reach(kMinionBody, size_pct(m)) + 4);
-                m.x = cell_mid(start.first) + (std::int32_t(k % 3) - 1) * gap * kSub;
-                m.y = cell_mid(start.second) + (std::int32_t(k / 3) - 1) * gap * kSub;
                 const std::int32_t grow = std::int32_t(std::min<std::int64_t>(now_ms / 60'000, 60));  // +2 %/min [X-08]
                 static constexpr std::int32_t kHp[] = {47'700, 29'600, 90'000, 150'000};
                 static constexpr std::int32_t kAtk[] = {1'200, 2'300, 4'000, 9'000};
@@ -75,9 +181,10 @@ void World::spawn_wave() {
                 m.as100 = m.mtype == MinionType::Ranged ? 67 : 125;
                 m.sight = rules::kSightMinion;
                 m.lane_wp = side == 0 ? 1 : int(path.size()) - 2;
-                m.face = dir_of(side == 0 ? 1 : -1, side == 0 ? -1 : 1);
+                m.face = heading;
                 if (k == 0) brawler_n = 0;
                 if (m.mtype == MinionType::Melee) mode_brawler(m, brawler_n);  // [U-691] [sec-modes] hired brawlers take melee places
+                if (m.mtype == types[k]) configure_wave_member(m);
                 if (standard && m.mtype == MinionType::Melee) {
                     standard = false;
                     m.standard_bearer = true;
@@ -85,8 +192,21 @@ void World::spawn_wave() {
                     m.stats.elemental_defence.base = 6'667;  // 40% mitigation under the ordinary defence curve
                 }
                 mode_minion_spawned(m);                                          // [sec-modes] the Crest of Wrath
-                place_on_walkable(spawn_unit(std::move(m)));  // [U-653] (not inside a wall, nor inside the last wave still there)
+                spawn_unit(std::move(m));
             }
+            // Only spawn_unit knows the final walking bodies (system, brawler, creator tweaks).
+            const auto member = [&](std::size_t i) -> Unit& { return units[first_unit + i]; };
+            const auto spacing = [&](std::size_t i) {
+                const Unit& u = member(i);
+                // Core collision boxes can be deliberately smaller than the visible body.
+                return std::max(move_reach(u), u.move_body ? 8 : reach_of(u));
+            };
+            form_wave(types.size(), [&](auto i) { return member(i).mtype; }, spacing,
+                      [&](auto i, int fwd, int lateral) {
+                          member(i).x = cell_mid(start.first) + rot_x(heading, fwd * kSub, lateral * kSub);
+                          member(i).y = cell_mid(start.second) + rot_y(heading, fwd * kSub, lateral * kSub);
+                      });
+            for (std::size_t i = 0; i < types.size(); ++i) place_on_walkable(member(i));
         }
     }
     smite_wave_spawned(first_id);  // [U-690] (sec-smite) boosted waves, siege beasts, golems
@@ -118,8 +238,11 @@ rules::MinionPriority World::minion_priority(const Unit& me, const Unit& enemy) 
                 return P::TurretHittingAllyMinion;
         return P::Structure;
     }
+    // Damage records include buildings. A siege hit is not a call for
+    // help from an allied minion.
     if (now_ms - enemy.last_victim_ms < help_ms)
-        if (const Unit* v = find(enemy.last_victim); v && v->alive && v->team == me.team && dist2(v->ux(), v->uy(), me.ux(), me.uy()) < help_r * help_r) {
+        if (const Unit* v = find(enemy.last_victim); v && v->alive && v->team == me.team &&
+            (v->kind == UnitKind::Champion || v->kind == UnitKind::Minion) && dist2(v->ux(), v->uy(), me.ux(), me.uy()) < help_r * help_r) {
             const bool victim_champ = v->kind == UnitKind::Champion;
             if (focus && victim_champ) return P::ClosestChampion;  // only direct attacks raise a call, never incidental area damage
             if (enemy.kind == UnitKind::Champion) return victim_champ ? P::ChampionHittingAllyChampion : P::ChampionHittingAllyMinion;
@@ -151,19 +274,31 @@ void World::step_minion(Unit& u) {
     const auto& R = rules::kMinion;
     const auto& lane = lane_path(u.lane);
     const bool fire = u.team == Team::FireNation;
+    // A chase path and its choice of flank belong to one target. Keep them
+    // across scans, but never follow them back to the lane after a fight.
+    const auto reset_route = [&] {
+        u.path.clear();
+        u.path_i = 0;
+        u.path_pending = false;
+        u.slot_ms = u.side_until = 0;
+    };
+    const auto attack = [&](std::uint32_t id) {
+        if (u.order.kind != OrderKind::Attack || u.order.target != id) {
+            reset_route();
+            u.order = {OrderKind::Attack, id};
+        }
+        update_attack(u);
+        if (u.order.kind != OrderKind::Attack) reset_route();  // lost between scans
+    };
     if (u.aggro && mode_on(MB::Match) && mode_rules()[MK::MinionFocus]) {
         const Unit* attacker = find(u.aggro);
         const std::int64_t r = rule_value(RuleKey::MinionHelpRange) / 100;
         if (now_ms < u.aggro_until && attacker && attacker->team != u.team && targetable(*attacker) &&
             dist2(u.ux(), u.uy(), attacker->ux(), attacker->uy()) < r * r && visible_to(u.team, *attacker)) {
-            if (u.order.kind != OrderKind::Attack || u.order.target != attacker->id) {
-                u.path.clear();
-                u.order = {OrderKind::Attack, attacker->id};
-            }
-            update_attack(u);
-            return;
+            return attack(attacker->id);
         }
         u.aggro = 0;
+        reset_route();
         u.order = {};
         u.next_scan_ms = now_ms;
     }
@@ -171,59 +306,79 @@ void World::step_minion(Unit& u) {
     // 1. choose a target 4× per second; switch only for a strictly more important one [U-194]
     if (now_ms >= u.next_scan_ms) {
         u.next_scan_ms = now_ms + R.retarget_ms;
-        const auto in_crest_range = [&](const Unit& target) {
-            return u.crest_until > now_ms && edge_gap(u, target) <= u.attack_range;
+        // Mobile units keep the centre test. The Crest grants its full reach.
+        const auto in_reach = [&](const Unit& target, std::int64_t radius) {
+            if (u.crest_until > now_ms) return edge_gap(u, target) <= u.attack_range;
+            return target.is_structure() && structure_in_reach(edge_gap(u, target), u.attack_range, radius);
         };
         Unit* cur = u.order.kind == OrderKind::Attack ? find(u.order.target) : nullptr;
-        if (cur && (!targetable(*cur) || !visible_to(u.team, *cur))) cur = nullptr;
+        if (cur && (!targetable(*cur) || !visible_to(u.team, *cur) || !vulnerable(*cur))) cur = nullptr;
         if (cur && !committed_swing(u, *cur)) {
-            const bool too_far = dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range && !in_crest_range(*cur);
+            const bool too_far = dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) > std::int64_t(R.drop_range) * R.drop_range && !in_reach(*cur, R.drop_range);
             const bool stuck = (u.stuck_ms > 750 || now_ms - u.way_ms > 1'000) && edge_gap(u, *cur) > u.attack_range;  // [U-724][U-758]
             if (too_far || stuck) cur = nullptr;
         }
         int best_pr = cur ? minion_rank(u, *cur) : int(rules::MinionPriority::None);
+        if (best_pr == int(rules::MinionPriority::None)) cur = nullptr;
         std::int64_t best_d = cur ? dist2(cur->ux(), cur->uy(), u.ux(), u.uy()) : INT64_MAX;
         std::uint32_t best = cur ? cur->id : 0;
-        const std::int64_t acquire = rule_value(RuleKey::MinionAcquire) / 100;  // [U-742] the minions part's reach
+        const std::int64_t acquire = acquire_range(u);
         for (const Unit& o : units) {
-            if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o) || !vulnerable(o)) continue;  // ([sec-dota] pulling)
+            if (!o.alive || o.team == u.team || (o.team == Team::Neutral && !minion_pulls(u, o)) || !targetable(o)) continue;  // ([sec-dota] pulling)
             const std::int64_t d = dist2(o.ux(), o.uy(), u.ux(), u.uy());
-            if ((d > acquire * acquire && !in_crest_range(o)) || !visible_to(u.team, o)) continue;
+            if ((d > acquire * acquire && !in_reach(o, acquire)) || !visible_to(u.team, o) || !vulnerable(o)) continue;
             const int pr = minion_rank(u, o);
+            if (pr == int(rules::MinionPriority::None)) continue;
             if (pr < best_pr || (pr == best_pr && !cur && d < best_d)) {
                 best_pr = pr;
                 best_d = d;
                 best = o.id;
             }
         }
-        u.order = best ? Order{OrderKind::Attack, best} : Order{};
-        if (best) u.path.clear();  // after the fight: a fresh path back to the lane
+        if (best) return attack(best);
+        if (u.order.kind == OrderKind::Attack) reset_route();
+        u.order = {};
     }
-    if (u.order.kind == OrderKind::Attack) {
-        update_attack(u);
-        return;
-    }
+    if (u.order.kind == OrderKind::Attack) return attack(u.order.target);
 
     u.windup_end_ms = 0;
     // 2. walk the lane on the shortest path around turrets / walls [U-196]
     if (u.cap_point) return mode_minion(u);  // [U-691] [sec-modes] a capture point's minion walks to its point
-    if (u.lane_wp < 0 || u.lane_wp >= int(lane.size())) return;
-    // never walk back to a lane point behind me: if the next one is closer, take it
-    const int step = fire ? 1 : -1;
-    for (int k = u.lane_wp + step; k >= 0 && k < int(lane.size()); k += step) {
-        const CellPt a = lane[std::size_t(u.lane_wp)], b = lane[std::size_t(k)];
-        if (dist2(u.ux(), u.uy(), cell_mid(b.first) / kSub, cell_mid(b.second) / kSub) <
-            dist2(u.ux(), u.uy(), cell_mid(a.first) / kSub, cell_mid(a.second) / kSub))
-            u.lane_wp = k;
-        else
-            break;
-    }
-    const CellPt wp = lane[std::size_t(u.lane_wp)];
-    const std::int32_t tx = cell_mid(wp.first), ty = cell_mid(wp.second);
-    if (dist2(u.ux(), u.uy(), tx / kSub, ty / kSub) < std::int64_t(R.waypoint_reached) * R.waypoint_reached) {
-        u.lane_wp += step;
+    const int next = lane_target(lane, u.lane_wp, fire ? 1 : -1, u.ux(), u.uy());
+    if (next != u.lane_wp) {
+        u.lane_wp = next;
         u.path.clear();
-        return;
+    }
+    std::int32_t tx, ty;
+    if (next >= 0 && next < int(lane.size())) {
+        const CellPt wp = lane[std::size_t(next)];
+        tx = cell_mid(wp.first), ty = cell_mid(wp.second);
+    } else {
+        // A lane ends at the opposing wave spawn. Its core can be well
+        // outside acquisition range. Walk to the next surviving defence,
+        // keeping ordinary vision, targeting, collision and attack checks.
+        if (lane.empty() || (fire ? next != int(lane.size()) : next != -1) ||
+            (!fire && u.team != Team::EarthNation)) return;
+        const Team enemy = fire ? Team::EarthNation : Team::FireNation;
+        const Unit* goal = nullptr;
+        int tier = 7;
+        std::int64_t nearest = INT64_MAX;
+        for (const Unit& s : units) {
+            if (s.team != enemy || !s.alive || !s.is_structure()) continue;
+            const bool guard = s.kind == UnitKind::Turret && s.tier == 4;
+            if (s.kind != UnitKind::Nexus && !guard && s.lane != u.lane) continue;
+            const int rank = s.kind == UnitKind::Nexus ? 6 : guard ? 5 : s.kind == UnitKind::Inhibitor ? 4 : s.tier;
+            const auto distance = dist2(s.ux(), s.uy(), u.ux(), u.uy());
+            if (rank < tier || (rank == tier && distance < nearest)) {
+                goal = &s;
+                tier = rank;
+                nearest = distance;
+            }
+        }
+        if (!goal) return;
+        const std::int64_t scan = acquire_range(u);
+        if (!scan || structure_in_reach(edge_gap(u, *goal), u.attack_range, scan)) return;
+        tx = goal->x, ty = goal->y;
     }
     if (sidestep(u, tx, ty)) return;  // [U-724] round a column that stopped
     if (u.path_i >= u.path.size() || now_ms - u.repath_ms > R.repath_ms) path_to(u, tx / kSub, ty / kSub);

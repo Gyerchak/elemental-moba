@@ -528,7 +528,9 @@ void Server::send_snapshot(Player& p) {
         n.res = u.res;  // resource bars are visible for everyone (like mana in LoL)
         n.res_max = u.res_max;
         n.level = std::uint16_t(u.level);
-        const std::uint64_t sb = status_bits(u.st);
+        std::uint64_t sb = status_bits(u.st);
+        if (u.kind == UnitKind::Champion && W.lol_silenced(u))
+            sb |= std::uint64_t(1) << int(StatusKind::Silence);
         n.status = std::uint32_t(sb), n.status_hi = std::uint16_t(sb >> 32), n.status_top = std::uint16_t(sb >> 48);
         n.casting = u.casting ? std::uint8_t(u.cast.slot + 1) : 0;
         for (std::uint8_t k = 1; k < std::size(kMobNames); ++k)
@@ -1139,7 +1141,11 @@ void Server::send_snapshot(Player& p) {
         extra(ModKind::BorrowedLife, me->life_until);
         extra(ModKind::HeraldBuff, me->doom_until, me->doom_stacks);
         if (me->cinders) extra(ModKind::Cinders, always, me->cinders);
-        extra(ModKind::MothersWrath, T.wrath_until);
+        // The mode can replace the team aura with a personal Crest.
+        // Dead-at-kill teammates did not receive it, and extensions are individual.
+        if (W.ek(EpicKey::VilemawAura)) extra(ModKind::MothersWrath, T.wrath_until);
+        else if (mode_on(MB::Boss) && W.ek(EpicKey::VilemawOn))
+            extra(ModKind::MothersWrath, me->crest_until);
     }
     for (const auto& [id, until] : me->sbuffs) extra(ModKind::SmiteBuff, until, id);  // [U-690] (sec-smite)
     if (me->burden) extra(ModKind::Burden, me->burden_until, me->burden_kind * 100 + me->burden);

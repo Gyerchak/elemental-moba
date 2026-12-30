@@ -44,8 +44,43 @@ bool Server::hollow_fits(std::uint8_t preset, const Player* notify) {
     return false;
 }
 
+namespace {
+struct QueueLayout {
+    int teams, seats;
+    constexpr int capacity() const { return teams * seats; }
+    constexpr std::int8_t team_for(std::size_t i) const { return std::int8_t(i % std::size_t(teams)); }
+};
+
+constexpr QueueLayout queue_layout(int map_size, int teams, int team_size) {
+    return {teams, team_size > 0 ? team_size : map_size};
+}
+
+// -1 is the public broadcast. A waiting slot has no team in a private draft.
+constexpr int draft_viewer(bool fixed_queue, bool playing, int team) {
+    return fixed_queue && !playing ? kMaxTeams : team;
+}
+static_assert(draft_viewer(true, false, 0) == kMaxTeams);
+static_assert(draft_viewer(true, true, 7) == 7 && draft_viewer(false, false, 1) == 1);
+
+QueueLayout active_queue(const ServerConfig& cfg, int map) {
+    // Public queues can choose another map. Only a fixed game has an active
+    // map and mode before the first player enters the queue.
+    if (cfg.own_game.empty()) return {2, maps()[map].team_size};
+    return queue_layout(maps()[map].team_size, mode_team_count(),
+                        mode_on(MB::Match) ? mode_rules()[MK::TeamSize] : 0);
+}
+
+// A normal map keeps its seats, a match override may reduce them, and a
+// multi-team queue must distribute one player to each team before repeating.
+static_assert(queue_layout(5, 2, 0).capacity() == 10);
+static_assert(queue_layout(5, 2, 3).capacity() == 6);
+static_assert(queue_layout(2, 4, 2).capacity() == 8);
+static_assert(queue_layout(2, 8, 2).capacity() == 16);
+static_assert(queue_layout(2, 8, 2).team_for(7) == 7 && queue_layout(2, 8, 2).team_for(8) == 0);
+}  // namespace
+
 int Server::queue_capacity(int map) const {
-    return 2 * (hollow_trios(cfg_.preset) ? kHollowSeats : maps()[map].team_size);
+    return hollow_trios(cfg_.preset) ? 2 * kHollowSeats : active_queue(cfg_, map).capacity();
 }
 
 // ---------------------------------------------------------------- message dispatch
@@ -75,6 +110,11 @@ void Server::receive(int pid, Reader& r) {
     if (m == Msg::Hello) return on_hello(pid, r);
     if (m == Msg::LoginProof) return on_login(pid, r);  // [U-103] (before joining)
     if (!p.joined) return;  // everything else needs a Hello first
+    // In a fixed queue only matched players draft, and only the timer starts play.
+    if (cfg_.queue_mode && !cfg_.own_game.empty()) {
+        if (m == Msg::StartMatch) return;
+        if (!p.slot.plays && (m == Msg::Pick || m == Msg::Ban || m == Msg::PositionSwap)) return;
+    }
     switch (m) {
         case Msg::Pick: on_pick(p, r); break;
         case Msg::BotLevels: on_bot_levels(p, r); break;  // [U-752]
@@ -218,13 +258,13 @@ void Server::receive(int pid, Reader& r) {
         case Msg::Queue: {  // [U-423] join / leave the queue for a map + mode
             const std::uint8_t on = r.get<std::uint8_t>(), m = r.get<std::uint8_t>(), rs = r.get<std::uint8_t>();
             if (r.bad() || !cfg_.queue_mode || world_ || (p.slot.plays && lobby_deadline_ms_ >= 0)) break;
-            if (p.spectator && hollow_trios(cfg_.preset)) break;
+            if (p.spectator && (!cfg_.own_game.empty() || hollow_trios(cfg_.preset))) break;
             if (p.slot.accept) {  // [U-623] leaving the queue while a match waits for me = declining it
                 if (!on) p.slot.accept = 0, p.slot.queued = false, check_accept(true);
                 break;
             }
             p.slot.queued = on != 0;
-            p.slot.q_map = std::uint8_t(std::min<int>(m, int(maps().size()) - 1));
+            p.slot.q_map = std::uint8_t(cfg_.own_game.empty() ? std::min<int>(m, int(maps().size()) - 1) : cfg_.map);
             p.slot.q_rules = std::uint8_t(std::min<int>(rs, int(GameMode::Count) - 1));  // (the game mode)
             try_pop_queue();
             send_lobby();
@@ -561,7 +601,7 @@ void Server::join(int pid, Hello h) {
         if (!trios || counts[std::size_t(old_team)] < kHollowSeats) p.slot.team = old_team;
         else changed_team = true;
         const bool held = std::ranges::any_of(players_, [&](const Player& q) { return &q != &p && q.connected && q.joined && q.slot.champ == o.champ; });
-        const bool returning = o.plays && !changed_team && (!trios || lobby_deadline_ms_ >= 0);
+        const bool returning = o.plays && !changed_team && ((!trios && cfg_.own_game.empty()) || lobby_deadline_ms_ >= 0);
         if (o.champ >= 0 && !held && !champion_banned(o.champ) && phase_ == DraftPhase::Picking && (!cfg_.queue_mode || returning))
             p.slot.champ = o.champ, p.slot.q = o.q, p.slot.f = o.f, p.slot.g = o.g, p.slot.loadout = o.loadout, p.slot.plays = o.plays;
         left_picks_.erase(lp);
@@ -659,6 +699,8 @@ void Server::on_pick(Player& p, Reader& r) {
     const int last_team = trios ? 1 : mode_team_count() - 1;
     int requested = std::clamp<int>(team, 0, last_team);
     if (const char* tt = std::getenv("EM_TEST_TEAM"); tt && cfg_.practice) requested = std::clamp(std::atoi(tt), 0, last_team);  // [U-710]
+    // A pick sent before the client saw the shuffle can carry its previous team.
+    if (cfg_.queue_mode && !cfg_.own_game.empty()) requested = p.slot.team;
     if (trios && p.slot.plays && requested != p.slot.team && hollow_counts()[std::size_t(requested)] >= kHollowSeats) {
         send_chat(Chat::System, "server", "3v3: This team already has three players. You stayed on your team.", nullptr, &p);
         lobby_dirty_ = true;
@@ -1000,17 +1042,30 @@ void Server::try_pop_queue() {
 }
 
 void Server::start_queue_match(std::vector<Player*> same) {
-    if (hollow_trios(cfg_.preset)) left_picks_.clear();  // a pick in an earlier queue cannot claim a seat in this draft
+    if (hollow_trios(cfg_.preset) || !cfg_.own_game.empty()) left_picks_.clear();
+    if (!cfg_.own_game.empty()) {
+        // A previous match or timed-out draft may leave picks on waiting slots.
+        // They must not reserve champions or bench offers for this group.
+        phase_ = cfg_.bans ? DraftPhase::Banning : DraftPhase::Picking;
+        for (auto& bench : bench_) bench.clear();
+        for (Player& p : players_) {
+            p.slot.champ = p.slot.ban = -1;
+            p.slot.ready = false;
+            p.slot.swap_ask = 255;
+            p.rerolls = p.redraws = 0;
+        }
+    }
     cfg_.map = same.front()->slot.q_map;
     cfg_.mode = std::uint8_t(std::min<int>(same.front()->slot.q_rules, int(GameMode::Count) - 1));  // [U-454] the queue is map + game mode
     set_map(cfg_.map);
-    cfg_.features = default_features(cfg_.map, cfg_.ruleset);  // [U-478] a queue match: the map's default features ([U-695] and the rule set's)
+    if (cfg_.own_game.empty()) cfg_.features = default_features(cfg_.map, cfg_.ruleset);
+    const auto layout = hollow_trios(cfg_.preset) ? QueueLayout{2, kHollowSeats} : active_queue(cfg_, cfg_.map);
     std::shuffle(same.begin(), same.end(), std::mt19937{std::random_device{}()});  // random teams
     for (Player& p : players_) p.slot.plays = false;
     for (std::size_t i = 0; i < same.size(); ++i) {
         same[i]->slot.plays = true;
         same[i]->slot.queued = false;
-        same[i]->slot.team = std::int8_t(i % 2);
+        same[i]->slot.team = layout.team_for(i);
         same[i]->slot.champ = -1;
     }
     lobby_deadline_ms_ = wall_ms() + std::int64_t(std::max(cfg_.pick_seconds, 60)) * 1000;
@@ -1103,8 +1158,9 @@ void Server::send_lobby() {
         // [U-691] [sec-modes] (at the end) the mode preset, the switched blocks, my team's bench, each slot's redraws
         w.put<std::uint8_t>(cfg_.preset), w.put<std::uint64_t>(cfg_.blocks);
         const auto& bench = bench_[std::size_t(std::clamp(viewer_team, 0, kMaxTeams - 1))];
-        w.put<std::uint8_t>(std::uint8_t(viewer_team >= 0 ? std::min<std::size_t>(bench.size(), 30) : 0));
-        if (viewer_team >= 0)
+        const bool show_bench = viewer_team >= 0 && viewer_team < kMaxTeams;
+        w.put<std::uint8_t>(std::uint8_t(show_bench ? std::min<std::size_t>(bench.size(), 30) : 0));
+        if (show_bench)
             for (std::size_t i = 0; i < bench.size() && i < 30; ++i) w.put<ChampId>(bench[i]);  // [roster16] (int16)
         for (const LobbySlot* s : slots) {
             std::uint8_t rd = 0;
@@ -1136,7 +1192,7 @@ void Server::send_lobby() {
     }
     for (Player& p : players_)
         if (p.connected && p.joined) {
-            Writer w = build(p.slot.team);
+            Writer w = build(draft_viewer(cfg_.queue_mode && !cfg_.own_game.empty(), p.slot.plays, p.slot.team));
             send(p.peer, w, true);
         }
 }

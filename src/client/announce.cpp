@@ -225,16 +225,21 @@ void GameView::draw_announcements(NetClient& net, double now_s) {
         const std::uint8_t al = std::uint8_t(std::clamp(255.0 * std::min(1.0, (2.6 - age) * 3), 0.0, 255.0));
         // The space between the roster and event feed is narrower in the two-altar modes.
         const auto ribbon = altar_ribbon_bounds(net);
-        const float room = ribbon.w > 0 ? ribbon.w - 36.f : W - 40.f;
+        const auto mini = mini_rect();
+        const bool beside_map = set_.minimap && map_frame_.custom() && mini.y < 200 && mini.y + mini.h > 120;
+        const float right = beside_map ? mini.x - 6.f : W;
+        const float room = std::min(ribbon.w > 0 ? ribbon.w - 36.f : W - 40.f,
+                                    beside_map ? std::max(48.f, right - 92.f) : W);
         float heading = 2.5f;
         while (heading > 1.15f && text_w(title, heading) > room) heading = std::max(1.15f, heading - .1f);
         const std::string top = fit_text(title, room, heading), sub = fit_text(line, room, 1.5f);
         const float tw = std::max(text_w(top, heading), text_w(sub, 1.5f)) + 36;
         const float y = 120;
-        fill_rect(r_, (W - tw) / 2, y, tw, 60, {0, 0, 0, std::uint8_t(al * 3 / 4)});
-        rect(r_, (W - tw) / 2, y, tw, 60, with_alpha(col, al));
-        text(r_, (W - text_w(top, heading)) / 2, y + 10, top, with_alpha(col, al), heading);
-        text(r_, (W - text_w(sub, 1.5f)) / 2, y + 40, sub, {235, 235, 235, al}, 1.5f);
+        const float center = std::min(W / 2, right - tw / 2);
+        fill_rect(r_, center - tw / 2, y, tw, 60, {0, 0, 0, std::uint8_t(al * 3 / 4)});
+        rect(r_, center - tw / 2, y, tw, 60, with_alpha(col, al));
+        text(r_, center - text_w(top, heading) / 2, y + 10, top, with_alpha(col, al), heading);
+        text(r_, center - text_w(sub, 1.5f) / 2, y + 40, sub, {235, 235, 235, al}, 1.5f);
     };
     banner(banner_title_, banner_line_, banner_ours_ ? Rgba{120, 190, 255} : Rgba{255, 110, 100}, now_s - announce_t_);
     // sky banners sit lower so both can show

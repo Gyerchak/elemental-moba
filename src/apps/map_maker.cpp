@@ -605,11 +605,13 @@ int MapMaker::play_lo() const {  // [U-577] how many rings of border cells surro
 }
 // [U-775] Rotation and resizing must cover every editable placement.
 void transform_positions(MapDoc& d, auto update) {
-    for (CellPt* p : {&d.base, &d.fountain, &d.nexus, &d.pole, &d.portal, &d.spirit_island}) update(*p);
+    for (CellPt* p : {&d.base, &d.fountain, &d.nexus, &d.pole, &d.portal, &d.spirit_island, &d.away.nexus}) update(*p);
+    for (CellPt& p : d.away.nexus_turrets) update(p);
     for (auto& lane : d.lanes)
         for (CellPt& p : lane) update(p);
-    for (LaneStructs& l : d.lane_structs)
-        for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) update(*p);
+    for (auto* rows : {&d.lane_structs, &d.away.lane_structs})
+        for (LaneStructs& l : *rows)
+            for (CellPt* p : {&l.t1, &l.t2, &l.t3, &l.inhib}) update(*p);
     for (const Obj k : kListObjs)
         for (CellPt& p : *list_of(d, k)) update(p);
     for (ObjSlotAt& o : d.objective_slots) update(o.cell);  // [U-718]
@@ -1112,6 +1114,10 @@ void MapMaker::auto_structures(int lane) {
         return l.back();
     };
     d_.lane_structs[std::size_t(lane)] = {at(0.36), at(0.24), at(0.13), at(0.05)};
+    // Adding a lane to an asymmetric draft needs one new Earth row.
+    // Recalculating an existing Fire row keeps hand-placed Earth towers intact.
+    if (!d_.away.lane_structs.empty() && d_.away.lane_structs.size() == std::size_t(lane))
+        d_.away.lane_structs.push_back({at(0.64), at(0.76), at(0.87), at(0.95)});
     dirty_ = true;
 }
 
@@ -1127,6 +1133,7 @@ void MapMaker::check_map() {
     };
     if (!open_cell(d_.fountain)) err(tr("The fountain stands on a cell nobody can walk on"), d_.fountain);
     if (!open_cell(d_.nexus)) warn(tr("The shrine stands on a blocked cell"), d_.nexus);
+    if (d_.away.nexus != kNoCell && !open_cell(d_.away.nexus)) warn(tr("The shrine stands on a blocked cell"), d_.away.nexus);
     if (d_.lanes.empty()) err(tr("A map needs at least one lane"));
     // can a champion walk from my fountain to every waypoint and to the enemy fountain?
     std::vector<std::uint8_t> reached(std::size_t(N) * N, 0);
@@ -1708,6 +1715,8 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
         push_undo();
         d_.lanes.erase(d_.lanes.begin() + lane_);
         d_.lane_structs.erase(d_.lane_structs.begin() + lane_);
+        if (!d_.away.lane_structs.empty()) d_.away.lane_structs.erase(d_.away.lane_structs.begin() + lane_);
+        if (std::ranges::all_of(d_.lane_structs, bare)) d_.away.lane_structs.clear();
         lane_ = std::clamp(lane_, 0, int(d_.lanes.size()) - 1);
         check_map();
     }
@@ -1739,6 +1748,7 @@ void MapMaker::tab_lanes(float x, float y0, float w) {
     if (button(r, ui, x + half + 6, y + 4, half, 26, tr("No structures on this lane"))) {  // [U-718] (all lanes without: a map without turrets)
         push_undo();
         d_.lane_structs[std::size_t(lane_)] = {kNoCell, kNoCell, kNoCell, kNoCell};
+        if (std::ranges::all_of(d_.lane_structs, bare)) d_.away.lane_structs.clear();
         check_map();
     }
     if (s.t3 == kNoCell && s.t2 != kNoCell && s.inhib != kNoCell && button(r, ui, x, y + 4, half, 26, tr("Add the base turret"))) {
@@ -2197,7 +2207,15 @@ void MapMaker::draw_objects() {
         const LaneStructs& s = d_.lane_structs[i];
         static constexpr ObjLook kT{Obj::T1, "", "", "T", {255, 110, 90}};
         static constexpr ObjLook kI{Obj::Inhib, "", "", "I", {255, 170, 60}};
-        mark(s.t1, kT, sel ? 6.f : 4.f, "T1"), mark(s.t2, kT, sel ? 6.f : 4.f, "T2"), mark(s.t3, kT, sel ? 6.f : 4.f, "T3"), mark(s.inhib, kI, sel ? 6.f : 4.f, "I");
+        auto row = [&](const LaneStructs& sites, bool twin, bool labels) {
+            const float size = sel ? 6.f : 4.f;
+            mark(sites.t1, kT, size, "T1", twin, labels);
+            mark(sites.t2, kT, size, "T2", twin, labels);
+            mark(sites.t3, kT, size, "T3", twin, labels);
+            mark(sites.inhib, kI, size, "I", twin, labels);
+        };
+        row(s, d_.away.lane_structs.empty(), true);
+        if (i < d_.away.lane_structs.size()) row(d_.away.lane_structs[i], false, false);
     }
     if (tab_ == 1 && placements_) {
         // A selected row breaks ties on shared cells. Show the label of the drag target.
@@ -2215,11 +2233,15 @@ void MapMaker::draw_objects() {
         });
         return;
     }
-    mark(d_.base, look_of(Obj::Base), 6), mark(d_.fountain, look_of(Obj::Fountain), 7), mark(d_.nexus, look_of(Obj::Nexus), 8);
+    mark(d_.base, look_of(Obj::Base), 6), mark(d_.fountain, look_of(Obj::Fountain), 7);
+    mark(d_.nexus, look_of(Obj::Nexus), 8, {}, d_.away.nexus == kNoCell);
+    mark(d_.away.nexus, look_of(Obj::Nexus), 8, {}, false, false);
+    for (CellPt c : d_.away.nexus_turrets) mark(c, look_of(Obj::NexusTurret), 5, {}, false, false);
     mark(d_.pole, look_of(Obj::Pole)), mark(d_.portal, look_of(Obj::Portal)), mark(d_.spirit_island, look_of(Obj::SpiritIsland));
     for (const Obj k : kListObjs)  // (the storms, swamps and volcanoes below show how far they reach; the Colossus pits are not mirrored)
         if (k != Obj::Storm && k != Obj::Swamp && k != Obj::Volcano)
-            for (const CellPt& c : *list_of(d_, k)) mark(c, look_of(k), 5, {}, k != Obj::RoshanPit);
+            for (const CellPt& c : *list_of(d_, k))
+                mark(c, look_of(k), 5, {}, k != Obj::RoshanPit && (k != Obj::NexusTurret || d_.away.nexus_turrets.empty()));
     for (const auto& o : d_.rules.mode.objects)
         mark(o.cell, look_of(Obj::Mode), 5, o.name.empty() ? tr(kObjKindKeys[std::size_t(o.kind)]) : o.name, o.mirrored);
     for (const ObjSlotAt& o : d_.objective_slots) mark(o.cell, look_of(Obj::Objective), 6, kObjSlotIds[std::size_t(o.slot)], false);  // [U-718]

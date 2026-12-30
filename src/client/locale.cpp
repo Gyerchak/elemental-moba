@@ -32,7 +32,7 @@ std::string version_label(const games::Version& v) {
 }
 
 void load(const std::string& code) {
-    g_code = code.empty() ? "en" : code;
+    g_code = games::valid_id(code) ? code : "en";
     g_table.clear();
     g_feed.clear(), g_server.clear(), g_rules.clear();  // also when reloading the same language
     const auto read = [](const std::filesystem::path& path) {
@@ -50,10 +50,16 @@ void load(const std::string& code) {
     }
     };
     const auto file = std::filesystem::path("lang") / (g_code + ".txt");
-    if (games::active().enabled()) read(games::home() / file);
+    const auto& active=games::active();
+    if (active.enabled()) read(games::home() / file);
+    if (!active.pack_source.empty()) {
+        std::error_code ec;
+        const auto shared=active.pack_source / file;
+        if (!std::filesystem::is_symlink(shared.parent_path(),ec) && !std::filesystem::is_symlink(shared,ec) &&
+            std::filesystem::is_regular_file(shared,ec)) read(shared);
+    }
     read(file);
     games::Version version;
-    const auto& active=games::active();
     if (games::resolve("versions",active.enabled() ? active.version.id : current_version(),version).empty()) {
         std::error_code ec;
         for (const auto& layer : version.layers)
@@ -293,9 +299,12 @@ const std::string& tr_rule(std::string_view line) {
 std::vector<std::string> languages() {
     std::vector<std::string> out{"en"};
     std::error_code ec;
-    for (const auto& folder : {games::home() / "lang", std::filesystem::path("lang")})
+    std::vector<std::filesystem::path> folders{games::home() / "lang","lang"};
+    const auto& source=games::active().pack_source;
+    if (!source.empty() && !std::filesystem::is_symlink(source / "lang",ec)) folders.push_back(source / "lang");
+    for (const auto& folder : folders)
     for (const auto& e : std::filesystem::directory_iterator(folder, ec))
-        if (e.path().extension() == ".txt") {
+        if (e.path().extension() == ".txt" && !e.is_symlink(ec) && e.is_regular_file(ec)) {
             const std::string c = e.path().stem().string();
             if (std::ranges::find(out, c) == out.end()) out.push_back(c);
         }

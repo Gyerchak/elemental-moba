@@ -582,7 +582,7 @@ void World::step_smite() {
         if (rule_value(RuleKey::Tickets) > 0)
             for (Unit& m : units) {
                 if (!m.alive || m.kind != UnitKind::Minion || m.still || m.master || m.team == Team::Neutral) continue;
-                const CellPt nx = m.team == Team::FireNation ? mirror(cur_map().nexus) : cur_map().nexus;  // (the enemy's portal: its titan)
+                const CellPt nx = m.team == Team::FireNation ? cur_map().away.core(cur_map().nexus) : cur_map().nexus;  // (the enemy's portal: its titan)
                 if (dist2(m.ux(), m.uy(), nx.first * kCellUnits, nx.second * kCellUnits) <= 1'200LL * 1'200) {
                     tickets[ti(other(m.team))] -= m.name == "Stone Ox" ? 10 : 1;  // [V DIGMODE] a minion through the portal: 1, the siege beast 10
                     m.alive = false, m.hp = 0, m.respawn_ms = now_ms;

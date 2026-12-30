@@ -8,11 +8,11 @@
 namespace em::r3d {
 namespace {
 struct Edge {
-    float x, z, nx, nz, base, height, shade;
+    float x, z, nx, nz, base, height, shade, wear;
 };
 // Crossings are computed in global coordinates. Two neighbouring patches
 // (even across a chunk boundary) produce bit-identical shared vertices.
-Edge crossing(const Grid& g, int ax, int az, int bx, int bz) {
+Edge crossing(const Grid& g, int ax, int az, int bx, int bz, float wear) {
     if (!cliff_cell(g.at(ax, az))) {
         std::swap(ax, bx);
         std::swap(az, bz);
@@ -32,14 +32,20 @@ Edge crossing(const Grid& g, int ax, int az, int bx, int bz) {
         }
     const float slope = std::clamp(slope_y / std::max(32.f, slope_x), -2.f, 2.f);
     const float inv = 1.f / std::sqrt(1.f + slope * slope);
-    const float inset = std::clamp((fill - 256.f) * .005f, -.4f, .4f);
+    // Narrow the smoothing at the collision boundary on detailed maps.
+    const float bound = .4f - .29f * wear;
+    const float inset = std::clamp((fill - 256.f) * .005f, -bound, bound);
     const float x = (.5f * float(ax + bx + 1) + inset * float(dx)) * kCellUnits;
     const float z = (.5f * float(az + bz + 1) + inset * float(dz)) * kCellUnits;
     const float low = kLevelUnits * float(g.at(bx, bz).effective_elevation());
     const float high = kLevelUnits * float(g.at(ax, az).effective_elevation());
-    const float rise = 62.f + 7.f * std::sin(x * .013f + z * .007f) + 4.f * std::cos(z * .034f - x * .014f);
+    // Weathering is evaluated from the crossing, never from a chunk-local
+    // random seed. Adjacent faces consequently meet at the same cap height.
+    const float rib = .55f * std::sin(x*.018f + z*.009f) + .45f * std::cos(z*.026f - x*.011f);
+    const float rise = 62.f + 7.f * std::sin(x * .013f + z * .007f) + 4.f * std::cos(z * .034f - x * .014f)
+                      + wear*(14.f + rib * 16.f);
     return {x, z, (float(dx) - slope * float(dz)) * inv, (float(dz) + slope * float(dx)) * inv,
-            std::min(low, high) - 7.f, std::max(low, high) + rise, .93f + .07f * std::cos(x * .029f + z * .021f)};
+            std::min(low, high) - 7.f, std::max(low, high) + rise, .93f + .07f * std::cos(x * .029f + z * .021f), wear*(.5f+.5f*rib)};
 }
 
 // Project a continuous battered face, shadow course and bevel onto the contour.
@@ -53,7 +59,9 @@ constexpr Course courses[] = {
 void section(ModelData& dst, const Edge& a, const Edge& b) {
     const auto start = std::uint32_t(dst.vertices.size());
     const auto point = [](const Edge& e, Course c) {
-        return Vec3{e.x - e.nx * c.inset, std::lerp(e.base, e.height, c.fraction), e.z - e.nz * c.inset};
+        // Preserve the very foot of the wall. Only high faces recess.
+        const float setback = c.inset + e.wear * c.fraction * c.fraction * 7.f;
+        return Vec3{e.x - e.nx * setback, std::lerp(e.base, e.height, c.fraction), e.z - e.nz * setback};
     };
     for (std::size_t i = 0; i < std::size(courses); ++i) {
         for (const Edge& e : {a, b}) {
@@ -64,7 +72,11 @@ void section(ModelData& dst, const Edge& a, const Edge& b) {
             Vertex v{};
             v.pos[0] = p.x, v.pos[1] = p.y, v.pos[2] = p.z;
             v.nrm[0] = std::int8_t(n.x * 127), v.nrm[1] = std::int8_t(n.y * 127), v.nrm[2] = std::int8_t(n.z * 127);
-            for (int j = 0; j < 3; ++j) v.col[j] = std::uint8_t(float(c.rgb >> (16 - 8 * j) & 255) * e.shade);
+            constexpr float patina[] = {.52f, .83f, .91f};
+            for (int j = 0; j < 3; ++j) {
+                const float pigment = float(c.rgb >> (16 - 8 * j) & 255) * e.shade;
+                v.col[j] = std::uint8_t(std::lerp(pigment, pigment * patina[j], e.wear * c.fraction));
+            }
             v.col[3] = 255;
             dst.vertices.push_back(v);
             dst.lo = {std::min(dst.lo.x, p.x), std::min(dst.lo.y, p.y), std::min(dst.lo.z, p.z)};
@@ -78,7 +90,8 @@ void section(ModelData& dst, const Edge& a, const Edge& b) {
 }
 }  // namespace
 
-std::unique_ptr<ModelData> cliff_mesh(const Grid& g, int chunk) {
+std::unique_ptr<ModelData> cliff_mesh(const Grid& g, int chunk, float wear) {
+    wear = std::clamp(wear, 0.f, 1.f);
     const int x0 = chunk % kChunks * kChunkCells, z0 = chunk / kChunks * kChunkCells;
     std::unique_ptr<ModelData> out;
     for (int z = z0; z < std::min(kGridSize - 1, z0 + kChunkCells); ++z)
@@ -92,7 +105,7 @@ std::unique_ptr<ModelData> cliff_mesh(const Grid& g, int chunk) {
                 out->lo = {1e9f, 1e9f, 1e9f};
                 out->hi = {-1e9f, -1e9f, -1e9f};
             }
-            const auto edge = [&](int a, int b) { return crossing(g, xx[a], zz[a], xx[b], zz[b]); };
+            const auto edge = [&](int a, int b) { return crossing(g, xx[a], zz[a], xx[b], zz[b], wear); };
             // Walk each solid run around the four corners. A checkerboard
             // produces two separate segments instead of an intersecting bow.
             for (int i = 0; i < 4; ++i) {

@@ -83,20 +83,22 @@ void World::spawn_structures() {
         }
         this->spawn_unit(std::move(u));
     };
+    const auto& map = cur_map();
+    const int nl = int(map.lane_structs.size());
     for (int side = 0; side < 2; ++side) {
         const Team t = side == 0 ? Team::FireNation : Team::EarthNation;
-        auto P = [&](CellPt c) { return side == 0 ? c : mirror(c); };
-        const int nl = int(cur_map().lane_structs.size());
         for (int lane = 0; lane < nl; ++lane) {
-            // Earth's lane L is the mirror of Fire's lane (lanes − 1 − L) [U-420]
-            const LaneStructs& s = cur_map().lane_structs[std::size_t(side == 0 ? lane : nl - 1 - lane)];
-            spawn_unit(structure(UnitKind::Turret, t, P(s.t1), lane, 1));
-            spawn_unit(structure(UnitKind::Turret, t, P(s.t2), lane, 2));
-            if (s.t3.first >= 0) spawn_unit(structure(UnitKind::Turret, t, P(s.t3), lane, 3));  // small maps: 2 per lane
-            spawn_unit(structure(UnitKind::Inhibitor, t, P(s.inhib), lane, 0));
+            const auto i = std::size_t(lane);
+            const auto s = side ? map.away.lane(map.lane_structs, i) : map.lane_structs[i];
+            spawn_unit(structure(UnitKind::Turret, t, s.t1, lane, 1));
+            spawn_unit(structure(UnitKind::Turret, t, s.t2, lane, 2));
+            if (s.t3.first >= 0) spawn_unit(structure(UnitKind::Turret, t, s.t3, lane, 3));
+            spawn_unit(structure(UnitKind::Inhibitor, t, s.inhib, lane, 0));
         }
-        for (CellPt c : cur_map().nexus_turrets) spawn_unit(structure(UnitKind::Turret, t, P(c), std::min(1, nl - 1), 4));
-        spawn_unit(structure(UnitKind::Nexus, t, P(cur_map().nexus), std::min(1, nl - 1), 5));
+        auto guard = [&](CellPt c) { spawn_unit(structure(UnitKind::Turret, t, c, std::min(1, nl - 1), 4)); };
+        if (side) map.away.each_turret(map.nexus_turrets, guard);
+        else for (CellPt c : map.nexus_turrets) guard(c);
+        spawn_unit(structure(UnitKind::Nexus, t, side ? map.away.core(map.nexus) : map.nexus, std::min(1, nl - 1), 5));
     }
 }
 
