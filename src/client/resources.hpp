@@ -7,6 +7,7 @@
 //   resourcepacks/<pack>/champions/<id>/skins/<skin>/     icon.bmp  splash.bmp  sounds/*.wav or *.ogg ([U-667] its 3D model: models3d/<id>__<skin>.glb)
 //   resourcepacks/<pack>/textures/                        ground / trees / bushes / walls (*.png or *.bmp)
 //   resourcepacks/<pack>/icons/skills/<slug>.png          skill icons   (slug: "Fire Lord's Mantle" → fire_lords_mantle)
+//   resourcepacks/<pack>/icons/summoners/<slug>.png       summoner spell icons
 //   resourcepacks/<pack>/icons/items/<slug>.png           item icons
 //   resourcepacks/<pack>/screens/<name>.png               menu / loading / victory / defeat pictures
 //   resourcepacks/<pack>/models3d/<id>.glb                [U-667] the 3D models (<champion>__<skin>.glb a skin's, <id>_lod.glb far away)
@@ -28,6 +29,8 @@
 #include <vector>
 
 namespace em {
+
+struct SkillDef;
 
 struct Sound {
     // [U-777] Keep recordings in compact interleaved PCM. The mixer
@@ -54,7 +57,7 @@ public:
     SDL_Texture* champion_icon(int champ, const std::string& skin);
     SDL_Texture* champion_splash(int champ, const std::string& skin);
     SDL_Texture* texture(const std::string& relative);             // e.g. "textures/tree.bmp" (.png tried first)
-    SDL_Texture* skill_icon(std::string_view skill_name);          // icons/skills/<slug>.png [U-257]
+    SDL_Texture* skill_icon(const SkillDef& skill);  // icons/{skills,summoners}/<slug>.png
     SDL_Texture* item_icon(std::string_view item_name);            // icons/items/<slug>.png [U-257]
     [[nodiscard]] static std::string slug(std::string_view name);  // "Fire Lord's Mantle" → "fire_lords_mantle"
     [[nodiscard]] std::string file(const std::string& relative) const { return find(relative); }  // path in the pack (or default), "" = none
@@ -77,7 +80,7 @@ public:
     int preload_sounds(const std::vector<std::string>& champions);
     int preload_sounds_step(double ms);
     [[nodiscard]] static std::string champion_id(int champ);
-    [[nodiscard]] static std::string skin_label(std::string_view id);
+    [[nodiscard]] static std::string skin_label(std::string_view id, int champion = -1);
     [[nodiscard]] bool matches_champion(int champ, std::string_view folded_query) const;
     [[nodiscard]] std::string pack() const;  // the whole search order as one key (sprite cache)
     // Expire cached paths, including misses, even on a quick rematch with

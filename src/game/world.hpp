@@ -214,6 +214,7 @@ struct AbilityRt {
     std::uint32_t reset_on = 0;          // [U-621] a champion this skill hit: its takedown until reset_until resets the cooldown
     std::int64_t reset_until = 0;
     std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
+    CastStacks cast_stacks{};
 };
 // [U-746] cost_first: this cast is a later charge (the stock is not full) or a multicast's recast → it costs nothing
 [[nodiscard]] constexpr unsigned next_cast_index(const SkillDef& d,const AbilityRt& a,std::int64_t now_ms) {
@@ -1128,6 +1129,7 @@ struct Effect {
     bool kill_mana_paid = false;
     bool auto_shot = false;         // [U-614] an autoattack shot (a pellet, a landing shot): it hits as an autoattack
     std::uint8_t armed = 0;         // [U-694] the on-attack marks its autoattack got when it left (kArm… bits: what its hit sets off)
+    bool cast_stack_credited = false;  // A burst awards at most one stack.
     bool only_damage = false;       // [U-694] a homing shot that only deals its damage (no autoattack hit, no on-hit): on-attack companion bolts
     const SkillDef::Cond* roll_pick = nullptr;  // [U-614] the "random" condition row this cast rolled (dota.cpp)
     Stats src;                      // caster stats (pen, CC amplify)

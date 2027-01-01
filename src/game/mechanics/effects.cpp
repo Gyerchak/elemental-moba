@@ -340,6 +340,8 @@ void World::effect_hits(Effect& e) {
         mix_same_target(e, o);  // [U-640] skills of my team that hit it a moment ago meet this one (combined abilities)
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
+        if (e.def && e.def->cast_stack.minion_pct != 100 && o.kind == UnitKind::Minion)
+            dmg = std::int32_t(std::int64_t(dmg) * e.def->cast_stack.minion_pct / 100);
         bool burst = false;
         if (beam) {
             if (flight) dmg = (dmg * (107 + flight) + 50) / 100;
@@ -447,6 +449,9 @@ void World::effect_hits(Effect& e) {
             deal_damage(owner, o, dmg, e.sub, e.physical, false, &e.src);
         }
         skill_break_ = 0;
+        if (e.def && e.def->cast_stack.on_damage && active && owner->alive && !o.is_structure() &&
+            !o.ward && o.hp < hp_before && owner->skill[slot] == e.def)
+            owner->ab[slot].cast_stacks.hit(e.def->cast_stack, now_ms, e.cast_stack_credited);
         if (dust && o.team != e.team && !o.is_structure() && o.world_object != Innate::SunDisc && !o.ward && hp_before > o.hp) {
             const bool champion = o.kind == UnitKind::Champion && !o.master;
             const bool field = e.dust.slot == Slot::E;

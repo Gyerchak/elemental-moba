@@ -38,7 +38,7 @@ namespace {
 // [fin-sections] [U-575] the League-like summoner spells (the League rule set or a version that allows the League section): their own
 // row in the loadout part. A pick takes the G or H key like an elemental special (the same two picks): an empty key first, then a key
 // that holds an elemental special, then H. true = the picks changed (the caller sends them).
-bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right, const ChampionDef& c, int& f, int& g, int position, const Settings& settings) {
+bool summoner_picker(SDL_Renderer* ren, Ui& ui, Resources& resources, float x0, float& py, float right, const ChampionDef& c, int& f, int& g, int position, const Settings& settings) {
     if (!allows(Mech::SummonerSpells)) return false;
     // [sec-roles] [U-687] with positions only the Spirit Hunter (jungle) takes Spirit Strike, and it always has it (the server sets it)
     const int smite = summoner_special(std::uint8_t(Summoner::Smite));
@@ -66,8 +66,16 @@ bool summoner_picker(SDL_Renderer* ren, Ui& ui, float x0, float& py, float right
         if (!is_summoner_special(i) || !special_allowed(i, c) || (i == smite && !smite_ok)) continue;
         if (sx + 140 > right && sx > x0) sx = x0, py += 26;
         const bool on_f = f == i, on_g = g == i;
-        const std::string name = tr(specials()[std::size_t(i)].name);
-        if (button(ren, ui, sx, py, 140, 22, fit_text(std::format("{}{}", on_f ? first + ": " : on_g ? second + ": " : "", name), 136), on_f || on_g)) {
+        const auto& spell = specials()[std::size_t(i)];
+        const auto label = std::format("{}{}", on_f ? first + ": " : on_g ? second + ": " : "", tr(spell.name));
+        auto* icon = resources.skill_icon(spell);
+        const bool picked = button(ren, ui, sx, py, 140, 22, icon ? std::string{} : fit_text(label, 136), on_f || on_g);
+        if (icon) {
+            const SDL_FRect tile{sx + 5, py + 2, 18, 18};
+            SDL_RenderTexture(ren, icon, nullptr, &tile);
+            text_fit(ren, sx + 27, py + 7, label, 109, on_f || on_g ? hex(0xc8f3e5) : hex(0xe4e9e9));
+        }
+        if (picked) {
             if (exclusive && (on_f || on_g)) std::swap(f, g);
             else if (exclusive && positions_allowed() && g == smite) f = i;
             else if (on_f) f = -1;
@@ -976,7 +984,7 @@ void App::champ_select() {
                 if (!kit[slot] || kit[slot]->kind == SkillKind::None) continue;
                 const SDL_FRect tile{px0 + float(column++) * (size + 5), py, size, size};
                 const auto& skill = *kit[slot];
-                if (auto* icon = res_.skill_icon(skill.name)) SDL_RenderTexture(ren_, icon, nullptr, &tile);
+                if (auto* icon = res_.skill_icon(skill)) SDL_RenderTexture(ren_, icon, nullptr, &tile);
                 const bool on = hover(ui_, tile.x, py, size, size);
                 rect(ren_, tile.x, py, size, size, on ? Rgba{253, 213, 139} : Rgba{143, 125, 167});
                 fill_rect(ren_, tile.x + 1, py + size - 14, 14, 13, {10, 14, 27, 238});
@@ -1032,11 +1040,14 @@ void App::champ_select() {
             width = std::min(width, pw - 50);
             // wrap() advances py, so finish the layout before consuming either coordinate.
             const float at = wrap(kx, px0 + 50, width);
-            return button(ren_, ui_, at, py, width, 22, label, active);
+            return button(ren_, ui_, at, py, width, 22, fit_text(label, width - 8), active);
         };
         if (skin_button(90, tr("Base"), base_skin)) pr.skin.clear(), set_.save();
-        for (const auto& sk : skins)
-            if (skin_button(120, Resources::skin_label(sk), pr.skin == sk)) pr.skin = sk, set_.save();
+        for (const auto& sk : skins) {
+            const auto label = Resources::skin_label(sk, pick_champ_);
+            const float width = std::max(120.f, text_w(label) + 16.f);
+            if (skin_button(width, label, pr.skin == sk)) pr.skin = sk, set_.save();
+        }
         {  // [fin-ui][U-98] my skin of this champion on other players' units
             static constexpr const char* kForce[] = {"My skin on others: by groups", "My skin on others: always", "My skin on others: never"};
             if (skin_button(230, tr(kForce[pr.skin_force]), false)) pr.skin_force = std::int8_t((pr.skin_force + 1) % 3), set_.save();
@@ -1044,7 +1055,7 @@ void App::champ_select() {
         if (ready_ && pr.skin != skin_was) send_skin();  // [U-636] already locked in: the server gets the new one
         py += 30;
         // loadout: a saved setup in one click; the full editor only when opened (folded by default)
-        if (summoner_picker(ren_, ui_, px0, py, right, c, pick_f_, pick_g_, pick_pos_, set_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
+        if (summoner_picker(ren_, ui_, res_, px0, py, right, c, pick_f_, pick_g_, pick_pos_, set_)) send_pick();  // [fin-sections] [U-575] (the top of the loadout part: seen without scrolling)
         text(ren_, px0, py + 4, tr("Setup:"), {255, 220, 140});
         float ux = px0 + 60;
         if (button(ren_, ui_, wrap(ux, px0 + 60, 70), py, 70, 22, tr("None"), pick_setup_ < 0)) use_setup(-1), send_pick();

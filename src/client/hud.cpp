@@ -16,6 +16,7 @@
 #include "client/presentation.hpp"
 #include "client/skill_text.hpp"
 #include "client/loadout_view.hpp"
+#include "game/loadout/inspiration.hpp"
 #include "game/loadout/rune_page.hpp"
 #include "game/match/pipeline.hpp"  // [U-698] hud.stats
 #include "game/match/dota_rules.hpp"
@@ -1128,7 +1129,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const std::int64_t cd_left = std::max<std::int64_t>(0, me.cd_left_ms[i] - std::int64_t(since * 1000));
         fill_rect(r_, sx, sy, ss, ss, learned ? Rgba{48, 48, 66, 255} : Rgba{22, 22, 28, 255});
         if (d) {
-            if (SDL_Texture* ic = res_.skill_icon(d->name)) {  // [U-257] the ComfyUI icon
+            if (SDL_Texture* ic = res_.skill_icon(*d)) {  // [U-257] the ComfyUI icon
                 const SDL_FRect dst{sx + 1, sy + 1, ss - 2, ss - 2};
                 SDL_SetTextureColorMod(ic, learned ? 255 : 90, learned ? 255 : 90, learned ? 255 : 90);
                 SDL_RenderTexture(r_, ic, nullptr, &dst);
@@ -1296,16 +1297,18 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             const float qs = compact ? 22.f : 30.f, qx = gx - qs - 6, qy = gy + gh - qs;
             fill_rect(r_, qx - 1, qy - 1, qs + 2, qs + 2, {10, 10, 18, 225});
             draw_item_icon(r_, q, qx, qy, qs);
-            const float k = std::clamp(float(me.gold + full - left) / float(full), 0.f, 1.f);
+            const int available_gold = me.gold + inspiration::credit(it->second.loadout.league, cur.now_ms);
+            const float k = std::clamp(float(available_gold + full - left) / float(full), 0.f, 1.f);
+            const bool can_pay = available_gold >= left;
             fill_rect(r_, qx, qy + qs - 4, qs, 4, {0, 0, 0, 200});
-            fill_rect(r_, qx, qy + qs - 4, qs * k, 4, me.gold >= left ? Rgba{255, 230, 90, 255} : Rgba{90, 160, 255, 255});
-            rect(r_, qx - 1, qy - 1, qs + 2, qs + 2, me.gold >= left ? Rgba{255, 230, 90} : Rgba{90, 160, 255});
+            fill_rect(r_, qx, qy + qs - 4, qs * k, 4, can_pay ? Rgba{255, 230, 90, 255} : Rgba{90, 160, 255, 255});
+            rect(r_, qx - 1, qy - 1, qs + 2, qs + 2, can_pay ? Rgba{255, 230, 90} : Rgba{90, 160, 255});
             if (hover(ui, qx, qy, qs, qs)) {
                 mouse_on_hud_ = true;
                 if (ui.clicked) show_shop_ = true, shop_.selected = shop_.tree_root = q, ui.clicked = false;  // (League: a click opens it there)
                 if (ui.rclicked) shop_.queued = -1, ui.rclicked = false;                                         // (a right-click drops it)
                 const TipLayer on_top(*this);
-                const std::string t = trf("Queued: {} ({} gold to go)", tr(qd.name), std::max(0, left - me.gold));
+                const std::string t = trf("Queued: {} ({} gold to go)", tr(qd.name), std::max(0, left - available_gold));
                 hud_hint(r_, W, qx, qy-26, t, hudAmber);
             }
         }
@@ -1328,7 +1331,7 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             constexpr int p = int(Slot::P);
             const auto* passive = skill_of(net, p);
             if (!passive || passive->innate != Innate::Effigy) continue;
-            if (SDL_Texture* icon = res_.skill_icon(passive->name)) {
+            if (SDL_Texture* icon = res_.skill_icon(*passive)) {
                 const SDL_FRect dst{sx + 1, sy + 1, isz - 2, isz - 2};
                 SDL_RenderTexture(r_, icon, nullptr, &dst);
             } else {
@@ -1450,7 +1453,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
         const std::string cs = std::format("{}", (me.companion_left_ms + 999) / 1000);
         text(r_, hx + bw_ / 2 - text_w(cs) / 2, hy + bh_ / 2 + (compact ? -4 : 6), cs, {255, 255, 255});
     }
-    if (btn(0, 2, "PORT", "PORT", key_name(Action::Portal), false)) net.send_cmd({.kind = CmdKind::Portal});
+    if (portal_action_available() && btn(0, 2, "PORT", "PORT", key_name(Action::Portal), false))
+        net.send_cmd({.kind = CmdKind::Portal});
     if (btn(1, 0, "SCORE", "SCORE", key_name(Action::Score), show_score_)) show_score_ = !show_score_;
     if (btn(1, 1, set_.auto_attack ? "AA on" : "AA off", "AA", key_name(Action::ToggleAutoAttack), set_.auto_attack))
         on_action(Action::ToggleAutoAttack, false, net);
@@ -1856,7 +1860,7 @@ void GameView::draw_special_icons(const RosterEntry& e, float x, float y, float 
         const float ix = x + float(i) * (size + 6);
         fill_rect(r_, ix - 1, y - 1, size + 2, size + 2, {10, 10, 16, 230});
         if (const SkillDef* d = list[i]) {
-            if (SDL_Texture* ic = res_.skill_icon(d->name)) {
+            if (SDL_Texture* ic = res_.skill_icon(*d)) {
                 const SDL_FRect dst{ix, y, size, size};
                 SDL_RenderTexture(r_, ic, nullptr, &dst);
             } else {

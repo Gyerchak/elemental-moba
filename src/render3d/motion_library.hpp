@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "render3d/anim.hpp"
+#include "render3d/sample_order.hpp"
 #include "render3d/motion_slots.hpp"
 
 namespace em {
@@ -191,6 +192,7 @@ private:
                 }
             }
             c.times = times[clock];
+            if (!r3d::order_samples(c, path == 1 ? 4u : 3u)) return false;
         }
         return f.tellg() == std::streamoff(entry.offset) + entry.size;
     }

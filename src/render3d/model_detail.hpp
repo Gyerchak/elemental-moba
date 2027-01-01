@@ -60,7 +60,7 @@ inline void curves(ModelData& m, float size) {
         const auto [a, b] = std::minmax(ix[i], ix[next(i)]);
         const Vertex& v = vs[a];
         const Vertex& w = vs[b];
-        if (std::memcmp(v.weights, w.weights, 4) || std::memcmp(v.joints, w.joints, 4)) continue;
+        if (std::memcmp(v.weights, w.weights, sizeof(v.weights)) || std::memcmp(v.joints, w.joints, sizeof(v.joints))) continue;
         const Vec3 n = normal(v), t = normal(w), d = position(w) - position(v);
         // Midpoint of a cubic with the endpoint tangents in the two tangent planes.
         const float rise = dot(d, t - n) * .125f;

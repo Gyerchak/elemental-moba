@@ -981,6 +981,11 @@ bool GameView::champs_only() const {  // [U-162] X held (or switched on)
     return ks[set_.keys[std::size_t(Action::ChampsOnly)]];
 }
 
+bool GameView::portal_action_available() const {
+    const auto& map = cur_map();
+    return map.portal.first >= 0 || (allows(Mech::SmiteTeleporters) && !map.teleporters.empty());
+}
+
 void GameView::on_action(Action a, bool ctrl, NetClient& net) {
     if (spell_swap_slot_>=0) {
         const auto slot=std::uint8_t(spell_swap_slot_);
@@ -1072,6 +1077,10 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         }
         case Action::Recall: net.send_cmd({.kind = CmdKind::Recall}); break;  // [U-491] calls the companion; again = cancels
         case Action::Portal:  // [X-54] ([U-690] (sec-smite) the cursor: which lane a base teleporter goes to)
+            if (!portal_action_available()) {
+                hint("this map has no spirit portals");
+                break;
+            }
             net.send_cmd({.kind = CmdKind::Portal, .x = std::int32_t(view_.wx(ui_ ? ui_->mx : 0)), .y = std::int32_t(view_.wy(ui_ ? ui_->my : 0))});
             break;
         case Action::Shop: attack_move_ = 0; show_shop_ = !show_shop_; break;

@@ -1,3 +1,4 @@
+#include "game/champions/own_slots.hpp"
 // [U-95] See versions.hpp.
 #include "game/versions.hpp"
 #include "game/own_games.hpp"
@@ -446,6 +447,26 @@ bool set_skill(SkillDef& s, const std::string& key, const NumExpr& e) {
         using T = std::remove_reference_t<decltype(f)>;
         f = T(std::clamp<std::int64_t>(apply_num_expr(e, std::int64_t(f), 1), std::numeric_limits<T>::min(), std::numeric_limits<T>::max()));
     };
+    auto bounded = [&](auto& f, int low, int high) {
+        const auto n = apply_num_expr(e, f, 1);
+        if (n < low || n > high) return false;
+        f = static_cast<std::remove_reference_t<decltype(f)>>(n);
+        return true;
+    };
+    if (key == "cost_per_rank") return bounded(s.cost_rank, -10'000, 10'000);
+    if (key == "cast_stack_on_damage") return bounded(s.cast_stack.on_damage, 0, 1);
+    if (key == "cast_stack_cooldown_reduction_ms") return bounded(s.cast_stack.cooldown_reduction_ms, 0, 60'000);
+    if (key == "cast_stack_power_pct") return bounded(s.cast_stack.power_pct, 0, 100);
+    if (key == "cast_stack_power_pct_per_100_bonus_ad") return bounded(s.cast_stack.power_pct_per_100_bonus_ad, 0, 100);
+    if (key == "cast_stack_minion_pct") return bounded(s.cast_stack.minion_pct, 0, 100);
+    if (key == "cast_stack_limit") return bounded(s.cast_stack.limit, 0, 16);
+    if (key == "cast_stack_window_ms") return bounded(s.cast_stack.window_ms, 0, 60'000);
+    if (key == "cast_stack_double_cost") return bounded(s.cast_stack.double_cost, 0, 1);
+    if (key == "cast_stack_damage") return bounded(s.cast_stack.damage, 0, 10'000);
+    if (key == "cast_stack_damage_per_rank") return bounded(s.cast_stack.damage_rank, 0, 10'000);
+    if (key == "cast_stack_ap_pct") return bounded(s.cast_stack.ap_pct, 0, 100);
+    if (key == "cast_mana_pct") return bounded(s.cast_stack.mana_pct, 0, 100);
+    if (key == "cast_stack_mana_pct") return bounded(s.cast_stack.mana_per_stack_pct, 0, 100);
     if (key == "damage") put(s.dmg);
     else if (key == "damage_per_rank") put(s.dmg_rank);
     else if (key == "ep") put(s.ep);
@@ -841,6 +862,7 @@ std::string apply_tables(const std::vector<std::size_t>& patches) {
             if (error.empty())
                 if (std::string e = apply_table_line(t.k, t.v, version_patches()[p].champions); !e.empty())
                     error = std::format("patch '{}', {}: {}", version_patches()[p].name, t.where, e);
+    if (error.empty()) sync_own_slots();
     if (error.empty()) error = check_all_aspects();  // [U-680] [fin-aspects] (the lines of one aspect may come in any order: checked at the end)
     aspects_changed();
     return error;

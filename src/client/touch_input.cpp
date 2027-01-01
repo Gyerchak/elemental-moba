@@ -210,7 +210,7 @@ void GameView::touch_frame(NetClient& net, double now_s, Ui& ui) {
         const float cx = l.skill[i].x, cy = l.skill[i].y, sr = l.sr;
         const bool learned = me.rank[slot] > 0, held = touch_held_ == slot;
         fill_circle(r_, cx, cy, sr, held ? Rgba{90, 70, 30, 220} : dim, 28);
-        if (SDL_Texture* ic = res_.skill_icon(d->name)) {
+        if (SDL_Texture* ic = res_.skill_icon(*d)) {
             const SDL_FRect dst{cx - sr * 0.7f, cy - sr * 0.7f, sr * 1.4f, sr * 1.4f};
             const std::uint8_t c = learned ? 255 : 80;
             SDL_SetTextureColorMod(ic, c, c, c);

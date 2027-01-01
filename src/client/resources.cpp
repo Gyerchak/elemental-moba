@@ -205,8 +205,14 @@ std::string Resources::champion_id(int champ) {
     return slug(champions()[std::size_t(champ)].name);
 }
 
-std::string Resources::skin_label(std::string_view sk) {
+std::string Resources::skin_label(std::string_view sk, int champion) {
     if (sk.empty()) return loc::tr("Base");
+    // A numeric skin folder is meaningful only within its champion's pack.
+    if (champion >= 0 && games::active().enabled()) {
+        const auto key = "skin." + champion_id(champion) + "." + std::string(sk);
+        const auto& label = loc::tr(key);
+        if (label != key) return label;
+    }
     // [fanmodels] a skin folder's name as words: "dragon_of_the_west" → "Dragon of the West"
     std::string nice;
     bool start = true;
@@ -408,7 +414,11 @@ std::string Resources::slug(std::string_view name) {
     }
     return id;
 }
-SDL_Texture* Resources::skill_icon(std::string_view skill_name) { return texture("icons/skills/" + slug(skill_name) + ".png"); }
+SDL_Texture* Resources::skill_icon(const SkillDef& skill) {
+    // Spell labels can share a name with a champion ability (e.g. Stone Skin).
+    const char* folder = skill.summoner ? "icons/summoners/" : "icons/skills/";
+    return texture(folder + slug(skill.name) + ".png");
+}
 SDL_Texture* Resources::item_icon(std::string_view item_name) { return texture("icons/items/" + slug(item_name) + ".png"); }
 
 // [U-775] A draft made from a starting kit can reuse its art even before its

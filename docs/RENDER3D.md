@@ -70,7 +70,7 @@ Practice and matches read the classic pitch from `cam_tune_0`. The client scales
 - **One base-colour texture** (an atlas). Vertex colour multiplies it.
 - Optional vertex attributes: **`_TEAM`** (0…1: this part takes the team colour, keeping its shading),
   **`_GLOW`** (0…1: shines by itself).
-- Animated models: **one skin** (≤ 256 joints), named animations **idle, walk, attack, cast, death**
+- Animated models: **one skin** (≤ 1,024 joints), named animations **idle, walk, attack, cast, death**
   (+ extras: run, recall, emotes, each skill's own …). Translation / rotation / scale, linear or step.
 - **Bodies made from art** (phase B, `art_model_blender.py`): joints `root` (the body's place: lifts and falls), `hips`, `spine`,
   `chest`, `neck`, `head` (bars and names sit over it), `upperarm_R/L`, `forearm_R/L`, `hand_R/L`, `armR` / `armL` (the fists: no
@@ -175,7 +175,7 @@ Practice and matches read the classic pitch from `cam_tune_0`. The client scales
 
 ### The reader (`glb.cpp`)
 No library: a small JSON parser, accessors (all component types, normalised, strided), meshes into
-**one vertex list** (40 bytes / vertex), parts grouped by texture / two-sided / cut-out, materials
+**one vertex list** (44 bytes / vertex), parts grouped by texture / two-sided / cut-out, materials
 (base colour factor + texture, emissive → glow, double-sided, alpha cut-out), PNG images through
 `SDL_LoadPNG_IO`, the skin (joints in parent-first order, inverse bind matrices, the armature node
 above them), animations. A still mesh hanging under a joint (a weapon in a hand) moves with that joint.
@@ -493,3 +493,9 @@ sparks / mark 945 → 0, the Tip sweet spot 240 of 265 → 0, a blast's look tim
 look script = the hitbox, the key phase (± 4/1000), the life and the flight on the client: 0 differences. Not covered by it: the aim
 preview's own minimum radii, the twist and the transformation ring (decorations), projectiles / waves / tornadoes still drawn round
 their point (size from radius / half width), the ground decals of a level-4 look on a polygon (its sprites are kept on it).
+
+## Imported skin and clip controls
+
+Each vertex stores four 16-bit joint indices. Joint weights still use four normalized bytes. The renderer binds the index attribute as USHORT4. An imported skin may have up to 1,024 joints. Clips can reference non-deforming bones as well as weighted bones.
+
+Place `authored_mesh 1` in a model’s .gait.txt file to keep the supplied vertices and normals at all quality levels. A motion row such as `cast_e embedded spell3_dash` gives a missing game slot a second name for an existing animation on the same rig. Embedded rows leave already named slots intact. They cannot chain to another alias or change the timing.

@@ -249,7 +249,7 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
         const std::string key(1, "PQWERTY"[slot]);
         const SDL_FRect zone{x + column++ * (art + 7) + 2, ly, art, art};
         fill_rect(ren_, zone.x, zone.y, art, art, chrome::raised);
-        if (auto* tex = res_.skill_icon(d->name)) SDL_RenderTexture(ren_, tex, nullptr, &zone);
+        if (auto* tex = res_.skill_icon(*d)) SDL_RenderTexture(ren_, tex, nullptr, &zone);
         else chrome::diamond(ren_, zone.x + art / 2, ly + art / 2, art / 4, hex(element_colour(cd.element)));
         fill_rect(ren_, zone.x, ly, 14, 15, chrome::ink);
         text(ren_, zone.x + 3, ly, key, amber);

@@ -550,3 +550,7 @@ Temporary abilities expire with the body. Short disables can end a beam or a hop
 The nearest-enemy action uses the local visible snapshot and issues a standard attack only when a target is within body-edge range. The scoreboard shortcut and cursor prompt are local preferences. Test with check_kite_controls and check_classic_camera. Check camera alignment on both map sides and verify a movement order remains in place on an empty scan.
 
 The first wave now uses the selected body system before a player joins. Optional combat-profile modes require explicit selection. Test the mode transitions with check_hollow, wave timing with check_wave_profile and independent defense placements with check_away_structures. Roster sharing requires opt-in at both ends. See docs/own-games.md.
+
+## Imported models and skill overrides [U-841–842]
+
+The loader retains 16-bit joint indices, sorts imported animation keys and supports direct aliases for embedded clips. Selectable abilities are refreshed after version overrides. The shop and the HUD agree on credit. The tests in check_model_placement and check_own_games cover key ordering and ability registration. Private profiles and personal settings remain separate from engine installers.

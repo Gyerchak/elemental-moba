@@ -147,6 +147,11 @@ bool by_pattern(std::string_view line, std::span<const std::string_view> pattern
 const std::string& tr_feed(std::string_view line) {
     static constexpr std::string_view kPatterns[] = {
         "{} took a Wisp Bloom", "{} took a Life Bloom",
+        "{} kept their Spirit Pledge: Mark of Resolve (+{} % damage)",
+        "Spirit Pledge: {} must take {}, {} must hold it",
+        "{} took the Great Spirit Core: Tempest Ward",
+        "{} lost the Mantle of the Avatar",
+        "{} ascended: the Mantle of the Avatar",
         "{} opens a spirit gate", "{} killed the courier of {}",
         "{} opens a chakra: {}", "{} quenches {} enemy skills", "{} quenches {} enemy skill",
         // [cmp-lol] [U-689] the epic objectives' feed lines with names / numbers inside ("{} calls the Spirit Charger" before "{} calls the {}")

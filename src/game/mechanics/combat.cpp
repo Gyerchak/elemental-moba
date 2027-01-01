@@ -1378,6 +1378,7 @@ void World::on_kill(Unit* killer, Unit& dead, bool own_lava) {
     items_on_death(dead);        // [U-656] item effects: a potion's heal, stacks lost on death (economy.cpp)
     resolve_path::death(*this, dead);
     dead.alive = false;
+    for (auto& rt : dead.ab) rt.cast_stacks = {};
     world_innate_death(dead);
     dead.hp = 0;
     for (const auto& dot : dead.learned_dots) {

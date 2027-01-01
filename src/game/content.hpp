@@ -11,6 +11,7 @@
 #include "game/champions/stat_systems.hpp"  // [U-698]
 #include "core/core.hpp"
 #include "game/match/game_rules.hpp"
+#include "game/mechanics/cast_stacks.hpp"
 
 namespace em {
 
@@ -264,6 +265,7 @@ struct SkillDef {
     std::int32_t cc2_ms = 0;
     bool free_cast = false;        // [U-456] can be cast DURING another cast (it does not stop it), e.g. a dash inside a swing
     std::int16_t buff_attack_pct = 0, buff_heal_pct = 0;  // [U-456] Transform
+    CastStackRule cast_stack{};
     // [U-470] every number can grow per rank (added for each rank above 1), like dmg_rank / cd_rank
     std::int32_t cc_ms_rank = 0, cc_val_rank = 0, dur_ms_rank = 0, range_rank = 0, width_rank = 0, radius_rank = 0, knock_rank = 0,
                  cost_rank = 0;

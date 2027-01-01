@@ -14,6 +14,7 @@
 
 #include "core/json.hpp"
 #include "render3d/model.hpp"
+#include "render3d/sample_order.hpp"
 #include "render3d/model_detail.hpp"
 #include "render3d/paint_uv.hpp"
 #include "render3d/motion_library.hpp"
@@ -193,7 +194,7 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
         const Json* js = skin->get("joints");
         std::vector<int> jn;
         for (std::size_t k = 0; js && k < js->size(); ++k) jn.push_back(int(js->at(k)->num()));
-        if (jn.size() > 256) return fail(err, path + ": more than 256 joints"), nullptr;
+        if (jn.size() > 1024) return fail(err, path + ": more than 1024 joints"), nullptr;
         std::vector<float> ibm;
         if (const Json* a = skin->get("inverseBindMatrices")) ibm = d.floats(int(a->num()));
         // parent-first: a joint goes in after its nearest joint ancestor
@@ -412,13 +413,13 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                     int left = 255;
                     for (int k = 0; k < 4; ++k) {
                         const std::uint32_t sj = jnt[v * 4 + std::size_t(k)];
-                        x.joints[k] = std::uint8_t(sj < skin_map.size() ? std::max(0, skin_map[sj]) : 0);
+                        x.joints[k] = std::uint16_t(sj < skin_map.size() ? std::max(0, skin_map[sj]) : 0);
                         const int w = k == 3 ? left : int(std::lround(wgt[v * 4 + std::size_t(k)] / std::max(sum, 1e-6f) * 255.f));
                         x.weights[k] = std::uint8_t(std::clamp(w, 0, left));
                         left -= x.weights[k];
                     }
                 } else if (holder >= 0) {
-                    x.joints[0] = std::uint8_t(holder), x.weights[0] = 255;
+                    x.joints[0] = std::uint16_t(holder), x.weights[0] = 255;
                 }
                 m->vertices.push_back(x);
             }
@@ -478,6 +479,7 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                 x.times = d.floats(int(num(sm, "input")));
                 int comps = 0;
                 std::vector<float> vals = d.floats(int(num(sm, "output")), &comps);
+                if (comps <= 0) continue;
                 if (interp == "CUBICSPLINE") {  // (in-tangent, value, out-tangent per key: keep the values)
                     std::vector<float> only;
                     for (std::size_t k = 0; k + 3 * std::size_t(comps) <= vals.size(); k += 3 * std::size_t(comps))
@@ -487,11 +489,13 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                 const std::size_t want = x.path == Channel::Path::R ? 4 : 3;
                 if (x.times.empty() || std::size_t(comps) != want || vals.size() < x.times.size() * want) continue;
                 x.values = std::move(vals);
+                if (!order_samples(x, want)) continue;
                 c.duration = std::max(c.duration, x.times.back());
                 c.channels.push_back(std::move(x));
             }
             if (!c.channels.empty()) m->clips.push_back(std::move(c));
         }
+    bool authored_mesh = false;
     // A pack may replace locomotion slots without duplicating a mesh. Load
     // named takes here on the model worker, never in the frame loop.
     if (m->skinned() && path.ends_with(".glb")) {
@@ -543,6 +547,10 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                 }
                 continue;
             }
+            if (slot == "authored_mesh") {
+                authored_mesh = value == 1.f;
+                continue;
+            }
             if (slot == "rig_fit") {
                 RigFit fit{value};
                 if (row >> fit.radius >> fit.top >> fit.head_y && fit.valid() && !(row >> source))
@@ -575,6 +583,7 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
         }
         // A ruleset can change the action for a skill while keeping the same
         // walking rig. The library checks every joint name before binding.
+        const std::size_t native_clips = m->clips.size();
         std::ifstream motions(stem + ".clips.txt");
         for (int n = 0; n < 128 && std::getline(motions, line); ++n) {
             if (line.empty() || line[0] == '#' || line.size() > 320) continue;
@@ -585,6 +594,17 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
             if (slot != "form_enter" && slot != "form_exit" && !motion_slot(key)) continue;
             std::getline(row >> std::ws, source);
             if (source.ends_with('\r')) source.pop_back();
+            // An authored clip may already be on this exact skeleton under
+            // another name. Avoid a conversion through the motion library.
+            if (source.starts_with("embedded ")) {
+                const int donor = m->clip(std::string_view(source).substr(9));
+                if (donor < 0 || std::size_t(donor) >= native_clips || m->clip(slot) >= 0) continue;
+                Clip alias = m->clips[std::size_t(donor)];
+                alias.name = slot;
+                m->clips.push_back(std::move(alias));
+                if (stance_slot(key)) m->stance_clips = true;
+                continue;
+            }
             Clip replacement;
             if (!library.load_take(*m, source, replacement) || replacement.duration < .05f || replacement.duration > 30.f) {
                 SDL_Log("render3d: %s: invalid motion %s for %s, keeping embedded clip", path.c_str(), source.c_str(), slot.c_str());
@@ -602,7 +622,7 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
     // [U-772] A model with artist-baked occlusion or deliberately angular surfaces can opt out.
     const Json* asset = d.list("asset");
     const Json* extras = asset ? asset->get("extras") : nullptr;
-    if (!extras || !extras->get("surfaceDetail") || extras->get("surfaceDetail")->boolean()) detail::finish_surface(*m, refine);
+    if (!authored_mesh && (!extras || !extras->get("surfaceDetail") || extras->get("surfaceDetail")->boolean())) detail::finish_surface(*m, refine);
     // [U-773] Anchor vegetation at ground level. Only the known scenery slots
     // receive sway weights; arbitrary imported actors stay untouched.
     const std::string_view leaf = std::string_view(path).substr(path.find_last_of("/\\") + 1);

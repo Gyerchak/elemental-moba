@@ -15,17 +15,17 @@
 
 namespace em::r3d {
 
-// one vertex as the GPU reads it (40 bytes, the same for still and skinned models)
+// one vertex as the GPU reads it (44 bytes, the same for still and skinned models)
 struct Vertex {
     float pos[3];
     std::int8_t nrm[4];       // normal, snorm (w unused)
     float uv[2];
     std::uint8_t col[4];      // vertex colour × the material's base colour (sRGB)
     std::uint8_t extra[4];    // x = team mask, y = glow, z = local occlusion, w = wind weight
-    std::uint8_t joints[4];   // skinned: joint indices (≤ 256 joints)
+    std::uint16_t joints[4];  // The GPU receives full 16-bit indices.
     std::uint8_t weights[4];  // skinned: weights (sum 255)
 };
-static_assert(sizeof(Vertex) == 40);
+static_assert(sizeof(Vertex) == 44);
 
 // a run of indices drawn with one texture
 struct Part {

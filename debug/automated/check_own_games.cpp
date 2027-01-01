@@ -21,6 +21,66 @@
 
 namespace {
 using namespace em;
+constexpr bool check_stack_rules() {
+    const CastStackRule rule{.window_ms = 15000, .damage = 35, .damage_rank = 10, .limit = 4,
+                             .double_cost = 1, .ap_pct = 7, .mana_pct = 2, .mana_per_stack_pct = 1};
+    const CastStackRule different = rule;
+    Stats stats{};
+    stats.ability_power = 10000;
+    for (unsigned rank = 1; rank <= 3; ++rank) {
+        CastStacks stacks{};
+        for (int cast = 0; cast < 7; ++cast) {
+            const int n = std::min(cast, 4);
+            const int now = cast * 5000;
+            AbilityDef a{.slot = Slot::R, .damage = {.base=80, .per_rank=15, .ap_pct=50}, .cost = {.base=40}};
+            stacks.apply(a, rule, now, rank, 100000);
+            auto result = resolve(a, {.stats=stats, .rank=rank});
+            if (result.cost != (40 << n) || result.damage != 150 + 15 * (rank-1) + n * (52 + 10 * (rank-1))) return false;
+            if (stacks.active(rule, now) != n || stacks.active(different, now)) return false;
+            stacks.released(rule, now);
+            if (stacks.active(rule, now+14999) != std::min(n+1, 4) || stacks.active(rule, now+15000)) return false;
+        }
+        stacks.released(rule, 45000);
+        if (stacks.active(rule, 45000) != 1) return false;
+        stacks = {};
+        if (stacks.active(rule, 45001)) return false;
+    }
+    const CastStackRule off{};
+    CastStacks control{};
+    control.released(off, 0);
+    AbilityDef original{.cost = {.base=25, .per_rank=10}};
+    control.apply(original, off, 1, 3, 100000);
+    return !control.count && resolve(original, {.stats=stats, .rank=3}).cost == 45;
+}
+static_assert(check_stack_rules());
+
+constexpr bool check_hit_stacks() {
+    const CastStackRule rule{.window_ms = 8000, .limit = 3, .cooldown_reduction_ms = 750, .on_damage = 1,
+                             .power_pct = 3, .power_pct_per_100_bonus_ad = 3, .minion_pct = 60};
+    CastStacks stacks{};
+    for (int cast = 0; cast < 5; ++cast) {
+        const int n = std::min(cast, 3);
+        const int now = cast * 4000;
+        AbilityDef a{.slot = Slot::Q, .cooldown_ms = {.base=4000}};
+        stacks.apply(a, rule, now, 5, 0);
+        if (a.cooldown_ms.base != 4000 - n * 750) return false;
+        Stats stats{};
+        stats.non_elemental_haste = 10000;
+        if (resolve(a, {.stats=stats}).cooldown_ms != (4000 - n * 750)/2) return false;
+        if (stacks.amplify(rule, now, 100, 0) != 100 + 3*n ||
+            stacks.amplify(rule, now, 100, 10000) != 100 + 6*n) return false;
+        stacks.released(rule, now);
+        if (stacks.active(rule, now) != n) return false;
+        bool credited = false;
+        stacks.hit(rule, now, credited);
+        stacks.hit(rule, now, credited);
+        if (!credited || stacks.active(rule, now) != std::min(n+1, 3)) return false;
+    }
+    stacks.released(rule, 22000);
+    return stacks.active(rule, 23999) == 3 && !stacks.active(rule, 24000);
+}
+static_assert(check_hit_stacks());
+
 constexpr bool check_ability_curves() {
     SkillDef s{};
     s.cost = 100;
@@ -394,6 +454,15 @@ void installed(std::string id) {
             const auto& champ=champions()[i];
             if (champ.league_kit && champ.q_own.kind==SkillKind::None) check(q==-1,"missing fixed Q inherited a shared spell");
             if (q>=0) check(q_allowed(i,q),"default Q refused");
+            if (q >= 0 && champ.q_own.kind != SkillKind::None) {
+                const auto& selected = q_options()[std::size_t(q)];
+                const auto& active = champ.q_own;
+                check(selected.name == active.name && selected.cost == active.cost &&
+                      selected.cost_rank == active.cost_rank && selected.cd_ms == active.cd_ms &&
+                      selected.cd_rank == active.cd_rank && selected.cast_stack.limit == active.cast_stack.limit &&
+                      selected.cast_stack.window_ms == active.cast_stack.window_ms,
+                      "selected personal Q does not reflect the active edition");
+            }
             for (int j=0;j<int(q_options().size());++j)
                 check(q_allowed(i,j)==(q==j),"locked kit accepts a different Q");
         }

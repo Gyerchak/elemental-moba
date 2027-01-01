@@ -2,11 +2,10 @@
 
 ### What’s new
 
-- **[Kiting and controls](@SOURCE@/docs/match-controls.md#kiting-and-attack-move)**. Turn on the optional Tab shortcut to attack the closest enemy already in reach and hold Caps Lock for scores. Choose which enemy attack-move prefers, or hide its cursor prompt separately.
-- **[Camera and movement](@SOURCE@/docs/RENDER3D.md)**. Fine-tune classic camera tilt in tenths of a degree. Selection follows the visible body across detail changes. Ground picking follows the rendered terrain triangles.
-- **Shop and runes**. Buying recipe components now uses the same price and available rune credit as buying directly. Optional match mechanics stay with the selected combat profile and preset.
-- **[Local games](@SOURCE@/docs/own-games.md)**. Games can share a roster by explicit opt-in. Maps can position each side’s defenses independently. Fixed queues retain their map and assigned teams.
-- **Lane behavior**. Minions keep their route while engaging the same target, advance from the final waypoint and check reach at structure edges. A first wave created before a player joins now uses the selected hitbox system.
+- **[Models and animation](@SOURCE@/docs/RENDER3D.md#imported-skin-and-clip-controls)**. Skinned models support up to 1,024 joints. Imported animation tracks keep the last sample at equal times. Packs can give an embedded clip a second name without duplicating it.
+- **[Custom game profiles](@SOURCE@/docs/own-games.md)**. The selected version now updates personal Q and special abilities when players join or change presets. Consecutive casts can change the next cost, damage and cooldown.
+- **Collection and draft**. Skin names can use the champion’s own language entry. Summoner spells have their own icon directory, so an ability with the same name can use different artwork.
+- **In a match**. The HUD uses the shop’s credit limit for component purchases. Maps without portals hide the action and reject its shortcut.
 
 The network version remains **protocol 47**. Update clients and servers together. This public download includes the shared engine and public content. Private game data and player settings stay separate.
 

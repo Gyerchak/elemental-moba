@@ -1,3 +1,4 @@
+#include "game/champions/own_slots.hpp"
 // [X-13][X-59] The champion roster and the special-skill list. [U-769] No champion is built in: every one comes from a file (a pack's
 // champions_data/, an own champion) and registers here.
 #include "game/loadout/loadout.hpp"
@@ -145,16 +146,16 @@ int register_champion(const ChampionDef& c, std::string* why) {
             to_ability(c.y, Slot::Y)};
     if (!c.league_kit && !kit_ok(kit, c.mage)) return refused(c, "its kit breaks the kit rules (targeted skills, scaling)", why);
     // [U-520] its own Q / F / G skills join the tables (same order everywhere: the same files in the same order)
-    auto add_own = [&] {
-        if (c.q_own.kind != SkillKind::None && g_own_q.size() < kMaxOwnSkills) q_store().push_back(c.q_own), g_own_q.push_back(c.name);
-        for (const SkillDef* s : {&c.f_own, &c.g_own})
-            if (s->kind != SkillKind::None && g_own_special.size() < kMaxOwnSkills) specials_store().push_back(*s), g_own_special.push_back(c.name);
+    auto add_own = [](const ChampionDef& active) {
+        if (active.q_own.kind != SkillKind::None && g_own_q.size() < kMaxOwnSkills) q_store().push_back(active.q_own), g_own_q.push_back(active.name);
+        for (const SkillDef* s : {&active.f_own, &active.g_own})
+            if (s->kind != SkillKind::None && g_own_special.size() < kMaxOwnSkills) specials_store().push_back(*s), g_own_special.push_back(active.name);
     };
     for (const ChampionDef& o : v)
         if (o.name == c.name) return refused(c, "a champion of that name is already in the roster", why);
-    add_own();
     v.push_back(c), g_official.push_back(c);
     version_champion_joined(v.back());  // [U-769] the game version's lines for it (and its skills), as for the others
+    add_own(v.back());
     aspects_changed();  // [U-680] [fin-aspects]
     return int(v.size()) - 1;
 }
@@ -164,11 +165,24 @@ std::span<const SkillDef> q_options() { return q_store(); }
 std::span<SkillDef> specials_mut() { return specials_store(); }
 std::span<SkillDef> q_options_mut() { return q_store(); }
 std::span<ChampionDef> champions_mut() { return roster_vec(); }
+void sync_own_slots() {
+    // Registration appends Q, then each nonempty F/G, in roster order.
+    // Versions can change the numbers but cannot add or remove a slot.
+    auto& qs = q_store();
+    auto& extra = specials_store();
+    std::size_t next_q = kQ.size(), next_extra = kSpecials.size();
+    for (const ChampionDef& c : roster_vec()) {
+        if (c.q_own.kind != SkillKind::None && next_q < qs.size()) qs[next_q++] = c.q_own;
+        for (const auto* slot : {&c.f_own, &c.g_own})
+            if (slot->kind != SkillKind::None && next_extra < extra.size()) extra[next_extra++] = *slot;
+    }
+}
 void restore_official_numbers() {  // champions ([U-769] as they joined), Q options and specials back to their own numbers
     std::ranges::copy(g_official, roster_vec().begin());
     aspects_changed();
     std::ranges::copy(kSpecials, specials_store().begin());
     std::ranges::copy(kQ, q_store().begin());
+    sync_own_slots();
     restore_setup();  // [U-483] runes / masteries / keystones / trees back to the defaults
     restore_items();  // [U-535] own items of a version are gone
     clear_unit_tweaks();  // [U-546]

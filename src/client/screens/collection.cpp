@@ -286,7 +286,7 @@ void App::champion_info() {
     if (button(ren_, ui_, W - 18 - action, 12, action, 31, fit_text(tr("Favourite"), action - 8), favourite))
         set_.prefs(c.name).favourite = !favourite, set_.save();
     if (!skins.empty() && button(ren_, ui_, skin_x, 12, skin_w, 31,
-                                 fit_text(tr("Skin:") + " " + Resources::skin_label(skin) + "  ›", skin_w - 8), !skin.empty())) {
+                                 fit_text(tr("Skin:") + " " + Resources::skin_label(skin, info_champ_) + "  ›", skin_w - 8), !skin.empty())) {
         const auto it = std::ranges::find(skins, skin);
         skin = it == skins.end() ? skins.front() : it + 1 == skins.end() ? "" : *(it + 1);
         set_.prefs(c.name).skin = skin;

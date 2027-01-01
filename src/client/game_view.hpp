@@ -170,6 +170,7 @@ private:
     void draw_drake_tip(const net::NetObjectives& o, int kind, float x, float y);              // [U-749] a drake's effects (its stack, its soul)
     void draw_indicator(NetClient& net);
     void cast_key(NetClient& net, int slot, bool from_click = false);  // [U-408] a click on the icon never quick-casts
+    [[nodiscard]] bool portal_action_available() const;
     void on_action(Action a, bool ctrl, NetClient& net);
     void self_cast(NetClient& net, int slot);  // [U-243]
     [[nodiscard]] bool champs_only() const;

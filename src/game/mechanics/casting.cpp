@@ -402,7 +402,12 @@ void World::finish_cast(Unit& u) {
             if (&d == &cd.evolved_more[i]) u.audio_source = std::uint8_t(18 + i);
     }
     skill_boost(u, std::size_t(s));  // [U-614] (kit.cpp)
-    if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);  // [U-614] (dota.cpp)
+    if (!dota_on_cast(u, d, s, u.cast.x, u.cast.y, u.cast.target)) {
+        cast_skill(u, s, u.cast.x, u.cast.y, u.cast.target);
+        // Both payment and the released effect use the previous stack count.
+        if (d.cast_stack.limit && u.alive && !u.cast.combo && u.skill[std::size_t(s)] == &d)
+            a.cast_stacks.released(d.cast_stack, now_ms);
+    }
     if (d.cd_reset_if == kCdResetOnCast) cd_reset(u, d, std::size_t(s));
     if (growth::has_star_basics(u) && s == Slot::Q && growth::flight_rank(*this, u.id))
         a.cd_end_ms = now_ms;

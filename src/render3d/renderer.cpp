@@ -660,7 +660,7 @@ SDL_GPUGraphicsPipeline* Renderer::pipeline(Pipe p, bool cull, bool shadow) {
             attr(8, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(GpuInstance, tint)), attr(9, 1, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(GpuInstance, team));
             if (p == Pipe::Skin) {
                 attr(10, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT2, offsetof(GpuInstance, joint_base));
-                attr(11, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, offsetof(Vertex, joints)), attr(12, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(Vertex, weights));
+                attr(11, 0, SDL_GPU_VERTEXELEMENTFORMAT_USHORT4, offsetof(Vertex, joints)), attr(12, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(Vertex, weights));
             }
             break;
     }

@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdio>
 #include "render3d/camera.hpp"
+#include "render3d/sample_order.hpp"
+#include <limits>
 #include "render3d/terrain.hpp"
 #ifndef EM_CHECK_GEOMETRY_ONLY
 #include "apps/model_preview.hpp"
@@ -130,6 +132,23 @@ void maker() {
 }  // namespace
 
 int main() {
+    Channel keys;
+    keys.times = {0, 1, 0, 2};
+    keys.values = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    check(order_samples(keys, 3) && keys.times == std::vector<float>{0, 1, 2} &&
+          keys.values == std::vector<float>{7, 8, 9, 4, 5, 6, 10, 11, 12}, "sort whole keys, last sample wins ties");
+    const auto* original = keys.values.data();
+    check(order_samples(keys, 3) && keys.values.data() == original, "preserve sorted stream");
+    keys.values[4] = std::numeric_limits<float>::quiet_NaN();
+    check(!order_samples(keys, 3), "omit invalid transforms");
+    Channel rotation;
+    rotation.times = {1, 1};
+    rotation.values = {0, 0, 0, 1, 0, 1, 0, 0};
+    check(order_samples(rotation, 4) && rotation.times.size() == 1 && rotation.values == std::vector<float>{0, 1, 0, 0},
+          "duplicate quaternion timestamps");
+    Vertex vertex{};
+    vertex.joints[3] = 293;
+    check(vertex.joints[3] == 293, "joint above 255");
     picking();
     terrain();
 #ifndef EM_CHECK_GEOMETRY_ONLY

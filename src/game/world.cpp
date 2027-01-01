@@ -70,7 +70,13 @@ std::uint64_t World::state_hash() const {  // [U-592] FNV-1a over what the playe
         mix(u.id), mix(std::uint64_t(std::uint32_t(u.x)) << 32 | std::uint32_t(u.y)), mix(std::uint32_t(u.hp)), mix(std::uint32_t(u.res));
         mix(std::uint32_t(u.gold)), mix(u.alive), mix(std::uint64_t(u.xp)), mix(std::uint32_t(u.stats.health.total())), mix(std::uint32_t(u.stats.attack.total()));
         mix(std::uint64_t(u.order.kind) << 32 | u.order.target), mix(std::uint32_t(u.st.size()));
-        for (const AbilityRt& a : u.ab) mix(std::uint64_t(a.cd_end_ms));
+        for (const AbilityRt& a : u.ab) {
+            mix(std::uint64_t(a.cd_end_ms));
+            if (a.cast_stacks.count && a.cast_stacks.until > now_ms) {
+                mix(a.cast_stacks.count);
+                mix(std::uint64_t(a.cast_stacks.until));
+            }
+        }
     }
     for (const Effect& e : fx) mix(e.id), mix(std::uint64_t(std::uint32_t(e.x)) << 32 | std::uint32_t(e.y)), mix(std::uint64_t(e.end_ms));
     mix(clouds.size()), mix(cell_timers.size());
@@ -618,11 +624,16 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         if (d->kind == SkillKind::Cone || d->geo == Geo::Line || d->geo == Geo::Arc || d->geo == Geo::Cone) b.size_pct += grow;
     }
     const auto& runtime = u.ab[std::size_t(s)];
-    ResolvedAbility res = resolve(at_rank(*d, s, int(rank), next_cast_index(*d,runtime,now_ms)), ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
+    auto ability = at_rank(*d, s, int(rank), next_cast_index(*d, runtime, now_ms));
+    runtime.cast_stacks.apply(ability, d->cast_stack, now_ms, int(rank),
+                              u.stats.resource == ResourceKind::Mana ? u.res_max : 0);
+    ResolvedAbility res = resolve(ability, ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
                                                .power_pct = b.power_pct, .size_pct = b.size_pct + extra,
                                                .width_pct = b.width_pct + extra, .radius_pct = b.radius_pct + extra,
                                                .speed_pct = b.speed_pct + extra, .dur_pct = b.dur_pct, .dot_pct = b.dot_pct,
                                                .power_pm = b.moon_pm, .cd_pct = b.cd_pct});
+    if (d->cast_stack.limit)
+        res.damage = runtime.cast_stacks.amplify(d->cast_stack, now_ms, res.damage, u.stats.attack.bonus);
     if (d->cooldown_attack_period) res.cooldown_ms = attack_period_ms(u);
     res.range += SkillDef::level_gain(d->range_growth, u.level);
     if (u.innate() == Innate::Stardust && growth::dust_skill(s, d->kind) && !u.st.has(StatusKind::Break)) {

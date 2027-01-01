@@ -307,7 +307,7 @@ const SkillDef* GameView::recap_skill(NetClient& net, const net::NetRecapHit& h,
 // [U-335] the icon of a recap row: skill icon, item icon, else the icon of the source kind (icons/sources/<kind>.png)
 SDL_Texture* GameView::recap_icon(NetClient& net, const net::NetRecapHit& h, bool mine) {
     if (const SkillDef* d = recap_skill(net, h, mine))
-        if (SDL_Texture* t = res_.skill_icon(d->name)) return t;
+        if (SDL_Texture* t = res_.skill_icon(*d)) return t;
     if (DmgFrom(h.from) == DmgFrom::Item && held_item_visible(h.item)) return res_.item_icon(kItems[std::size_t(h.item)].icon.empty() ? kItems[std::size_t(h.item)].name : kItems[std::size_t(h.item)].icon);  // ([U-656])
     static const char* kSrc[] = {"other", "autoattack", "skill", "item", "passive", "burn", "keystone", "combo", "chain", "turret", "minion", "monster",
                                  "turret"};  // ([U-710] a fountain: the turret's picture)

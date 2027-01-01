@@ -1170,3 +1170,6 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 
 - [U-839] Allow a silent attack-move cursor, a choice of closest target and a separate nearest-enemy key for kiting. Keep the optional Tab attack and Caps Lock scoreboard bindings local.
 - [U-840] Recheck movement, aiming, camera tilt, rune choices, the shop and custom games across versions. Keep settings editable per player.
+
+- [U-841] Allow private packs to supply localized skin names, spell artwork, model proportions and animation cues for a shared roster. Preserve saved choices and keep personal data outside the public release.
+- [U-842] Check model playback, sound playback and version-specific combat changes. Package the shared engine and private profiles separately.
