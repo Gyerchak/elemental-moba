@@ -59,6 +59,7 @@ struct Clip {
     Vec3 preview_lo{}, preview_hi{};  // optional bounds for a looping lobby take only
     int prop_joint = -1;          // optional detached projectile, hidden until it returns to the hand
     float hide_at = 0, return_at = 0;
+    float windup_from = 0, windup_to = 0;  // Section before the authored release.
     float travel_m = -1;     // metres covered by the complete clip, 0 for hovering, negative to measure
 };
 

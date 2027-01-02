@@ -432,7 +432,7 @@ private:
     std::vector<MixShown> mix_shown_;
     void draw_popups(float W, float H, float rs, float rs_y);  // [U-723] every word of skills over the world, off the fight (world3d.cpp)
     [[nodiscard]] const SkillDef* cast_skill(const net::NetUnit& u) const;  // [U-639] what the unit is casting now
-    struct Windup { Shape s, sweet{}; gfx::Rgba col; float q; std::string picture; float dx, dy; int frames; Poly poly{}, sweet_poly{}; };
+    struct Windup { Shape s, sweet{}; gfx::Rgba col; float q; std::string picture; float dx, dy; int frames; Poly poly{}, sweet_poly{}; const net::NetUnit* caster = nullptr; };
     void windups(NetClient& net, double now_s, const std::function<void(const Windup&)>& out);  // [U-639][U-667] each swing being cast (effects3d)
     [[nodiscard]] std::string skill_picture(int champion, std::string_view sheet) const;
     [[nodiscard]] SkillDef::Visual effect_picture_look(const net::NetFx& f) const;
@@ -583,6 +583,24 @@ private:
         std::int64_t last_sim_ms = -1;
         float blink_x = 0, blink_z = 0, arrival_x = 0, arrival_z = 0;
         CastSurface surface;
+        // Visual windows are separate from the network's short event delivery window.
+        struct VisualWindow {
+            double from = -100, duration = 0;
+            int slot = 0;
+            bool live(double now) const { return slot && from <= now && now < from+duration; }
+        };
+        bool windows_loaded = false;
+        int window_champ = -1;
+        std::int64_t last_event = -1;
+        VisualWindow powered, circuit, strike, flight, volley;
+        int marked_by = -1;
+        std::uint32_t marker_id = 0;
+        char marked_slot = 0;
+        std::uint8_t marked_stage = 0;
+        bool damage_mark = false;
+        double marked_from = -100, marked_until = -100;
+        std::string thrown_joint;
+        r3d::Vec3 hand{};
     };
     std::map<std::pair<int, int>, float> stride3d_;  // [U-675] (model, clip) → metres one cycle of that clip covers (0 = unknown)
     std::uint64_t frame3d_ = 0;

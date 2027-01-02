@@ -20,6 +20,7 @@
 #include "game/match/dota_rules.hpp"  // [U-695] dota.side_shops
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/fountain_cell.hpp"
 #include "game/mechanics/element_rules.hpp"
 
 namespace em {
@@ -617,7 +618,7 @@ void GameView::draw_units(NetClient& net, double now_s) {
         if (kind == UnitKind::Champion) {
             // The server lands a completed two-team recall at the fountain centre.
             // Use snapshot coordinates, since the visible position interpolates.
-            const auto [cx, cy] = u.team == 0 ? cur_map().fountain : mirror(cur_map().fountain);
+            const auto [cx, cy] = u.team == 0 ? cur_map().fountain : away_fountain(cur_map());
             const bool home = u.team < 2 && u.x == cx * kCellUnits + kCellUnits / 2 && u.y == cy * kCellUnits + kCellUnits / 2;
             motion.observe(frame3d_, pose_now, net.cur.now_ms <= 1000, u.alive, am.was_alive,
                            u.anim_flags & 1, am.was_form, has_status(u, StatusKind::Channel), home_channel(u), home, u.emote);
@@ -819,6 +820,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
                             }
                             break;
                         case AuraStyle::Shell:
+                            // Preserve the silhouette through the spell shield.
+                            if (a.kind == StatusKind::SpellShield && kind == UnitKind::Champion) {
+                                ground_ring(r_, view_, du.x, du.y, rb+12, with_alpha(a.colour,128), 36);
+                                break;
+                            }
                             fill_ellipse(r_, sx0, view_.sy_h(du.y, lift + H * 0.5f), (rb + 14) * z, (H * 0.5f + 16) * z * view_.hz + 6 * z,
                                          with_alpha(a.colour, std::uint8_t(a.colour.a / 3 + 20 * std::sin(now_s * 3))), 20);
                             break;
@@ -954,7 +960,11 @@ void GameView::draw_units(NetClient& net, double now_s) {
         const float bx = view_.sx(du.x) - bw / 2;
         float by = view_.sy_h(du.y, lift + H + (view_.hz > 0 ? 30.f : 0.f)) - float(body_reach(body_by_index(u.body), u.size_pct)) * z * (view_.hz > 0 ? 0.4f : 1.f) - 18;
         {  // [U-637] over its model as drawn ([U-667] its real head); none when far away or off the screen
-            if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) by = pb->second.y - bh - 8;
+            if (const auto pb = pic_box_.find(u.id); pb != pic_box_.end() && pb->second.h > 0) {
+                const auto& box=pb->second;
+                const float space=kind==UnitKind::Champion ? std::clamp(.24f*box.h + .18f*box.w, 14.f, 52.f) : 0.f;
+                by=box.y-bh-8.f-space;
+            }
             if (bars_far || bx + bw < 0 || by + bh < 0 || (cam3d_.on && (bx > cam3d_.cx * 2 || by > cam3d_.cy * 2))) return;
         }
         if (mark == net::InnateMarker::Grove || mark == net::InnateMarker::Ripe ||
@@ -1292,6 +1302,7 @@ void GameView::draw_companions(double now_s) {
         const float far2 = (float(c.x) - sm->second.first) * (float(c.x) - sm->second.first) + (float(c.y) - sm->second.second) * (float(c.y) - sm->second.second);
         const float follow = far2 > 900.f * 900.f ? 1.f : 1.f - float(std::exp(-frame_ms_ / 70.0));  // (a jump: at once) [U-597] the same at every frame rate
         sm->second.first += (float(c.x) - sm->second.first) * follow, sm->second.second += (float(c.y) - sm->second.second) * follow;
+        if (c.kind == net::kSkillCompanion) continue;
         const CompanionKind k = CompanionKind(std::min<int>(c.kind, int(CompanionKind::Count) - 1));
         if (std::ranges::find(comp_prev_, c.owner) == comp_prev_.end())  // [U-407] its call when it shows up (sounds/companion_<kind>.wav)
             audio_.play(res_.sound(std::format("companion_{}", int(k))), SoundCat::Effects, 0.8f);
@@ -1309,6 +1320,7 @@ void GameView::draw_companions(double now_s) {
 void GameView::draw_companion(std::size_t i, double now_s, Rgba light) {
     if (i >= comp_draw_.size()) return;
     const net::NetCompanion& c = comp_draw_[i];
+    if (c.kind == net::kSkillCompanion) return;
     const auto sm = companion_smooth_.find(c.owner);
     if (sm == companion_smooth_.end()) return;
     const float wx = sm->second.first, wy = sm->second.second;

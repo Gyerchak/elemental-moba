@@ -215,6 +215,7 @@ struct AbilityRt {
     std::int64_t reset_until = 0;
     std::int64_t last_cast_ms = -1;      // [fin-kits] its last cast (ScaleBy::Waited of a multicast's later cast; −1 = never)
     CastStacks cast_stacks{};
+    std::uint8_t decoy_attacks = 0;
 };
 // [U-746] cost_first: this cast is a later charge (the stock is not full) or a multicast's recast → it costs nothing
 [[nodiscard]] constexpr unsigned next_cast_index(const SkillDef& d,const AbilityRt& a,std::int64_t now_ms) {
@@ -518,8 +519,10 @@ struct Unit {
     std::int32_t pend_dmg = 0;  // … with this damage
     // [U-614] stat changes for a time (debuffs, shred, buffs, stolen stats): flat ones join step 2, % ones step 3 of the stat
     // order (recompute_stats); units without recompute (minions, monsters) get `applied` added at once and taken back after
-    struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; };
+    struct TimedStat { StatKey key; std::int32_t value; bool pct; std::uint8_t stacks; std::int64_t until; std::uint32_t source; std::int32_t applied; std::uint8_t slow_ratio = 0; };
     std::vector<TimedStat> tstats;
+    std::uint32_t companion_host = 0;
+    std::int64_t companion_until = 0;
     Dir flee{0, 0};                 // [U-606] feared / panicking: the way it runs (chosen when it starts; 0, 0 = not running)
     std::int64_t sleep_at = 0;      // [U-524] drowsy until then
     std::int32_t sleep_ms = 0, sleep_val = 0;
@@ -622,7 +625,24 @@ struct Unit {
     int travel_charge = 100;
     std::int64_t travel_remainder = 0;
     std::int64_t passive_speed_until = 0;
+    // Each tagged target retains its owner's speed reward through the mark.
+    struct SpeedMark {
+        std::uint32_t owner = 0;
+        std::int64_t until = 0;
+        std::int32_t amount = 0, duration = 0;
+    };
+    std::vector<SpeedMark> speed_marks;
+    struct AllyStrike {
+        std::uint32_t caster = 0;
+        std::int64_t until = 0;
+        std::int32_t damage = 0, slow = 0, slow_ms = 0;
+        std::uint8_t remaining = 0;
+        std::array<std::int64_t, 4> procced{-2, -2, -2, -2};
+    } ally_strike;
+    std::int32_t orb_defence100 = 0;
     std::int64_t proc_ready_ms = 0;     // [U-416] the passive's own cooldown (procs)
+    std::uint32_t proc_last_target = 0;
+    std::vector<std::pair<std::uint32_t, std::int64_t>> proc_target_cooldowns;
     // [U-828] Successful passive proc, followed by parts 1..4. Presentation only.
     std::array<std::int64_t,5> extra_cue_ms{-1, -1, -1, -1, -1};
     std::uint8_t audio_source = 0;  // [U-828] source before a form toggle, in NetFx vslot numbering
@@ -744,6 +764,24 @@ struct Unit {
     // ---- [U-614] Dota-like / Smite-like sections (worker dota): mechanics/dota.cpp, mechanics/smite.cpp
     bool broken = false;                  // Break was on at the last check (when it changes, the stats are counted again)
     const SkillDef* last_cast = nullptr;  // my last cast skill (skill stealing can take it; [U-614] a mimic, SkillDef borrow 3, casts it again)
+    // A native copy ultimate remembers completed basic casts only. Summoners,
+    // stolen spells and combo outcomes still keep their own last_cast history.
+    std::uint8_t last_basic = 0;
+    [[nodiscard]] bool copies_basic() const {
+        const auto* r = skill[std::size_t(Slot::R)];
+        if (!r || r->borrow != 3 || kind != UnitKind::Champion || champ < 0 ||
+            std::size_t(champ) >= champions().size()) return false;
+        const auto& kit = champions()[std::size_t(champ)];
+        return kit.league_kit && r == &kit.r;
+    }
+    [[nodiscard]] const SkillDef* delivery(std::size_t slot) const {
+        if (slot != std::size_t(Slot::R) || !copies_basic() ||
+            last_basic < std::uint8_t(Slot::Q) || last_basic > std::uint8_t(Slot::E)) return skill[slot];
+        const auto* d = skill[last_basic];
+        return d && !d->ultimate && !d->borrow && !d->summoner && !d->part_key &&
+               !lent[last_basic].on && steal_slot != last_basic &&
+               d->kind != SkillKind::Passive && d->kind != SkillKind::None ? d : skill[slot];
+    }
     std::uint8_t steal_slot = 0;          // a stolen skill sits on this key (0 = none) …
     std::int64_t steal_until = 0;         // … until then (0 = until the next steal) …
     bool steal_once = false;              // … or until it is cast once (SkillDef steal_once)
@@ -774,6 +812,7 @@ struct Unit {
     struct Lent {
         const SkillDef* keep = nullptr; std::int64_t until = 0, keep_cd = 0; std::uint8_t keep_rank = 0; bool once = false, on = false;
         const SkillDef* next = nullptr; std::int64_t next_until = 0; bool next_once = false;  // lent at the next tick (not inside the cast that lends it)
+        std::int16_t item = -1;  // borrowed active only, never a bag slot
     };
     std::array<Lent, std::size_t(Slot::Count)> lent{};  // borrowed skills: what the key held before, until when (once: one cast)
     ChampId look_champ = -1;                   // seen as this champion (a form taken from the fallen: by all; a disguise: by enemies) …
@@ -1076,7 +1115,15 @@ struct Effect {
     const SkillDef* def = nullptr;
     bool crit = false;        // [U-463] a critical autoattack on its way
     bool missed = false;      // [U-696] an autoattack shot that misses (an uphill miss rolled when it left: World::uphill_miss)
+    std::uint32_t impact_target = 0;
+    bool contact_area = false, delayed_control = false, accelerated = false;
+    bool copied = false;  // alternate appearance when repeating a basic spell
+    std::int32_t follow_damage = 0;  // snapshot for a delayed mark or chain
+    bool volley_shot = false;
     std::uint8_t rank_steps = 0;  // learned ranks above one at launch
+    // Health lost after mitigation during this instance, in hundredths.
+    std::int32_t recoverable = 0;
+    bool discharge = false;
     struct DustField {
         Slot slot = Slot::Count;
         int stacks = 0;  // snapshot at cast, so the center and rim always agree
@@ -1121,6 +1168,8 @@ struct Effect {
     bool dead = false;
     bool picked = false;            // [U-599] a dropped thing taken (it leaves nothing behind)
     bool trap = false;              // [U-614] a trap still waiting for an enemy
+    std::uint32_t guard_target = 0;
+    std::int32_t guard_defence100 = 0;
     std::int32_t gx = 0, gy = 0, gspeed = 0;  // [U-614] Orb: where it flies to (sub) and how fast (sub per tick)
     std::int32_t draw_step = 0;     // [U-686] a drawn or pursuing skill's own speed (sub per tick; its velocity is turned every tick, never re-measured)
     bool dash = false;              // [U-622] it drags its owner (a Dash skill, or a multicast's Dash cast: def->kind is the skill's first kind)
@@ -1201,6 +1250,17 @@ struct Tether {  // [U-456] a chain from a skill hit: still in the area at `unti
     SubElement sub = SubElement::Physical;
     bool physical = true;
     bool to_anchor = false;  // [U-524] only a line (a grapple): from the caster to the anchor
+    std::uint8_t rank_steps = 0, pulses_done = 0;
+    std::int32_t sight_link = 0;
+    bool copied = false;
+};
+struct ReturnPad {
+    std::uint32_t owner, id, dash;
+    Slot key;
+    const SkillDef* def;
+    std::int32_t x, y;  // subunits
+    std::int64_t until_ms, ready_ms = 0;
+    bool copied = false, queued = false;
 };
 struct GroundMark {  // [U-603] marked ground a skill left (SkillDef ground_mark): faint, seen by every team that saw it
     std::int32_t x = 0, y = 0, radius = 0;  // units
@@ -1235,6 +1295,7 @@ struct WallSeg {  // [U-380] one 100-unit piece of a skill wall: all its cells s
     std::int16_t thick = 66;
     std::uint8_t level = 2, kind = 0;
     Team team = Team::Neutral;
+    bool drawn = false;  // Optional segment art. Damage and physics still use kind.
 };
 struct WallBreak {  // [U-341] a wall piece fell: broken by a hit (pushed in dx / dy) or crumbled by time (0 / 0)
     std::int16_t x = 0, y = 0;
@@ -1518,7 +1579,7 @@ public:
     [[nodiscard]] bool targetable(const Unit& u, bool turret = false) const;
     [[nodiscard]] bool vulnerable(const Unit& u) const;  // structure order rules
     [[nodiscard]] std::int64_t edge_gap(const Unit& a, const Unit& b) const;
-    [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s) const;
+    [[nodiscard]] ResolvedAbility resolved(const Unit& u, Slot s, bool copied = false, int* follow_damage = nullptr) const;
     [[nodiscard]] bool in_base(const Unit& u) const;
     [[nodiscard]] bool in_shop(const Unit& u) const;  // [U-617] within kShopRange of my team's shop building
     [[nodiscard]] bool classic_recall() const { return cfg.classic_recall || cur_rules().classic_recall || (mode_on(MB::Economy) && mode_rules()[MK::Recall] == 2); }  // [U-574] match or map setting ([sec-modes] shop.recall 2)
@@ -1530,6 +1591,7 @@ public:
     [[nodiscard]] bool committed_swing(const Unit& u, const Unit& target) const {
         return u.windup_end_ms && u.windup_target == target.id && swing_hold(u) == kUnlimitedSwingHold;
     }
+    [[nodiscard]] const Effect* active_recovery(const Unit& caster, const SkillDef& skill) const;
     [[nodiscard]] bool can_cast_now(const Unit& u, Slot s, std::string* why = nullptr, std::int32_t sx = -1, std::int32_t sy = -1) const;
     // [U-426] a skill that only acts on something in the world (lava, water, a lifted stone…) is refused when there is
     // nothing — it is never "burned" on nothing (no cooldown, no cost). Returns the reason, or "" when it may be cast.
@@ -1632,6 +1694,41 @@ public:
     Grid grid;
     std::vector<Unit> units;
     std::vector<Effect> fx;
+    std::vector<ReturnPad> return_pads;
+    [[nodiscard]] const ReturnPad* return_pad(const Unit& u, Slot key) const;
+    void step_return_pads();
+    struct Infection {
+        std::uint32_t owner, target, cast;
+        std::int64_t until_ms;
+        const SkillDef* def;
+        std::int32_t damage;
+    };
+    std::vector<Infection> infections;
+    void step_infections();
+    [[nodiscard]] const Unit* directed_decoy(const Unit& caster, const SkillDef& d) const;
+    struct Volley {
+        Effect projectile;
+        std::int64_t start = 0, end = 0;
+        int emitted = 0, rounds = 0;
+        Slot slot = Slot::Count;
+    };
+    std::vector<Volley> volleys;
+    // Per-target records persist until the last sibling projectile has passed.
+    struct ShotContact {
+        const SkillDef* def;
+        std::uint32_t owner, target;
+        std::int64_t born_ms, until_ms;
+    };
+    std::vector<ShotContact> shot_contacts;
+    [[nodiscard]] const Volley* active_volley(const Unit& caster, const SkillDef& d) const;
+    void step_volleys();
+    void impact(Effect& e, std::uint32_t primary);
+    bool projectile_contact(Effect& e, std::int32_t from_x, std::int32_t from_y);
+    void lob_path_vision(const Effect& e, std::int32_t from_x, std::int32_t from_y);
+    void step_fuse(Effect& e);
+    void grant_travel_shield(Effect& e, Unit& target);
+    void prepare_extra_shot(Unit& u);
+
     std::uint64_t tick = 0;
     std::int64_t now_ms = 0;
     SkyState sky;
@@ -1927,7 +2024,14 @@ public:
     void add_hit_stack(Unit& source, Unit& target, std::size_t slot, const SkillDef& d);
     void apply_passive_dot(Unit& source, Unit& target, const SkillDef& passive);
     void tick_learned_dots(Unit& target);
-    struct PendingHit { std::uint32_t owner = 0, target = 0; std::int64_t at_ms = 0; std::int32_t dmg = 0; SubElement sub = SubElement::Physical; bool crit = false; };
+    struct PendingHit {
+        std::uint32_t owner = 0, target = 0;
+        std::int64_t at_ms = 0;
+        std::int32_t dmg = 0;
+        SubElement sub = SubElement::Physical;
+        bool crit = false;
+        int followup_pct = 0;
+    };
     std::vector<PendingHit> auto_hits_;  // the later hits of split autoattacks
     struct Echo { std::uint32_t src = 0, dst = 0; std::int64_t until = 0; std::int16_t pct = 0; std::int64_t sum = 0; const SkillDef* def = nullptr; SubElement sub = SubElement::Physical; };
     std::vector<Echo> echoes_;           // marks that repeat damage later (SkillDef echo_pct)
@@ -1953,7 +2057,7 @@ public:
     void step_kit();                     // every tick: split hits, timers of modes
     // ---- [fin-kits] [U-614] (kit.cpp): marks others set off and marks on a side, evolution, ended projectiles, throws
     void mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from);  // a hit on dst: the marks it sets off (SkillDef mark_trigger, mark_sides)
-    void pay_mark(Unit& owner, Unit& dst, const SkillDef& d);  // a mark set off: its damage and heal
+    void pay_mark(Unit& owner, Unit& dst, const SkillDef& d, int damage = 0);  // a mark set off: its damage and heal
     void put_side_marks(const Unit& owner, const Unit& o, const SkillDef& d);  // side marks (vitals) on o
     bool vital_near(Unit& u, const SkillDef& p);              // a passive's side mark on the nearest enemy champion (false: none near)
     [[nodiscard]] int side_of(const Unit& t, const Unit& from) const;  // the side of t (0 north, 1 east, 2 south, 3 west) from stands on
@@ -2030,6 +2134,9 @@ public:
     bool lol_recast(Unit& u, const SkillDef& d);                                  // … done
     [[nodiscard]] const char* lol_refuses(const Unit& u, const SkillDef& d) const;  // style_need …
     void lol_finished(Unit& u, std::size_t slot, const SkillDef& cast);                                  // after a cast: a borrowed one-cast skill goes back
+    void lol_drop_active(const Unit& source, std::uint32_t payload);
+    bool lol_use_active(Unit& u, std::int16_t item, std::int32_t x, std::int32_t y, std::uint32_t target);
+    void activate_item_effect(Unit& u, std::int16_t item, std::size_t slot, Unit* enemy, std::int32_t tx, std::int32_t ty);
     void lol_borrow(Unit& u, std::size_t slot, const SkillDef* d, std::int64_t until, bool once);
     void lol_give_back(Unit& u, std::size_t slot);
     void lol_lend_now(Unit& u, std::size_t slot);
@@ -2239,6 +2346,8 @@ public:
     void ward_killed(Unit* k, Unit& ward);             // a ward died: its bounty, XP, the vision score of its killer
     void stealth_from(Unit& u, const SkillDef& d, std::int32_t ms);  // a skill's stealth starts (SkillDef stealth)
     void veil_step(const Effect& field);               // an ally camouflage field (SkillDef veil): its allies inside
+    void sync_orb_guard(Effect& orb, const Unit* owner);
+    void grant_mobility_shield(Unit& caster, const SkillDef& d, Slot slot, std::uint32_t target);
     bool ally_cast(Unit& u, const SkillDef& d, std::uint32_t target);  // a point-and-click skill on an ally: its ally effect (true: the cast ends)
     void attack_reveal(Unit& u, const Unit& target);   // League: a champion attacked a champion from fog / a bush (lol_vision.cpp) …
     bool dota_caster_vision(Unit& u, const Unit& target);  // … [U-695] Dota-like: any attack on an enemy shows the attacker (dota_world.cpp)
@@ -2286,13 +2395,14 @@ public:
     void note_hit(Unit& t, std::uint32_t from, std::uint8_t key);  // [U-602] remember a hit (Unit::recent_hits)
     [[nodiscard]] int recent_hits_from(const Unit& t, std::uint32_t from, int key = -1) const;  // −1 any key
     [[nodiscard]] int effect_targets(const Effect& e) const;  // [U-614] CondIf::Alone: the enemies e hit + the ones it touches now
-    void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target);
+    void cast_skill(Unit& u, Slot slot, std::int32_t tx, std::int32_t ty, std::uint32_t target, bool copied = false);
     void step_effects();
     void step_storms();                    // [U-562] natural lightning in the map's stormy places
     std::vector<std::int64_t> storm_next_;  // when each place (and its mirror) strikes next
     void step_eruptions();                 // [U-638] the map's volcanoes erupt now and then
     std::vector<std::int64_t> erupt_next_;  // when each volcano (and its mirror) erupts next
     std::int64_t erupt_every_ms_ = 0;       // (the map's rule; 0 = no eruptions)
+    void discharge_field(Effect& e);
     void effect_hits(Effect& e);
     // [U-739] another area (Field) of the same skill also on o: by the skill's stacking rule (table kStackArea) only one of them hits
     [[nodiscard]] bool area_hits(const Effect& e, const Unit& o) const;

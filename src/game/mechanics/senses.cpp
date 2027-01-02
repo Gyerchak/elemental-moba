@@ -121,6 +121,10 @@ void World::step_vision(int only_team) {
             if (u.alive && u.team != team && u.shown_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), 160});
         for (const Unit& u : units)  // [sec-vision] [U-688] League: a champion that attacked from fog / a bush is seen around it
             if (u.alive && u.team != team && u.bared_until[std::size_t(t)] > now_ms) vs.push_back(Viewer{u.ux(), u.uy(), u.bared_r[std::size_t(t)] > 0 ? u.bared_r[std::size_t(t)] : kAttackRevealRadius});  // ([U-695])
+        for (const auto& wave : fx)
+            if (wave.kind == FxKind::Wave && wave.team == team && wave.def && wave.def->wave_sight &&
+                !wave.dead && !wave.visual_only && now_ms >= wave.arm_ms)
+                vs.push_back(Viewer{wave.ux(), wave.uy(), wave.def->wave_sight});
         for (const ObjVision& ov : obj_.vision)  // [U-689] [sec-epic] the objectives' sight (a Tide Shrine, a Scryer's Bloom, a gloom-touched crab)
             if (ov.team == team && ov.until > now_ms) vs.push_back(Viewer{ov.x, ov.y, ov.sight});
         std::vector<VisionCache*> still;

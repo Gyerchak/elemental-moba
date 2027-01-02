@@ -12,6 +12,8 @@
 #include <vector>
 #include "game/world.hpp"
 
+#include "game/mechanics/item_actives.hpp"
+
 namespace em {
 
 namespace {
@@ -312,6 +314,21 @@ void World::quench_at(const Unit& u, std::int32_t x, std::int32_t y, std::int32_
 std::int32_t World::guard_share(Unit* src, Unit& dst, std::int32_t hund) {
     if (guarding_ || !src || src->team == dst.team || dst.kind != UnitKind::Champion || dst.master) return hund;
     for (Unit& g : units) {
+        if (&g != &dst && g.kind == UnitKind::Champion && g.alive && g.team == dst.team &&
+            !g.st.has(StatusKind::Break) && allows(Mech::ItemEffects)) {
+            for (std::size_t k=0;k<g.items.size();++k) {
+                const auto& link = g.item_stack[k];
+                if (link.item != g.items[k] || link.n != int(dst.id) || !item_equipped(g,k)) continue;
+                const auto& d = kItems[std::size_t(link.item)];
+                if (!gear::links_ally(d) || d.skill != "Pledge" ||
+                    dist2(g.ux(),g.uy(),dst.ux(),dst.uy()) > std::int64_t(d.prange)*d.prange) continue;
+                const auto part = int(std::int64_t(hund)*std::clamp(d.pv,0,100)/100);
+                guarding_ = true;
+                apply_hit(src,g,part,SubElement::Physical,true,false);
+                guarding_ = false;
+                return hund-part;
+            }
+        }
         const SkillDef* p = g.kind == UnitKind::Champion ? g.skill[std::size_t(Slot::P)] : nullptr;
         if (&g == &dst || !p || p->guard_pct <= 0 || !g.alive || g.team != dst.team || g.st.has(StatusKind::Break)) continue;
         const std::int64_t reach = p->guard_range > 0 ? p->guard_range : kGuardReach;

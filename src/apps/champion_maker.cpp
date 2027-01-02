@@ -2585,10 +2585,10 @@ void Maker::part_settings(float x, float& y, float w) {
         open_picker(tr("The key whose cast sets this part off"), std::move(items), [this](const std::string& v) { set_skill("key", v); });
     }
     if (hover(ui, x + 196, y, 300, 24)) tip_ = tr("From the caster towards the aimed point, or from the aimed point on along the aim");
-    if (button(r, ui, x + 196, y, 300, 24, p.part_from == 2 ? tr("Timed volley") :
+    if (button(r, ui, x + 196, y, 300, 24, p.part_from == 3 ? tr("Keeps cast direction") : p.part_from == 2 ? tr("Timed volley") :
                p.part_from ? tr("Starts at: the aimed point") : tr("Starts at: the caster"), p.part_from != 0))
         set_skill("from", p.part_from == 0 ? "aim" : p.part_from == 1 &&
-                  (p.kind == SkillKind::Bolt || p.kind == SkillKind::Wave) ? "volley" : "caster");
+                  (p.kind == SkillKind::Bolt || p.kind == SkillKind::Wave) ? "volley" : p.part_from == 2 ? "direction" : "caster");
     y += 30;
     int at = p.part_at_ms;
     if (slider(r, ui, id_for(std::string(1, slot_) + "part_at"), x, y, w, at, 0, 10'000, tr("Its time after the key's cast (ms)"), -kTyped, kTyped)) set_skill("at_ms", std::to_string(at / 50 * 50));

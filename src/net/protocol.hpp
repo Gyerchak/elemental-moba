@@ -381,7 +381,7 @@ struct NetWallSeg {
     std::int32_t x, y;
     std::int16_t dx, dy;           // along (Q14)
     std::int16_t len, thick;
-    std::uint8_t level, kind, pct, pad;
+    std::uint8_t level, kind, pct, pad;  // pad == 1 requests the optional drawn-wall mesh
 };
 // [U-241] a cloud everyone sees (it blocks vision for both teams)
 struct NetCloud {
@@ -856,6 +856,10 @@ constexpr int sole_ready_path(const NetMe& me) {
 }
 
 // [U-407] a travel companion on its way (or carrying its rider home)
+// Skill companions have no ride interaction. Tag the owner separately so
+// travel and skill companions can share the snapshot and smoothing cache.
+inline constexpr std::uint8_t kSkillCompanion = 255;
+inline constexpr std::uint32_t kCompanionSource = 0x80000000u;
 struct NetCompanion {
     std::uint32_t owner;
     std::int32_t x, y;

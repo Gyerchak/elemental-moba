@@ -100,6 +100,7 @@ inline constexpr std::uint8_t kItemMechSpellImmunity = 27, kItemMechAuras = 29, 
 inline constexpr std::uint8_t kItemSecCore = 1, kItemSecLeague = 2, kItemSecDota = 4, kItemSecSmite = 8;
 
 enum class RuneGift : std::uint8_t { None, Biscuit, Watch, Absorb, Avarice, Force, Skill };
+inline constexpr std::size_t kRecipeSlots = 4;
 struct ItemDef {
     std::string_view name;
     std::int32_t cost = 0;
@@ -114,6 +115,7 @@ struct ItemDef {
     bool unit_collision = false;  // [X-96] (old: everybody body-blocks now [U-367])
     bool ghost = false;           // [U-367] the wearer walks through units (and units through it)
     std::int32_t slow_resist = 0, slow_resist_ice = 0;  // [U-218]
+    std::int32_t mana_regen_base_pct = 0;  // base mana regeneration bonus in basis points
     std::int32_t move_speed_pct = 0;                    // [U-219] % move speed
     bool attack_while_moving = false;                   // [U-217] mechanic ready, no item uses it yet
     std::int32_t wall_damage = 0, wall_damage_stone = 0, wall_damage_ice = 0, wall_damage_metal = 0;  // [U-288]
@@ -121,7 +123,7 @@ struct ItemDef {
     ItemGroup group = ItemGroup::None;
     // [U-261] build path like LoL: the parts this item is made of (names). `cost` = the FULL price;
     // recipe price = cost − the parts. Buying uses the parts you carry and you pay only the rest.
-    std::array<std::string_view, 3> from{};
+    std::array<std::string_view, kRecipeSlots> from{};
     // [U-416] classic rule sets (LoL- / Dota-like): vamp + healing reduction; such items are sold only there
     std::int32_t lifesteal = 0, omnivamp = 0, grievous_on_hit = 0;
     bool classic_only = false;
@@ -260,7 +262,7 @@ struct ItemDef {
     std::uint8_t quiet_event = 0;
     std::int32_t quiet_ms = 0;
     RuneGift gift = RuneGift::None;
-    std::uint16_t league_id = 0;  // Optional edition catalogue ID. Network slots still use the stable item index.
+    std::uint32_t league_id = 0;  // Optional edition catalogue ID. Network slots still use the stable item index.
 };
 // [U-739] the stacking rule of what this item puts on a unit, with its number (for "one source = the item")
 [[nodiscard]] constexpr StackRule item_rule(const ItemDef& d) {
@@ -568,8 +570,9 @@ inline std::int32_t take(const Bag& bag, std::array<bool, kItemSlots>& used, int
 // else the next missing part (and its parts). [U-745] one rule for the bots, the auto-buy and the shop's "buy the next part"
 [[nodiscard]] inline int next_buy(const Bag& bag, int gold, int target) {
     if (gold >= plan_buy(bag, target).price) return target;
-    std::array<int, 3> need{-1, -1, -1};  // −1 = nothing missing in that part slot (NOT 0: 0 is an item id)
-    for (std::size_t k = 0; k < 3; ++k) {
+    std::array<int, kRecipeSlots> need;
+    need.fill(-1);  // −1 = nothing missing in that part slot (NOT 0: 0 is an item id)
+    for (std::size_t k = 0; k < need.size(); ++k) {
         const std::string_view p = kItems[std::size_t(target)].from[k];
         if (p.empty()) continue;
         const int pi = item_index(p);
@@ -651,6 +654,7 @@ constexpr void add_item(Stats& s, const ItemDef& i) {
     s.model_size += i.model_size;
     s.slow_resist = std::min(kMaxSlowResist, s.slow_resist + i.slow_resist);            // [U-218]
     s.slow_resist_ice = std::min(kMaxSlowResist, s.slow_resist_ice + i.slow_resist_ice);
+    s.mana_regen_base_pct += i.mana_regen_base_pct;
     s.move_speed_pct += i.move_speed_pct;
     s.lifesteal += i.lifesteal;  // [U-416]
     s.omnivamp += i.omnivamp;

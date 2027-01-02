@@ -275,6 +275,66 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     group(Vec3{x, ground(x, z) + 30, z});
     const FxScript actual = net::fx_script(hit, poly);
     const FxScript sc = net::fx_script(f, poly);
+    if (!v.dev && v.level > 0 && own.layers[0].picture >= 0) {
+        const bool flying = net::fx_flies(k);
+        const bool warning = !f.armed && (k == FxKind::Burst || k == FxKind::Field);
+        FxDecal region = script_decal(sc, v.tick);
+        if (sc.geo == Geo::Ring && sc.inner > 0 && sc.radius > sc.inner)
+            region = fx_ring_decal(x, z, float(sc.radius), float(sc.inner));
+        const float width = std::max(float(f.radius), float(f.width) * .5f);
+        const auto motion=own.layers[0].motion;
+        const bool blast=motion==LayerMotion::Blast;
+        const bool sprite_bolt=motion==LayerMotion::Star || motion==LayerMotion::Bullet;
+        const float size = motion==LayerMotion::Star || blast ? std::max(10.f,float(f.radius)) :
+                           motion==LayerMotion::Bullet ? std::clamp(float(f.radius),74.f,110.f) :
+                           motion==LayerMotion::Circuit ? std::max(10.f,float(f.radius)) :
+                           k == FxKind::Wave && f.ally && Geo(f.geo) == Geo::Rect ? width :
+                           flying ? std::clamp(width * 1.65f, 35.f, 230.f)
+                                  : std::clamp(std::max(width, float(f.length) * .5f), 35.f, 730.f);
+        Vec3 at{x, ground(x,z) + (flying ? 52.f : 6.f), z};
+        const bool grounded_pose = flying && motion==LayerMotion::Poses;
+        if (grounded_pose) at.y = ground(x,z);
+        if (flying && !grounded_pose && tr.from_hand) {
+            const float q = std::clamp(1.f - std::hypot(x-tr.start.x, z-tr.start.z)/250.f, 0.f, 1.f);
+            at = at + (tr.hand-tr.start) * (q*q*(3.f-2.f*q));
+        }
+        if (flying) {
+            const float floor = ground(at.x, at.z) + 3.f;
+            for (const auto& layer : own.layers)
+                if (layer.motion == LayerMotion::Fixed && layer.below > 0)
+                    at.y = std::max(at.y, floor + size * layer.below);
+        }
+        const bool trail = own.layers[0].motion == LayerMotion::BladeTrail;
+        if (trail) at.y += 39.f;
+        if (motion==LayerMotion::Lob) {
+            const float t=std::clamp(float(f.life)/255.f,0.f,1.f);
+            at.y+=4.f*t*(1.f-t)*150.f;
+        }
+        const bool bolt = k == FxKind::Bolt;
+        const float flight_radius = bolt ? std::max(8.f, float(hit.radius)) : 0.f;
+        material(own.layers, region, at, float(f.dx), float(f.dy), size, age, !(trail||blast), warning,
+                 warning ? .65f : 1.f, flight_radius);
+        if (k == FxKind::Wave && Geo(f.geo) == Geo::Rect && own.formation[0].picture >= 0) {
+            // One model per 100-unit wall segment. Use flight progress so the
+            // last pose holds on landing and late viewers see the same frame.
+            const int count = std::clamp((int(hit.width)+50)/100,1,16);
+            const float norm = std::max(1.f,std::hypot(float(hit.dx),float(hit.dy)));
+            const float dx = float(hit.dx)/norm, dz = float(hit.dy)/norm;
+            const float clock = own.formation[0].duration * float(hit.life)/255.f;
+            for (int j=0; j<count; ++j) {
+                const float along = (float(j)+.5f)*float(hit.width)/float(count) - float(hit.width)*.5f;
+                const float px = float(hit.x)-dz*along, pz = float(hit.y)+dx*along;
+                material(own.formation,region,{px,ground(px,pz)+2.f,pz},dx,dz,100.f,clock,true);
+            }
+        }
+        if (k == FxKind::Wave && Geo(f.geo) == Geo::Rect && !v.hitbox_line) {
+            // The two supplied surfaces are the front and its highlights.
+            // Keep the central damage cue without drawing a second trail.
+            zones(actual, v, true);
+            return;
+        }
+        if ((grounded_pose || trail || blast || sprite_bolt || motion==LayerMotion::Lob || bolt) && !v.hitbox_line) return;
+    }
     // [U-614] the coreA objects have their own looks; [U-562][U-638] map hazards from the sky and the volcanoes
     if (k == FxKind::Barrier || k == FxKind::Orb || (k == FxKind::Dropped && !f.armed)) {
         if (!v.dev) {
@@ -311,7 +371,7 @@ void Effects::add(const net::NetFx& f, const FxView& v, const FxOwn& own, const 
     const Shape s = script_shape_at(sc, v.tick);
     if (!v.dev) fx_look(f, sc, v, tr, s, actual, footprint, col);  // [U-459] glow / trail / sparks / flashes: under the body ([U-685] none in the developer view)
     if (f.vpad && k == FxKind::Field && !v.dev) twist(f);  // [U-561]
-    const bool best = !surfaces_ && v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
+    const bool best = !surfaces_ && own.layers[0].picture < 0 && v.level >= 4 && !v.dev && own.picture < 0 && k != FxKind::Auto && k != FxKind::TowerShot && k != FxKind::Lantern && k != FxKind::Heal;
     if (best) {
         // [U-632] a projectile leaves the hand: its first point was the caster's hand; it glides to its own path over 250 units
         Vec3 lift{};
@@ -367,9 +427,9 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     // under it stays readable (the edge and the hotter core keep the skill itself clear)
     const float pale = std::clamp((float(col.r) * 0.3f + float(col.g) * 0.59f + float(col.b) * 0.11f - 150.f) / 90.f, 0.f, 1.f);
     const std::uint8_t a = std::uint8_t(float(f.vfill ? std::min<int>(f.vfill, 110) : k == FxKind::Field ? 55 : k == FxKind::Tornado ? 50 : k == FxKind::Heal ? 60 : 100) * (1.f - 0.45f * pale));
-    const bool pictured = own.picture >= 0 && !v.dev;
+    const bool pictured = (own.picture >= 0 || own.layers[0].picture >= 0) && !v.dev;
     const float dl = std::max(1.f, std::hypot(float(f.dx), float(f.dy))), dx = float(f.dx) / dl, dz = float(f.dy) / dl;
-    if (pictured) {
+    if (pictured && own.picture >= 0) {
         decal(picture_decal(sc, v.tick, f.life, age, own));
         tr.picture = own.picture;
     }
@@ -393,7 +453,9 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     if (v.hitbox_line) body.edge = fx_mix(col, kWhite, .72f), body.edge_px = 2;
     if (!v.dev && v.level > 0) mark_hitbox(body, float(actual.dir.x), float(actual.dir.y));
     if (v.dev) body.fill = fx_fade(col, float(std::max<int>(a, 120)) / 255.f), body.edge = fx_fade(kWhite, 0.85f);  // (the developer view: every hitbox's outline)
-    if (k != FxKind::Auto || v.level < 1 || v.dev || v.hitbox_line) decal(body);  // ([U-684] an autoattack's projectile is its look, not a hitbox disc)
+    const bool own_missile = pictured && own.layers[0].motion == LayerMotion::Spin && !own.layers[0].mesh.empty();
+    const bool own_perimeter = pictured && own.layers[0].motion == LayerMotion::Circuit && !own.layers[0].mesh.empty();
+    if ((k != FxKind::Auto && !own_missile && !own_perimeter) || v.level < 1 || v.dev || v.hitbox_line) decal(body);
     // [U-523] the look of a skill by the setting: a hotter, brighter core inside the same hitbox, a living edge; 0 = flat
     if (v.level >= 1 && !v.dev && !pictured && k != FxKind::Auto && k != FxKind::TowerShot) {
         const HeatLevel* heat = fx_heat(f);
@@ -413,7 +475,7 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
     if (v.dev) return;
     if (f.feeds) label({x, ground(x, z) + 20, z}, std::format("x{}", f.feeds + 1), kWhite);
     if (k == FxKind::Lantern) sprite({.at = {x, ground(x, z) + 140, z}, .size = 12, .col = {255, 220, 120, 255}, .shape = FxShape::Disc});
-    if (k == FxKind::Wave && v.level > 0 && (surfaces_ || pictured) && actual.geo == Geo::Auto && footprint.n > 1) {
+    if (k == FxKind::Wave && v.level > 0 && surfaces_ && !pictured && actual.geo == Geo::Auto && footprint.n > 1) {
         // Follow the same cross-section as collision, including its wobble.
         // Keep a narrow raised crest visible above the terrain without
         // lighting the entire swept path or depending on particle quality.
@@ -429,7 +491,9 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
         }
         ribbon(std::span<const FxPoint>(crest.data(), std::size_t(n)), FxBlend::Alpha, FxPattern::Smooth);
     }
-    if (pictured && k != FxKind::Bolt && k != FxKind::Boulder) return;
+    // The fallback shard would occlude both a supplied model and a flat
+    // flight texture. Explicit collision outlines are already drawn above.
+    if (pictured && k != FxKind::Boulder) return;
     if (k == FxKind::Boulder) {  // [U-399][U-406] the boulder is pulled out of the ground (0.4 s), with broken earth round it
         const float up = std::min(1.f, age / 0.4f), h = -20.f + 60.f * up;
         if (up < 1.f) {
@@ -460,7 +524,7 @@ void Effects::look_levels(const net::NetFx& f, const FxScript& sc, const Shape& 
             float q = std::clamp(1.f - d / 250.f, 0.f, 1.f);
             at = at + (tr.hand - tr.start) * (q * q * (3 - 2 * q));
         }
-        if (k == FxKind::Bolt && v.level >= 2 && quality_ > 0 && (surfaces_ || pictured) && (actual.dir.x || actual.dir.y)) {
+        if (k == FxKind::Bolt && v.level >= 2 && quality_ > 0 && surfaces_ && (actual.dir.x || actual.dir.y)) {
             const float size = std::clamp(float(actual.radius), 6.f, 96.f);
             const auto axis = normalize(Vec3{float(actual.dir.x), 0, float(actual.dir.y)});
             shard(at, axis, size * 1.45f, size * .42f, fx_mix(col, kWhite, .62f),

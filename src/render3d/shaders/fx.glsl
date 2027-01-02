@@ -43,6 +43,13 @@ vec3 fx_place(FxFrame f, vec3 col, vec3 world, sampler2D light_map, float glow) 
 // kGlowRoom × its own, so it adds its light and takes that much of the picture's away (out = picture × (1 − 0.6 a) + light × a): over dark
 // ground the same as adding, over bright ground (sunlit snow and ice, snow by moonlight) a capped sum (water skills there were flat white
 // blots, even at night)
+// A black texel on an additive light sheet contributes no light. Reduce
+// its coverage while preserving the original premultiplied light energy.
+vec4 fx_art(vec4 tex, bool additive) {
+    if (!additive) return tex;
+    float peak = max(max(tex.r, tex.g), tex.b);
+    return vec4(tex.rgb / max(peak, .0001), tex.a * peak);
+}
 vec4 fx_out(vec3 col, float a, bool glow) {
     const float kGlowRoom = 0.6;
     return vec4(col * a, glow ? a * kGlowRoom : a);

@@ -17,6 +17,7 @@
 #include <span>
 
 #include "client/game_view.hpp"
+#include "client/skill_media.hpp"
 #include "client/unit_scale.hpp"
 #include "client/skill_indicators.hpp"
 #include "client/locale.hpp"
@@ -155,8 +156,24 @@ bool GameView::world3d_ready() {
         std::ifstream panel(res_.file("fx/minimap.txt"));
         map_frame_ = read_map_frame(panel, cur_map().id);
         map_art_.clear();
+        if (map_frame_.paint) {
+            const auto file = res_.file("textures/minimap.png");
+            if (!file.empty()) {
+                if (auto* chart = SDL_LoadPNG(file.c_str())) {
+                    if (chart->w == kGridSize && chart->h == kGridSize && SDL_LockSurface(chart)) {
+                        static_assert(sizeof(r3d::FxColor) == 4);
+                        map_art_.resize(std::size_t(kGridSize) * kGridSize);
+                        if (!SDL_ConvertPixels(kGridSize, kGridSize, chart->format, chart->pixels, chart->pitch,
+                                               SDL_PIXELFORMAT_RGBA32, map_art_.data(), 4 * kGridSize))
+                            map_art_.clear();
+                        SDL_UnlockSurface(chart);
+                    }
+                    SDL_DestroySurface(chart);
+                }
+            }
+        }
         r3d_->set_map_picture(pic_pct > 0 ? res_.file("textures/map_picture.png") : std::string(), pic_pct,
-                              map_frame_.paint ? &map_art_ : nullptr);
+                              map_frame_.paint && map_art_.empty() ? &map_art_ : nullptr);
         std::ranges::fill(map_raw_, 0xffffffffu);
         initial_fog_ready_ = false;
         // [U-638] this map's swamps and volcanoes: their own ground (murky water, black rock, ash), as the 2D ground paints them
@@ -741,13 +758,78 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
     // its nation's), else a placeholder
     int model = -1;
     std::string id = model_id(u);
+    Unit3D& s = u3d_[u.id];
+    if (kind == UnitKind::Champion) {
+        if (!s.windows_loaded || s.window_champ != u.champ) {
+            s.windows_loaded = true;
+            s.window_champ = u.champ;
+            s.powered = s.circuit = s.strike = s.flight = s.volley = {};
+            s.thrown_joint.clear();
+            s.last_event = -1;
+            const auto file = res_.file("skillfx/" + id + ".states");
+            if (!file.empty()) {
+                std::ifstream in(file);
+                char letter; int ms; std::string type;
+                for (int i=0;i<12 && (in>>letter>>ms>>type);++i) {
+                    const auto key = std::string_view("pqwer").find(letter);
+                    if (key==std::string_view::npos || !key || ms<50 || ms>60000) continue;
+                    auto* w = type=="active" ? &s.powered : type=="circuit" ? &s.circuit : type=="strike" ? &s.strike : type=="volley" ? &s.volley : nullptr;
+                    if (type.starts_with("throw.") && type.size() > 6 && type.size() < 60) {
+                        s.thrown_joint = type.substr(6);
+                        w = &s.flight;
+                    }
+                    if (w) *w = {-100, ms*.001, int(key)};
+                }
+            }
+        }
+        auto trigger = net::InstantCast::read(u);
+        // A windup ends with a release marker. It starts the effect without
+        // restarting the windup or detaching the prop on a cancelled cast.
+        if (!u.casting && (u.cast_ms & net::kCastFinished) && (u.cast_stage & net::kLastAction)) {
+            const int slot = u.cast_stage & ~net::kLastAction;
+            if (slot >= int(Slot::Q) && slot <= int(Slot::R))
+                trigger = {std::uint8_t(slot), 0, int(u.cast_ms & net::InstantCast::age_mask)};
+        }
+        const auto ms = motion_clock_.snapshot_ms - trigger.age_ms;
+        if(!u.alive || s.last_event > motion_clock_.snapshot_ms) {
+            s.powered.from = s.circuit.from = s.strike.from = s.flight.from = s.volley.from = -100;
+            s.last_event = motion_clock_.snapshot_ms;
+        } else if (trigger.slot && ms > s.last_event) {
+            s.last_event=ms;
+            for (auto* w : {&s.powered, &s.circuit, &s.strike, &s.flight, &s.volley})
+                if (w->slot==trigger.slot) {
+                    if (w == &s.circuit && u.champ >= 0 && std::size_t(u.champ)<champions().size()) {
+                        const auto& champ = champions()[std::size_t(u.champ)];
+                        const SkillDef* keys[] = {&champ.p,&champ.q_own,&champ.w,&champ.e,&champ.r};
+                        if (keys[trigger.slot]->recovery_field) w->duration = keys[trigger.slot]->dur_ms*.001;
+                    }
+                    w->from = ms*.001;
+                }
+        }
+        if (s.strike.live(pose_now) && pose_now-s.strike.from>.15 && !(u.anim_flags & 8))
+            s.strike.from=-100;
+    }
     if (form && u.champ >= 0 && u.champ < int(champions().size()) && !champions()[std::size_t(u.champ)].form_look.empty()) {
         for (std::size_t c = 0; c < champions().size(); ++c)
             if (champions()[c].name == champions()[std::size_t(u.champ)].form_look) id = Resources::champion_id(int(c));
     } else if (!skin.empty() && model3d(id + "__" + skin) >= 0) {
         id += "__" + skin;
     }
-    model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    if ((kind == UnitKind::Monster || kind == UnitKind::Boss) && u.team == int(Team::Neutral))
+        model = model3d("neutral/" + id);
+    if (model < 0) model = building || kind == UnitKind::Minion ? nation3d(id, u.team) : model3d(id);
+    // A transformed rig can have a different skeleton. Only a sibling
+    // for the selected edition and skin may replace the loaded body.
+    if (form && kind == UnitKind::Champion && u.champ >= 0 && std::size_t(u.champ) < champions().size() &&
+        champions()[std::size_t(u.champ)].form_look.empty()) {
+        const int alternate = model3d("forms/" + id);
+        if (alternate >= 0 && r3d_->model(alternate)) model = alternate;
+    }
+    bool powered_model = false;
+    if (kind==UnitKind::Champion && s.powered.live(pose_now)) {
+        const int active=model3d("active/"+id);
+        if (active >= 0 && r3d_->model(active)) model=active, powered_model=true;
+    }
     if (u.pad_model == std::uint16_t(net::InnateMarker::Spirit)) {
         if (model < 0) model = model3d("wandering_spirit");
         tint = mulc(tint, {130,211,255,210});
@@ -769,7 +851,6 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
     size *= fit.scale;
     if (md && kind == UnitKind::Minion && !u.name_id && id.starts_with("minion_"))
         size *= minion_scale_.scale(u.team, u.mtype, std::max(md->hi.x - md->lo.x, md->hi.z - md->lo.z), md->hi.y - md->lo.y);
-    Unit3D& s = u3d_[u.id];
     if (s.mdl != model) {
         // Clip indices are local to the skeleton, including a skin or late LOD swap.
         s.st = {};
@@ -855,6 +936,13 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 else if (!md->stance_clips && running != "run_slow") key = form ? "form_run" : "run";
             }
             if (form && !own_form && key.starts_with("form_") && md->clip(key) < 0) key.erase(0, 5);
+            if (s.circuit.live(pose_now) && !form && !mounted && !stepping && key == "idle" &&
+                md->clip("spell2idle") >= 0) key = "spell2idle";
+            const bool salvo=s.volley.live(pose_now) && u.alive && !u.casting && !mounted && u.cc_kind==255;
+            if (salvo) {
+                const auto action=std::string("cast_")+"pqwer"[s.volley.slot];
+                if (exact(action)>=0) key=action;
+            }
             int clip = clip_for(*md, key);
             const auto select_variant = [&](const std::string& family, unsigned number) {
                 if (const int chosen = r3d::motion_variant(*md, family, number); chosen >= 0) clip = chosen;
@@ -898,8 +986,10 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 if (instant < 0 && motion.instant_key.size() > 6) instant = instant_clip(motion.instant_key.substr(0, 6));
                 if (instant >= 0) {
                     instant_length = md->clips[std::size_t(instant)].duration;
-                    if (pose_now - motion.instant_from >= std::min(instant_length, net::InstantCast::window_ms * .001f))
+                    if (pose_now - motion.instant_from >= std::min(instant_length, stepping ? .45f : 1.25f)) {
                         instant = -1;
+                        am.motion.instant_key.clear();
+                    }
                 }
             }
             // Keep the distance phase running underneath a moving entrance
@@ -932,7 +1022,7 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                     const auto duration = md->clips[std::size_t(s.exit.clip)].duration;
                     const float limit = stepping && clip >= 0 ?
                         r3d::Gait::transition_limit(duration, md->clips[std::size_t(clip)].duration, s.gait.grounded) : duration;
-                    if (duration > 2.f || pose_now - s.exit.from >= limit) s.exit.clip = -1;
+                    if (duration > 2.5f || pose_now - s.exit.from >= limit) s.exit.clip = -1;
                 }
             }
             if (base != "idle" || instant >= 0 || s.exit.clip >= 0) s.idle_cycle = 0;
@@ -946,11 +1036,16 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 start = pose_now - double(md->clips[std::size_t(clip)].duration * .8f * web_phase_);
                 loop = false;
                 fade = .065f;
+            } else if (salvo && base.starts_with("cast_")) {
+                start=s.volley.from;
+                speed=1.f;
+                loop=true;
+                fade=.065f;
             } else if (instant >= 0) {
                 am.motion.transition.clear();  // Do not resume a displaced intro when the cast ends.
                 clip = instant;
                 start = motion.instant_from;
-                speed = std::max(1.f, instant_length * 1000.f / net::InstantCast::window_ms);
+                speed = std::max(1.f, instant_length / 1.25f);
                 loop = false;
                 fade = .045f;
                 s.gait.walking = s.gait.grounded = false;
@@ -961,12 +1056,26 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 loop = false;
                 s.gait.walking = s.gait.grounded = false;
             } else if (u.alive && k.name.ends_with("idle") && !mounted) {
-                int transition = -1;
-                if (!motion.transition.empty() && motion.frame == frame3d_)
+                // A short recovery starts only at the actual end of an active
+                // state. Never queue a skipped recovery behind another action.
+                const auto finish = [&](Unit3D::VisualWindow& w, const char* take) {
+                    const double end = w.from + w.duration;
+                    if (!w.slot || w.from < 0 || pose_now < end) return;
+                    if (pose_now-end > .10) return;
+                    const int outro = md->clip(take);
+                    if (outro < 0) return;
+                    s.exit.clip = outro;
+                    s.exit.from = end;
+                };
+                finish(s.circuit, "spell2activateidle");
+                finish(s.powered, "spell4_out_idle");
+                int transition = s.exit.clip;
+                if (transition < 0 && !motion.transition.empty() && motion.frame == frame3d_)
                     transition = motion.transition.starts_with("form_") ? md->clip(motion.transition) : exact(motion.transition);
-                if (transition >= 0 && pose_now - motion.transition_from < md->clips[std::size_t(transition)].duration) {
+                const double transition_from = s.exit.clip >= 0 ? s.exit.from : motion.transition_from;
+                if (transition >= 0 && pose_now - transition_from < md->clips[std::size_t(transition)].duration) {
                     clip = transition;
-                    start = motion.transition_from;
+                    start = transition_from;
                     loop = false;
                     fade = .065f;
                 } else if (base == "idle" && clip >= 0 && md->clip(key + "2") >= 0) {
@@ -1013,10 +1122,15 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
                 }
             } else if (u.casting && base.starts_with("cast_")) {
                 start = motion.cast_from, loop = false;
+                int intro = exact(base+"_start");
+                if (intro<0 && base.size()>6) intro=exact(base.substr(0,6)+"_start");
+                if (intro>=0) clip=intro;
                 if (u.cast_ms && clip >= 0) {
                     const auto& windup = md->clips[std::size_t(clip)];
-                    const float release = windup.prop_joint >= 0 ? windup.hide_at : windup.duration;
-                    speed = release * 1000.f / float(u.cast_ms);
+                    const float release = windup.windup_to>0 ? windup.windup_to :
+                                          windup.prop_joint>=0 ? windup.hide_at : windup.duration;
+                    speed = std::max(.001f,release-windup.windup_from) * 1000.f / float(u.cast_ms);
+                    start -= windup.windup_from/speed;
                     fade = std::min(.09f, .0002f * float(u.cast_ms));
                 }
             } else if (duel_dash && clip >= 0) {
@@ -1093,7 +1207,27 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
             }
         }
         rows3d_.resize(md->joints.size());
-        r3d::evaluate(*md, st, at, rows3d_);
+        r3d::PoseLayer layer;
+        if (stepping && !form && s.circuit.live(at) && st.clip >= 0) {
+            // Moving channel tracks are local deltas. Keep the legs and root
+            // on the distance-driven gait, including during the first step.
+            const auto& base_clip = md->clips[std::size_t(st.clip)];
+            if (base_clip.name == "walk" || base_clip.name.starts_with("run")) {
+                layer.additive = md->clip("spell2run");
+                if (layer.additive >= 0) {
+                    const auto& overlay = md->clips[std::size_t(layer.additive)];
+                    const double elapsed = at - s.circuit.from;
+                    layer.time = r3d::clip_time(overlay, s.circuit.from, at, 1.f, true);
+                    layer.weight = float(std::min({1., elapsed * 8., (s.circuit.duration - elapsed) * 8.}));
+                }
+            }
+        }
+        if (s.flight.live(at) && !attacking && !s.thrown_joint.empty()) {
+            const auto joint = s.thrown_joint + (powered_model ? "_Ult" : "");
+            const auto it = std::ranges::find(md->joints, joint, &r3d::Joint::name);
+            if (it != md->joints.end()) layer.detached = int(it - md->joints.begin());
+        }
+        r3d::evaluate(*md, st, at, rows3d_, layer);
     }
     r3d::Quat q = r3d::axis_angle({0, 1, 0}, s.yaw);
     if (lean != 0 && !anchored) q = r3d::mul(q, r3d::axis_angle({1, 0, 0}, lean));
@@ -1114,8 +1248,18 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
     }
     in.tint = {float(tint.r) / 255.f, float(tint.g) / 255.f, float(tint.b) / 255.f, float(tint.a) / 255.f};
     in.form = form;
-    if (md && md->skinned()) r3d_->draw_skinned(model, in, rows3d_);
-    else r3d_->draw(model, in);
+    if (md && md->skinned()) {
+        r3d_->draw_skinned(model, in, rows3d_);
+        if (s.circuit.live(at)) {
+            // Accessory-only geometry shares the pose, including when moving
+            // during a cast. Check joint order before sharing bone matrices.
+            const int item = model3d((powered_model ? "charged/active/" : "charged/") + id);
+            if (const auto* extra = r3d_->model(item); extra &&
+                std::ranges::equal(md->joints, extra->joints, [](const auto& a, const auto& b) {
+                    return a.name == b.name && a.parent == b.parent;
+                })) r3d_->draw_skinned(item, in, rows3d_);
+        }
+    } else r3d_->draw(model, in);
     // [U-310] a destroyed structure leaves its rubble (<kind>_rubble_<nation>, else structure_rubble): it rises out of the ground as the
     // building sinks and stays
     if (building && fall > 0.55f) {
@@ -1147,10 +1291,19 @@ SDL_FRect GameView::unit3d(const DrawUnit& du, const AnimKey& k, AnimMem& am, fl
         r3d::Vec3 hand = foot + r3d::Vec3{std::sin(s.yaw) * tall * 0.2f, tall * 0.6f, std::cos(s.yaw) * tall * 0.2f};
         if (md && md->skinned()) {
             auto [hb, fresh] = hand_bone_.try_emplace(model);
-            if (fresh) hb->second = {r3d::find_hand(*md, "armR"), r3d::find_hand(*md, "armL")};
+            if (fresh) {
+                hb->second = {r3d::find_hand(*md, "armR"), r3d::find_hand(*md, "armL")};
+                if (powered_model) {
+                    const auto right = r3d::find_hand(*md, "R_Ult_Hand");
+                    const auto left = r3d::find_hand(*md, "L_Ult_Hand");
+                    if (right.joint >= 0) hb->second[0] = right;
+                    if (left.joint >= 0) hb->second[1] = left;
+                }
+            }
             const auto& bone = hb->second[left_hand && hb->second[1].joint >= 0 ? 1 : 0];
             if (bone.joint >= 0) hand = r3d::hand_point(bone, rows3d_, in.world);
         }
+        s.hand = hand;
         hands3d_.push_back({hand, u.team, u.champ});  // [U-684] (whose: its own autoattack leaves this one)
     }
     r3d::Vec3 top = r3d::transform_point(in.world, {0, fit.active() ? fit.top : body_model ? body_model->hi.y : 1.f, 0});
@@ -1488,12 +1641,16 @@ void GameView::statics3d(NetClient& net, double now_s) {
     }
     // [U-667] a wall raised by a skill: its kind's block (wall_stone / wall_ice / wall_metal: one cell each) along its length and across
     // its thickness, as high as its look; darker as it breaks
-    const auto block = [&](Wall w, float x, float y, float yaw, float len, float thick, const WallLook& look, int pct) {
-        int m = model3d(w == Wall::Ice ? "wall_ice" : w == Wall::Metal ? "wall_metal" : "wall_stone");
+    const auto block = [&](Wall w, float x, float y, float yaw, float len, float thick, const WallLook& look, int pct, bool drawn = false) {
+        const std::string kind = w == Wall::Ice ? "wall_ice" : w == Wall::Metal ? "wall_metal" : "wall_stone";
+        int m = drawn ? model3d(kind + "_drawn") : -1;
+        const bool full = m >= 0 && r3d_->model(m);
+        if (!full) m = model3d(kind);
         const r3d::ModelData* md = r3d_->model(m);
         if (!md) m = placeholder3d(Ph::Box);
         const Rgba c = mixc(md ? Rgba{255, 255, 255, 255} : look.side, {0, 0, 0, 255}, (100 - std::clamp(pct, 0, 100)) * 2 / 5);
-        const int n = std::max(1, int(std::lround(len / kCellUnits))), across = std::max(1, int(std::lround(thick / kCellUnits)));
+        const int n = full ? 1 : std::max(1, int(std::lround(len / kCellUnits)));
+        const int across = full ? 1 : std::max(1, int(std::lround(thick / kCellUnits)));
         const r3d::Vec3 size = md ? md->hi - md->lo : r3d::Vec3{1, 1, 1};
         const r3d::Vec3 scale{len / float(n) / std::max(0.01f, size.x), look.h / std::max(0.01f, size.y), thick / float(across) / std::max(0.01f, size.z)};
         const float cs = std::cos(yaw), sn = std::sin(yaw);  // (local +x → (cs, -sn) on the ground, +z → (sn, cs))
@@ -1515,7 +1672,7 @@ void GameView::statics3d(NetClient& net, double now_s) {
                 block(w, float(x * kCellUnits + 16), float(y * kCellUnits + 16), 0, 32, 32, wall_look(w, 0, false), it != wall_pct_.end() ? it->second : 100);
             }
     for (const net::NetWallSeg& sg : net.cur.segs)  // [U-443] along its line: local +x → (dx, dy)
-        block(Wall(sg.kind), float(sg.x), float(sg.y), std::atan2(-float(sg.dy), float(sg.dx)), float(sg.len), float(sg.thick), wall_look(Wall(sg.kind), sg.level, true), sg.pct);
+        block(Wall(sg.kind), float(sg.x), float(sg.y), std::atan2(-float(sg.dy), float(sg.dx)), float(sg.len), float(sg.thick), wall_look(Wall(sg.kind), sg.level, true), sg.pct, sg.pad == 1);
     for (const auto& [at, model] : cur_map().decor)  // [U-350] the map's buildings
         for (const CellPt pt : {at, mirror(at)}) draw_building(std::string(model), int(Team::Neutral), float(pt.first * kCellUnits + 16), float(pt.second * kCellUnits + 16), 1);
     for (const MapPlace& p : map_places(PlaceKind::Volcano)) draw_volcano(p);  // [U-638]
@@ -1524,7 +1681,29 @@ void GameView::statics3d(NetClient& net, double now_s) {
     shop_box_.clear();
     for (int i = 0; i < shop_count(); ++i) draw_shop(i);  // [U-617][U-657]
     for (std::size_t i = 0; i < net.cur.pickups.size(); ++i) draw_pickup(net, i, now_s, {255, 255, 255, 255});  // [U-657]
-    for (std::size_t i = 0; i < comp_draw_.size(); ++i) draw_companion(i, now_s, {255, 255, 255, 255});  // [U-407]
+    for (std::size_t i = 0; i < comp_draw_.size(); ++i) {
+        const auto& c = comp_draw_[i];
+        if (c.kind != net::kSkillCompanion) {
+            draw_companion(i, now_s, {255, 255, 255, 255});
+            continue;
+        }
+        const auto caster = std::ranges::find_if(draw_, [&](const auto& unit) {
+            return unit.u.id == (c.owner & ~net::kCompanionSource);
+        });
+        if (caster == draw_.end() || !caster->u.alive || caster->u.champ < 0 ||
+            std::size_t(caster->u.champ) >= champions().size() ||
+            caster->u.vis & (net::kVisShimmer | net::kVisObscured)) continue;
+        const auto& u = caster->u;
+        const std::string base = "companions/" + Resources::champion_id(u.champ);
+        const auto skin = skin3d(net, u);
+        int model = skin.empty() ? -1 : model3d(base+"__"+skin);
+        if (model < 0 || !r3d_->model(model)) model = model3d(base);
+        if (model < 0 || !r3d_->model(model)) continue;
+        const auto sm = companion_smooth_.find(c.owner);
+        const auto [x,y] = sm == companion_smooth_.end() ? std::pair{float(c.x),float(c.y)} : sm->second;
+        stand3d(model, Ph::Body, {1,1,1}, x, y, 65, float(u.fx), float(u.fy), 1,
+                {255,255,255,255}, c.pad[0] ? "attack" : "idle", motion_clock_.now);
+    }
     for (const auto& f : net.cur.falcons) {  // [U-235] my team's falcons, flying
         const SDL_FRect b = stand3d(model3d("falcon"), Ph::Crystal, {1.4f, 0.3f, 0.9f}, float(f.x), float(f.y), 160, 1, 0, 1.5f, {255, 255, 255, 255}, "walk", now_s);  // (no facing on the wire)
         if (b.w > 0) text(r_, b.x + b.w / 2 - text_w(tr("falcon")) / 2, b.y - 14, tr("falcon"), {240, 230, 200});
@@ -1912,6 +2091,40 @@ void GameView::effects3d(NetClient& net, double now_s) {
         for (const DrawUnit& du : draw_)
             if (const auto it = u3d_.find(du.u.id); du.u.alive && it != u3d_.end() && it->second.drawn == frame3d_) bodies.push_back({it->second.foot, it->second.top, it->second.radius});
         fx.set_units(bodies);
+        // The snapshot includes a team and kit for each projectile. A skin
+        // belongs only to a unique, already visible caster of that kit.
+        static thread_local SkillMedia library;
+        library.select(fx_style_pack_);
+        const bool pack_art = !v.dev && v.level > 0 && set_.fx_own_pictures &&
+                              indicators::animated_surface(set_.fx_style,fx_surfaces_);
+        const auto visible_caster = [](const net::NetUnit& u) {
+            return u.champ >= 0 && std::size_t(u.champ)<champions().size() &&
+                   u.kind == std::uint8_t(UnitKind::Champion) && !(u.vis & (net::kVisShimmer|net::kVisObscured));
+        };
+        auto media = [&](int champ, const net::NetUnit* owner, char slot, int stage, std::string_view phase) {
+            if (!pack_art || !slot || champ<0 || std::size_t(champ)>=champions().size()) return r3d::FxLayers{};
+            return library.get(res_,champ,owner ? skin3d(net,*owner) : std::string{},slot,stage,phase,picture);
+        };
+        auto source = [&](const net::NetFx& f) {
+            const net::NetUnit* match=nullptr;
+            for (const auto& du:draw_) {
+                const auto& u=du.u;
+                if(u.champ!=f.vchamp || u.team!=f.team || !visible_caster(u))continue;
+                if(match)return static_cast<const net::NetUnit*>(nullptr);
+                match=&u;
+            }
+            return match;
+        };
+        auto effect_key = [&](const net::NetFx& f) -> char {
+            if(f.vslot<10)return "pwertyqfga"[f.vslot];
+            if(f.vslot>=10 && f.vslot<14) {
+                if (const auto* def=fx_def(f);def && def->part_key>=1 && def->part_key<=5)
+                    return "pqwer"[def->part_key-1];
+            }
+            if(f.vslot>=14 && f.vslot<18)return "qwer"[f.vslot-14];
+            if(f.vslot>=18 && f.vslot<26)return "qwer"[(f.vslot-18)/2];
+            return 0; // Alternate forms keep their own authored effects.
+        };
         if (!set_.dev_mode && mode_on(MB::Capture)) {
             const auto& rules = mode_rules();
             const bool altar = std::ranges::any_of(rules.objects, [](const ModeObject& o) { return o.kind == ModeObjKind::Altar; });
@@ -1966,6 +2179,70 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const auto it = u3d_.find(unit.id);
                 if (it == u3d_.end() || it->second.drawn != frame3d_) continue;
                 auto& pose = it->second;
+                if (unit.id==net.my_unit && pose.volley.live(motion_clock_.now) &&
+                    motion_clock_.now-pose.volley.from>.12 && !net.cur.me.recast_left_ms[pose.volley.slot])
+                    pose.volley.from=-100;
+                if (pack_art && pose.circuit.slot && pose.circuit.from >= 0) {
+                    // The owner gets the exact window. A second press closes
+                    // the visible field early without replaying the windup.
+                    if (unit.id == net.my_unit && pose.circuit.live(motion_clock_.now) &&
+                        motion_clock_.now - pose.circuit.from > .45 &&
+                        net.cur.me.recast_total_ms[pose.circuit.slot] == 0 &&
+                        net.cur.me.recast_left_ms[pose.circuit.slot] == 0) {
+                        const auto& champ = champions()[std::size_t(unit.champ)];
+                        const SkillDef* skills[] = {&champ.p,&champ.q_own,&champ.w,&champ.e,&champ.r};
+                        if (skills[pose.circuit.slot]->recovery_field)
+                            pose.circuit.duration = motion_clock_.now - pose.circuit.from;
+                    }
+                    const double elapsed = motion_clock_.now - pose.circuit.from;
+                    const float after = float(elapsed - pose.circuit.duration);
+                    if (after >= 0 && after < .65f) {
+                        const int key = pose.circuit.slot;
+                        const auto layers = media(unit.champ,&unit,"pqwer"[key],0,"release");
+                        const auto& cd = champions()[std::size_t(unit.champ)];
+                        const SkillDef* skills[] = {&cd.p,&cd.q_own,&cd.w,&cd.e,&cd.r};
+                        const float r = std::clamp(float(skills[key]->radius),32.f,900.f);
+                        const auto centre = at_h(du.x,du.y,6);
+                        fx.group(centre);
+                        fx.material(layers, r3d::fx_disc_decal(du.x,du.y,r), centre, 0,1,r,after,false);
+                    }
+                }
+                if (pack_art && (pose.powered.live(motion_clock_.now) || pose.strike.live(motion_clock_.now))) {
+                    const auto model_time=motion_clock_.now;
+                    if (pose.powered.live(model_time)) {
+                        const float elapsed=float(model_time-pose.powered.from);
+                        const float intensity=std::min({1.f, elapsed*3.f, float(pose.powered.duration-elapsed)*2.f});
+                        const float rad=std::clamp(pose.radius*1.1f,38.f,95.f);
+                        const auto base=at_h(du.x,du.y,6);
+                        fx.group(base);
+                        for (int i=0;i<7;++i) {
+                            const float phase=std::fmod(elapsed*1.25f+float(i)/7.f,1.f);
+                            const float a=i*2.39996f+elapsed*.88f;
+                            const float r=rad*(.74f+.22f*phase);
+                            const r3d::Vec3 p{base.x+std::cos(a)*r,base.y+phase*rad*2.25f,base.z+std::sin(a)*r};
+                            const auto alpha=std::uint8_t(154.f*std::sin(phase*3.14159f)*intensity);
+                            fx.material_sprite({.at=p,.size=rad*(.14f+phase*.11f),.col={111,247,153,alpha},
+                                       .shape=r3d::FxShape::Glow,.blend=r3d::FxBlend::Add});
+                        }
+                        auto halo=r3d::fx_ring_decal(du.x,du.y,rad*1.15f,rad*1.05f);
+                        halo.fill={97,223,131,std::uint8_t((57.f+18.f*std::sin(elapsed*5.f))*intensity)};
+                        halo.blend=r3d::FxBlend::Add;
+                        fx.decal(halo);
+                    }
+                    if (pose.strike.live(model_time)) {
+                        const float elapsed=float(model_time-pose.strike.from);
+                        fx.group(pose.hand);
+                        fx.material_sprite({.at=pose.hand,.size=49.f+6.f*std::cos(elapsed*11.f),.col={255,119,63,187},
+                                   .shape=r3d::FxShape::Glow,.blend=r3d::FxBlend::Add});
+                        for (int i=0;i<3;++i) {
+                            const float phase=std::fmod(elapsed*2.1f+i*.33333f,1.f);
+                            const float angle=elapsed*9.f+i*2.0944f;
+                            auto p=pose.hand+r3d::Vec3{std::cos(angle)*19.f,phase*26.f,std::sin(angle)*19.f};
+                            fx.material_sprite({.at=p,.size=5.f,.col={255,192,103,std::uint8_t((1.f-phase)*225.f)},
+                                       .shape=r3d::FxShape::Glow,.blend=r3d::FxBlend::Add});
+                        }
+                    }
+                }
                 auto& cue = pose.surface;
                 cue.observe(unit, net.cur.now_ms, motion_clock_.now);
                 if (!cue.slot) continue;
@@ -1984,6 +2261,17 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     }
                 }
                 const auto* part = cast_stage_of(*resolved, cue.stage);
+                if (pack_art && slot<5 && !cue.form && motion_clock_.now>=cue.start && motion_clock_.now-cue.start<3.) {
+                    const auto layers=media(unit.champ,&unit,"pqwer"[slot],int(cue.stage)+1,"cast");
+                    if (layers[0].picture>=0) {
+                        auto at=pose.foot;
+                        const float radius=std::clamp(pose.radius*1.65f,64.f,145.f);
+                        fx.group(at);
+                        fx.material(layers,r3d::fx_disc_decal(at.x,at.z,radius),at,float(unit.fx),float(unit.fy),
+                                    radius,float(motion_clock_.now-cue.start),false);
+                        if (!indicators::world_picture(part ? part->kind : resolved->kind)) continue;
+                    }
+                }
                 if (indicators::world_picture(part ? part->kind : resolved->kind)) continue;
                 const int frame = cue.frame(motion_clock_.now, look.fps, look.frames);
                 if (look.sheet.empty() || frame < 0) continue;
@@ -2009,13 +2297,87 @@ void GameView::effects3d(NetClient& net, double now_s) {
             if (FxKind(f.kind) == FxKind::Auto && f.vchamp >= 0 && f.vslot == 9 && std::size_t(f.vchamp) < champions().size())  // [U-684]
                 own.auto_look = std::uint8_t(auto_look_of(champions()[std::size_t(f.vchamp)]));
             const auto look = effect_picture_look(f);
-            if (!look.sheet.empty())
+            if (pack_art && f.vchamp>=0) {
+                const auto kind=FxKind(f.kind);
+                const bool preview=!f.armed && (kind==FxKind::Burst || kind==FxKind::Field);
+                const char key = effect_key(f);
+                // The blade simulation emits short trail samples as visual
+                // bursts. Its larger concealment field keeps its own area art.
+                const bool blade = !preview && kind == FxKind::Burst && key == 'q' &&
+                    (real.radius == 70 || real.radius == 113) && std::size_t(f.vchamp) < champions().size() &&
+                    champions()[std::size_t(f.vchamp)].p.terrain_blade;
+                const auto* owner = source(f);
+                if (blade) {
+                    own.layers = media(f.vchamp,owner,key,f.vstage,"fly");
+                    for (auto& layer : own.layers) layer.motion = r3d::LayerMotion::BladeTrail;
+                    // Draw one leading edge for a contiguous stroke. Each sample
+                    // remains available for the explicit hitbox view.
+                    if (!v.hitbox_line && own.layers[0].picture >= 0 && (real.dx || real.dy)) {
+                        const float norm = std::hypot(float(real.dx),float(real.dy));
+                        const float ux = real.dx/norm, uz = real.dy/norm;
+                        float length = 0;
+                        bool ahead = false;
+                        for (const auto& tap : fx_draw_) {
+                            if (tap.id == real.id || tap.kind != real.kind || tap.team != real.team || tap.vchamp != real.vchamp ||
+                                tap.vslot != real.vslot || tap.radius != real.radius || tap.dx != real.dx || tap.dy != real.dy) continue;
+                            const float x = float(real.x) - tap.x, z = float(real.y) - tap.y;
+                            const float along = x*ux + z*uz;
+                            if (std::abs(x*uz-z*ux)>2.f || std::abs(along)>865.f) continue;
+                            if (along < -1.f) { ahead = true; break; }
+                            length = std::max(length,along);
+                        }
+                        if (ahead) continue;
+                        const float rad = float(real.radius);
+                        auto edge = at_h(real.x, real.y, 47.f);
+                        fx.group(edge);
+                        auto colour = own.layers[0].tint;
+                        std::array<r3d::FxPoint,6> tail{};
+                        for (int j=0; j<6; ++j) {
+                            const float q = .2f*j;
+                            const float dist = (length + rad*.32f)*q;
+                            tail[j] = {at_h(real.x-ux*dist,real.y-uz*dist,47.f),
+                                       rad*(.54f-.41f*q),r3d::fx_fade(colour,.78f*(1.f-q))};
+                        }
+                        fx.ribbon(tail,r3d::FxBlend::Add,r3d::FxPattern::Glow);
+                    }
+                }
+                if (!blade || own.layers[0].picture < 0) {
+                    const auto* d = fx_def(f);
+                    const auto phase = preview ? "wind" : d && d->recall_marks && f.vstage == 2 ? "return" :
+                                       d && d->mark_arm_ms && kind == FxKind::Burst ? "mark" :
+                                       d && d->shield_pass && kind == FxKind::Wave ? "shield" :
+                                       net::fx_flies(kind) ? "fly" : "area";
+                    own.layers = media(f.vchamp,owner,key,f.vstage,phase);
+                    if (d && d->wave_wall_ms && kind == FxKind::Wave)
+                        own.formation = media(f.vchamp,owner,key,f.vstage,"formation");
+                }
+            }
+            if (own.layers[0].picture>=0 && FxKind(f.kind)==FxKind::Bolt)
+                if (const auto* d=fx_def(f); d && (d->lob_speed || d->lob_ms))
+                    for (auto& layer:own.layers) layer.motion=r3d::LayerMotion::Lob;
+            if (own.layers[0].picture<0 && !look.sheet.empty())
                 own = {picture(skill_picture(f.vchamp, look.sheet)), std::max<int>(1, look.frames), std::max<int>(1, look.fps), look.mode};
             fx.add(f, v, own, poly, &real);
         }
         if (!set_.dev_mode) {  // [U-685] (the developer view shows no windups, hits, cues, tethers or labels)
         windups(net, now_s, [&](const Windup& w) {  // [U-639] swings being cast: where they will land
-            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, w.picture.empty() ? -1 : picture(w.picture),
+            int old_picture=-1;
+            bool painted=false;
+            if (pack_art && w.caster && visible_caster(*w.caster) && w.caster->casting>=1 &&
+                w.caster->casting<=5 && !(w.caster->anim_flags&1)) {
+                const auto& unit=*w.caster;
+                const auto layers=media(unit.champ,&unit,"pqwer"[unit.casting-1],int(unit.cast_stage&~net::kCastMulti)+1,"wind");
+                if(layers[0].picture>=0){
+                    const auto region=w.poly.n ? r3d::fx_decal(w.poly) : r3d::fx_decal(w.s);
+                    const auto at=at_h(region.x,region.z,4);
+                    fx.group(at);
+                    fx.material(layers,region,at,w.dx,w.dy,std::max(32.f,float(unit.cast_radius)),
+                                w.q*unit.cast_ms*.001f,true,true,.55f+.4f*w.q);
+                    painted=true;
+                }
+            }
+            if(!painted&&!w.picture.empty())old_picture=picture(w.picture);
+            fx.windup(w.s, w.sweet.empty() ? nullptr : &w.sweet, col3(w.col), w.q, old_picture,
                       w.dx, w.dy, w.frames, w.poly.n ? &w.poly : nullptr, w.sweet_poly.n ? &w.sweet_poly : nullptr);
         });
         // Keep the burst in world space at contact. Following the moving head
@@ -2026,6 +2388,41 @@ void GameView::effects3d(NetClient& net, double now_s) {
                 const Rgba c = lh.h.pad & 2 ? Rgba{255, 190, 120, 255} : hex(element_colour(base_element(SubElement(lh.h.sub))));
                 const Unit3D& b = it->second;
                 const std::uint32_t seed = lh.h.dst * 2654435761u + std::uint32_t(lh.born * 1000);
+                if (pack_art && now_s-lh.born < .36) {
+                    const auto attacker=std::ranges::find_if(draw_,[&](const DrawUnit& du){return du.u.id==lh.h.src && visible_caster(du.u);});
+                    const int ability=net::hit_ability(lh.h.pad);
+                    const char slot=lh.h.is_auto ? 'a' : ability>=1 && ability<=4 ? "pqwer"[ability] : 0;
+                    if (slot && attacker!=draw_.end() && !(attacker->u.anim_flags&1)) {
+                        if (!lh.h.is_auto && ability>=1 && ability<=4 && std::size_t(attacker->u.champ)<champions().size()) {
+                            const auto& cd=champions()[std::size_t(attacker->u.champ)];
+                            const SkillDef* spells[]={&cd.p,&cd.q_own,&cd.w,&cd.e,&cd.r};
+                            const auto& active=*spells[ability];
+                            if (active.recall_marks && lh.stage == 2 && it->second.marker_id == lh.h.src &&
+                                it->second.marked_slot == slot && lh.h.ms*.001 >= it->second.marked_from) {
+                                it->second.marked_by = -1;
+                                it->second.marked_from = lh.h.ms*.001;
+                            } else if ((active.mark_haste || (active.mark && active.follow_hit.active()) ||
+                                        (active.recall_marks && lh.stage != 2)) && active.mark_ms && lh.h.ms*.001>it->second.marked_from) {
+                                auto& target=it->second;
+                                target.marked_by=attacker->u.champ;
+                                target.marker_id=attacker->u.id;
+                                target.marked_from=lh.h.ms*.001;
+                                target.marked_until=target.marked_from+active.mark_ms*.001;
+                                target.marked_slot=slot;
+                                target.damage_mark=active.mark && active.follow_hit.active();
+                                target.marked_stage=target.damage_mark ? lh.stage : 0;
+                            }
+                        }
+                        const auto layers=media(attacker->u.champ,&attacker->u,slot,lh.stage,"hit");
+                        if (layers[0].picture>=0){
+                            const float age=float(now_s-lh.born),radius=std::clamp(b.radius*1.65f,43.f,130.f);
+                            const auto at=at_h(b.foot.x,b.foot.z,28);
+                            fx.group(at);
+                            fx.material(layers,r3d::fx_disc_decal(at.x,at.z,radius),at,at.x-attacker->x,at.z-attacker->y,
+                                        radius,age,false,false,std::clamp(1.f-age/.36f,0.f,1.f));
+                        }
+                    }
+                }
                 if (lh.h.is_auto) {
                     const auto key = std::tuple{lh.h.src, lh.h.dst, lh.h.ms};
                     if (now_s - lh.born > .36 || auto_impacts_.contains(key)) continue;
@@ -2044,6 +2441,24 @@ void GameView::effects3d(NetClient& net, double now_s) {
                     fx.hit((b.foot + b.top) * .5f, b.radius * 1.3f, col3(c), float(now_s - lh.born), seed);
                 }
             }
+        if (pack_art) for (const auto& unit : draw_) {
+            auto pos=u3d_.find(unit.u.id);
+            if (pos==u3d_.end()) continue;
+            auto& target=pos->second;
+            if (target.marked_by<0) continue;
+            if (!unit.u.alive || motion_clock_.now>=target.marked_until || motion_clock_.now<target.marked_from ||
+                (target.damage_mark && !((net::status_mask(unit.u) >> int(StatusKind::Mark)) & 1))) {
+                target.marked_by=-1;
+                continue;
+            }
+            if (target.drawn!=frame3d_ || (unit.u.vis & (net::kVisShimmer|net::kVisObscured))) continue;
+            const auto caster=std::ranges::find_if(draw_,[&](const DrawUnit& du){return du.u.id==target.marker_id && visible_caster(du.u);});
+            const auto layers=media(target.marked_by,caster==draw_.end()?nullptr:&caster->u,target.marked_slot,target.marked_stage,"mark");
+            const auto at=target.foot;
+            const auto radius=std::clamp(target.radius*1.13f,28.f,105.f);
+            fx.group(at);
+            fx.material(layers,r3d::fx_disc_decal(at.x,at.z,radius),at,1,0,radius,float(motion_clock_.now-target.marked_from),true);
+        }
         for (const auto& [key, burst] : auto_impacts_) {
             const auto [src, dst, ms] = key;
             const auto seed = dst * 2654435761u + src * 2246822519u + std::uint32_t(ms);

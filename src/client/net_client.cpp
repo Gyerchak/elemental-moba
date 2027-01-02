@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include "client/net_client.hpp"
+#include "client/motion_events.hpp"
 #include "game/match/map_file.hpp"
 #include "game/versions.hpp"
 #include <ctime>
@@ -960,7 +961,16 @@ void NetClient::handle(const std::uint8_t* data, std::size_t n, double now_s) {
                     if (std::ranges::any_of(kills, [&](const LocalHit& k) { return k.h.dst == h.dst && k.h.ms == h.ms; })) continue;
                     kills.push_back({h, now_s});
                 }
-                if (h.amount > 0) hits.push_back({h, now_s});
+                if (h.amount > 0) {
+                    const int ability = hit_ability(h.pad);
+                    std::uint8_t stage = 0;
+                    if (!h.is_auto && ability >= 1 && ability <= 4) {
+                        const auto caster = std::ranges::find(s.units, h.src, &NetUnit::id);
+                        if (caster != s.units.end())
+                            stage = std::uint8_t(contact_stage(*caster, ability, s.now_ms, h.ms));
+                    }
+                    hits.push_back({h, now_s, stage});
+                }
             }
             for (const NetReward& rw : new_rewards) rewards.push_back({rw, now_s});
             for (const NetMix& m : new_mixes)  // [U-640] (never trust indices: checked where they are drawn)

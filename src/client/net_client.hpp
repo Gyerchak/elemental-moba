@@ -75,6 +75,7 @@ struct LocalWave {
 struct LocalHit {
     net::NetHit h;
     double born = 0;
+    std::uint8_t stage = 0;  // Freeze the observed stage for this hit's entire lifetime.
 };
 struct LocalReward {
     net::NetReward r;

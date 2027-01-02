@@ -3,6 +3,7 @@
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/cc_canister.hpp"
 #include "game/loadout/classic_hooks.hpp"
 #include "game/mobs/monsters.hpp"
 #include "game/mechanics/element_rules.hpp"
@@ -14,6 +15,8 @@ void World::regen(Unit& u) {
     if (u.kind != UnitKind::Champion) return;
     const std::int32_t max_hp = u.stats.health.total();
     std::int64_t hp_rate = u.stats.hp_regen;  // hundredths / s: base [X-11] + Strength, items … [U-476][U-613] (recompute_stats)
+    if (canister::equipped(u.skill[0]) && !u.st.has(StatusKind::Break))
+        hp_rate += std::int64_t(max_hp) * canister::regen_bp(u.level) / 50'000;
     std::int64_t fount_hp = 0, fount_res = 0;
     std::int64_t mastery_mana = 0;
     if (u.loadout.league.era == 1) classic510::regen_rates(u, hp_rate, mastery_mana);

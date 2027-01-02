@@ -130,7 +130,17 @@ bool World::cond_passes(const SkillDef::Cond& c, const Unit& me, const Unit* t, 
                 if (t->st[i].kind == StatusKind::Mark && t->st[i].source == me.id) return true;
             return false;
         case CondIf::HitBy: return t && recent_hits_from(*t, me.id, c.value == 0 ? -1 : c.value) > (c.value == 0 ? recent_hits_from(*t, me.id, 9) : 0);
-        case CondIf::Hits: return t && recent_hits_from(*t, me.id) >= std::max(1, c.value);
+        case CondIf::Hits:
+            if (t && e && e->def && e->def->recall_drops && e->kind == FxKind::Bolt) {
+                // A recall counts only preceding returns from this release.
+                // Outbound shots and basic attacks cannot supply the threshold.
+                const auto key = slot_of(me, e->def);
+                const auto hits = std::ranges::count_if(t->recent_hits, [&](const Unit::RecentHit& h) {
+                    return h.from == me.id && h.key == key && h.ms >= e->born_ms;
+                });
+                return hits == std::max(1, c.value);
+            }
+            return t && recent_hits_from(*t, me.id) >= std::max(1, c.value);
         case CondIf::Facing: {
             if (!t) return false;
             const Dir to_me = dir_of(std::int64_t(me.ux()) - t->ux(), std::int64_t(me.uy()) - t->uy());
@@ -266,6 +276,14 @@ std::string_view World::cond_refuses(const Unit& u, const SkillDef& d, bool reca
                 auto resolved_stage = resolved(u, slot);
                 cast_sized(u, d, u.ab[std::size_t(slot)].mc.casts_used, resolved_stage);
                 reach = resolved_stage.range;
+            }
+            // A recalled mark is the origin of its own projectile. Its owner
+            // need not remain within the original outbound targeting range.
+            if (d.recall_marks && CondIf(c.what) == CondIf::Mark && !c.negate) {
+                if (std::ranges::none_of(units, [&](const Unit& t) {
+                        return t.alive && t.team != u.team && targetable(t) && cond_passes(c,u,&t,nullptr,u.ux(),u.uy());
+                    })) return "the recast needs its condition";
+                continue;
             }
             if (!cast_cond(c, u, u.ux(), u.uy(), reach, 0, nullptr, nullptr, nullptr, protect))
                 return "the recast needs its condition";

@@ -296,7 +296,40 @@ constexpr bool instant_order() {
     m.instant({4, 0, 0},550,10,true);
     return m.instant_key == "cast_r";
 }
+// A delayed contact keeps its own stage and may not borrow the next
+// release, an unrelated slot or a cast that was cancelled.
+static_assert([] {
+    net::NetUnit u{};
+    u.alive = 1;
+    u.cast_stage = net::kLastAction | 1;
+    u.cast_ms = net::InstantCast::finished(25, 2);
+    if (contact_stage(u, 1, 1500, 1490) != 2 || contact_stage(u, 1, 1500, 1450)) return false;
+    if (contact_stage(u, 2, 1500, 1490) || contact_stage(u, 1, 1500, 1501)) return false;
+    u.cast_ms = net::InstantCast::pack(100, 3);
+    if (contact_stage(u, 1, 1500, 1400) != 3) return false;
+    u.casting = 2;
+    if (contact_stage(u, 1, 1500, 1400)) return false;
+    u.casting = 0;
+    u.cast_ms = net::InstantCast::finished(450, 3);
+    return contact_stage(u, 1, 1500, 1400) == 0;
+}());
 static_assert(instant_order());
+// Expiry of the wire cue must not truncate an ongoing local animation.
+// A change of action, an elapsed window and a replay rewind must cancel it.
+static_assert([] {
+    MotionEvents m{};
+    m.instant({4,0,0}, 1000, 1., true);
+    m.instant({}, 1500, 1.5, true);
+    if (m.instant_key != "cast_r" || m.instant_from != 1.) return false;
+    m.instant({}, 2250, 2.25, true);
+    if (!m.instant_key.empty()) return false;
+    m.instant({2,0,0}, 3000, 3., true);
+    m.instant({}, 3100, 3.1, false);
+    if (!m.instant_key.empty()) return false;
+    m.instant({2,0,0}, 4000, 4., true);
+    m.instant({}, 3700, 3.7, true);
+    return m.instant_key.empty();
+}());
 
 static_assert(motion_slot("cast_q3_to_idle") && !motion_slot("cast_q0_to_run"));
 static_assert(motion_slot("attack1_to_run") && !motion_slot("attack1_to_cast"));

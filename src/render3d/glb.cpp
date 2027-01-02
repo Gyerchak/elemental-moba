@@ -524,6 +524,19 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                 m->channel_blend = value * .001f;
                 continue;
             }
+            if (slot == "cast_window") {
+                float end = 0;
+                std::string action;
+                if (!(row >> end >> action) || !action.starts_with("cast_") || value<0 ||
+                    !std::isfinite(end) || end-value < .01f) continue;
+                const int ix=m->clip(action);
+                if (ix<0) continue;
+                auto& pose=m->clips[std::size_t(ix)];
+                if (end > pose.duration + .001f) continue;
+                pose.windup_from=value;
+                pose.windup_to=std::min(end,pose.duration);
+                continue;
+            }
             if (slot == "prop_window") {
                 float end = 0;
                 std::string action, joint;
@@ -545,6 +558,12 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
                     const auto i = std::string_view("qwer").find(source[5]);
                     if (i != std::string_view::npos) m->keep_motion |= std::uint8_t(2u << i);
                 }
+                continue;
+            }
+            if (slot == "forward_z") {
+                // A -Z rig needs a half turn about up in both the lobby and the world.
+                if (value == -1.f)
+                    m->skeleton_root = trs({}, {0, 1, 0, 0}, {1, 1, 1}) * m->skeleton_root;
                 continue;
             }
             if (slot == "authored_mesh") {
@@ -584,6 +603,20 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
         // A ruleset can change the action for a skill while keeping the same
         // walking rig. The library checks every joint name before binding.
         const std::size_t native_clips = m->clips.size();
+        // Keep only donors displaced by a previous declaration. An exchange
+        // such as W <-> R must read both original tracks, in either order.
+        std::map<int,Clip> displaced;
+        const auto install = [&](Clip replacement) {
+            const int index=m->clip(replacement.name);
+            if (index<0) {
+                m->clips.push_back(std::move(replacement));
+                return;
+            }
+            auto& target=m->clips[std::size_t(index)];
+            replacement.travel_m=target.travel_m;
+            if (std::size_t(index)<native_clips) displaced.try_emplace(index,std::move(target));
+            target=std::move(replacement);
+        };
         std::ifstream motions(stem + ".clips.txt");
         for (int n = 0; n < 128 && std::getline(motions, line); ++n) {
             if (line.empty() || line[0] == '#' || line.size() > 320) continue;
@@ -598,10 +631,12 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
             // another name. Avoid a conversion through the motion library.
             if (source.starts_with("embedded ")) {
                 const int donor = m->clip(std::string_view(source).substr(9));
-                if (donor < 0 || std::size_t(donor) >= native_clips || m->clip(slot) >= 0) continue;
-                Clip alias = m->clips[std::size_t(donor)];
+                if (donor < 0 || std::size_t(donor) >= native_clips) continue;
+                const auto old=displaced.find(donor);
+                Clip alias = old==displaced.end() ? m->clips[std::size_t(donor)] : old->second;
+                if (alias.duration<.01f || alias.duration>30.f) continue;
                 alias.name = slot;
-                m->clips.push_back(std::move(alias));
+                install(std::move(alias));
                 if (stance_slot(key)) m->stance_clips = true;
                 continue;
             }
@@ -612,11 +647,7 @@ static std::unique_ptr<ModelData> read_rig(const std::string& path, const std::s
             }
             if (stance_slot(key)) m->stance_clips = true;
             replacement.name = slot;
-            if (const int index = m->clip(slot); index >= 0) {
-                replacement.travel_m = m->clips[std::size_t(index)].travel_m;
-                m->clips[std::size_t(index)] = std::move(replacement);
-            }
-            else m->clips.push_back(std::move(replacement));
+            install(std::move(replacement));
         }
     }
     // [U-772] A model with artist-baked occlusion or deliberately angular surfaces can opt out.

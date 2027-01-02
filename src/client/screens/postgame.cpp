@@ -16,6 +16,7 @@
 #include "client/app.hpp"
 #include "client/item_browser.hpp"  // [U-721] (item_lines)
 #include "client/locale.hpp"
+#include "client/perk_icons.hpp"
 #include "client/skill_text.hpp"
 #include "client/loadout_view.hpp"
 #include "game/loadout/aspects.hpp"  // [U-721] (aspect_slot)
@@ -36,6 +37,7 @@ std::string loadout_line(const net::FinalRow& r, const Settings& set) {
     const KeystoneDef* ks = lo.keystone >= 0 && lo.keystone < int(keystones().size()) ? &keystones()[std::size_t(lo.keystone)] : nullptr;
     std::string s = std::format("Q: {} · {}: {} · {}: {}", skill(q_options(), r.q), set.key_name(Action::F), skill(specials(), r.f),
                                 set.key_name(Action::G), skill(specials(), r.g));
+    if (lo.league.era == 3) s += " · " + perk_icons::summary(lo.league);
     if (loadout_part_on(LoadoutPart::Keystone)) s += " · " + (ks ? loadout_icon("keystones", ks->name, ks->mod.key) + tr(ks->name) : tr("no keystone"));
     if (lo.aspects) s += std::format(" · {}: {}", loc::tr("Aspects"), aspects_text(r.champ, lo.aspects));  // [U-680] [fin-aspects]  [final-look] (before the long tree / rune lists: the line was cut before it)
     if (lo.tree >= 0 && lo.tree < kMaxSpecTrees) {
@@ -301,6 +303,15 @@ void App::loading_details(const RosterEntry& e, SDL_FRect area) {
         icon_tip(ix, std::move(details));
         ix += icon + 3;
     };
+    if (lo.league.era == 3) {
+        const auto page = rune_page::canonical(lo.league, lo.league.era);
+        for (const auto& choice : rune_page::picks(page)) {
+            if (ix + 2 * (icon + 3) > x + w) break;
+            std::vector<std::string> details{tr(choice.name)};
+            add_wrapped(details, std::string(rune_page::effect(page.era, choice.id)), wrap);
+            pic(perk_icons::tag(page.era, choice.id), std::move(details));
+        }
+    }
     if (lo.keystone >= 0) {
         const KeystoneDef& k = keystones()[std::size_t(lo.keystone)];
         pic(loadout_icon("keystones", k.name, k.mod.key), keystone_tip(k, wrap));
@@ -398,7 +409,10 @@ void App::loading(double now_s) {
     res_.load_async(true), res_.load_budget(3);  // [U-721] new pictures (the background, splash arts, icons) decoded on worker threads, 3 made a
                                                  // frame: ten at once held the first frame ~400 ms
     // [U-257] a loading picture behind the splashes (one of loading_1…5, chosen by the match start time)
-    if (SDL_Texture* bg = res_.texture(std::format("screens/loading_{}.png", 1 + int(std::uint64_t(net_.start_ms / 1000) % 5)))) {
+    const auto backdrop = res_.file("screens/loading.png").empty()
+        ? std::format("screens/loading_{}.png", 1 + int(std::uint64_t(net_.start_ms / 1000) % 5))
+        : std::string("screens/loading.png");
+    if (SDL_Texture* bg = res_.texture(backdrop)) {
         float tw = 0, th = 0;
         SDL_GetTextureSize(bg, &tw, &th);
         const float sc = std::max(W / tw, H / th);

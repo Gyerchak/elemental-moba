@@ -10,6 +10,8 @@
 #include "client/game_view.hpp"
 #include "client/locale.hpp"
 
+#include "game/mechanics/item_actives.hpp"
+
 namespace em {
 
 using namespace gfx;
@@ -155,8 +157,21 @@ void GameView::touch_item(NetClient& net, int slot) {
     const DrawUnit* me = me_unit();
     if (!me || slot < 0 || slot >= kItemSlots || !held_item_visible(net.cur.me.items[slot])) return;
     const auto& d = kItems[std::size_t(net.cur.me.items[slot])];
-    if (d.active == ItemActive::Use && d.use_enemy_range > 0) {
-        const auto* target = nearest_enemy(net, me->x, me->y, float(d.use_enemy_range), 0, 0, true);
+    if (gear::links_ally(d)) {
+        const DrawUnit* picked = nullptr;
+        float reach = float(d.prange);
+        for (const auto& ally : draw_) {
+            if (ally.u.id == net.my_unit || ally.u.team != net.my_team || ally.u.kind != std::uint8_t(UnitKind::Champion)) continue;
+            const float distance = std::hypot(ally.x-me->x,ally.y-me->y);
+            if (distance <= reach) picked = &ally, reach = distance;
+        }
+        if (!picked) return hint(tr("No allied champion in range."));
+        net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(slot), .target = picked->u.id,
+                      .x = picked->u.x, .y = picked->u.y});
+        return;
+    }
+    if (gear::nemesis(d) || (d.active == ItemActive::Use && d.use_enemy_range > 0)) {
+        const auto* target = nearest_enemy(net, me->x, me->y, gear::nemesis(d) ? float(2*kMapUnits) : float(d.use_enemy_range), 0, 0, true);
         if (!target) return hint(tr("No enemy champion in range."));
         net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(slot), .item = cast_flags(-1),
                       .target = target->u.id, .x = target->u.x, .y = target->u.y});

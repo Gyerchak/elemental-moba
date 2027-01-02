@@ -59,6 +59,20 @@ FxHandBone find_hand(const ModelData& m, std::string_view arm) {
     FxHandBone h;
     for (std::size_t j = 0; j < m.joints.size(); ++j)
         if (m.joints[j].name == arm) h.joint = int(j);
+    if (h.joint < 0 && (arm == "armR" || arm == "armL")) {
+        // Some rigs have a dedicated hand pivot. Its vertices can include
+        // a sword or a prop, so use the animated pivot itself.
+        const bool right = arm == "armR";
+        for (const auto name : {right ? "R_Hand" : "L_Hand", right ? "RightHand" : "LeftHand",
+                                right ? "Hand_R" : "Hand_L", right ? "hand_r" : "hand_l"}) {
+            for (std::size_t j = 0; j < m.joints.size(); ++j) {
+                if (m.joints[j].name != name) continue;
+                h.joint = int(j);
+                h.bind_point = transform_point(inverse(m.joints[j].inverse_bind), {});
+                return h;
+            }
+        }
+    }
     if (h.joint < 0) return h;
     const Mat4 bind = inverse(m.joints[std::size_t(h.joint)].inverse_bind);
     const Vec3 at = transform_point(bind, {});
@@ -170,6 +184,10 @@ FxColor Effects::tinted(FxColor c) const {  // [U-720]
 void Effects::sprite(const FxSprite& sp) {
     if (!particles_ && (sp.shape == FxShape::Spark || sp.shape == FxShape::Fleck || sp.shape == FxShape::Puff)) return;
     if (surfaces_ && (sp.shape == FxShape::Glow || sp.shape == FxShape::Star || sp.shape == FxShape::Flame)) return;
+    material_sprite(sp);
+}
+
+void Effects::material_sprite(const FxSprite& sp) {
     if (clip_pieces_) {  // [U-726] (a look laid over a shape that is no disc)
         const Circle at{std::int32_t(sp.at.x), std::int32_t(sp.at.z), clip_margin_};
         if (clip_poly_ && clip_poly_->n ? !contains(*clip_poly_, at.x, at.y) && !touches(*clip_poly_, at) : !touches(*clip_pieces_, at)) return;
@@ -191,6 +209,212 @@ void Effects::sprite(const FxSprite& sp) {
 }
 
 // ---------------------------------------------------------------- strips: ribbons, trails, beams, bands
+void Effects::material(const FxLayers& layers, const FxDecal& footprint, Vec3 origin, float dx, float dz,
+                       float size, float age, bool looping, bool vertical, float opacity, float flight_radius) {
+    if (age < 0 || !std::isfinite(age) || layers[0].picture < 0) return;
+    float len = std::hypot(dx, dz);
+    if (len < .001f) dx = 0, dz = 1;
+    else dx /= len, dz /= len;
+    for (const auto& layer : layers) {
+        if (layer.picture < 0 || (!looping && age >= layer.duration)) continue;
+        const float q = std::clamp(age / layer.duration, 0.f, 1.f);
+        const float fade = looping ? 1.f : std::min(1.f, (1.f - q)*4.f);
+        const bool star=layer.motion==LayerMotion::Star;
+        const bool bullet=layer.motion==LayerMotion::Bullet;
+        const bool blast=layer.motion==LayerMotion::Blast;
+        const float flash=blast ? std::clamp(1.38f-3.4f*age,.09f,1.f) : 1.f;
+        const FxColor color = fx_fade(layer.tint,fade*opacity*flash);
+        const int frame = looping ? int(std::fmod(age * layer.fps, float(layer.frames))) :
+                                    std::min(layer.frames - 1, int(age * layer.fps));
+        const bool circuit = layer.motion == LayerMotion::Circuit;
+        const bool ring = circuit || layer.motion == LayerMotion::Mist || layer.motion == LayerMotion::Pulse;
+        if (layer.motion == LayerMotion::Arcs) {
+            // The narrow ribbon is a horizontal flipbook. Each ray uses one
+            // complete cell and runs outwards from the charged body.
+            const auto first = std::uint32_t(idx_.size());
+            for (int i=0; i<5; ++i) {
+                const float a = i*kTau/5.f + .18f*std::sin(age*12.f+i);
+                const Vec3 out{std::cos(a),0,std::sin(a)}, across{-out.z,0,out.x};
+                const auto base = std::uint32_t(verts_.size());
+                for (int j=0; j<4; ++j) {
+                    const float t = float(j/2);
+                    const Vec3 at = origin + out*(size*(.14f + t*(.48f+q*.34f))) +
+                                    across*(size*.18f*(j%2 ? 1.f : -1.f)) +
+                                    Vec3{0,(1.f-t)*94.f+9.f,0};
+                    GpuVertex v{};
+                    v.pos[0]=at.x; v.pos[1]=at.y; v.pos[2]=at.z;
+                    v.uv[0] = (float((frame+i)%layer.frames)+t*.9999f)/float(layer.frames);
+                    v.uv[1] = float(j%2);
+                    v.info[0] = std::uint8_t(FxPattern::Picture);
+                    v.info[3] = 1;
+                    put_col(v.col,color);
+                    verts_.push_back(v);
+                }
+                for (const int j : {0,1,2,2,1,3}) idx_.push_back(base+j);
+            }
+            push_item(true,layer.blend,layer.picture,first,std::uint32_t(idx_.size())-first);
+            continue;
+        }
+        if (circuit) {
+            const float beat = .5f + .5f*std::cos(age*15.708f);
+            auto rim = fx_ring_decal(origin.x,origin.z,size,size*.989f);
+            rim.fill = fx_fade(color,.26f + .3f*beat);
+            rim.blend = FxBlend::Add;
+            decal(rim);
+            // Branches hold for a few frames, then jump to a new contact
+            // around the live field. Keep the centre clear between pulses.
+            const float step = std::floor(age*14.f);
+            for (int j=0; j<3; ++j) {
+                const float t = std::fmod(age*2.35f+.33333f*j,1.f);
+                if (t > .54f) continue;
+                const float a = j*kTau/3.f + std::floor(age*2.35f+.33333f*j)*2.39996f;
+                const float x=std::cos(a), z=std::sin(a);
+                const float strength = std::sin(t*5.81776f);
+                std::array<Vec3,15> path{};
+                for (int i=0; i<15; ++i) {
+                    const float u = float(i)/14.f;
+                    const float ripple = std::sin(3.14159f*u);
+                    const float sideways = size*.103f*ripple*std::sin(step*3.1f+i*8.46f+j*13.f);
+                    const float r = 28.f + (size*.94f-28.f)*u + 12.f*ripple*std::sin(i*4.37f+step*1.68f);
+                    path[i]={origin.x+x*r-z*sideways, origin.y+8.f+79.f*(1.f-u)*(1.f-u)+
+                             16.f*ripple*(1.f+std::sin(step*11.f+i*24.63f)), origin.z+z*r+x*sideways};
+                }
+                const auto white = fx_mix(color,{255,246,255,255},.76f);
+                bolt_line(path,1.66f,fx_fade(color,.37f*strength),fx_fade(color,.77f*strength),
+                          fx_fade(white,strength),true);
+                const Vec3 fork = path[11] + Vec3{z*size*.14f,13.f,-x*size*.14f};
+                const std::array<Vec3,4> branch{{path[7],path[8]+Vec3{z*21.f,9.f,-x*21.f},fork,
+                                                fork+Vec3{39.f*x,-18.f,39.f*z}}};
+                bolt_line(branch,.95f,fx_fade(color,.21f*strength),fx_fade(color,.54f*strength),
+                          fx_fade(white,.65f*strength),true);
+                material_sprite({.at=path.back(),.size=20.f,.col=fx_fade(color,strength),.shape=FxShape::Glow,.blend=FxBlend::Add});
+            }
+        }
+        if (layer.motion == LayerMotion::Pulse) {
+            for (int i=0; i<18; ++i) {
+                const float a = i*2.39996f;
+                const float t = std::min(1.f,q*(1.f+float(i%5)*.11f));
+                const float r = size*(.27f + .71f*t);
+                const auto p = origin + Vec3{r*std::cos(a), 10.f + (43.f + 8.f*(i%4))*std::sin(t*3.14159f), r*std::sin(a)};
+                material_sprite({.at=p,.size=11.f*(1.f-t)+4.f,.col=fx_fade(color,1.f-t),.shape=FxShape::Glow,.blend=FxBlend::Add});
+            }
+        }
+        // Texture-only flight art belongs at the height of the projectile.
+        // Ground phases keep their actual disc, polygon or wave projection.
+        const bool billboard = flight_radius > 0 && layer.mesh.empty() && layer.motion == LayerMotion::Fixed;
+        if (layer.mesh.empty() && !billboard) {
+            FxDecal d = footprint;
+            if (layers[0].motion == LayerMotion::Blast && !blast)
+                d = fx_disc_decal(origin.x,origin.z,size*1.08f);
+            if (!d.n) continue;
+            if (!looping && layer.motion == LayerMotion::Surge)
+                d = fx_disc_decal(origin.x, origin.z, size*(.58f + 1.04f*q));
+            if (!looping && layer.motion == LayerMotion::Strike)
+                d = fx_disc_decal(origin.x, origin.z, size*(.7f + .3f*q));
+            // In a portrait telegraph the end of the cast lies at the bottom of the texture.
+            fx_fit_picture(d, layer.picture, vertical ? dz : dx, vertical ? -dx : dz, frame, layer.frames);
+            d.fill = color;
+            d.blend = layer.blend;
+            decal(d);
+            continue;
+        }
+        static constexpr FxMeshPoint quad[] = {
+            {-1,1,0,0,0}, {-1,-1,0,0,1}, {1,1,0,1,0},
+            {1,1,0,1,0}, {-1,-1,0,0,1}, {1,-1,0,1,1}
+        };
+        auto mesh = layer.mesh;
+        if (billboard) mesh = quad;
+        std::span<const FxMeshPoint> next_pose;
+        float blend = 0;
+        if (layer.motion == LayerMotion::Poses && layer.poses.size() > 1) {
+            // The interval is one whole clip. Keep the final pose when the
+            // projectile slightly outlasts it, including at a low tick rate.
+            const float cursor = q * float(layer.poses.size() - 1);
+            const auto idx = std::min(std::size_t(cursor), layer.poses.size() - 2);
+            if (layer.poses[idx].size() == mesh.size() && layer.poses[idx+1].size() == mesh.size()) {
+                mesh = layer.poses[idx];
+                next_pose = layer.poses[idx+1];
+                blend = cursor - float(idx);
+            }
+        }
+        if (verts_.size() + mesh.size() > 262144) continue;
+        const bool spin = layer.motion == LayerMotion::Spin;
+        const float phase = layer.motion == LayerMotion::Mist ? -age*.72f : age*1.16f;
+        const Vec3 direction = ring ? Vec3{std::cos(phase),0,std::sin(phase)} : Vec3{dx,0,dz};
+        Vec3 up{0,1,0}, side{-direction.z,0,direction.x}, centre=origin;
+        if (billboard) {
+            const Vec3 eye = to_eye(centre);
+            const Vec3 across = cross(direction, eye);
+            side = length(across) > .001f ? normalize(across) : Vec3{cam_.view.m[0], cam_.view.m[4], cam_.view.m[8]};
+            up = cross(eye, side);
+        }
+        const float span = billboard ? flight_radius : blast ? size*std::clamp(.24f+age*7.6f,.24f,1.f) :
+                           star ? size : bullet ? std::clamp(size,54.f,110.f) :
+                           spin ? std::clamp(size*.88f, 53.f, 91.f) :
+                           layer.motion == LayerMotion::Pulse ? size*(.32f + .72f*(1.f-(1.f-q)*(1.f-q))) : size;
+        if (ring) centre.y += layer.motion == LayerMotion::Mist ? 13.f : 7.f;
+        if (blast) centre.y += 8.f;
+        if (star) {
+            // Keep the native depth of the emitter. Face its star toward the
+            // viewer even when the shot is travelling across the screen.
+            const Vec3 eye=to_eye(centre);
+            const Vec3 across=cross(Vec3{0,1,0},eye);
+            if (length(across)>.001f) {
+                side=normalize(across);
+                up=normalize(cross(eye,side));
+            }
+            centre.y += 18.f;
+            if (&layer==&layers.front()) {
+                std::array<FxPoint,5> trail{};
+                for (int j=0;j<5;++j) {
+                    const float t=j*.25f;
+                    trail[j]={centre-direction*(t*span*2.35f),span*(.29f-.26f*t),fx_fade(color,.55f*(1.f-t))};
+                }
+                ribbon(trail,FxBlend::Add,FxPattern::Glow);
+            }
+        }
+        if (spin) {
+            // Keep the tumbling blade broadside to the view, including on
+            // diagonal throws. The missile centre follows the server path.
+            centre.y += span*.64f;
+            const Vec3 across = cross(direction, to_eye(centre));
+            if (length(across) > .001f) {
+                up = normalize(across);
+                side = cross(direction, up);
+            }
+            std::array<FxPoint,5> trail{};
+            for(int j=0;j<5;++j){
+                const float t=float(j)*.25f;
+                trail[j]={centre-direction*(t*span*2.7f),span*(.145f-.12f*t),
+                          {178,202,214,std::uint8_t((1.f-t)*169.f)}};
+            }
+            ribbon(trail,FxBlend::Add,FxPattern::Streaks);
+        }
+        const float angle = spin ? -age*19.f : 0.f;
+        const float cs = std::cos(angle), sn = std::sin(angle);
+        const auto first = std::uint32_t(idx_.size());
+        for (std::size_t j=0; j<mesh.size(); ++j) {
+            auto p = mesh[j];
+            if (!next_pose.empty())
+                for (int axis=0; axis<3; ++axis) p[axis] = std::lerp(p[axis],next_pose[j][axis],blend);
+            GpuVertex v{};
+            const Vec3 forward = star ? to_eye(centre) : direction;
+            const Vec3 at = centre + (side*p[0] + up*(cs*p[1]-sn*p[2]) - forward*(sn*p[1]+cs*p[2]))*span;
+            v.pos[0] = at.x;
+            v.pos[1] = at.y;
+            v.pos[2] = at.z;
+            v.uv[0] = (float(frame) + std::clamp(p[3], 0.f, .99999f)) / float(layer.frames);
+            v.uv[1] = p[4];
+            v.info[0] = std::uint8_t(FxPattern::Picture);
+            v.info[3] = std::uint8_t(layer.blend == FxBlend::Add);
+            put_col(v.col, color);
+            idx_.push_back(std::uint32_t(verts_.size()));
+            verts_.push_back(v);
+        }
+        push_item(true, layer.blend, layer.picture, first, std::uint32_t(idx_.size()) - first);
+    }
+}
+
 void Effects::strip(std::span<const FxPoint> pts, std::span<const Vec3> sides, FxBlend blend, FxPattern pat, float shift, float u0, float soft, int picture) {
     const auto n = std::uint32_t(pts.size());
     if (n < 2) return;

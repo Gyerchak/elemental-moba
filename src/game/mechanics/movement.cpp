@@ -8,6 +8,7 @@
 #include "game/mechanics/pathfind.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/cc_canister.hpp"
 #include "game/mechanics/growth.hpp"
 #include "game/loadout/insight.hpp"
 #include "game/loadout/domination.hpp"
@@ -21,6 +22,15 @@ namespace em {
 std::int32_t World::move_speed_sub(const Unit& u) const {
     // [U-219] move speed = (base + flat bonus) × (100 % + bonus %) × statuses (slows / hastes / swimming)
     std::int64_t ms100 = u.stats.move_speed.total();
+    if (u.item_state[kBootsSlot] && u.items[kBootsSlot] >= 0 && u.phase_until > now_ms &&
+        u.phase_until == u.item_stack[kBootsSlot].next_ms && kItems[std::size_t(u.items[kBootsSlot])].league_id == 223005) {
+        const int x = Grid::to_cell(u.ux()), y = Grid::to_cell(u.uy());
+        if (Grid::in_bounds(x, y)) {
+            const Cell cell = grid.at(x, y);
+            if (!cell.temp_walkable() && (cell.wall() != Wall::None || cell.walk() == Walk::FlyOnly ||
+                (cell.walk() == Walk::Blocked && cell.surface() != Surface::DeepWater))) ms100 += 30'000;
+        }
+    }
     const auto* passive = u.kind == UnitKind::Champion && !u.st.has(StatusKind::Break)
                               ? u.skill[std::size_t(Slot::P)] : nullptr;
     if (passive && passive->proc_speed_decay_ms && u.passive_speed_until > now_ms) {
@@ -272,6 +282,12 @@ bool World::body_in_my_way(const Unit& u, const Unit& o, std::int32_t gx, std::i
     return dist2(o.ux(), o.uy(), gx, gy) > rr * rr;
 }
 
+// Only enemy formations currently standing need to enter this unit's path search.
+static bool formation_blocks(const Effect& wall, Team team, std::int64_t now) {
+    return wall.kind == FxKind::Wave && wall.visual_only && wall.team != team && !wall.dead &&
+           wall.def && wall.def->wave_wall_ms && now < wall.end_ms;
+}
+
 // [U-582] those bodies stamped into the clearance map for one search (cell → 0, around it → the distance, like walls);
 // `undo` holds the old values to put back
 void World::stamp_bodies(const Unit& u, std::int32_t gx, std::int32_t gy, std::vector<std::pair<std::uint32_t, std::uint8_t>>& undo) {
@@ -300,6 +316,17 @@ bool World::way_clear(const Unit& u, std::int32_t x, std::int32_t y, std::int32_
     if (clearance.empty()) return false;
     const int nx = std::clamp(x / kCellUnits, 0, kGridSize - 1), ny = std::clamp(y / kCellUnits, 0, kGridSize - 1);
     if (!line_walkable(grid, u.ux() / kCellUnits, u.uy() / kCellUnits, nx, ny, clearance.data(), body_cells(u), u.kind == UnitKind::Minion)) return false;  // ([U-651])
+    // Path smoothing must not cut back across a wall that A* routed around.
+    if (collide_mask(u) & kCollWall)
+        for (const auto& wall : fx) {
+            if (!formation_blocks(wall,u.team,now_ms)) continue;
+            const auto poly = script_poly(script_of(wall));
+            const int dx = x-u.ux(), dy = y-u.uy();
+            const int n = 1 + std::max(std::abs(dx),std::abs(dy))/(kCellUnits/2);
+            const int radius = move_reach(u);
+            for (int i=1; i<=n; ++i)
+                if (touches(poly,Circle{u.ux()+dx*i/n,u.uy()+dy*i/n,radius})) return false;
+        }
     if (u.kind != UnitKind::Champion) return true;
     const std::int64_t ax = u.ux(), ay = u.uy(), bx = x, by = y;
     const std::int64_t len2 = std::max<std::int64_t>(1, (bx - ax) * (bx - ax) + (by - ay) * (by - ay));
@@ -324,6 +351,38 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
     if (clearance.empty() || (clearance_dirty && clearance_tick_ != tick)) rebuild_collision_maps();
     // [X-94] the body must fit: k = cells the body reaches past its own cell
     const int k = body_cells(u);
+    // [U-582] the bodies in my way, for this search only (put back when it ends; a search that finds no way around
+    // them tries once more without them)
+    struct Unstamp {
+        std::vector<std::uint8_t>& clr;
+        std::vector<std::pair<std::uint32_t, std::uint8_t>> undo;
+        void put_back() {
+            for (auto it = undo.rbegin(); it != undo.rend(); ++it) clr[it->first] = it->second;
+            undo.clear();
+        }
+        ~Unstamp() { put_back(); }
+    } bodies{clearance, {}};
+    // Stamp enemy formations before resolving a blocked destination. Keep
+    // these stamps through the fallback search that ignores moving bodies.
+    Unstamp walls{clearance,{}};
+    if (collide_mask(u) & kCollWall)
+        for (const auto& wall : fx) {
+            if (!formation_blocks(wall,u.team,now_ms)) continue;
+            const auto poly = script_poly(script_of(wall));
+            const int radius = move_reach(u)+kCellUnits/2;
+            const int extent = wall.width/2+wall.radius+radius;
+            const int x0 = std::max(0,(wall.ux()-extent)/kCellUnits);
+            const int x1 = std::min(kGridSize-1,(wall.ux()+extent)/kCellUnits);
+            const int y0 = std::max(0,(wall.uy()-extent)/kCellUnits);
+            const int y1 = std::min(kGridSize-1,(wall.uy()+extent)/kCellUnits);
+            for (int y=y0; y<=y1; ++y)
+                for (int x=x0; x<=x1; ++x) {
+                    const auto i = std::uint32_t(y*kGridSize+x);
+                    if (!clearance[i] || !touches(poly,Circle{x*kCellUnits+kCellUnits/2,y*kCellUnits+kCellUnits/2,radius})) continue;
+                    walls.undo.push_back({i,clearance[i]});
+                    clearance[i] = 0;
+                }
+        }
     // [U-287] a goal the body cannot stand on (trees, a wall, a structure) → the nearest cell where it fits.
     // Without this the search had to explore the whole reachable map before giving up (30–40 ms spikes).
     auto fits = [&](int x, int y) { return Grid::in_bounds(x, y) && clearance[std::size_t(y) * kGridSize + std::size_t(x)] > k; };
@@ -341,17 +400,6 @@ void World::path_to(Unit& u, std::int32_t tx, std::int32_t ty) {
                 break;
             }
         }
-    // [U-582] the bodies in my way, for this search only (put back when it ends; a search that finds no way around
-    // them tries once more without them)
-    struct Unstamp {
-        std::vector<std::uint8_t>& clr;
-        std::vector<std::pair<std::uint32_t, std::uint8_t>> undo;
-        void put_back() {
-            for (auto it = undo.rbegin(); it != undo.rend(); ++it) clr[it->first] = it->second;
-            undo.clear();
-        }
-        ~Unstamp() { put_back(); }
-    } bodies{clearance, {}};
     // [U-758] A broad body can still be wedged after a clearance retry. Exclude first
     // steps that hit fixed terrain from its actual position, even on a diagonal.
     // These stamps are temporary and share the fallback for a search with no exit.
@@ -565,6 +613,15 @@ void World::step_units() {
             continue;
         }
         if (u.kind == UnitKind::Champion) record_path(u);  // [U-614]
+        if (u.item_state[kBootsSlot] && u.items[kBootsSlot] >= 0 && kItems[std::size_t(u.items[kBootsSlot])].league_id == 223005) {
+            const auto deadline = u.item_stack[kBootsSlot].next_ms;
+            if (deadline != u.phase_until || now_ms >= deadline) u.item_state[kBootsSlot] = 0;
+            else if (std::max(u.last_auto_ms, last_event_ms(u, Quiet::Casting)) > deadline - 6'000) {
+                u.item_state[kBootsSlot] = 0;
+                u.phase_until = 0;
+                place_on_walkable(u);
+            }
+        }
         if (u.phase_until && u.phase_until <= now_ms) u.phase_until = 0, place_on_walkable(u);  // [U-614] out of the wall
         {  // [U-52] ice: what stops walking slides on for a moment (glaciers, ice patches; not in the air)
             const int icx = u.ux() / kCellUnits, icy = u.uy() / kCellUnits;
@@ -914,7 +971,7 @@ void World::step_units() {
                     break;
                 }
                 Unit* t = find(u.order.target);
-                const SkillDef* od = u.order.slot < u.skill.size() ? u.skill[u.order.slot] : nullptr;
+                const SkillDef* od = u.order.slot < u.skill.size() ? u.delivery(u.order.slot) : nullptr;
                 if (!od) t = nullptr;
                 if (!follow_target(u, t, t && t->alive && can_target(u, *od, *t))) break;  // [U-431] seen, or sensed; [U-628] out of sight: its last spot
                 const ResolvedAbility r = resolved(u, Slot(u.order.slot));
@@ -1152,6 +1209,18 @@ void World::add_timed_stat(Unit& u, StatKey key, std::int32_t value, bool pct, s
 
 void World::step_timed_stats(Unit& u) {
     bool gone = false;
+    for (auto& mod : u.tstats) {
+        if (!mod.slow_ratio) continue;
+        int slow = 0;
+        for (int i = 0; i < u.st.size(); ++i) {
+            const auto& s = u.st[i];
+            if (s.source == mod.source && s.kind == StatusKind::Slow && s.slow_interval && s.until_ms > now_ms)
+                slow = std::max(slow, s.value);
+        }
+        if (!slow) mod.until = now_ms;
+        const int updated = -slow * mod.slow_ratio;
+        if (mod.value != updated) mod.value = updated, gone = true;
+    }
     std::erase_if(u.tstats, [&](const Unit::TimedStat& t) {
         if (t.until > now_ms && u.alive) return false;
         if (u.kind != UnitKind::Champion) add_stat(u.stats, t.key, -t.applied);
@@ -1167,7 +1236,7 @@ void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t 
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
     if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
     const std::int64_t go = std::min<std::int64_t>(isqrt(dist2(dst.ux(), dst.uy(), x, y)) - stop, dist);
-    if (go <= 0) return;
+    if (go <= 0 || canister::intercept(*this, dst, src_id, kCcDisplace)) return;
     const Dir d = dir_of(std::int64_t(x) - dst.ux(), std::int64_t(y) - dst.uy());
     const std::int32_t ms = std::int32_t(go * 1'000 / std::max<std::int32_t>(1, speed) + 60);
     start_pull(dst, dst.x + std::int32_t(d.x * go / kOne) * kSub, dst.y + std::int32_t(d.y * go / kOne) * kSub, speed);
@@ -1180,6 +1249,7 @@ void World::pull_toward(Unit& dst, std::int32_t x, std::int32_t y, std::int32_t 
 void World::flip_over(Unit& dst, const Unit& by, std::int32_t dist, std::int32_t speed, std::uint32_t src_id, int duration, int root_ms) {
     if (dist <= 0 || !dst.alive || dst.is_structure() || dst.kind == UnitKind::Boss) return;
     if (dst.st.immune_to(kCcDisplace) && src_id != dst.id) return;
+    if (canister::intercept(*this, dst, src_id, kCcDisplace)) return;
     Dir d = dir_of(std::int64_t(by.ux()) - dst.ux(), std::int64_t(by.uy()) - dst.uy());
     if (d.x == 0 && d.y == 0) d = by.face;
     if (duration > 0) {
@@ -1247,6 +1317,30 @@ bool World::step_vanished(Unit& u) {
 void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
     const SkillDef* d = u.vanish_def;
     Unit* host = u.vanish_host ? find(u.vanish_host) : nullptr;
+    if (d && d->enter && d->bounce) {
+        // A cast owns its marks. A reset followed by an immediate second
+        // cast must not inherit reduced damage from the first sequence.
+        if (u.kind == UnitKind::Champion && u.champ >= 0)
+            for (const auto& part : champions()[std::size_t(u.champ)].parts)
+                if (part.mark && part.part_follow_target && part.direct_hit && part.part_key &&
+                    part.part_key <= u.skill.size() && u.skill[part.part_key - 1] == d)
+                    for (auto& target : units) target.st.consume(StatusKind::Mark, u.id, part.mark);
+        // A move order chooses the exit side, never a free teleport.
+        // Losing the host returns the caster to the original cast point.
+        if (!host || !host->alive) {
+            host = nullptr;
+            x = u.vanish_x;
+            y = u.vanish_y;
+        } else {
+            const bool aimed = u.order.kind == OrderKind::Move;
+            const auto dx = (aimed ? x : u.vanish_x) - host->ux();
+            const auto dy = (aimed ? y : u.vanish_y) - host->uy();
+            const Dir dir = dx || dy ? dir_of(dx,dy) : u.face;
+            const int reach = std::min<int>(d->vanish_range,body_reach(*u.body,size_pct(u)) + body_reach(*host->body,size_pct(*host)));
+            x = host->ux() + int(std::int64_t(dir.x) * reach / kOne);
+            y = host->uy() + int(std::int64_t(dir.y) * reach / kOne);
+        }
+    }
     const std::int32_t cx = host ? host->ux() : u.vanish_x, cy = host ? host->uy() : u.vanish_y;
     const std::int64_t reach = d ? d->vanish_range : 0, dd = isqrt(dist2(x, y, cx, cy));
     if (dd > reach) x = cx + std::int32_t((x - cx) * reach / dd), y = cy + std::int32_t((y - cy) * reach / dd);
@@ -1267,8 +1361,9 @@ void World::come_out(Unit& u, std::int32_t x, std::int32_t y) {
 bool World::try_revive(Unit& dead) {
     if (dota_aegis(dead)) return true;           // [U-614] an extra life from a boss (dota.cpp)
     if (dead.broken) return false;               // [U-614] Break (as it was before the death): a revive is a passive (skills and items)
+    // Mode 3 prevents death in kit_rise. Falling through here means its prerequisites failed.
     for (std::size_t sl = 0; sl < dead.skill.size(); ++sl)
-        if (const SkillDef* d = dead.skill[sl]; d && d->revive && (dead.ab[sl].rank > 0 || sl == std::size_t(Slot::P)) && dead.ab[sl].cd_end_ms <= now_ms) {
+        if (const SkillDef* d = dead.skill[sl]; d && (d->revive == 1 || d->revive == 2) && (dead.ab[sl].rank > 0 || sl == std::size_t(Slot::P)) && dead.ab[sl].cd_end_ms <= now_ms) {
             dead.revive_mode = d->revive, dead.revive_hp = d->revive_hp_pct, dead.respawn_ms = now_ms + d->revive_ms;
             dead.ab[sl].cd_end_ms = now_ms + d->cd_ms;
             dead.revive_x = dead.ux(), dead.revive_y = dead.uy();

@@ -70,6 +70,7 @@ constexpr bool motion_slot(std::string_view key) {
         key.remove_prefix(5);
         if (key.empty() || std::string_view("pqwertyfg").find(key.front()) == std::string_view::npos) return false;
         key.remove_prefix(1);
+        if (key.ends_with("_start")) key.remove_suffix(6);
         return key.empty() || (key.front() != '0' && key.size() <= 3 && key.find_first_not_of("0123456789") == key.npos);
     }
     if (key.starts_with("dash_") || key.starts_with("attack_empowered_"))

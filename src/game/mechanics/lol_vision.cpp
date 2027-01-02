@@ -69,20 +69,75 @@ void World::trinket_step(Unit& u) {
     }
 }
 
+// Only opted-in movement spells spend the resolved ability amount on a shield.
+void World::grant_mobility_shield(Unit& caster, const SkillDef& d, Slot slot, std::uint32_t target) {
+    Unit* ally = find(target);
+    if (!ally || !ally->alive || ally->team != caster.team || ally->kind != UnitKind::Champion ||
+        !d.targeted || d.ally_cc != StatusKind::Shield || d.ally_cc_ms <= 0) return;
+    auto amount = std::int64_t(resolved(caster,slot).damage) * 100;
+    const auto hp = std::max<std::int64_t>(1, ally->stats.health.total());
+    if (d.ally_shield_amp_pct && d.ally_shield_threshold_pct < 100) {
+        const auto cap = hp * (100 - d.ally_shield_threshold_pct);
+        const auto missing = std::clamp<std::int64_t>((hp - ally->hp) * 100, 0, cap);
+        const auto bonus = missing * d.ally_shield_amp_pct * 100 / cap;
+        amount += amount * bonus / 10'000;
+    }
+    const auto raw = std::int32_t(std::clamp<std::int64_t>(amount, 0, 100'000'000));
+    const auto shield = lol_given_shield(&caster, sorcery::support(*this, caster, *ally, d, raw), ally);
+    if (shield <= 0) return;
+    ally->st.add(StatusKind::Shield, now_ms + d.ally_cc_ms, shield, caster.id, status_rule(d));
+    ally->shield_sub = std::uint8_t(d.sub);
+    caster.stat_shielding += shield / 100;
+}
+
 // a point-and-click skill cast on an ally ("where it makes sense", SkillDef target_side; the command checked the side): no damage, no enemy
 // crowd control; the ally gets the skill's ally effect (ally_cc), a dash / blink goes to them. An ally skill (heal, shield) acts as usual.
 bool World::ally_cast(Unit& u, const SkillDef& d, std::uint32_t target) {
     Unit* t = find(target);
     if (!t || !t->alive || t->team != u.team || d.ally) return false;
     if (d.ally_cc != StatusKind::Count && d.ally_cc_ms > 0) {
-        const std::int32_t val = d.ally_cc == StatusKind::Shield ? lol_given_shield(&u, sorcery::support(*this, u, *t, d, d.ally_cc_val * 100), t) : lol_buff(&u, d.ally_cc_val);
+        const auto key = slot_of(u, &d);
+        const int rk = key < u.ab.size() ? std::max(0, int(u.ab[key].rank) - 1) : 0;
+        const int duration = std::clamp(d.ally_cc_ms + rk*d.ally_cc_ms_rank, 0, 120'000);
+        if (d.companion_ally_ms > 0) {
+            u.companion_host = t->id;
+            u.companion_until = now_ms + d.companion_ally_ms;
+        }
+        std::int32_t amount = d.ally_cc_val * 100;
+        if (d.direct_hit && target_side_of(d) == 2 && d.ally_cc == StatusKind::Shield) {
+            if (const auto sl = slot_of(u, &d); sl < u.skill.size())
+                amount = std::int32_t(std::clamp<std::int64_t>(resolved(u, Slot(sl)).damage, 0, 1'000'000) * 100);
+            Effect wrap{};
+            wrap.kind = FxKind::Burst;
+            wrap.def = &d;
+            wrap.owner = u.id;
+            wrap.target = t->id;
+            wrap.team = u.team;
+            wrap.x = t->x;
+            wrap.y = t->y;
+            wrap.radius = 120;
+            wrap.visual_only = true;
+            wrap.arm_ms = now_ms;
+            wrap.end_ms = now_ms + duration;
+            spawn_fx(wrap);
+        }
+        const int bonus = d.ally_cc == StatusKind::Haste ?
+            int(std::int64_t(std::max(0,u.stats.ability_power))*d.ally_haste_ap/10'000) : 0;
+        const std::int32_t val = d.ally_cc == StatusKind::Shield ?
+            lol_given_shield(&u, sorcery::support(*this, u, *t, d, amount), t) : lol_buff(&u, d.ally_cc_val + bonus);
+        if (d.ally_attack_bp)
+            add_timed_stat(*t, StatKey::AttackSpeed, d.ally_attack_bp + rk*d.ally_attack_rank_bp,
+                           true, duration, 1, u.id, status_rule(d));
         if (d.ally_cc != StatusKind::Shield) sorcery::support(*this, u, *t, d, 0);
-        t->st.add(d.ally_cc, now_ms + d.ally_cc_ms, val, u.id, status_rule(d));  // ([U-739])
+        t->st.add(d.ally_cc, now_ms + duration, val, u.id, status_rule(d));  // ([U-739])
         // An ally-only haste cast returns before the usual self-buff path.
         if (t!=&u && d.ally_cc==StatusKind::Haste && d.self_cc==StatusKind::Haste && d.self_cc_ms>0 &&
             d.kind!=SkillKind::Dash && d.kind!=SkillKind::Blink)
             apply_cc(u.stats, u.id, u, d.self_cc, d.self_cc_ms, d.self_cc_val, d.sub, status_rule(d));
     }
+    // A selected ally can set the direction of a hostile beam or be swallowed.
+    // These have their own resolution after the immediate ally status above.
+    if (target_side_of(d) == 2 && ((d.kind == SkillKind::Cone && d.geo == Geo::Line) || (d.devour & 2))) return false;
     return d.kind != SkillKind::Dash && d.kind != SkillKind::Blink;
 }
 

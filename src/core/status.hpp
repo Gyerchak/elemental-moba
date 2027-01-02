@@ -160,6 +160,9 @@ struct Status {
     std::uint16_t tag = 0;     // [fin-bending] [U-242] the skill / item that put it (StackRule tag), for "one source = one skill"
     std::uint16_t fade_peak = 0;
     std::uint32_t fade_ms = 0;
+    std::int32_t mark_damage = 0;  // stored on the mark itself, including when a copy supplied its damage
+    std::uint16_t slow_interval = 0, slow_initial = 0;
+    std::int16_t slow_delta = 0;
 };
 
 // [U-739] THE GAME'S TABLE: how each effect stacks when nothing else says (today's behaviour). Everything not listed: one effect,
@@ -210,7 +213,7 @@ public:
     }
     // [U-739] ONE place where an effect meets the same effect on this unit: `rule` (the skill's / item's own; its Usual parts come from
     // the unit's own rule, then the table in use). The same source's entry meets rule.same, else another's meets rule.other.
-    // "The same effect": the same kind; a mask that is a key (immunities, spell shields, damage reductions, unsensed) or a mark: the
+    // "The same effect": the same kind; a mask that is a key (immunities, spell shields, damage reductions, unsensed) or a mark or a tether reveal: the
     // same value too. false: it did not land (never)
     constexpr bool add(StatusKind k, std::int64_t until_ms, std::int32_t value, std::uint32_t source, StackRule rule = {}) {
         if (k == StatusKind::Shield && value > 0)  // [U-612] shield breaking: a new shield loses that part at once
@@ -220,7 +223,7 @@ public:
                 if (value <= 0) return true;
             }
         const StackRule r = stack_over(rule, stack_over(own_, stack_of(int(k))));
-        const auto match = [&](const Status& s) { return s.kind == k && !s.fade_ms && ((!keyed(k) && k != StatusKind::Mark) || s.value == value); };
+        const auto match = [&](const Status& s) { return s.kind == k && !s.fade_ms && ((!keyed(k) && k != StatusKind::Mark && k != StatusKind::Revealed) || s.value == value); };
         const auto mine = [&](const Status& s) { return r.by == kStackByThing ? s.tag == r.tag : s.source == source; };
         const auto how_to = [&](const Status& s) { return mine(s) ? r.same : r.other; };
         const Status fresh{k, until_ms, value, source, r.tag};
@@ -276,13 +279,33 @@ public:
             }
         }
     }
+    // Only configure a slow that landed. Its normal expiry still handles
+    // debuff resistance and a cleanse immediately removes its progression.
+    constexpr int progress_slow(std::uint32_t source, std::int64_t now, int interval, int delta, int initial) {
+        if (initial <= 0 || !interval) return 0;
+        for (int i = n_; i-- > 0;) {
+            auto& s = s_[i];
+            if (s.source != source || s.kind != StatusKind::Slow || s.until_ms <= now || s.slow_interval) continue;
+            s.fade_peak = std::uint16_t(std::clamp(s.value, 0, 100));
+            s.fade_ms = std::uint32_t(s.until_ms - now);
+            s.slow_interval = std::uint16_t(interval);
+            s.slow_delta = std::int16_t(delta);
+            s.slow_initial = std::uint16_t(std::min(initial, 100));
+            return s.fade_ms;
+        }
+        return 0;
+    }
     constexpr void expire(std::int64_t now_ms) {
         now_ = now_ms;  // [U-739] (add's "now" for extend / add)
         int w = 0;
         for (int i = 0; i < n_; ++i) {
             Status& s = s_[i];
             if (s.until_ms <= now_ms || (s.kind == StatusKind::Shield && s.value <= 0)) continue;
-            if (s.fade_ms) {
+            if (s.slow_interval && s.slow_initial) {
+                const auto ticks = std::max<std::int64_t>(0, now_ms - (s.until_ms - s.fade_ms)) / s.slow_interval;
+                const auto power = std::clamp<std::int64_t>(s.slow_initial + s.slow_delta * ticks, 0, 100);
+                s.value = std::int32_t(power * s.fade_peak / s.slow_initial);
+            } else if (s.fade_ms) {
                 const auto left = std::min<std::int64_t>(s.until_ms - now_ms, s.fade_ms);
                 s.value = std::int32_t((s.fade_peak * left + s.fade_ms - 1) / s.fade_ms);
             }
@@ -303,6 +326,14 @@ public:
             }
         }
         return push(fresh);
+    }
+    constexpr void damage_mark(std::int64_t until, int id, std::uint32_t source, int damage) {
+        consume(StatusKind::Mark, source, id);
+        push({StatusKind::Mark, until, id, source, 0, 0, 0, damage});
+    }
+    // A chain ends independently of other chains, wards or timed reveals.
+    constexpr void tether_sight(std::int64_t until, std::uint32_t source, std::int32_t link) {
+        push({StatusKind::Revealed, until, link, source});
     }
     constexpr void remove(StatusKind k) {
         int w = 0;

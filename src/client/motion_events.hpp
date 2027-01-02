@@ -32,6 +32,16 @@ constexpr bool cast_released(std::uint8_t casting, std::uint8_t part, std::uint1
            snapshot_ms - (hints & net::InstantCast::age_mask) > observed_ms;
 }
 
+// A hit can arrive after the cast has ended. Only use a release from the same
+// slot that predates contact. Unmarked or stale hits keep the generic layer.
+constexpr int contact_stage(const net::NetUnit& u, int slot, std::int64_t snapshot_ms, std::int64_t hit_ms) {
+    if (!u.alive || u.casting || slot < 1 || slot > 4 || u.cast_stage != (net::kLastAction | slot)) return 0;
+    if (!(u.cast_ms & (0x8000 | net::kCastFinished))) return 0;
+    const auto age = u.cast_ms & net::InstantCast::age_mask;
+    if (age >= net::InstantCast::window_ms || snapshot_ms - age > hit_ms || hit_ms > snapshot_ms) return 0;
+    return (u.cast_ms >> 12) & 7;
+}
+
 // Presentation time advances with the match, including pauses and replay speed.
 // Normal windups carry a zero-based stage. Completed instant casts carry 1..7.
 struct CastSurface {
@@ -151,7 +161,9 @@ struct MotionEvents {
     std::string instant_key;
 
     constexpr void instant(net::InstantCast cue, std::int64_t snapshot_ms, double now, bool allowed) {
-        if (!allowed || !cue.slot) instant_key.clear();
+        // The wire marker expires after 450 ms. Let the displayed clip finish
+        // locally until another action actually interrupts it.
+        if (!allowed || now < instant_from || now - instant_from >= 1.25) instant_key.clear();
         const auto began = snapshot_ms - cue.age_ms;
         if (!cue.slot || began <= last_instant) return;
         // A cancellation consumes this event even if the next snapshot still

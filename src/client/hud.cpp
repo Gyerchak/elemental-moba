@@ -339,6 +339,7 @@ struct InnateLabel {
 };
 
 InnateLabel innate_label(const net::NetMe& me, const SkillDef& d) {
+    if (d.disguise_ms) return {"", tr("Disguise"), tr("Choose an ally or yourself.")};
     if (d.innate == Innate::None || std::uint8_t(d.innate) != me.innate_kind) return {};
     const int value = net::innate_value(me.innate_value);
     const int extra = net::innate_value(me.innate_extra);
@@ -392,10 +393,10 @@ void GameView::draw_skill_tooltip(NetClient& net, int i, float x, float y, bool 
                              tr("Bonus magic damage on hit") : skill_effect_name(*d);
     std::vector<std::string> L;
     L.push_back(trf("{}  [{}]  {} {}{}", tr(d->name), key_of_slot(i), tr("rank"), me.rank[i], d->ultimate ? "   " + tr("ULTIMATE") : ""));
-    if (i == int(Slot::P) && d->innate != Innate::None) {
+    if (i == int(Slot::P) && (d->innate != Innate::None || d->disguise_ms)) {
         const auto info = innate_label(me, *d);
         if (!info.detail.empty()) L.push_back(info.detail);
-        if (innate_action(d->innate))
+        if ((innate_action(d->innate) || d->disguise_ms))
             L.push_back(trf("Click P or press Ctrl + {}", SDL_GetScancodeName(set_.keys[std::size_t(Action::Stance)])));
         if (!info.prompt.empty()) L.push_back(info.prompt);
     }
@@ -1182,13 +1183,13 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             text(r_, cxp - text_w(cs) / 2, cyp - 4, cs, me.charges[i] > 0 ? Rgba{140, 230, 255} : Rgba{150, 150, 150});
             if (me.charges[i] == 0 && me.charge_total_ms[i] == 0) fill_rect(r_, sx, sy, ss, ss, {0, 0, 0, 150});  // [U-614] waits for a charge by a hit / takedown
         }
-        if (i == int(Slot::P) && d && d->innate != Innate::None) {
+        if (i == int(Slot::P) && d && (d->innate != Innate::None || d->disguise_ms)) {
             const auto label = innate_label(me, *d);
             if (!label.badge.empty()) {
                 fill_rect(r_, sx+1, sy+ss-13, ss-2, 12, {9,16,24,237});
                 text_fit(r_, sx+2, sy+ss-12, label.badge, ss-4, {159,235,215}, .85f);
             }
-            if (innate_action(d->innate) && !cd_left)
+            if ((innate_action(d->innate) || d->disguise_ms) && !cd_left)
                 fill_rect(r_, sx+ss-9, sy+2, 6, 3, {242,192,87});
         }
         if ((i == int(Slot::Q) || i == int(Slot::W) || i == int(Slot::E)) &&
@@ -1351,7 +1352,8 @@ void GameView::draw_bottom_panel(NetClient& net, double now_s, Ui& ui) {
             continue;
         }
         if (me.items[i] >= 0 && !held_item_visible(me.items[i])) continue;
-        if ((role || (boots && predator && !show_shop_)) && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
+        const bool boot_active = boots && me.items[i] >= 0 && (predator || kItems[std::size_t(me.items[i])].active != ItemActive::None);
+        if ((role || (boot_active && !show_shop_)) && me.items[i] >= 0 && ui.clicked && hover(ui, sx, sy, isz, isz))
             if (mu) ui.clicked = false, net.send_cmd({.kind = CmdKind::UseItem, .slot = std::uint8_t(i), .x = mu->x, .y = mu->y});
         if (!boots && !role) text(r_, sx + 2, sy + 2, std::format("{}", i + 1), {150, 150, 170});
         else if (boots && me.items[i] < 0 && !compact) text_fit(r_, sx + 3, sy + 14, tr("boots"), isz-6, hudMuted);

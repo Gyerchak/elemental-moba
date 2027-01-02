@@ -316,7 +316,7 @@ std::string item_line(const std::string& name, const std::string& key, const std
     // A catalogue row starts a fresh definition in the alias's existing slot. Do not mix in stats,
     // actives, upgrade paths or gates from another edition. All subsequent lines use the ordinary parser.
     if (key == "league_id") {
-        std::uint16_t id = 0;
+        std::uint32_t id = 0;
         const auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), id);
         if (ec != std::errc{} || end != v.data() + v.size() || !id) return "league_id must be a positive catalogue number";
         d = ItemDef{.name = d.name, .section = kItemSecLeague, .league_id = id};
@@ -439,6 +439,14 @@ bool set_champion(ChampionDef& c, const std::string& key, const NumExpr& e) {
     else if (key == "attack_speed") put(c.as, 1);
     else if (key == "resource_max") put(c.res_max, 100);
     else if (key == "resource_regen") put(c.res_regen, 100);
+    else if (key == "stat_curve") put(c.stat_curve, 1);
+    else if (key == "hp_regen") put(c.base_hp_regen, 100);
+    else if (key == "hp_regen_per_level") put(c.hp_regen_lvl, 100);
+    else if (key == "resource_max_per_level") put(c.res_max_lvl, 100);
+    else if (key == "resource_regen_per_level") put(c.res_regen_lvl, 100);
+    else if (key == "defence_per_level") put(c.def_lvl, 100);
+    else if (key == "elemental_defence_per_level") put(c.edef_lvl, 100);
+    else if (key == "attack_speed_per_level") put(c.as_lvl, 100);
     else return false;
     return true;
 }

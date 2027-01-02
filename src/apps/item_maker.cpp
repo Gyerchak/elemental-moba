@@ -524,7 +524,7 @@ private:
         text(r, x, py, tr("Recipe components"), {255, 220, 150});
         py += 18;
         for (std::size_t i = 0; i < d.from.size(); ++i) {
-            const float pw = w / 3;
+            const float pw = w / float(d.from.size());
             if (seen(28) && button(r, ui, x + pw * float(i), py, pw - 4, 24, d.from[i].empty() ? tr("(none)") : fit_text(tr(d.from[i]), pw - 12))) {
                 std::vector<makers::Pick> items{{tr("(none)"), "", ""}};
                 for (const ItemDef& o : kItems)
@@ -532,8 +532,8 @@ private:
                 picker_.open(win, tr("Recipe components"), std::move(items), [this, i](const std::string& v) {
                     const ItemDef* c = cur();
                     if (!c) return;
-                    std::array<std::string, 3> parts;
-                    for (std::size_t k = 0; k < 3; ++k) parts[k] = std::string(c->from[k]);
+                    std::array<std::string, kRecipeSlots> parts;
+                    for (std::size_t k = 0; k < parts.size(); ++k) parts[k] = std::string(c->from[k]);
                     parts[i] = v;
                     std::string joined;
                     for (const std::string& p : parts)

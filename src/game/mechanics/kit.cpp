@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include "game/world.hpp"
+#include "game/mechanics/held_attack.hpp"
 #include "game/loadout/aspects.hpp"  // [final-sim] (own_skill)
 
 namespace em {
@@ -143,6 +144,35 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
     if (!u) return true;
     if (bonus.weapon >= 0 && u->innate() == Innate::Arsenal)
         arsenal_hit(*u, t, bonus.weapon, pre_hit_hp - std::max(0, t.hp), dmg, false);
+    if (bonus.slot && bonus.slot < u->skill.size() && u->team != t.team && league_combat()) {
+        const auto* d = u->skill[bonus.slot];
+        if (d && held_attack::matches(*d) && d == u->emp_def && u->emp_hits && now_ms < u->emp_until) {
+            // Centre each pulse on the struck target, even on a killing blow.
+            Effect pulse;
+            pulse.team = u->team;
+            pulse.owner = u->id;
+            pulse.def = d;
+            pulse.x = t.x;
+            pulse.y = t.y;
+            pulse.dir = u->face;
+            pulse.sub = d->sub;
+            pulse.physical = !d->arcane;
+            pulse.src = src ? *src : u->stats;
+            pulse.rank_steps = std::uint8_t(std::max(0,int(u->ab[bonus.slot].rank)-1));
+            const bool last = --u->emp_hits == 0;
+            pulse.stage = last ? 2 : 1;
+            pulse.damage = bonus.damage - (last ? held_attack::health_damage(*d,t,pulse.rank_steps) : 0);
+            if (last) {
+                pulse.cc = d->stages[1].cc;
+                pulse.cc_val = d->cc_val;
+                pulse.cc_ms = d->stages[1].cc_ms;
+            } else u->emp_until = empower_after_use(*d,now_ms,u->emp_until,u->emp_hits);
+            held_attack::synchronize(*this,*u,*d,bonus.slot);
+            impact(pulse,t.id);
+            spawn_fx(pulse);
+            bonus = {};
+        }
+    }
     if (u->kind == UnitKind::Champion && u->team != t.team && t.alive && league_combat())
         league_attack_bonus(*u, t, bonus, src);
     if (u->kind == UnitKind::Champion && t.team != u->team) gain_charge(*u, 1), own_gain(*u, champions()[std::size_t(u->champ)].own.per_auto);
@@ -153,15 +183,42 @@ bool World::land_auto(Unit* u, Unit& t, std::int32_t dmg, SubElement sub, bool p
 }
 
 // Every tick: the later hits of split autoattacks, the end of a skill's autoattack mode.
+void World::prepare_extra_shot(Unit& u) {
+    const auto* passive = u.skill[0];
+    if (passive && passive->extra_shot_ms && u.alive && !u.st.has(StatusKind::Break))
+        empower_autos(u,*passive);
+}
+
 void World::step_kit() {
     std::erase_if(auto_hits_, [&](const PendingHit& h) {
         if (h.at_ms > now_ms) return false;
         Unit* u = find(h.owner);
         Unit* t = find(h.target);
-        if (!u || !t || !u->alive || !t->alive || !targetable(*t)) return true;
+        if (!u || !u->alive) return true;
+        if (h.followup_pct && (!t || !t->alive || !targetable(*t) || t->team==u->team)) {
+            t = nullptr;
+            int closest = u->attack_range + 50;
+            for (Unit& candidate : units) {
+                if (!candidate.alive || candidate.team==u->team || candidate.ward || candidate.is_structure() ||
+                    !targetable(candidate) || !visible_to(u->team,candidate)) continue;
+                const auto gap = edge_gap(*u,candidate);
+                if (gap>closest || (gap==closest && t && candidate.id>t->id)) continue;
+                closest=int(gap);
+                t=&candidate;
+            }
+        }
+        if (!t || !t->alive || !targetable(*t)) return true;
         const bool melee = u->stats.range != Range::Ranged;
         if (melee && edge_gap(*u, *t) > u->attack_range + 60) return true;  // it stepped away from the swing
-        release_auto(*u, *t, h.dmg, h.sub, h.crit);
+        const int pct=h.followup_pct && t->kind!=UnitKind::Minion ? h.followup_pct : 100;
+        release_auto(*u,*t,int(std::int64_t(h.dmg)*pct/100),h.sub,h.crit);
+        if (h.followup_pct) {
+            for (int i=1;i<=4;++i)
+                if (const auto* d=u->skill[i]; d && d->extra_shot_refund_ms) {
+                    const int refund=t->kind==UnitKind::Champion?d->extra_shot_champ_ms:d->extra_shot_refund_ms;
+                    u->ab[i].cd_end_ms=std::max(now_ms,u->ab[i].cd_end_ms-refund);
+                }
+        }
         return true;
     });
     std::erase_if(echoes_, [&](const Echo& ec) {  // [U-614] repeated damage: the marks go off
@@ -192,6 +249,11 @@ void World::step_kit() {
         if (u.form_on && u.form_until && u.form_until <= now_ms) set_form(u, false);  // the form is over
         if (u.overheat_until && u.overheat_until <= now_ms) u.overheat_until = 0, u.res = 0;  // cooled down: empty
         if (u.emp_hits && u.emp_until <= now_ms) {  // the empowered autoattacks were not used in time
+            if (u.emp_def && held_attack::matches(*u.emp_def)) {
+                const auto slot = slot_of(u,u.emp_def);
+                if (slot < u.ab.size()) u.ab[slot].mc = {};
+                u.emp_until = 0;
+            }
             u.emp_hits = 0, u.emp_def = nullptr;
             recompute_stats(u);
         }
@@ -335,7 +397,7 @@ int World::side_of(const Unit& t, const Unit& from) const {
 // side mark whose side the hitter stands on
 void World::mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from) {
     if (!src || src == &dst || !allows(Mech::Marks) || from == DmgFrom::Burn || from == DmgFrom::Passive || from == DmgFrom::Keystone) return;
-    struct Hit { Unit* owner; const SkillDef* d; std::int32_t id; };
+    struct Hit { Unit* owner; const SkillDef* d; std::int32_t id; std::int64_t until; int damage; };
     std::array<Hit, 4> found{};
     std::size_t n = 0;
     for (int i = 0; i < dst.st.size() && n < found.size(); ++i) {
@@ -345,12 +407,47 @@ void World::mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from) {
         if (!o || !o->alive || o->team == dst.team) continue;
         for (const SkillDef* s : o->skill)
             if (s && s->mark == m.value && s->mark_trigger && !s->mark_sides && (s->mark_trigger & trigger_bit(*src, *o, is_auto))) {
-                found[n++] = {o, s, m.value};
+                if (m.mark_damage && from != DmgFrom::Skill) break;
+                found[n++] = {o, s, m.value, m.until_ms, m.mark_damage};
                 break;
             }
     }
-    for (std::size_t i = 0; i < n && dst.alive; ++i)
-        if (dst.st.consume(StatusKind::Mark, found[i].owner->id, found[i].id)) pay_mark(*found[i].owner, dst, *found[i].d);
+    for (std::size_t i = 0; i < n && dst.alive; ++i) {
+        const auto& hit = found[i];
+        Unit& owner = *hit.owner;
+        const auto& d = *hit.d;
+        if (hit.until <= now_ms || !dst.st.consume(StatusKind::Mark, owner.id, hit.id)) continue;
+        if (!d.mark_arm_ms) {
+            pay_mark(owner, dst, d, hit.damage);
+            continue;
+        }
+        if (now_ms < hit.until - d.mark_ms + d.mark_arm_ms) {
+            if (d.mark_slow_ms) apply_cc(owner.stats, owner.id, dst, StatusKind::Slow, d.mark_slow_ms, d.cc_val, d.sub, status_rule(d));
+            continue;
+        }
+        const auto sl = slot_of(owner, &d);
+        if (sl >= owner.skill.size()) continue;
+        const int rk = std::max(0, int(owner.ab[sl].rank) - 1);
+        const bool monster = dst.kind == UnitKind::Monster || dst.kind == UnitKind::Boss;
+        const int ms = (monster && d.mark_monster_ms ? d.mark_monster_ms : d.cc_ms) + rk * d.cc_ms_rank;
+        apply_cc(owner.stats, owner.id, dst, d.cc, ms, 0, d.sub, status_rule(d));
+        if (monster) {
+            const auto payload = resolved(owner, Slot(sl)).damage;
+            if (payload > 0) {
+                const auto keep = dmg_tag_;
+                const auto prior = dmg_type_;
+                dmg_tag_ = {DmgFrom::Passive, std::uint8_t(sl)};
+                dmg_type_ = d.dmg_type;
+                deal_damage(&owner, dst, std::int32_t(std::min<std::int64_t>(payload, 1'000'000)), skill_sub(owner, d), !d.arcane, false);
+                dmg_type_ = prior;
+                dmg_tag_ = keep;
+            }
+        } else if (!dst.st.immune_to(kCcDebuff)) {
+            const auto& c = d.stat_changes[0];
+            if (c.key != StatKey::Count && c.how == 0)
+                add_timed_stat(dst, c.key, c.value - rk*d.mark_stat_rank, c.pct, c.ms, c.stacks, owner.id, status_rule(d));
+        }
+    }
     if (!dst.alive) return;
     for (std::size_t i = 0; i < ground_marks.size(); ++i) {
         const GroundMark g = ground_marks[i];
@@ -365,8 +462,8 @@ void World::mark_set_off(Unit* src, Unit& dst, bool is_auto, DmgFrom from) {
     }
 }
 
-void World::pay_mark(Unit& owner, Unit& dst, const SkillDef& d) {
-    const std::int64_t pts = d.mark_pop + std::int64_t(d.mark_pop_lvl) * std::max(0, owner.level - 1) +
+void World::pay_mark(Unit& owner, Unit& dst, const SkillDef& d, int damage) {
+    const std::int64_t pts = damage ? damage : d.mark_pop + std::int64_t(d.mark_pop_lvl) * std::max(0, owner.level - 1) +
                              std::int64_t(dst.stats.health.total()) / 100 * d.mark_pop_hp / 10'000;
     const SubElement sub = skill_sub(owner, d);
     wall_flash(dst, sub);  // (seen where it goes off)
@@ -498,9 +595,12 @@ void World::split_bolt(const Effect& e) {
 bool World::pop_my_skill(Unit& u, const SkillDef& d) {
     bool any = false;
     for (Effect& f : fx) {
-        if (f.dead || f.owner != u.id || f.def != &d) continue;
+        if (f.dead || f.owner != u.id || f.def != &d || f.visual_only) continue;
         if (f.kind == FxKind::Burst && now_ms < f.arm_ms) {  // a waiting blast (or trap) goes off now
-            f.trap = false, f.arm_ms = now_ms, f.end_ms = now_ms + 300;
+            const auto arrival = (d.lob_ms || d.lob_speed) && !f.trap ? f.arm_ms-d.delay_ms : now_ms;
+            f.trap=false;
+            f.arm_ms=std::max(now_ms,arrival);
+            f.end_ms=f.arm_ms+300;
             any = true;
         } else if (f.kind == FxKind::Bolt && !f.dash && !f.piece) {  // a flying projectile ends here (a splitting one splits: effect_ended)
             // split_bolt copies this value. Automatic splits retain their original phase.
@@ -566,6 +666,25 @@ std::int32_t World::lvl_cd(const Unit& u, const SkillDef& d) const {
 void World::champ_stack_hit(Unit& u, const Unit& target) {
     if (u.kind != UnitKind::Champion || target.kind != UnitKind::Champion || target.team == u.team || u.st.has(StatusKind::Break)) return;
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
+    if (p && p->stack_mark_ms && allows(Mech::Stacks) && target.alive) {
+        // Passive marks are per caster and target. A zero count is the
+        // immunity window after collection, independent of other victims.
+        Unit* victim = find(target.id);
+        if (!victim) return;
+        auto& marks = victim->hit_stacks;
+        std::erase_if(marks, [&](const auto& m) { return m.until <= now_ms; });
+        const auto slot = std::uint8_t(Slot::P);
+        const auto it = std::ranges::find_if(marks, [&](const auto& m) { return m.source == u.id && m.slot == slot; });
+        if (it == marks.end()) {
+            marks.push_back({u.id,slot,1,now_ms+p->stack_mark_ms});
+            if (p->mark) victim->st.add(StatusKind::Mark,now_ms+p->stack_mark_ms,p->mark,u.id);
+        } else if (it->count) {
+            it->count = 0;
+            it->until = now_ms+p->stack_lock_ms;
+            if (p->mark) victim->st.consume(StatusKind::Mark,u.id,p->mark);
+            lol_add_stack(u,*p);
+        }
+    }
     if (!p || p->champ_stacks == 0) return;
     u.cstack_until = now_ms + std::max(500, p->champ_stack_ms), u.cstack_step = 0;
     if (u.cstacks < p->champ_stacks) ++u.cstacks, recompute_stats(u);
@@ -585,6 +704,15 @@ void World::kit_rise_step(Unit& u) {
         if (now_ms < u.rise_until && u.alive) {
             u.hp = std::min(u.stats.health.total(), u.hp + u.rise_heal / std::int32_t(cfg.tick_hz));
         } else {
+            // A timed ally revive restores one snapshot at the end, without a death or respawn reset.
+            if (u.alive && !u.rise_heal)
+                for (auto& rune : fx)
+                    if (!rune.dead && rune.visual_only && rune.target == u.id && rune.stage == 2 &&
+                        rune.def && rune.def->bailout_ms && rune.def->revive == 3 && rune.end_ms == u.rise_until) {
+                        u.hp = std::min(u.stats.health.total(), rune.recoverable);
+                        rune.dead = true;
+                        break;
+                    }
             u.rise_until = 0;
             if (const SkillDef* p = u.skill[std::size_t(Slot::P)]; p && p->champ_stacks) u.cstack_until = now_ms + std::max(500, p->champ_stack_ms);  // refreshed
         }

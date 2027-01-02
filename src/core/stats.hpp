@@ -87,6 +87,7 @@ struct Stats {
     std::int32_t hp_regen = 0, mana_regen = 0, magic_resist = 0, evasion = 0;
     std::int32_t bash_chance = 0, bash_ms = 0, bash_dmg = 0, damage_block = 0, block_chance = 0, true_strike = 0, mana_break = 0;
     std::int32_t heal_amp = 0;
+    std::int32_t mana_regen_base_pct = 0;  // 100 = 1% of the champion’s base mana regeneration
     std::int32_t hp_regen_base_pct = 0;  // [U-613] + this % of the BASE HP regen (hp_regen holds base + every bonus), 100 = 1 %
     // [U-612] LoL: my hits cut the target's HP regeneration by this % for 3 s (grievous_on_hit cuts the other healing);
     // destroy this % of its shields at once; shields it gains in the next 3 s lose this % (the strongest of each counts)

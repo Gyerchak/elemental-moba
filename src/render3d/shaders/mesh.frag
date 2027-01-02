@@ -32,11 +32,19 @@ void applyCoverage(float alpha) {
 vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     vec3 screenRight = normalize(vec3(f.view_proj[0][0], f.view_proj[1][0], f.view_proj[2][0]));
     vec3 screenUp = normalize(vec3(f.view_proj[0][1], f.view_proj[1][1], f.view_proj[2][1]));
+    vec3 eyeRay = normalize(f.eye.xyz - v_world);
     vec3 towardsEye = cross(screenRight, screenUp);
+    // Vulkan screen Y and reflected rigs can invert a view axis independently.
+    if (dot(towardsEye,eyeRay) < 0.0) {
+        towardsEye = -towardsEye;
+        screenUp = -screenUp;
+    }
     vec3 perspectiveRow = vec3(f.view_proj[0][3], f.view_proj[1][3], f.view_proj[2][3]);
-    vec3 view = dot(perspectiveRow, perspectiveRow) < 0.5 ? towardsEye : normalize(f.eye.xyz - v_world);
+    vec3 view = dot(perspectiveRow, perspectiveRow) < 0.5 ? towardsEye : eyeRay;
+    n = faceforward(n, -view, n);
     float stage = part.p.w;
-    vec3 direction = stage > 0.5 ? normalize(0.65 * view - 0.54 * screenRight + 0.61 * screenUp) : f.sun_dir.xyz;
+    vec3 portraitKey = normalize(.78 * view - .45 * screenRight + .58 * screenUp);
+    vec3 direction = stage > 0.5 ? portraitKey : normalize(f.sun_dir.xyz + .22 * view);
     float nl = dot(n, direction);
     float transition = clamp(0.10 + 0.85 * fwidth(nl), 0.10, 0.30);
     float facing = max(dot(n, view), 0.0);
@@ -58,9 +66,17 @@ vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     float cover = castShade(f, v_world, u_shadow, 2.8 + (1.0-abs(nl))*f.shadow.w*1.7);
     vec3 key = mix(sunWash(f), vec3(1.02, 0.92, 0.80), stage);
     float bounce = (0.25 + 0.75 * facing) * smoothstep(-0.49, 0.52, dot(n, screenRight));
-    vec3 ambient = skyFill(f, n.y) * mix(1.0, 0.79, stage);
-    ambient += f.sky_col.rgb * (0.14 * facing + 0.33 * bounce);
-    vec3 lit = albedo * (ambient * (1.0 - 0.42 * ao) + light * key * (1.0 - 0.67 * cover));
+    // Diffuse maps already contain painted occlusion. Keep the colour of the
+    // paint readable even under a tower's shadow. World fog is applied below.
+    vec3 ambient = skyFill(f, n.y) * .65 + vec3(.32,.33,.36);
+    ambient += f.sky_col.rgb * (.18 * facing + .28 * bounce);
+    float softbox = max(0.0, dot(n,portraitKey));
+    vec3 fill = vec3(1.0,.965,.925) * (.22 + .44 * softbox);
+    vec3 lit = albedo * (ambient * (1.0 - .24 * ao) + fill
+                         + light * key * (1.0 - .52 * cover));
+    float contours = pow(1.0 - facing, 3.0) * max(0.0, dot(n,screenUp+.24*screenRight));
+    lit += vec3(.070,.089,.125) * contours;
+    lit += vec3(.022,.021,.020) * sheen * softbox;
 
     // Attenuate small facets with a wide normal footprint to avoid sparkle.
     float visibility = smoothstep(.02, .44, nl) * (1.0 - cover) * (1.0 - .78 * ao);
@@ -76,7 +92,7 @@ vec3 lightFigure(vec3 albedo, vec3 n, float ao, float alpha) {
     lit *= mix(vec3(1.0), vec3(0.83,0.93,1.10),cool);
     float accent = grazing * (1.0 - cover) * (1.0 - ao * 0.62);
     lit += (0.17 * albedo + vec3(0.035,0.025,0.015)) * key * accent;
-    return lit * mix(vec3(1.0), vec3(0.39,0.48,0.62), edge * (1.0 - 0.55 * max(nl, 0.0)));
+    return lit * mix(vec3(1.0), vec3(0.74,0.78,0.86), edge * (1.0 - 0.55 * max(nl, 0.0)));
 }
 
 void main() {

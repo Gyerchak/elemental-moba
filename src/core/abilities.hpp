@@ -33,6 +33,9 @@ struct Scaling {
     std::int16_t ad_pct = 0;         // % of total attack
     std::int16_t bonus_ad_pct = 0;   // % of bonus attack
     std::int16_t ap_pct = 0;         // [U-475] % of ability power (LoL)
+    // Remainders in basis points preserve fractional rank ratios without
+    // changing the integer-percent fields consumed by older rules.
+    std::int8_t ad_bp = 0, bonus_ad_bp = 0, ap_bp = 0;
 };
 
 struct ScaleCtx {
@@ -53,15 +56,30 @@ struct ScaleCtx {
     return std::int64_t(s.base) + std::int64_t(s.per_rank) * (std::max(c.rank, 1u) - 1) +
            std::int64_t(s.per_level) * (std::max(c.level, 1u) - 1) + std::int64_t(s.per_stack) * c.stacks +
            std::int64_t(st.elemental_power.total()) * s.ep_pct / 10'000 +
-           std::int64_t(st.attack.total()) * s.ad_pct / 10'000 +
-           std::int64_t(st.attack.bonus) * s.bonus_ad_pct / 10'000 +
-           std::int64_t(st.ability_power) * s.ap_pct / 10'000;  // [U-475]
+           std::int64_t(st.attack.total()) * (s.ad_pct * 100 + s.ad_bp) / 1'000'000 +
+           std::int64_t(st.attack.bonus) * (s.bonus_ad_pct * 100 + s.bonus_ad_bp) / 1'000'000 +
+           std::int64_t(st.ability_power) * (s.ap_pct * 100 + s.ap_bp) / 1'000'000;  // [U-475]
 }
 
 // [U-106] Multicast / recast (one cooldown, several casts): one cooldown, several casts in a window.
 struct MulticastDef {
     std::uint8_t max_casts = 1;           // 1 = normal skill
     std::uint16_t recast_window_ms = 0;   // time to use the next cast
+};
+
+// Percentages in basis points. Stat pools are in hundredths and the
+// resolved hit, shield or heal is in whole points.
+struct CasterScale {
+    std::int32_t hp = 0, hp_rank = 0, bonus_hp = 0, bonus_hp_rank = 0;
+    std::int32_t armour = 0, bonus_armour = 0, mr = 0, bonus_mr = 0;
+    [[nodiscard]] constexpr std::int64_t amount(const ScaleCtx& c) const {
+        const auto& s = c.stats;
+        const int steps = int(std::clamp(c.rank, 1u, 18u))-1;
+        return (std::int64_t(s.health.total()) * (hp + steps * hp_rank)
+                + std::int64_t(s.health.bonus) * (bonus_hp + steps * bonus_hp_rank)
+                + std::int64_t(s.defence.total()) * armour + std::int64_t(s.defence.bonus) * bonus_armour
+                + std::int64_t(s.elemental_defence.total()) * mr + std::int64_t(s.elemental_defence.bonus) * bonus_mr) / 1'000'000;
+    }
 };
 
 struct AbilityDef {
@@ -78,6 +96,7 @@ struct AbilityDef {
     // kFireLightRadius when 0 [X-61]. light_ms = how long it stays after the skill ends.
     Scaling light_radius, light_ms;
     bool changes_water_state = false;   // [U-28] → state_change_nerf on every number
+    CasterScale caster{};
 };
 
 // Final numbers of one cast, after scaling, items and effects.
@@ -105,7 +124,7 @@ inline constexpr std::int64_t kFireLightRadius = 192;
     const std::int32_t haste =
         base_element(a.sub) == Element::None ? st.non_elemental_haste : st.elemental_haste;  // [U-57]
     return {
-        .damage = nerf(pos(scale(a.damage, c)) * std::max(c.power_pct * 10 + c.power_pm, 0) / 1000),  // [U-123][U-370]
+        .damage = nerf(pos(scale(a.damage, c) + a.caster.amount(c)) * std::max(c.power_pct * 10 + c.power_pm, 0) / 1000),  // [U-123][U-370]
         .range = big(pos(scale(a.range, c) + st.skill_range / 100), c.size_pct),          // [U-113]
         .width = big(pos(scale(a.width, c) + st.skill_width / 100), c.width_pct),         // [U-54]
         .length = big(pos(scale(a.length, c) + st.skill_length / 100), c.size_pct),

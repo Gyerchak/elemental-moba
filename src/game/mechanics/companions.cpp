@@ -79,6 +79,14 @@ void World::step_companions() {
 
 namespace em {
 
+const Unit* World::directed_decoy(const Unit& caster, const SkillDef& d) const {
+    if (!d.decoy_arm_ms || !caster.alive) return nullptr;
+    for (const auto& image : units)
+        if (image.alive && image.master == caster.id && image.summon_def == &d && image.expire_ms > now_ms)
+            return &image;
+    return nullptr;
+}
+
 // [U-614] summons: own minions (spirits, animals) or clones of the caster, beside the point, made after the units step
 void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, std::int32_t ms) {
     if (d.summon_ai == 2) trap_limit(u, d);  // [sec-vision] [U-688] a trap skill at its limit: the oldest goes
@@ -111,7 +119,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         m.hp = m.stats.health.total();
         m.sight = 800, m.bounty = 0;
         m.summon_def = &d;  // [fin-kits] how it acts (summon_ai)
-        if (d.clone && allows(Mech::UnitControl) && u.kind == UnitKind::Champion) {
+        if (d.clone && !d.decoy_arm_ms && allows(Mech::UnitControl) && u.kind == UnitKind::Champion) {
             // A double is still a summon for rewards, stats and expiry. Its casts own
             // their cooldown and resource state. Never copy a summon-producing spell.
             m.stats.resource = u.stats.resource;
@@ -130,7 +138,23 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
         if (d.summon_ai == 2 && d.trap_arm_ms > 0) m.arm_until = now_ms + d.trap_arm_ms;     // [sec-vision] seen while it arms
         else if (d.summon_ai == 2) m.st.add(StatusKind::Invisible, m.expire_ms, 0, u.id);  // a hidden trap
         if (d.summon_ai == 2 && d.trap_hits) m.stats.health.base = d.trap_hits * 100;      // [sec-vision] killed by champions' autoattacks
-        place_toward(m, u.ux(), u.uy());  // [final-sim]
+        if (d.clone && d.decoy_arm_ms) {
+            // The point is the destination. A decoy starts on the caster, has no attacks
+            // and cannot block projectiles until its short protection window ends.
+            m.x = u.x;
+            m.y = u.y;
+            m.hp = std::min(u.hp, m.stats.health.total());
+            m.auto_attack = false;
+            m.stats.attack = {};
+            m.ghost_until = m.controlled_until = m.expire_ms;
+            m.untargetable_until = now_ms + d.decoy_arm_ms;
+            if (d.self_cc == StatusKind::Invisible) m.st.add(StatusKind::Invisible, now_ms + d.self_cc_ms, 0, u.id);
+            const auto key = slot_of(u, &d);
+            const int rank = key < u.ab.size() ? std::max(1, int(u.ab[key].rank)) : 1;
+            m.st.add(StatusKind::Haste, now_ms + d.dur_ms, lol_buff(&u, d.cc_val + (rank - 1) * d.cc_val_rank), u.id);
+            m.order = {OrderKind::Move, 0, std::clamp(x, 0, kMapUnits - 1), std::clamp(y, 0, kMapUnits - 1)};
+            path_to(m, m.order.x, m.order.y);
+        } else place_toward(m, u.ux(), u.uy());  // [final-sim]
         m.home_x = m.x, m.home_y = m.y;
         units_pending_.push_back(std::move(m));
     }
@@ -141,6 +165,7 @@ void World::summon(Unit& u, const SkillDef& d, std::int32_t x, std::int32_t y, s
 void World::step_pets(Unit& u) {
     const SkillDef* p = u.skill[std::size_t(Slot::P)];
     if (!p || p->kind != SkillKind::Passive || p->summon == 0 || u.kind != UnitKind::Champion) return;
+    if (p->proc == 4 && p->clone) return;  // A low-health double only spawns on its trigger.
     if (!u.alive) return void(u.pet_back_ms = 0);  // (they went with me; after the respawn at once)
     const auto mine = [&](const Unit& m) { return m.alive && m.master == u.id && m.summon_def == p; };
     if (std::ranges::any_of(units, mine) || std::ranges::any_of(units_pending_, mine)) return void(u.pet_back_ms = -1);
@@ -192,7 +217,7 @@ namespace {
 Effect summon_blow(const World& w, const Unit& s, const Unit& m, const SkillDef& d) {
     Effect b;
     b.kind = FxKind::Burst, b.team = s.team, b.owner = m.id, b.def = &d, b.sub = w.skill_sub(m, d), b.flow = flow_of(b.sub);
-    b.x = s.x, b.y = s.y, b.radius = std::max<std::int32_t>(60, d.radius), b.damage = s.summon_hit, b.physical = b.sub == SubElement::Physical;
+    b.x = s.x, b.y = s.y, b.radius = std::max<std::int32_t>(60, d.radius), b.damage = s.summon_hit, b.physical = b.sub == SubElement::Physical && !(league_combat() && d.arcane);
     b.cc = d.cc, b.cc_ms = d.cc_ms, b.cc_val = status_value(d.cc, d.cc_val, d.cc_groups), b.src = m.stats;
     b.arm_ms = w.now_ms, b.end_ms = w.now_ms + 300;
     return b;
@@ -333,7 +358,8 @@ bool World::world_innate_command(Unit& u, const Cmd& c) {
         if (c.kind == CmdKind::Attack && c.target == u.order.target) return true;
         return world_innates::grove_locked(u.channel_end_ms - now_ms);
     }
-    if (passive != Innate::SunDisc && passive != Innate::Effigy) return false;
+    const bool disguise = u.skill[0] && u.skill[0]->disguise_ms && allows(Mech::Disguise);
+    if (!disguise && passive != Innate::SunDisc && passive != Innate::Effigy) return false;
     const bool move = passive == Innate::SunDisc && c.kind == CmdKind::Move && (c.item <= 0 || c.item == kMoveAfterSwing);
     const bool trinket = passive == Innate::Effigy && c.kind == CmdKind::UseItem && c.slot == kSpecialSlot;
     if (!move && !trinket && !(c.kind == CmdKind::Cast && c.slot == std::uint8_t(Slot::P))) return false;
@@ -345,7 +371,16 @@ bool World::world_innate_command(Unit& u, const Cmd& c) {
     if (u.channel_end_ms || !can_interact(*this, u)) return fail("Cannot use this passive now.");
     if (u.ab[0].last_cast_ms == now_ms || (!u.no_cooldowns && u.ab[0].cd_end_ms > now_ms)) return fail("Passive on cooldown.");
     const int x = std::clamp(c.x, 0, kMapUnits - 1), y = std::clamp(c.y, 0, kMapUnits - 1);
-    if (passive == Innate::SunDisc) {
+    if (disguise) {
+        const Unit* ally = find(c.target);
+        if (!ally || ally->team != u.team || ally->kind != UnitKind::Champion || ally->master ||
+            !ally->alive || ally->champ < 0 || !in_reach(u, *ally, d.range))
+            return fail("Select a nearby allied champion or yourself.");
+        u.look_all = false;
+        u.look_champ = ally == &u ? -1 : ally->champ;
+        u.look_until = ally == &u ? 0 : now_ms + d.disguise_ms;
+        u.extra_cue_ms[0] = now_ms;
+    } else if (passive == Innate::SunDisc) {
         const Unit* site = nullptr;
         for (const Unit& ruin : units)
             if (sun_disc_site(u, ruin) && dist2(x, y, ruin.ux(), ruin.uy()) <= 120LL * 120) {

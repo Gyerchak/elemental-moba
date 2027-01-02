@@ -1173,3 +1173,10 @@ The user's order: **first the Avatar champions** (U-719; their real names, so he
 
 - [U-841] Allow private packs to supply localized skin names, spell artwork, model proportions and animation cues for a shared roster. Preserve saved choices and keep personal data outside the public release.
 - [U-842] Check model playback, sound playback and version-specific combat changes. Package the shared engine and private profiles separately.
+
+- [U-843] Resolve projectile flights, fuses, vision samples, waves and delayed parts from the supplied skill records. Keep first-contact rules and release timestamps consistent across tick rates.
+- [U-844] Verify passive behavior across the local roster, including directed haste, magic reduction, recovery drops, disguise, marks and revival paths, without altering unrelated kits.
+- [U-845] Apply pickup, summoner and active-item behavior through the shared equipment path. Preserve inventory, cooldown and unmodified item values.
+- [U-846] Keep held attacks, W controls and apparent no-op casts consistent with their charges, locks, cards and ranks.
+- [U-847] Correct secondary casts, transformed bodies, companions, model facing, base textures and lighting from the local packs.
+- [U-848] Correct champion growth, shops and field catalogues, and ship the matching engine and media revisions as separate public and private releases.

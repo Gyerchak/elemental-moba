@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/fountain_cell.hpp"
 #include "game/world.hpp"
 #include "game/mechanics/body_cache.hpp"
 
@@ -25,7 +26,7 @@ std::uint8_t World::collide_mask(const Unit& u) const {
 }
 
 bool World::protected_cell(int cx, int cy) const {  // fountains + structures can never be bent [X-95]
-    for (CellPt f : {cur_map().fountain, mirror(cur_map().fountain)})
+    for (CellPt f : {cur_map().fountain, away_fountain(cur_map())})
         if ((cx - f.first) * (cx - f.first) + (cy - f.second) * (cy - f.second) < 8 * 8) return true;
     return Grid::in_bounds(cx, cy) && !struct_block.empty() && struct_block[std::size_t(cy) * kGridSize + std::size_t(cx)];
 }
@@ -210,6 +211,26 @@ int World::body_violations(const Unit& u, std::int32_t xs, std::int32_t ys, std:
             const std::int64_t gap = em::edge_gap(body, rs);
             if (gap < 0) bad += 1'000 * std::int32_t(std::min<std::int64_t>(-gap, 999));
             if (gap < 0 && what) *what |= kBlockWall;
+        }
+    // A landed formation blocks enemy movement only. Test each movement
+    // circle against its oriented rectangle, with depth for walking back out.
+    if (m & kCollWall)
+        for (const auto& wall : fx) {
+            if (wall.kind != FxKind::Wave || !wall.visual_only || wall.team == u.team || wall.dead ||
+                !wall.def || !wall.def->wave_wall_ms || now_ms >= wall.end_ms) continue;
+            const auto broad = reach + wall.radius + wall.width/2;
+            if (dist2(xs/kSub,ys/kSub,wall.ux(),wall.uy()) > broad*broad) continue;
+            int depth = 0;
+            for (int i=0; i<body.n; ++i) {
+                const auto& c = body.c[i];
+                const std::int64_t x = c.x-wall.ux(), y = c.y-wall.uy();
+                const int dx = int(std::abs(x*wall.dir.x+y*wall.dir.y)/kOne) - wall.radius;
+                const int dy = int(std::abs(y*wall.dir.x-x*wall.dir.y)/kOne) - wall.width/2;
+                const int gap = dx > 0 && dy > 0 ? int(isqrt(std::int64_t(dx)*dx + std::int64_t(dy)*dy)) : std::max(dx,dy);
+                depth = std::max(depth, c.r-gap);
+            }
+            if (depth && what) *what |= kBlockWall;
+            bad += 1'000 * std::min(depth,999);
         }
     if (m & kCollStructure)  // [U-678] the shops: like a structure
         for (const FixedBody& fb : fixed_bodies_) {

@@ -36,6 +36,15 @@ struct JointRows {
 // a model's skinning matrices for this state at `now` (out.size() == joints)
 void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out);
 
+// Additive tracks store local offsets from the underlying pose. A thrown
+// attachment can remain detached across a change of gait or a cross-fade.
+struct PoseLayer {
+    int detached = -1;
+    int additive = -1;
+    float time = 0, weight = 1;
+};
+void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out, PoseLayer layer);
+
 // [U-675] metres of ground one cycle of a walk / run clip covers (the feet's slide while they stand), 0 = cannot tell
 [[nodiscard]] float clip_stride(const ModelData& m, int clip);
 

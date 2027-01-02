@@ -40,6 +40,8 @@
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
 
+#include "game/mechanics/item_actives.hpp"
+
 namespace em {
 
 using namespace gfx;
@@ -447,8 +449,8 @@ void GameView::cast_at_cursor(NetClient& net, int slot) {
     Cmd c{.kind = CmdKind::Cast, .slot = std::uint8_t(slot), .item = cast_flags(slot), .x = std::int32_t(wx), .y = std::int32_t(wy), .sx = src_x_, .sy = src_y_};
     src_x_ = src_y_ = -1;
     const SkillDef* d = skill_of(net, slot);
-    if (slot == int(Slot::P) && d && innate_action(d->innate)) {
-        if (d->innate == Innate::TimeBank)
+    if (slot == int(Slot::P) && d && (innate_action(d->innate) || d->disguise_ms)) {
+        if (d->innate == Innate::TimeBank || d->disguise_ms)
             if (const auto* ally = unit_at(wx, wy, false, true); ally && ally->u.team == net.my_team)
                 c.target = ally->u.id;
         c.item = 0;
@@ -624,7 +626,7 @@ void GameView::save_practice_sizes() {
 void GameView::cast_key(NetClient& net, int slot, bool from_click) {
     const SkillDef* d = skill_of(net, slot);
     if (!d || d->kind == SkillKind::None) return;
-    if (slot == int(Slot::P) && innate_action(d->innate)) {
+    if (slot == int(Slot::P) && (innate_action(d->innate) || d->disguise_ms)) {
         src_x_ = src_y_ = -1;
         attack_move_ = 0;
         pending_ = -1;
@@ -662,14 +664,15 @@ void GameView::cast_key(NetClient& net, int slot, bool from_click) {
     if (net.have_snapshot && me.respawn_ms > 0) return hint("you are dead");
     if (net.have_snapshot && me.stolen_ms > 0 && (me.stolen_slot & 0x7f) == slot)  // ([avl-b2] [U-719] E2 bit 128: its bending was taken)
         return hint(me.stolen_slot & 0x80 ? "its bending was taken: an ally Avatar's energybending gives it back" : "the Face Stealer took this skill");
-    const bool recast = d->casts > 1 && me.recast[slot] > 0;
+    const bool returning = d->snapback_ms && me.recast_left_ms[slot] > 0;
+    const bool recast = (returning && me.cd_left_ms[slot] <= d->snapback_queue_ms) || (d->casts > 1 && me.recast[slot] > 0);
     if (net.have_snapshot && me.cd_left_ms[slot] > 0 && !recast && !me.no_cd)
         return hint(trf("{} on cooldown ({:.1f} s)", tr(d->name), me.cd_left_ms[slot] / 1000.0));
     if (net.have_snapshot && me.s_cost[slot] > 0 && me.res < me.s_cost[slot] * 100 && !(me.res_max > 0 && me.res == me.res_max))
         return hint(trf("not enough resource for {}", tr(d->name)));
     if (sky_enabled() && d->full_moon_only && !bloodbending_allowed(map_sky(net.start_ms + net.cur.now_ms)))
         return hint("bloodbending only works at full moon");
-    const bool self = (d->kind == SkillKind::Shield && !d->ally) || d->kind == SkillKind::Haste || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
+    const bool self = returning || (d->kind == SkillKind::Shield && !d->ally) || (d->kind == SkillKind::Haste && !d->decoy_arm_ms) || d->kind == SkillKind::Flight || d->kind == SkillKind::Transform ||
                       d->kind == SkillKind::SelfFreeze || d->kind == SkillKind::WindSense ||
                       (d->kind == SkillKind::Burst && d->range == 0) || (d->kind == SkillKind::Heal && d->range == 0);
     const bool quick = (set_.quick(slot) || force_quick_) && !from_click;
@@ -1039,8 +1042,11 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
             return;
         }
         const auto& d = kItems[std::size_t(net.cur.me.items[slot])];
-        const bool champion = d.active == ItemActive::Use && d.use_enemy_range > 0;
-        const DrawUnit* t = unit_at(wx, wy, true, champion);
+        const bool ally = gear::links_ally(d);
+        const bool champion = ally || gear::nemesis(d) || (d.active == ItemActive::Use && d.use_enemy_range > 0);
+        const DrawUnit* t = unit_at(wx, wy, !ally, champion);
+        if (ally && (!t || t->u.team != net.my_team || t->u.id == net.my_unit))
+            return hint(tr("Target another allied champion."));
         if (champion && !t) return hint(tr("Target an enemy champion."));
         // Walk towards the selected unit, even if the click hit its silhouette.
         net.send_cmd({.kind = CmdKind::UseItem, .slot = slot, .item = cast_flags(-1), .target = t ? t->u.id : 0u,
@@ -1071,7 +1077,7 @@ void GameView::on_action(Action a, bool ctrl, NetClient& net) {
         case Action::CancelCast: net.send_cmd({.kind = CmdKind::CancelCast}); pending_ = -1; break;  // [U-265] Z
         case Action::Stance: {
             const auto* passive = skill_of(net, int(Slot::P));
-            if (passive && innate_action(passive->innate)) cast_key(net, int(Slot::P), false);
+            if (passive && (innate_action(passive->innate) || passive->disguise_ms)) cast_key(net, int(Slot::P), false);
             else net.send_cmd({.kind = CmdKind::Stance});
             break;
         }
@@ -2037,9 +2043,11 @@ void GameView::draw_indicator(NetClient& net) {
     const Flow flow = flow_of(d->sub);
     const Rgba edge{255, 255, 255, 230};
     if (range > 0) ground_ring(r_, view_, float(ux), float(uy), range, {255, 255, 255, 90}, 72);
-    if (pending_ == int(Slot::P) && innate_action(d->innate)) {
+    if (pending_ == int(Slot::P) && (innate_action(d->innate) || d->disguise_ms)) {
         const Rgba gold{247, 206, 120, 236};
-        if (d->innate == Innate::DualPath) {
+        if (d->disguise_ms) {
+            label(mx, my, tr("Choose an ally or yourself"), gold);
+        } else if (d->innate == Innate::DualPath) {
             label(mx, my, tr(mx < float(ux) ? "Melee" : "Ranged"), gold);
         } else if (d->innate == Innate::Effigy) {
             ground_ring(r_, view_, float(px), float(py), 32.f, gold, 32);
@@ -2091,7 +2099,7 @@ void GameView::draw_indicator(NetClient& net) {
     }
 
     // [U-720] the numbers the cast will give its effect: the sim's own rule (cast_shape), not a minimum of the preview's
-    const CastShape cs = cast_shape(d->kind, std::int64_t(range), std::int64_t(width), std::int64_t(radius));
+    const CastShape cs = cast_shape(d->kind, d->beam_length > 0 ? d->beam_length : std::int64_t(range), std::int64_t(width), std::int64_t(radius));
     if (d->kind == SkillKind::Dash && d->dash_landing && radius > 0) {
         const auto landing = fx_shape_now(FxKind::Burst, px, py, int(radius), 0, 0, dir, flow, 1, std::uint8_t(Geo::Circle));
         fill_shape(r_, view_, landing, {255, 255, 255, 40});

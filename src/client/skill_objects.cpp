@@ -159,7 +159,7 @@ void GameView::windups(NetClient& net, double now_s, const std::function<void(co
             .q = q,
             .picture = set_.fx_own_pictures ? skill_picture(u.champ, look.sheet) : std::string{},
             .dx = float(sc.dir.x), .dy = float(sc.dir.y), .frames = std::max<int>(1, look.frames),
-            .poly = script_poly(sc),
+            .poly = script_poly(sc), .caster = &u,
         };
         if (uses_sweet_polygon(sc)) w.sweet_poly = script_sweet_poly(sc);
         else w.sweet = script_sweet(sc, 0);

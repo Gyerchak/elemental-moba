@@ -25,6 +25,7 @@
 #include "client/locale.hpp"
 #include "client/tool_shell.hpp"
 #include "client/loadout_view.hpp"
+#include "client/perk_icons.hpp"
 #include "client/skill_text.hpp"     // [U-680] [fin-aspects]
 #include "game/loadout/aspects.hpp"
 #include "game/skills/summoners.hpp"  // [sec-roles] [U-687]
@@ -1068,7 +1069,7 @@ void App::champ_select() {
         const bool classic = classic_loadout_only();
         const auto lo = visible_loadout(pick_loadout_);
         std::string summary;
-        if (lo.league.era) summary = rune_page::summary(lo.league);
+        if (lo.league.era) summary = perk_icons::summary(lo.league);
         else if (classic) {
             int runes = 0;
             for (const auto& section : lo.classic)

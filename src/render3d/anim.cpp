@@ -60,6 +60,10 @@ float clip_time(const Clip& c, double start, double now, float speed, bool loop)
 }
 
 void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out) {
+    evaluate(m, st, now, out, {});
+}
+
+void evaluate(const ModelData& m, const AnimState& st, double now, std::span<JointRows> out, PoseLayer layer) {
     thread_local std::vector<Local> a, b;
     thread_local std::vector<Mat4> global;
     const auto time_of = [&](int clip, double start, double at, float speed, bool loop) {
@@ -88,8 +92,21 @@ void evaluate(const ModelData& m, const AnimState& st, double now, std::span<Joi
         for (std::size_t j = 0; j < a.size(); ++j)
             a[j] = {lerp(b[j].t, a[j].t, w), slerp(b[j].r, a[j].r, w), lerp(b[j].s, a[j].s, w)};
     }
+    if (layer.additive >= 0 && std::size_t(layer.additive) < m.clips.size() && layer.weight > 0) {
+        const float weight = std::min(layer.weight, 1.f);
+        for (const Channel& c : m.clips[std::size_t(layer.additive)].channels) {
+            Local delta{};
+            sample(c, layer.time, delta);
+            Local& pose = a[std::size_t(c.joint)];
+            if (c.path == Channel::Path::T) pose.t = pose.t + delta.t * weight;
+            if (c.path == Channel::Path::R) pose.r = normalize(mul(pose.r, slerp({}, delta.r, weight)));
+        }
+    }
+    const int detached = layer.detached;
     // The entire isolated attachment, including children, collapses to one point.
     if (hidden_joint >= 0 && std::size_t(hidden_joint) < a.size()) a[std::size_t(hidden_joint)].s = {0, 0, 0};
+    if (detached >= 0 && std::size_t(detached) < a.size() && m.joints[std::size_t(detached)].parent >= 0)
+        a[std::size_t(detached)].s = {0, 0, 0};
     global.resize(m.joints.size());
     for (std::size_t j = 0; j < m.joints.size() && j < out.size(); ++j) {
         const Mat4 local = trs(a[j].t, a[j].r, a[j].s);

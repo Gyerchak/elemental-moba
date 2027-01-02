@@ -138,10 +138,29 @@ struct FxView {
     float comet = 0;             // the comet: 1 = its power is on (bigger, whiter fire)
     double tick = 0;             // [U-726] the server's tick of this frame (a fraction between two): the shapes' wobble clock, as the sim's
 };
+// A pack may provide up to two layers per action, with an optional textured mesh.
+using FxMeshPoint = std::array<float,5>;   // right, up, forward, u, v
+enum class LayerMotion : std::uint8_t { Fixed, Spin, Circuit, Strike, Surge, Pulse, Mist, Arcs, BladeTrail, Star, Blast, Bullet, Lob, Poses };
+struct FxLayer {
+    int picture = -1;
+    int frames = 1, fps = 1;
+    float duration = .4f;
+    FxColor tint{};
+    FxBlend blend = FxBlend::Alpha;
+    std::span<const FxMeshPoint> mesh{};
+    float below = 0;  // local distance from the missile axis to its lowest vertex
+    LayerMotion motion = LayerMotion::Fixed;
+    // Grounded vertex animation. Includes the initial mesh and preserves UVs.
+    std::span<const std::span<const FxMeshPoint>> poses{};
+};
+using FxLayers = std::array<FxLayer,2>;
 struct FxOwn {                   // [U-639] the skill's own picture (Options: own pictures; the champion pack's skills/ sheet)
     int picture = -1;            // Effects::picture id, -1 = none
     int frames = 1, fps = 12, mode = 0;  // SkillDef::Visual: mode 0 loops, 1 once over its life, 2 loops and grows with its life
     std::uint8_t auto_look = 0;  // [U-684] an autoattack's AutoLook (game/content.hpp; 0 = by its sub-element)
+    FxLayers layers{};
+    FxLayers formation{};  // Optional repeated meshes along a rectangular front.
+
 };
 struct FxUnit {                  // [U-682] a unit's body (the capsule from its feet to its head): the skills' effects fade over it
     Vec3 foot, top;
@@ -172,6 +191,8 @@ public:
     // ---- primitives (between Renderer::begin and end)
     void group(Vec3 anchor);     // what follows is one effect, sorted as one by this point's distance (its own layers keep their order)
     void sprite(const FxSprite& s);
+    // A light bound to a material is part of the authored effect even in sheet mode.
+    void material_sprite(const FxSprite& s);
     // a strip through the points facing the eye (shift: the band's middle moved across it, × its half width; u0: where its pattern
     // starts, in units — a Picture: how many pictures it has scrolled, the picture laid once along the whole strip)
     void ribbon(std::span<const FxPoint> pts, FxBlend blend, FxPattern pat = FxPattern::Flat, float shift = 0, float u0 = 0, float soft = 0, int picture = -1);
@@ -195,6 +216,8 @@ public:
     int picture(SDL_GPUTexture* t);  // a skill's own picture (made by Renderer::fx_picture) → its id
 
     // ---- the description table (effects_looks.cpp)
+    void material(const FxLayers& layers, const FxDecal& footprint, Vec3 origin, float dx, float dz,
+                  float size, float age, bool looping, bool vertical = false, float opacity = 1, float flight_radius = 0);
     void set_hands(std::span<const FxHand> hands);
     // [U-682] the units' bodies on the screen (after begin): what a skill draws in front of a body gets see-through there (down to ~45 %,
     // soft at the box's edge), so no effect hides the unit under it; rocks and spikes in front of a body stand lower

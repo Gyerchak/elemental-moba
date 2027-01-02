@@ -130,6 +130,7 @@ inline constexpr ItemKey kItemKeys[] = {
     ik::num(kIkGives, "elemental_defence", "Elemental defence", &ItemDef::elemental_defence, 100, 0, 200),
     ik::num(kIkGives, "attack_speed", "Attack speed %", &ItemDef::attack_speed, 100, 0, 150),
     ik::num(kIkGives, "move_speed", "Move speed", &ItemDef::move_speed, 100, 0, 150),
+    ik::num(kIkGives, "mana_regen_base_pct", "Base mana regeneration %", &ItemDef::mana_regen_base_pct, 100, 0, 500),
     ik::num(kIkGives, "move_speed_pct", "Move speed %", &ItemDef::move_speed_pct, 100, 0, 50),
     ik::num(kIkGives, "elemental_haste", "Elemental haste", &ItemDef::elemental_haste, 100, 0, 100),
     ik::num(kIkGives, "non_elemental_haste", "Non-elemental haste", &ItemDef::non_elemental_haste, 100, 0, 100),

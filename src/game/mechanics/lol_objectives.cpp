@@ -391,6 +391,8 @@ namespace em {
 
 
 void World::obj_step() {
+    // Skill sight also runs on maps without objectives.
+    std::erase_if(obj_.vision, [&](const ObjVision& v) { return v.until <= now_ms; });
     if (!obj_.on) return;
     const EpicConf& E = epic();
     const std::int64_t dt = 1'000 / std::max<std::uint32_t>(1, cfg.tick_hz);
@@ -566,7 +568,6 @@ void World::obj_step() {
                     if (z.kind == 2 && c.team == z.team && now_ms - c.last_victim_ms > 5'000) c.st.add(StatusKind::Haste, now_ms + 1'500, std::int32_t(E[K::ScuttlerSpeed]), c.id);
                 }
     std::erase_if(obj_.zones, [&](const ObjZone& z) { return z.until <= now_ms; });
-    std::erase_if(obj_.vision, [&](const ObjVision& v) { return v.until <= now_ms; });
     for (std::size_t i = 0; i < obj_.later.size();) {
         if (obj_.later[i].at > now_ms) {
             ++i;

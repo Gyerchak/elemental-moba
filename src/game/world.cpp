@@ -31,8 +31,11 @@
 
 #include "game/match/layout.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/fountain_cell.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]
 #include "game/champions/talents.hpp"  // [U-732]
+
+#include "game/mechanics/item_actives.hpp"
 
 namespace em {
 
@@ -444,6 +447,9 @@ Shape sweet_shape(FxKind kind, Geo geo, SweetZone z, int size, std::int32_t x, s
     const std::int32_t s = sweet_size_for(z, size);
     Shape out;
     if (z == SweetZone::Tip) return out;
+    if (kind == FxKind::Wave && (geo == Geo::Auto || geo == Geo::Rect) && z == SweetZone::Centre)
+        return rect_shape(x, y, dir, geo == Geo::Rect ? radius : std::max(20, width/8),
+                          std::max(1, width*s/100), Flow::Plain, 0, 0);
     if (from_caster(kind, geo)) {
         const bool cone = geo != Geo::Line;
         const std::int32_t from = z == SweetZone::Band ? length * band_from / 100 : z == SweetZone::Edge ? length * (100 - s) / 100 : length * (100 - s) / 200, len = length * s / 100;
@@ -556,6 +562,7 @@ bool World::visible_to(Team t, const Unit& u) const {
 
 bool World::visible_to(Team t, const Effect& e) const {
     if (e.team == t) return true;
+    if (e.def && e.def->area_hidden_ms && e.kind == FxKind::Burst && now_ms < e.born_ms + e.def->area_hidden_ms) return false;
     if (t == Team::Neutral) return false;
     if (e.trap && e.def && e.def->trap_hidden && now_ms >= e.born_ms + e.def->trap_arm_ms) {  // [U-614] a hidden trap: only true sight in reach shows it
         for (const Unit& u : units)                                                              // ([sec-vision] after it armed; true sight that shows traps)
@@ -578,7 +585,7 @@ bool World::hit_seen(Team t, const HitEvent& h) const {
     return !d->alive && d->kind != UnitKind::Champion && t != Team::Neutral && ((d->death_seen >> team_slot(t)) & 1);
 }
 
-ResolvedAbility World::resolved(const Unit& u, Slot s) const {
+ResolvedAbility World::resolved(const Unit& u, Slot s, bool copied, int* follow_damage) const {
     const SkillDef* d = u.skill[std::size_t(s)];
     if (!d) return {};
     SkyBoost b = sky_enabled() ? sky_boost(base_element(skill_sub(u, *d)), sky_for(u)) : SkyBoost{};  // [U-123][U-264] ([avl-b4] [U-719] E9 with my own comet)
@@ -625,6 +632,17 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
     }
     const auto& runtime = u.ab[std::size_t(s)];
     auto ability = at_rank(*d, s, int(rank), next_cast_index(*d, runtime, now_ms));
+    // In the preview R still owns the key. During delivery ComboOnKey has already installed the basic.
+    const auto* source = s == Slot::R && !copied ? u.delivery(std::size_t(s)) : d;
+    const bool copy = copied || source != d;
+    if (copy && source->copy_hit.active()) ability.damage = source->copy_hit.scaling();
+    if (follow_damage) {
+        const auto& follow = copy && source->copy_follow_hit.active() ? source->copy_follow_hit : source->follow_hit;
+        if (follow.active()) {
+            const auto payload = scale(follow.scaling(), {.stats = u.stats, .rank = rank});
+            *follow_damage = int(std::clamp<std::int64_t>(payload * std::max(0, b.power_pct * 10 + b.moon_pm) / 1000, 0, 1'000'000));
+        }
+    }
     runtime.cast_stacks.apply(ability, d->cast_stack, now_ms, int(rank),
                               u.stats.resource == ResourceKind::Mana ? u.res_max : 0);
     ResolvedAbility res = resolve(ability, ScaleCtx{.stats = kind_haste || d->summoner ? hasted : u.stats, .rank = rank, .level = std::uint32_t(u.level),
@@ -644,6 +662,17 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         if (s == Slot::E || s == Slot::R) res.radius = res.radius * growth::radius(u.stardust) / 275;
     }
     if (later_cast_free(*d,runtime,now_ms)) res.cost=0;
+    if (res.cost > 0 && u.stats.resource == ResourceKind::Mana && s >= Slot::Q && s <= Slot::R) {
+        for (std::size_t k = 0; k < u.items.size(); ++k) {
+            const auto& state = u.item_stack[k];
+            if (state.next_ms <= now_ms || state.item != u.items[k] || !item_equipped(u,k)) continue;
+            const auto& item = kItems[std::size_t(state.item)];
+            if (item.active == ItemActive::Use && item.skill == "Mana Made Real") {
+                res.cost *= 2;
+                break;
+            }
+        }
+    }
     // [U-339][U-752] A shared water Q on an Avatar without a primary bar already pays
     // from carried water or a source in finish_cast. Keep custom keys and mode costs intact.
     if (s == Slot::Q && u.water_max > 0 && u.stats.resource == ResourceKind::None && u.res_max == 0 &&
@@ -671,6 +700,14 @@ ResolvedAbility World::resolved(const Unit& u, Slot s) const {
         }
     }
     form_resolve(u, s, res);
+    if (source != d) {
+        const auto basic = resolved(u, Slot(u.last_basic));
+        res.cast_time_ms = basic.cast_time_ms;
+        res.range = basic.range;
+        res.width = basic.width;
+        res.radius = basic.radius;
+        res.speed = basic.speed;
+    }
     return res;
 }
 
@@ -741,7 +778,7 @@ bool World::has_passive(const Unit& u, PassiveId p) const {
 
 std::pair<std::int32_t, std::int32_t> World::fountain(Team t) const {
     if (const auto sp = mode_spawn(t); sp.first >= 0) return sp;  // [U-691] [sec-modes] a team's own spawn (Arena, more than 2 teams)
-    const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
+    const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : away_fountain(cur_map());
     return {cx * kCellUnits + kCellUnits / 2, cy * kCellUnits + kCellUnits / 2};
 }
 
@@ -756,7 +793,7 @@ std::pair<std::int32_t, std::int32_t> shop_point(Team t) {
     const Shape b = shop_body(0, 0, false);
     const std::int32_t half = b.c[1].x * 1'414 / 1'000 + b.c[1].r;  // (the body lies along a diagonal: its side circle's distance)
     const int off = std::max(7, int((kShopClear + half) * 1'000 / 1'414 / kCellUnits + 1));
-    const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : mirror(cur_map().fountain);
+    const auto [cx, cy] = t == Team::FireNation ? cur_map().fountain : away_fountain(cur_map());
     const int mid = kGridSize / 2, side = cy < mid ? 1 : -1;
     return {(cx + (cx < mid ? off : -off)) * kCellUnits + kCellUnits / 2, (cy + side * off) * kCellUnits + kCellUnits / 2};
 }
@@ -851,6 +888,51 @@ std::int32_t World::swing_hold(const Unit& u) const {
     return rule_value(k, u.champ) / 100;
 }
 
+const Effect* World::active_recovery(const Unit& caster, const SkillDef& skill) const {
+    if (!skill.recovery_field || skill.kind != SkillKind::Field) return nullptr;
+    for (const auto& field : fx)
+        if (!field.dead && field.owner == caster.id && field.def == &skill && field.kind == FxKind::Field)
+            return &field;
+    return nullptr;
+}
+
+const ReturnPad* World::return_pad(const Unit& u, Slot key) const {
+    for (const auto& p : return_pads)
+        if (p.owner == u.id && p.key == key && p.until_ms > now_ms && u.alive &&
+            (p.copied ? u.copies_basic() : u.skill[std::size_t(key)] == p.def)) return &p;
+    return nullptr;
+}
+
+void World::step_return_pads() {
+    for (auto& p : return_pads) {
+        Unit* caster = find(p.owner);
+        if (!caster || return_pad(*caster, p.key) != &p) { p.until_ms = 0; continue; }
+        if (!p.ready_ms) {
+            // An interrupted dash has no landing and must not leave a usable pad.
+            if (std::ranges::none_of(fx, [&](const Effect& e) { return e.id == p.dash && e.dash && !e.dead; }))
+                p.until_ms = 0;
+            continue;
+        }
+        if (!p.queued || now_ms < p.ready_ms) continue;
+        p.queued = false;
+        if (caster->casting || !can_cast_now(*caster, p.key)) continue;
+        caster->x = p.x;
+        caster->y = p.y;
+        place_on_walkable(*caster);
+        caster->order = {};
+        caster->path.clear();
+        // Recast motion belongs to the source basic even after another spell was used.
+        // Leave the remembered basic and both cooldowns alone.
+        if (const auto sl = slot_of(*caster, p.def); sl < caster->skill.size()) {
+            caster->cast = {OrderKind::Cast, 0, caster->ux(), caster->uy(), std::uint8_t(sl)};
+            caster->cast_stage = p.copied ? 2 : 1;
+            caster->ab[sl].last_cast_ms = now_ms;
+        }
+        p.until_ms = 0;
+    }
+    std::erase_if(return_pads, [&](const ReturnPad& p) { return p.until_ms <= now_ms; });
+}
+
 bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t sx, std::int32_t sy) const {
     auto no = [&](const char* w) {
         if (why) *why = w;
@@ -874,7 +956,9 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
         return no("already channeling");
     if (!u.st.can_cast() && !(d->summoner == std::uint8_t(Summoner::Cleanse) && !u.st.has(StatusKind::Hex) && !u.st.has(StatusKind::Polymorph)))
         return no("can't cast (CC)");  // ([fin-sections] [U-575] the cleansing summoner spell works while held, like League's)
-    if (u.vanish_until > now_ms) return d == u.vanish_def ? true : no("vanished");  // [U-614] only the recast (come out there)
+    // A timed strike sequence accepts a move order for its exit side.
+    // Other vanish skills still end early on a second cast.
+    if (u.vanish_until > now_ms) return d == u.vanish_def && !(d->enter && d->bounce) ? true : no("vanished");
     if (u.project_until > now_ms) return d == u.project_def ? true : no("your spirit is out of your body");  // [avl-b2] E1 only the recast (wake up)
     if (u.ride_on && u.ride_cast == 0) return no("a passenger only rides");  // [avl-b6] [U-719] E5 (SkillDef passenger_cast)
     if (lol_recast_ready(u, *d)) return true;                                          // [U-614] League: spit out, pick a card (no cooldown)
@@ -884,6 +968,23 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     const Element el = base_element(d->sub);
     if (el != Element::None && sky_boost(el, sky).muted) return no("muted by the eclipse");  // [U-125]
     if (d->full_moon_only && !sky_is(int(SkyIs::FullMoon))) return no("only at full moon");    // [U-78]
+    if (directed_decoy(u, *d)) return true;
+    if (const auto* pad = return_pad(u, s)) {
+        if (!pad->ready_ms || now_ms < pad->ready_ms) return no("return pad arming");
+        if (pad->copied && !allows(Mech::BorrowedSkills)) return no("copy disabled");
+        if (const char* reason = skill_block_reason(u, *pad->def)) return no(reason);
+        if (!u.st.can_move() || u.st.has(StatusKind::Leash) || u.flying() || grounded(u, kMoveBlink))
+            return no("cannot blink");
+        if (std::ranges::any_of(fx, [&](const Effect& e) { return e.owner == u.id && e.dash && !e.dead; }))
+            return no("already dashing");
+        return true;
+    }
+    if (s == Slot::R && u.copies_basic()) {
+        const auto* basic = u.delivery(std::size_t(s));
+        if (!allows(Mech::BorrowedSkills) || basic == d) return no("cast a basic ability first");
+        if (const char* reason = skill_block_reason(u, *basic)) return no(reason);
+        d = basic;
+    }
     if (d->targeted && u.st.has(StatusKind::Blind) && !allows(Mech::BlindMiss)) return no("blinded: no targeted skills");  // [U-160] ([U-694] League: blind stops autoattack hits only)
     if ((d->kind == SkillKind::Dash || d->kind == SkillKind::Blink) && u.st.has(StatusKind::Leash)) return no("leashed: no dashes or blinks");  // [sec-dota]
     if (u.flying()) {  // [U-249] lifted into the air: only skills allowed for this kind of lift
@@ -903,6 +1004,11 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (const std::string_view w = missing_need(u, *d); !w.empty()) return no(w.data());                 // [U-510]
     if (u.st.has(StatusKind::Swimming) && d->kind != SkillKind::WaterSpout && d->kind != SkillKind::IcePath)
         return no("swimming: no spells (only water mobility skills)");  // [U-188]
+    if (const auto* v=active_volley(u,*d))
+        return (d->volley_cancel_ms && now_ms-v->start>=d->volley_cancel_ms) || no("volley in progress");
+    if (const auto* field = active_recovery(u,*d))
+        return (!field->discharge && now_ms >= field->arm_ms + 500 && now_ms < field->end_ms)
+               || no("field is charging");
     const bool recast = d->casts > 1 && a.mc.casts_used > 0 && a.mc.casts_used < d->casts && now_ms <= a.mc.window_end_ms;
     {  // [U-614] a field that forbids this kind of movement
         const std::size_t stage = recast ? std::min<std::size_t>(a.mc.casts_used, d->stages.size() - 1) : 0;
@@ -912,6 +1018,8 @@ bool World::can_cast_now(const Unit& u, Slot s, std::string* why, std::int32_t s
     if (recast && d->fixed_recast_gap_ms > 0 && now_ms < a.last_cast_ms + d->fixed_recast_gap_ms && !u.no_cooldowns)
         return no("cooldown");
     if (!recast && a.cd_end_ms > now_ms && !u.no_cooldowns) return no("cooldown");
+    // Payment and cooldown always belong to R, even if the basic itself is on cooldown.
+    d = u.skill[std::size_t(s)];
     if (const std::string_view w = cond_refuses(u, *d, recast, s); !w.empty()) return no(w.data());  // [U-602]
     if (u.casts) return true;  // [U-546] a minion, monster or structure with skills: they cost it nothing
     if (!health_available(*d,u.hp,u.stats.health.total())) return no("not enough health");
@@ -977,6 +1085,8 @@ std::string_view World::missing_need(const Unit& u, const SkillDef& d) const {
 }
 
 bool World::can_target(const Unit& caster, const SkillDef& d, const Unit& t) const {
+    if ((d.ally_mobility_shield || d.ally_hit_charges || d.ball_defence) &&
+        (!t.alive || t.kind != UnitKind::Champion || t.team != caster.team || (d.ally_mobility_shield && d.ally_mobility_shield != 3 && t.id == caster.id))) return false;
     if (t.take_at && caster.kind != UnitKind::Turret) return false;
     if (league_combat() && d.summoner == std::uint8_t(Summoner::Ignite) &&
         (t.kind != UnitKind::Champion || t.team == caster.team || !targetable(t))) return false;
@@ -1043,23 +1153,31 @@ void World::recompute_stats(Unit& u) {
     const ChampionDef& d = champions()[std::size_t(u.champ)];
     const StatProfile b = stat_profile(d);  // [U-698] the base numbers of the stat systems on (ours alone: the champion's own)
     const std::int64_t gl = growth_levels(std::uint32_t(u.level), cfg.soft_cap);  // [X-45]
+    // The authored ramp reaches exactly 17 increments at level 18. Retain the
+    // normal linear and soft-cap rules above that point and for unmarked kits.
+    const std::int64_t ranks = std::clamp<int>(u.level, 1, 18) - 1;
+    const auto growth = [&](std::int32_t per_level) -> std::int32_t {
+        if (d.stat_curve == 1 && u.level <= 18)
+            return std::int32_t(per_level * ranks * (7'025 + 175 * ranks) / 10'000);
+        return std::int32_t(per_level * gl / 100);
+    };
     const std::int32_t old_max = u.stats.health.total();
     Stats s;
     StatPcts pcts{};  // [U-624] step 3
-    s.health.base = std::int32_t(b.hp + b.hp_lvl * gl / 100);
-    s.attack.base = std::int32_t(b.attack + b.attack_lvl * gl / 100);
+    s.health.base = std::int32_t(b.hp + growth(b.hp_lvl));
+    s.attack.base = std::int32_t(b.attack + growth(b.attack_lvl));
     if (d.stance && u.stance_b) s.attack.base = s.attack.base * 80 / 100;  // [U-72] knives stance: weaker hits ([U-624] before any % bonus)
     s.elemental_power.base = league_combat() ? 0 : std::int32_t(b.ep_lvl * gl / 100);
-    s.defence.base = std::int32_t(b.def + b.def_lvl * gl / 100);
-    s.elemental_defence.base = std::int32_t(b.edef + b.edef_lvl * gl / 100);
+    s.defence.base = std::int32_t(b.def + growth(b.def_lvl));
+    s.elemental_defence.base = std::int32_t(b.edef + growth(b.edef_lvl));
     s.attack_speed.base = b.as;
-    s.attack_speed.bonus = std::int32_t(b.as_lvl * gl / 100);
+    s.attack_speed.bonus = std::int32_t(growth(b.as_lvl));
     s.move_speed.base = b.ms;
     s.turn_rate.base = kCoreTurnRate;  // [U-74][X-88] 4 turns / s: faster than Dota, not instant like LoL
     if (active_turn_system() == StatSystem::Dota) s.turn_rate.base = dota_turn_rate(system_profile(d, StatSystem::Dota).turn);  // [U-715] its Dota-like rate
     s.range = d.range;
     s.resource = d.resource;
-    const std::int32_t base_regen = 600 + u.level * 60;  // [X-11] hundredths / s
+    const std::int32_t base_regen = d.base_hp_regen >= 0 ? d.base_hp_regen + growth(d.hp_regen_lvl) : 600 + u.level * 60;
     s.hp_regen = base_regen;                              // [U-613] the base HP regen is part of the stat now
     // [U-590] the multipliers' bases come from the rule values (version / champion / map / game: game_rules.hpp)
     s.crit_damage = rule_value(RuleKey::CritDamage, u.champ), s.skill_crit_damage = rule_value(RuleKey::SkillCritDamage, u.champ);
@@ -1082,7 +1200,11 @@ void World::recompute_stats(Unit& u) {
     }
     if (u.loadout.league.era==3) insight::item_stats(u,base,pcts,s);
     dota_item_stats(u, s, pcts);  // [U-657] switched / used-up items, the Dota-like stacking rules (dota.cpp)
-    if (has_passive(u, PassiveId::MistForm)) u.collide &= std::uint8_t(~kCollUnit);
+    // A passive can grant unit traversal alone. Mist Form also enlarges spells.
+    const auto* innate = u.skill[0];
+    if (has_passive(u, PassiveId::MistForm) ||
+        (innate && innate->kind == SkillKind::Passive && innate->pass_units && !u.st.has(StatusKind::Break)))
+        u.collide &= std::uint8_t(~kCollUnit);
     if (has_passive(u, PassiveId::Rooted)) s.tenacity += 2'000;
     if (has_passive(u, PassiveId::MetalSkin)) s.defence.bonus += 1'500;
     if (has_passive(u, PassiveId::LightFeet)) s.move_speed.bonus += 1'500;
@@ -1214,14 +1336,18 @@ void World::recompute_stats(Unit& u) {
             s.crit_chance = std::int32_t(std::clamp<std::int64_t>(chance, 0, 10'000));
         }
     }
+    s.defence.bonus += u.orb_defence100;
+    s.elemental_defence.bonus += u.orb_defence100;
     if (u.duelist_era()) duel_stats(u, s);
     u.stats = s;
-    u.res_max = d.res_max;
+    u.res_max = d.res_max + growth(d.res_max_lvl);
     if (const int era = u.duelist_era(); era && era < 705)
         u.res_max = ((era == 308 ? 75 : 105) + 45 * (std::clamp<int>(u.level, 1, 18) - 1)) * 100;
-    u.res_regen = d.res_regen;
+    u.res_regen = d.res_regen + growth(d.res_regen_lvl);
     if (s.resource == ResourceKind::Mana) {  // [U-476] Intelligence: +12 mana (dota.int_mana: 11 before 7.07) and +0.05 mana regen per point
         u.res_max += s.intelligence * dota_rule(RuleKey::DotaIntMana) + s.mana;  // ([U-656] + max mana from items)
+        // Apply the percentage to the champion's regeneration before adding flat bonuses.
+        u.res_regen += std::int32_t(std::int64_t(u.res_regen) * s.mana_regen_base_pct / 10'000);
         u.res_regen += s.intelligence / 20 + s.mana_regen;
     }
     if (u.loadout.league.era == 1) classic510::resources(u);
@@ -1513,13 +1639,40 @@ void World::command(std::uint32_t id, const Cmd& c) {
                 break;
             }
             std::string why;
+            // Pressing copy during the outward dash must not start a second movement
+            // from a transient location. Reuse the normal input queue until landing.
+            if (s == Slot::R && u.copies_basic() && !return_pad(u, s) &&
+                std::ranges::any_of(return_pads, [&](const ReturnPad& p) {
+                    return p.owner == u.id && !p.ready_ms && p.def == u.delivery(std::size_t(s));
+                })) {
+                if (!(c.item > 0 && (c.item & kCastNoQueue))) u.queued = c, u.has_queued = true;
+                break;
+            }
+            // Bind a buffered return to this pad, never to the next normal cast of this key.
+            if (const auto* p = return_pad(u, s); p && p->ready_ms && now_ms < p->ready_ms &&
+                p->ready_ms - now_ms <= p->def->snapback_queue_ms) {
+                return_pads[std::size_t(p - return_pads.data())].queued = true;
+                break;
+            }
             if (!can_cast_now(u, s, &why, c.sx, c.sy)) {
                 u.draw_pts.clear();  // [U-383] a refused drawn wall never comes back with the next cast
                 const SkillDef* d0 = u.skill[std::size_t(s)];
                 refuse(u, std::format("{}: {}", d0 ? std::string(d0->name) : std::string("skill"), why));
                 break;
             }
-            const SkillDef* d = u.skill[std::size_t(s)];
+            if (const auto* decoy = directed_decoy(u, *u.skill[std::size_t(s)])) {
+                if (auto* image = find(decoy->id)) {
+                    image->order = {OrderKind::Move, 0, std::clamp(c.x, 0, kMapUnits - 1), std::clamp(c.y, 0, kMapUnits - 1)};
+                    path_to(*image, image->order.x, image->order.y);
+                }
+                break;
+            }
+            if (const auto* p = return_pad(u, s)) {
+                return_pads[std::size_t(p - return_pads.data())].queued = true;
+                step_return_pads();
+                break;
+            }
+            const SkillDef* d = u.delivery(std::size_t(s));
             if (d->targeted) {  // walk into range first
                 const Unit* t = find(c.target);
                 if (!t && c.target == 0)  // [U-431] a click on a sense wave: the sensed enemy nearest that point
@@ -1531,7 +1684,7 @@ void World::command(std::uint32_t id, const Cmd& c) {
                 // League section (Mech ally_targets), only me
                 const int side = target_side_of(*d);
                 const bool mine = t && t->team == u.team, either = side == 2 && allows(Mech::AllyTargets);
-                if (!t || (mine ? !(side == 1 || (side == 3 && t == &u) || (either && t != &u)) : (side == 1 || side == 3)) || !can_target(u, *d, *t)) {
+                if (!t || (mine ? !(side == 1 || (side == 3 && t == &u) || (either && (t != &u || d->ally_attack_bp || (d->direct_hit && d->ally_cc == StatusKind::Shield)))) : (side == 1 || side == 3)) || !can_target(u, *d, *t)) {
                     const char* why = side == 1 ? "{}: click on an ally" : side == 3 ? "{}: click on yourself" : either ? "{}: click on a visible enemy or an ally"
                                                                                                           : "{}: click on a visible (or sensed) enemy";
                     refuse(u, std::vformat(why, std::make_format_args(d->name)));
@@ -1905,6 +2058,7 @@ void World::step() {
     lap(3);
     step_companions();  // [U-407]
     step_tethers();     // [U-456]
+    if (!infections.empty()) step_infections();
     step_backfires();   // [U-672]
     step_kit();         // [U-614]
     step_dota();        // [U-614] Dota-like / Smite-like sections (dota.cpp)
@@ -1924,6 +2078,7 @@ void World::step() {
     step_eruptions();  // [U-638]
     if (!blade_waves.empty()) step_blade_waves();
     step_effects();
+    if (!return_pads.empty()) step_return_pads();
     step_ground_marks();  // [U-603]
     lap(4);
     step_terrain();

@@ -5,6 +5,7 @@
 #include "game/match/maps.hpp"
 #include "game/mechanics/element_rules.hpp"
 #include "game/world.hpp"
+#include "game/mechanics/held_attack.hpp"
 #include "game/mechanics/growth.hpp"
 #include "game/loadout/sorcery.hpp"
 #include "game/skills/summoners.hpp"  // [sec-modes] the Ice Seeker
@@ -58,7 +59,8 @@ void World::step_barrier(Effect& b) {
             b.dead = true;
             return;
         }
-        const std::int64_t reach = body_reach(*o->body, size_pct(*o)) + 30;
+        const bool centred = b.def->follow && Geo(b.geo) == Geo::Circle && b.def->radius > 0;
+        const std::int64_t reach = centred ? 0 : body_reach(*o->body, size_pct(*o)) + 30;
         b.dir = o->face;
         b.x = o->x + std::int32_t(std::int64_t(o->face.x) * reach / kOne) * kSub, b.y = o->y + std::int32_t(std::int64_t(o->face.y) * reach / kOne) * kSub;
     }
@@ -69,6 +71,8 @@ void World::step_barrier(Effect& b) {
 
 bool World::barrier_blocks(const Effect& b, const Effect& f) const {
     if (f.dead || f.id == b.id || !b.def || (f.team == b.team && !(b.def->barrier_blocks & 8))) return false;
+    if (f.kind == FxKind::TowerShot && b.def->barrier == 1 && b.def->follow && Geo(b.geo) == Geo::Circle && b.def->radius > 0)
+        return false;
     if (f.def && (f.def->pass_walls & 16)) return false;  // it passes barriers
     const bool shot = (f.kind == FxKind::Bolt || f.kind == FxKind::Wave || f.kind == FxKind::Tornado || (f.kind == FxKind::Boulder && (f.vx || f.vy))) && !f.dash;
     const std::uint8_t what = f.dash ? 4 : (f.kind == FxKind::Auto || f.kind == FxKind::TowerShot) ? 2 : shot ? 1 : 0;
@@ -85,9 +89,40 @@ Effect* World::ball_of(std::uint32_t owner) {
     return nullptr;
 }
 
+// Keep exactly one resistance grant per orb. Moving, dropping or recalling the orb
+// revokes the old grant before installing the new one.
+void World::sync_orb_guard(Effect& b, const Unit* owner) {
+    Unit* carrier = owner && owner->alive && b.target ? find(b.target) : nullptr;
+    int amount = 0;
+    if (carrier && carrier->alive && carrier->team == owner->team) {
+        for (std::size_t slot = std::size_t(Slot::Q); slot <= std::size_t(Slot::R); ++slot) {
+            const SkillDef* s = owner->skill[slot];
+            if (s && s->ball_defence && (s->ball & 4)) {
+                amount = s->ball_defence * owner->ab[slot].rank * 100;
+                break;
+            }
+        }
+    }
+    const auto target = amount ? b.target : 0u;
+    if (target == b.guard_target && amount == b.guard_defence100) return;
+    if (b.guard_target) {
+        if (Unit* old = find(b.guard_target)) {
+            old->orb_defence100 = std::max(0, old->orb_defence100 - b.guard_defence100);
+            recompute_stats(*old);
+        }
+    }
+    b.guard_target = target;
+    b.guard_defence100 = amount;
+    if (target && carrier) {
+        carrier->orb_defence100 += amount;
+        recompute_stats(*carrier);
+    }
+}
+
 void World::step_orb(Effect& b) {
     const Unit* o = find(b.owner);
     if (!o) {
+        sync_orb_guard(b, nullptr);
         b.dead = true;
         return;
     }
@@ -97,6 +132,7 @@ void World::step_orb(Effect& b) {
         if (!t || !t->alive) b.target = 0;
         else b.gx = t->x, b.gy = t->y - 30 * kSub;  // (a little over the carrier)
     }
+    sync_orb_guard(b, o);
     const std::int64_t dx = b.gx - b.x, dy = b.gy - b.y, dd = isqrt(dx * dx + dy * dy);
     if (dd <= b.gspeed || b.gspeed <= 0) b.x = b.gx, b.y = b.gy;
     else b.x += std::int32_t(dx * b.gspeed / dd), b.y += std::int32_t(dy * b.gspeed / dd);
@@ -156,6 +192,7 @@ bool World::area_hits(const Effect& e, const Unit& o) const {
 }
 
 void World::effect_hits(Effect& e) {
+    if (e.dash && e.def && e.def->ally_mobility_shield) return;
     if (e.dash && e.def && e.def->innate == Innate::MartialPoise) return;
     if (e.dash && e.landing_radius) return;  // Crossing or colliding with a body is not a landing.
     if (e.dash && e.def && e.def->dash_target_only && !e.target) return;
@@ -218,6 +255,11 @@ void World::effect_hits(Effect& e) {
     for (std::size_t i = 0; i < units.size(); ++i) {
         Unit& o = units[i];
         if (!o.alive || !targetable(o) || already_hit(e, o.id)) continue;
+        if (!e.contact_area && e.kind==FxKind::Bolt && e.impact_target && o.id != e.impact_target) continue;
+        if (e.def && e.def->hit_limit && !e.contact_area && e.nhit >= e.def->hit_limit) {
+            if (e.kind==FxKind::Bolt || e.kind==FxKind::Wave) e.dead=true;
+            break;
+        }
         if (locked_flip && (o.id != e.target || o.team == e.team || o.is_structure() || o.ward)) continue;
         if (e.kind == FxKind::Bolt && e.target && e.def && e.def->targeted && !e.back && o.id != e.target) continue;
         // [U-241][U-286] fire or waterbending touching an ally dries them (no damage to allies, as always)
@@ -241,7 +283,7 @@ void World::effect_hits(Effect& e) {
         if (!reaches(e, o)) continue;  // [U-191][U-216] too high for this hitbox (flying, airborne, raised ground)
         if (beam) {
             if (!primary || o.ward || (o.id != primary && dist2(impact_x, impact_y, o.ux(), o.uy()) > 150 * 150)) continue;
-        } else if (!locked_flip && !hits(hitbox(o))) continue;
+        } else if (!locked_flip && !(e.contact_area && e.kind==FxKind::Burst && e.impact_target==o.id) && !hits(hitbox(o))) continue;
         if (Geo(e.geo) == Geo::Ring && e.inner > 0) {  // [U-462] Ring: a body completely inside the hole is not hit
             const std::int64_t in = std::int64_t(e.inner) - body_reach(*o.body, size_pct(o));
             if (in > 0 && dist2(o.ux(), o.uy(), e.ux(), e.uy()) < in * in) continue;
@@ -277,8 +319,8 @@ void World::effect_hits(Effect& e) {
             if (d.x == 0 && d.y == 0) d = e.dir;  // [U-383] cursor right on the bolt: keep flying
             const std::int32_t sp = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
             e.dir = d;
-            e.vx = d.x * sp / kOne;
-            e.vy = d.y * sp / kOne;
+            e.vx = std::int32_t(std::int64_t(d.x) * sp / kOne);
+            e.vy = std::int32_t(std::int64_t(d.y) * sp / kOne);
             e.travel_left = 1'300 * kSub;
             e.nhit = 0;
             mark_hit(e, o.id);
@@ -294,7 +336,8 @@ void World::effect_hits(Effect& e) {
             mark_hit(e, o.id);
             return;
         }
-        if (o.is_structure() && e.def && !e.auto_shot && !cur_rules().skills_hit_structures) continue;  // [U-614] a map rule
+        if (o.is_structure() && e.def && !e.auto_shot && !cur_rules().skills_hit_structures &&
+            !held_attack::matches(*e.def)) continue;  // [U-614] a map rule
         // An unmarked unit must not consume a spell shield or a target-specific hit.
         const auto slot = owner && e.def && !e.auto_shot && !e.mix_out ? slot_of(*owner, e.def) : std::size_t(Slot::Count);
         const bool active = owner && owner->kind == UnitKind::Champion && slot >= std::size_t(Slot::Q) &&
@@ -316,6 +359,18 @@ void World::effect_hits(Effect& e) {
             if (effect && !count && effect->hit_stack_spend == slot) continue;
         }
         mark_hit(e, o.id);
+        int repeat_pct = 100;
+        if (e.def && e.kind == FxKind::Bolt && !e.dash && (!e.def->recall_marks || e.back)) {
+            const int pct = o.kind == UnitKind::Minion ? e.def->repeat_minion_pct : e.def->repeat_shot_pct;
+            if (pct != 100) {
+                const bool prior = std::ranges::any_of(shot_contacts, [&](const ShotContact& hit) {
+                    return hit.owner == e.owner && hit.target == o.id && hit.def == e.def && hit.born_ms == e.born_ms;
+                });
+                if (!prior) shot_contacts.push_back({e.def, e.owner, o.id, e.born_ms, e.end_ms});
+                else if (pct == 0) continue;  // A fan shares one hit, even against a spell shield.
+                else repeat_pct = pct;
+            }
+        }
         if (e.def && o.team != e.team && o.st.has(StatusKind::SpellShield)) {  // [U-614] a spell shield eats the whole skill
             const std::uint16_t kinds = std::uint16_t((e.cc != StatusKind::Count || e.knock || e.def->pull_to ? kSpellCc : 0) | (e.damage > 0 ? kSpellDamage : 0) |
                                                       (e.def->ultimate ? kSpellUltimate : 0) | (e.def->targeted ? kSpellTargeted : 0));
@@ -332,6 +387,49 @@ void World::effect_hits(Effect& e) {
         std::int32_t land_pct = 100;
         very_ = 10'000, unavoid_cc_ = false;
         if (!skill_hit_effects(e, owner, o, on, land_pct)) continue;  // dodged: nothing happens (a bolt flies on)
+        if (e.def && e.def->infection_ms && e.kind == FxKind::Burst) {
+            if (owner && (on & kFxDamage) && o.team != e.team && !o.ward && !o.is_structure() &&
+                !blocks_effect(o, Block::MagicDamage, true)) {
+                const auto until = now_ms + e.def->infection_ms;
+                const auto amount = int(std::int64_t(e.damage) * land_pct / 100);
+                infections.push_back({e.owner, o.id, e.id, until, e.def, amount});
+                Effect sign{};
+                sign.kind = FxKind::Burst;
+                sign.owner = e.owner;
+                sign.team = e.team;
+                sign.def = e.def;
+                sign.x = o.x;
+                sign.y = o.y;
+                sign.target = o.id;
+                sign.visual_only = true;
+                sign.radius = 72;
+                sign.stage = 2;
+                sign.arm_ms = now_ms;
+                sign.end_ms = until;
+                fx_pending_.push_back(sign);
+            }
+            continue;
+        }
+        if (e.def && e.def->mark_arm_ms > 0 && e.def->mark && owner) {
+            if ((on & kFxMark) && allows(Mech::Marks) && e.def->mark_ms > 0 && o.team != e.team &&
+                !(o.kind == UnitKind::Monster && o.mob >= 0 && growth::monster_size(o) == MonsterSize::Small)) {
+                o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
+                Effect sign{};
+                sign.kind = FxKind::Burst;
+                sign.owner = e.owner;
+                sign.team = e.team;
+                sign.def = e.def;
+                sign.x = o.x;
+                sign.y = o.y;
+                sign.target = o.id;
+                sign.visual_only = true;
+                sign.radius = 72;
+                sign.arm_ms = now_ms;
+                sign.end_ms = now_ms + e.def->mark_ms;
+                spawn_fx(sign);
+            }
+            continue;
+        }
         if (e.def && e.def->echo_pct > 0 && e.def->echo_ms > 0 && o.team != e.team &&  // [U-614] the mark that repeats the damage (this hit counts too)
             std::ranges::none_of(echoes_, [&](const Echo& ec) { return ec.src == e.owner && ec.dst == o.id && ec.def == e.def; })) {
             echoes_.push_back({e.owner, o.id, now_ms + e.def->echo_ms, e.def->echo_pct, 0, e.def, e.sub});
@@ -340,6 +438,19 @@ void World::effect_hits(Effect& e) {
         mix_same_target(e, o);  // [U-640] skills of my team that hit it a moment ago meet this one (combined abilities)
         if (e.dead) return;      // (a unique outcome replaced it)
         std::int32_t dmg = e.damage;
+        if (e.back && e.def) {
+            const int hp = std::max(1, o.stats.health.total());
+            const int lost = hp - std::clamp(o.hp, 0, hp);
+            dmg += std::int32_t(std::int64_t(dmg) * e.def->return_missing_pct * lost / (100LL * hp));
+            if (o.kind == UnitKind::Minion)
+                dmg = std::int32_t(std::int64_t(dmg) * e.def->return_minion_pct / 100);
+        }
+        if (repeat_pct != 100) dmg = std::int32_t(std::int64_t(dmg) * repeat_pct / 100);
+        if (owner && e.def && e.def->minion_bonus && !e.copied && o.kind == UnitKind::Minion && !o.ward)
+            dmg += e.def->minion_bonus + SkillDef::level_gain(e.def->minion_bonus_growth, owner->level);
+        if (e.volley_shot && e.def && e.def->volley_crit && o.kind == UnitKind::Minion) dmg *= 2;
+        if (e.def && e.def->wave_minion_pct && e.kind == FxKind::Wave && o.kind == UnitKind::Minion)
+            dmg = std::int32_t(std::int64_t(dmg) * e.def->wave_minion_pct / 100);
         if (e.def && e.def->cast_stack.minion_pct != 100 && o.kind == UnitKind::Minion)
             dmg = std::int32_t(std::int64_t(dmg) * e.def->cast_stack.minion_pct / 100);
         bool burst = false;
@@ -351,7 +462,9 @@ void World::effect_hits(Effect& e) {
                 dmg += growth::burst(e.rank_steps, e.src.ability_power, o.stats.health.total(), dust ? owner->stardust : 0);
             }
         }
-        if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o, e.rank_steps) / 100);  // [U-313] % health parts
+        if (e.def && held_attack::matches(*e.def)) {
+            if (e.stage == 2) dmg += held_attack::health_damage(*e.def,o,e.rank_steps);
+        } else if (e.def) dmg += std::int32_t(pct_hp_part(*e.def, o, e.rank_steps) / 100);  // [U-313] % health parts
         dmg += absorbed_part(e, o) / 100;  // [avl-b4] [U-719] an absorbing skill lets the stored damage go (legends.cpp)
         if (e.ally && e.kind == FxKind::Field) {  // [U-719] an ally zone heals the ally champions in it at every tick (Iroh's tea), hurts nobody
             if (o.kind == UnitKind::Champion && dmg > 0) {
@@ -378,8 +491,12 @@ void World::effect_hits(Effect& e) {
         // [U-602][U-607] the skill's conditions and scaling for this target (checked before the hit, before a mark is used up)
         const CondHit ch = owner && e.def ? cond_hit(e, *owner, o) : CondHit{};
         dmg = dmg * (100 + ch.dmg_pct) / 100;
-        const StatusKind cc = ch.cc_set ? ch.cc : e.cc;
-        const std::int32_t cc_val = ch.cc_val >= 0 ? ch.cc_val : e.cc_val, cc_ms = e.cc_ms * std::max(0, 100 + ch.cc_time_pct) / 100;
+        const bool secondary = e.contact_area && e.def && e.def->impact_primary_cc && o.id != e.impact_target;
+        const StatusKind cc = secondary ? StatusKind::Count : ch.cc_set ? ch.cc : e.cc;
+        const std::int32_t cc_ms = e.cc_ms * std::max(0, 100 + ch.cc_time_pct) / 100;
+        auto cc_val = ch.cc_val >= 0 ? ch.cc_val : e.cc_val;
+        if (cc == StatusKind::Slow && e.def && e.def->slow_per_100_ap && ch.cc_val < 0)
+            cc_val = std::min(100, cc_val + int(std::int64_t(std::max(0, e.src.ability_power)) * e.def->slow_per_100_ap / 10'000));
         // [U-622] my mark on it: this skill uses it up (+ damage)
         const bool used_mark = e.def && e.def->mark_use && (on & kFxMark) && o.team != e.team && o.st.consume(StatusKind::Mark, e.owner, e.def->mark_use);
         if (used_mark) dmg = dmg * (100 + e.def->mark_dmg_pct) / 100;
@@ -404,6 +521,10 @@ void World::effect_hits(Effect& e) {
                                    std::int64_t(e.src.ability_power) * effect->hit_stack_hp_ap_bp / 10'000;
                 mark_magic = n * (std::int64_t(e.src.ability_power) * effect->hit_stack_magic_ap_bp +
                                   std::int64_t(o.stats.health.total()) * hp_bp) / 1'000'000;
+                if (effect->hit_stack_epic_pct && growth::monster_size(o) == MonsterSize::Epic) {
+                    dmg = int(std::int64_t(dmg) * effect->hit_stack_epic_pct / 100);
+                    mark_magic = mark_magic * effect->hit_stack_epic_pct / 100;
+                }
                 if (effect->hit_stack_consume)
                     std::erase_if(o.hit_stacks, [&](const auto& m) { return m.source == owner->id && m.slot == stack_slot; });
             }
@@ -423,11 +544,18 @@ void World::effect_hits(Effect& e) {
         hit_popup_ = e.def ? e.def->popup : 0;  // [U-734]
         // [U-254][U-262] tag the hit with the skill that made it (its slot on the owner) or the combined ability's outcome
         dmg_tag_ = {e.mix_out ? DmgFrom::Combo : DmgFrom::Skill};
-        if (owner && e.def)
+        if (owner && e.def) {
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) dmg_tag_.slot = std::uint8_t(sl);  // [U-579]
+            else if (!e.mix_out && e.def->part_key && e.def->part_key <= owner->skill.size()) dmg_tag_.slot = std::uint8_t(e.def->part_key - 1);
+        }
         const std::uint8_t key = dmg_tag_.slot;  // [U-602] for the target's recent hits (after the hit)
         skill_break_ = e.def ? e.def->shield_break : 0;  // [U-612]
         const std::int32_t hp_before = o.hp;              // [U-614] (drain)
+        const bool chain = e.def && e.def->tether_ms > 0 && (on & kFxMove) && owner && o.team != owner->team;
+        const bool split = chain && e.def->tether_follow && e.def->tether_pulses;
+        const auto tether_damage = chain && !split && e.follow_damage > 0 && dmg > 0 ? e.follow_damage : dmg;
+        const bool linked_sight = e.def && e.def->tether_follow && e.def->follow_hit.active() && e.def->reveal_ms;
+        if (split) dmg /= e.def->tether_pulses;
         if (e.def && e.back && e.def->return_true) {
             const auto prior = dmg_type_;
             dmg_type_ = 1;
@@ -478,7 +606,13 @@ void World::effect_hits(Effect& e) {
             }
         }
         if (owner && o.team != e.team && !e.auto_shot) note_hit(o, owner->id, key);  // [U-602] (an autoattack shot: apply_hit)
-        if (owner && e.def) skill_hit_resets(*owner, *e.def, o);  // [U-621]
+        if (owner && e.def && !e.copied) {
+            skill_hit_resets(*owner, *e.def, o);
+            if (active && !o.alive && e.def->kill_mana_pct && owner->stats.resource == ResourceKind::Mana) {
+                const auto refund = resolved(*owner, Slot(slot)).cost * e.def->kill_mana_pct;
+                owner->res = int(std::min<std::int64_t>(owner->res_max, owner->res + refund));
+            }
+        }
         if (owner && e.def && ch.reset)  // [U-602] a condition row resets the cooldown
             if (const std::size_t sl = slot_of(*owner, e.def); sl < owner->skill.size()) cd_reset(*owner, *e.def, sl);
         if (e.def && e.def->dispel && (on & kFxDispel) && o.alive && o.team != e.team) dota_dispel(o, e.def->dispel >= 2, false);  // [U-476] strip buffs
@@ -486,8 +620,14 @@ void World::effect_hits(Effect& e) {
             gain_charge(*owner, 2 | 4, e.def);
             own_gain(*owner, champions()[std::size_t(owner->champ)].own.per_skill_hit);
         }
-        if (e.def && e.def->tether_ms > 0 && (on & kFxMove) && o.alive && owner && o.team != owner->team)  // [U-456] the chain holds on
-            tethers.push_back({owner->id, o.id, o.ux(), o.uy(), e.def->tether_radius, e.def->pull, now_ms + e.def->tether_ms, e.def, dmg, e.sub, e.physical});
+        if (chain && o.alive && (!e.def->tether_follow || owner->alive)) {
+            const Unit& anchor = e.def->tether_follow ? *owner : o;
+            const auto link = linked_sight && !o.st.immune_to(kCcDebuff) ? std::int32_t(e.id) : 0;
+            if (link) o.st.tether_sight(now_ms + std::min(e.def->tether_ms, e.def->reveal_ms), e.owner, link);
+            tethers.push_back({owner->id, o.id, anchor.ux(), anchor.uy(), e.def->tether_radius, e.def->pull,
+                               now_ms + e.def->tether_ms, e.def, tether_damage, e.sub, e.physical, false, e.rank_steps,
+                               std::uint8_t(split ? 1 : 0), link, e.copied});
+        }
         if (owner && o.team != owner->team && !e.auto_shot) {  // [U-416] passives that trigger on a skill hit
             const DmgTag keep = dmg_tag_;
             const auto* p = owner->skill[std::size_t(Slot::P)];
@@ -516,7 +656,8 @@ void World::effect_hits(Effect& e) {
             }
             if (spell && hp_before > 0 && !o.alive && !e.kill_mana_paid && e.def->kill_mana_once &&
                 owner->stats.resource == ResourceKind::Mana) {
-                owner->res = std::int32_t(std::min<std::int64_t>(owner->res_max, std::int64_t(owner->res) + 100 * e.def->kill_mana_once));
+                const int refund = e.def->kill_mana_once + e.rank_steps * e.def->kill_mana_once_rank;
+                owner->res = std::int32_t(std::min<std::int64_t>(owner->res_max, std::int64_t(owner->res) + 100LL * refund));
                 e.kill_mana_paid = true;
             }
             const bool passive_hit = !p || ((!p->proc_skill_damage_only || (spell && hp_before > o.hp)) &&
@@ -557,6 +698,10 @@ void World::effect_hits(Effect& e) {
         };
         if (!o.alive && killed()) return;
         if (!o.alive) continue;
+        if (e.def && e.def->companion_enemy_ms && owner && e.team != o.team && !o.is_structure() && (on & kFxDamage)) {
+            owner->companion_host = o.id;
+            owner->companion_until = now_ms + e.def->companion_enemy_ms;
+        }
         if (e.def && (on & kFxStats))  // [U-614] stat changes on the unit hit (stolen: I gain them too)
             for (const SkillDef::StatChange& c : e.def->stat_changes)
                 if (c.key != StatKey::Count && c.how != 1 && !(o.team != e.team && o.st.immune_to(kCcDebuff) && c.value < 0)) {
@@ -572,19 +717,32 @@ void World::effect_hits(Effect& e) {
             if (e.def->gold_give) give_gold(*owner, o, *e.def);
             if (e.def->xp_on_hit && o.team != e.team) give_xp(*owner, e.def->xp_on_hit);
         }
-        if (e.def && e.def->reveal_ms > 0 && o.team != e.team) apply_cc(e.src, e.owner, o, StatusKind::Revealed, e.def->reveal_ms, 0, e.sub);  // [U-614]
+        if (!linked_sight && e.def && e.def->reveal_ms > 0 && o.team != e.team) apply_cc(e.src, e.owner, o, StatusKind::Revealed, e.def->reveal_ms, 0, e.sub);  // [U-614]
         if (e.def && e.def->mark_sides && (on & kFxMark) && o.team != e.team && owner)  // [fin-kits] marks on its sides (vitals)
             put_side_marks(*owner, o, *e.def);
-        else if (e.def && e.def->mark && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
-            o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
-        // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
-        if (e.def && e.def->grapple && (on & kFxMove)) {
-            grapple_hit(e, &o, o.ux(), o.uy());
-            if (!e.pierce) {
-                e.dead = true;
-                return;
+        else if (e.def && e.def->mark && !(e.back && e.def->recall_marks) && !used_mark && (on & kFxMark) && o.team != e.team && e.def->mark_ms > 0)  // [U-622] my mark
+        {
+            if (e.follow_damage > 0) o.st.damage_mark(now_ms + e.def->mark_ms, e.def->mark, e.owner, e.follow_damage);
+            else if (!e.def->recall_marks) o.st.add(StatusKind::Mark, now_ms + e.def->mark_ms, e.def->mark, e.owner);
+            else if (owner && slot < owner->ab.size() && owner->ab[slot].mc.casts_used && allows(Mech::Marks)) {
+                // A long flight must not consume the mark lifetime. Once the
+                // player has recalled, late outbound contacts cannot reopen it.
+                const auto until = now_ms + e.def->mark_ms;
+                o.st.add(StatusKind::Mark, until, e.def->mark, e.owner);
+                owner->ab[slot].mc.window_end_ms = until;
             }
         }
+        if (o.alive && e.contact_area && e.def && e.def->mark_haste && e.def->mark_ms && (on & kFxMark)) {
+            std::erase_if(o.speed_marks,[&](const Unit::SpeedMark& mark) {
+                return mark.until<=now_ms || mark.owner==e.owner;
+            });
+            o.speed_marks.push_back({e.owner,now_ms+e.def->mark_ms,
+                e.def->mark_haste+e.rank_steps*e.def->mark_haste_rank,e.def->mark_haste_ms});
+        }
+        // [U-524] a grapple caught a unit; a pin needs a wall nearby; sleep may come after a drowsy moment
+        // A movement stage may share its definition with a hook recast. Only the hook latches.
+        const bool latch = !e.dash && e.def && e.def->grapple && (on & kFxMove);
+        if (latch) grapple_hit(e, &o, o.ux(), o.uy());
         const bool wants_pin = e.def && e.def->pin_range > 0;
         if (wants_pin && (on & kFxMove) && o.team != e.team) pin_to_wall(e, o);
         unavoid_cc_ = e.def && e.def->unavoidable_cc;  // [U-588]
@@ -594,11 +752,26 @@ void World::effect_hits(Effect& e) {
             o.sleep_at = now_ms + e.def->sleep_delay_ms, o.sleep_ms = cc_ms, o.sleep_val = cc_val, o.sleep_src = e.owner;
         } else if (!wants_pin && !(e.def && e.def->cc_sweet_only && !sweet)) {  // [U-539]
             apply_cc(e.src, e.owner, o, cc, cc_ms, cc_val, e.sub, e.def ? status_rule(*e.def) : StackRule{});  // ([U-739] its stacking rule)
+            if (e.def && cc == StatusKind::Slow && e.def->slow_step_ms && o.team != e.team) {
+                const int delta = e.def->slow_step + e.rank_steps * e.def->slow_step_rank;
+                const int ms = o.st.progress_slow(e.owner, now_ms, e.def->slow_step_ms, delta, cc_val);
+                if (ms && e.def->slow_attack_pct && (on & kFxStats) && o.kind == UnitKind::Champion) {
+                    const auto ratio = e.def->slow_attack_pct;
+                    add_timed_stat(o, StatKey::AttackSpeed, -cc_val*ratio, true, ms, 1, e.owner, status_rule(*e.def));
+                    for (auto& stat : o.tstats)
+                        if (stat.key == StatKey::AttackSpeed && stat.value < 0 && stat.pct &&
+                            stat.source == e.owner && stat.until == now_ms + ms) stat.slow_ratio = std::uint8_t(ratio);
+                }
+            }
             // [avl-b2] [U-719] a second crowd control on every hit (cc2 / cc2_ms; a chain keeps its cc2 for the pull, cards for the picked card)
             if (e.def && e.def->cc2 != StatusKind::Count && e.def->cc2_ms > 0 && !e.def->tether_ms && !e.def->cycle_ms && o.alive && o.team != e.team)
-                apply_cc(e.src, e.owner, o, e.def->cc2, e.def->cc2_ms, 0, e.sub, status_rule(*e.def));
+                apply_cc(e.src, e.owner, o, e.def->cc2, e.def->cc2_ms, e.def->fuse_attach == 2 ? e.cc_val : 0, e.sub, status_rule(*e.def));
         }
         unavoid_cc_ = false;
+        if (latch && !e.pierce) {  // Stop after delivering the hook's own crowd control.
+            e.dead = true;
+            return;
+        }
         // [U-241] water soaks, fire dries
         if (fire_family(e.sub)) {
             if (e.sub != SubElement::Lightning) dry(o);  // ([U-286][U-508] water conducts lightning: it stays wet)
@@ -611,12 +784,22 @@ void World::effect_hits(Effect& e) {
             apply_cc(e.src, e.owner, o, mf.cc, mf.cc_ms, mf.cc_val);  // [U-640] what the meeting spread (burn, slow, blind, stun)
         if (owner && has_passive(*owner, PassiveId::InnerFlame) && e.damage > 0 && !e.auto_shot)  // ([U-614] skill hits only)
             apply_cc(e.src, e.owner, o, StatusKind::Burn, 2'000, 1'500);
-        if (e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) {
+        if (!(e.def && e.def->fuse_attach == 2 && e.target == o.id) &&
+            e.knock + ch.knock != 0 && (on & kFxMove) && !(e.def && e.def->cc_sweet_only && !sweet)) {
             std::int32_t kx = e.ux() - e.dir.x * 60 / kOne, ky = e.uy() - e.dir.y * 60 / kOne;
             if (e.def && e.def->knock_from == 1 && (o.ux() != e.ux() || o.uy() != e.uy())) kx = e.ux(), ky = e.uy();  // [U-614] out from the middle
             if (e.def && e.def->knock_from == 2 && owner && (o.ux() != owner->ux() || o.uy() != owner->uy())) kx = owner->ux(), ky = owner->uy();  // away from me
             if (e.def && e.def->base_dirs && e.def->knock_from == 0) kx = o.ux() - e.dir.x * 60 / kOne, ky = o.uy() - e.dir.y * 60 / kOne;  // straight the base way
-            if (knock(o, kx, ky, e.knock + ch.knock, e.owner) && e.def) wall_stop(o, e, true);  // [U-614]
+            if (e.kind == FxKind::Wave && e.def && e.def->wave_wall_ms && !o.st.immune_to(kCcDisplace)) {
+                // Carry a caught body forward past the final wall, even when
+                // the trailing edge catches it behind the caster.
+                const auto ahead = (std::int64_t(o.ux()-e.ux())*e.dir.x + std::int64_t(o.uy()-e.uy())*e.dir.y) / kOne;
+                const int distance = std::max(e.knock + ch.knock, int(e.travel_left/kSub + e.radius + move_reach(o) + 32 - ahead));
+                const int speed = std::max(1200, int(e.def->speed) * 2);
+                pull_toward(o, o.ux()+int(std::int64_t(e.dir.x)*distance/kOne),
+                               o.uy()+int(std::int64_t(e.dir.y)*distance/kOne), distance, 0, speed, e.owner);
+                if (o.pulled) o.pull_over |= kCollUnit | kCollWall;
+            } else if (knock(o, kx, ky, e.knock + ch.knock, e.owner) && e.def) wall_stop(o, e, true);  // [U-614]
         }
         if (e.def && e.def->carry_ms > 0 && (on & kFxMove) && owner && o.team != owner->team) carry(o, *owner, e.def->carry_ms);  // [U-614]
         if (e.def && e.def->pull_to && e.def->pull > 0 && e.def->tether_ms == 0 && (on & kFxMove) && o.team != e.team && !(e.def->cc_sweet_only && !sweet)) {  // [U-600]
@@ -647,6 +830,7 @@ void World::effect_hits(Effect& e) {
 
 // [U-312] does this unit stop it? a kill may let it fly on (per skill and category)
 bool World::stops_at(const Effect& e, const Unit& o) const {
+    if (e.def && e.def->hit_limit && !e.contact_area && e.nhit >= e.def->hit_limit) return true;
     if (e.pierce || (e.kind != FxKind::Bolt && e.kind != FxKind::Boulder)) return false;
     const std::uint16_t cat = cat_bit(o.category());
     const std::uint16_t stops = e.def && e.def->stop_on ? e.def->stop_on : kAllCategories;
@@ -861,7 +1045,34 @@ static_assert([] {
 }());
 }  // namespace
 
+void World::discharge_field(Effect& e) {
+    Unit* owner = find(e.owner);
+    if (!owner || !owner->alive || e.dead) return;
+    e.discharge = true;
+    e.x = owner->x;
+    e.y = owner->y;
+    e.nhit = 0;
+    e.kind = FxKind::Burst;
+    e.damage = 20 + 15 * std::min(int(e.rank_steps), 4) +
+               int(std::max(0,owner->stats.health.bonus) * 7LL / 10000);
+    effect_hits(e);
+    owner = find(e.owner);
+    if (!owner || !owner->alive || !e.recoverable) return;
+    bool full = false, small = false;
+    for (int i=0; i<e.nhit; ++i) {
+        const Unit* target = find(e.hit[std::size_t(i)]);
+        if (!target || target->team == e.team || target->ward || target->is_structure()) continue;
+        if (target->kind == UnitKind::Champion || target->kind == UnitKind::Boss ||
+            (target->kind == UnitKind::Monster && growth::monster_size(*target) != MonsterSize::Small))
+            full = true;
+        else small = true;
+    }
+    if (full || small) heal(*owner,full ? e.recoverable : e.recoverable/2,owner);
+}
+
 void World::step_effects() {
+    std::erase_if(shot_contacts, [&](const ShotContact& hit) { return hit.until_ms <= now_ms; });
+    step_volleys();
     step_trails();  // [U-614]
     for (Effect& e : fx)  // [U-556] a ring that goes with its caster
         if (e.def && e.def->follow && !e.dead)
@@ -890,14 +1101,75 @@ void World::step_effects() {
     for (std::size_t i = 0; i < n; ++i) {
         Effect& e = fx[i];
         if (e.dead) continue;
+        if (e.def && e.def->fuse_attach && !e.visual_only && !e.next_tick_ms &&
+            (e.kind == FxKind::Bolt || e.kind == FxKind::Burst)) {
+            step_fuse(e);
+            continue;
+        }
         if (e.visual_only) {
+            if (e.kind == FxKind::Burst && e.target && e.def) {
+                const Unit* focus = find(e.target);
+                if (!focus || !focus->alive ||
+                    (e.def->mark_arm_ms && !focus->st.has_from(StatusKind::Mark, e.owner, e.def->mark)) ||
+                    (e.def->ally_cc == StatusKind::Shield && !focus->st.has(StatusKind::Shield))) {
+                    e.dead = true;
+                    continue;
+                }
+                e.x = focus->x;
+                e.y = focus->y;
+            }
+            if (e.kind==FxKind::Bolt && e.def && (e.def->lob_speed || e.def->lob_ms) && e.end_ms>e.born_ms) {
+                const auto left = std::max<std::int64_t>(0,e.end_ms-now_ms);
+                const int from_x = e.x, from_y = e.y;
+                e.x=e.landing_x-int(left*e.vx/(e.end_ms-e.born_ms));
+                e.y=e.landing_y-int(left*e.vy/(e.end_ms-e.born_ms));
+                if (e.def->path_sight_step) lob_path_vision(e,from_x,from_y);
+            }
             e.dead = now_ms >= e.end_ms;
             continue;
         }
+        if (e.contact_area && e.impact_target && (e.delayed_control || e.kind==FxKind::Field)) {
+            const auto* focus=find(e.impact_target);
+            const bool alive=focus && focus->alive;
+            if (alive) e.x=focus->x,e.y=focus->y;
+            if (e.delayed_control) {
+                if (now_ms<e.arm_ms && alive) continue;
+                e.arm_ms=now_ms; e.end_ms=now_ms+360;
+                const auto shape=shape_of(e);
+                for (auto& target:units)
+                    if (target.team!=e.team && target.alive && !target.ward && !target.is_structure() &&
+                        targetable(target) && reaches(e,target) && touches(shape,hitbox(target)) &&
+                        (!e.def->hits || (e.def->hits & cat_bit(target.category()))))
+                        apply_cc(e.src,e.owner,target,e.cc,e.cc_ms,e.cc_val,e.sub,status_rule(*e.def));
+                e.visual_only=true;
+                continue;
+            }
+        }
+        if (!e.contact_area && e.def && e.def->impact_sight && e.def->impact_sight_ms &&
+            (e.kind==FxKind::Burst || e.kind==FxKind::Field) &&
+            now_ms >= (e.def->area_sight_delay_ms ? e.born_ms + e.def->area_sight_delay_ms : e.arm_ms) &&
+            !e.trap && !e.impact_target) {
+            obj_.vision.push_back({e.team,e.ux(),e.uy(),e.def->impact_sight,now_ms+e.def->impact_sight_ms});
+            e.impact_target=e.owner;
+            if (!e.damage && e.cc==StatusKind::Count && !e.knock && !e.def->ally_cc_ms) {
+                e.visual_only=true;
+                continue;
+            }
+        }
         if (e.def && e.def->nkeys) animate_hitbox(e);  // [U-510]
+        if (e.kind == FxKind::Field && e.def && e.def->recovery_field) {
+            const Unit* owner = find(e.owner);
+            if (!owner || !owner->alive) { e.dead = true; continue; }
+            if (e.discharge || now_ms >= e.end_ms) {
+                discharge_field(e);
+                e.dead = true;
+                continue;
+            }
+        }
         if (now_ms >= e.end_ms) {
             // ([U-508] only one that never went off: a burst that hit nobody could hit a second time when it ended)
-            if (e.kind == FxKind::Burst && e.nhit == 0 && e.next_tick_ms == 0 && now_ms >= e.arm_ms) effect_hits(e);
+            if (e.kind == FxKind::Burst && e.nhit == 0 && e.next_tick_ms == 0 && now_ms >= e.arm_ms &&
+                !(e.def && e.def->area_entry_ms)) effect_hits(e);
             e.dead = true;  // ([U-514] its embers: World::step, when dead effects are dropped)
             continue;
         }
@@ -968,13 +1240,15 @@ void World::step_effects() {
         }
         if (e.kind == FxKind::Steam || e.kind == FxKind::Cone) continue;  // visual / already resolved
         if (e.kind == FxKind::Heal) continue;
-        if (e.kind == FxKind::Burst && e.trap) {  // [U-614] a trap: the first enemy that touches it sets it off
+        if (e.kind == FxKind::Burst && e.trap) {
+            if (e.def && now_ms < e.born_ms+e.def->lob_ms) continue;  // [U-614] a trap: the first enemy that touches it sets it off
             if (e.def && now_ms < e.born_ms + e.def->trap_arm_ms) continue;  // [sec-vision] still arming
             const Shape sh = shape_of(e);
             const Poly pl = script_poly(script_of(e));
             for (const Unit& o : units)
                 if (o.alive && o.team != e.team && o.team != Team::Neutral && !o.is_structure() && !o.flying() && targetable(o) &&
-                    (geo_is_poly(Geo(e.geo)) ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
+                    (e.def && e.def->trap_trigger_radius ? touches(hitbox(o), Circle{e.ux(),e.uy(),e.def->trap_trigger_radius}) :
+                     geo_is_poly(Geo(e.geo)) ? touches(pl, hitbox(o)) : touches(sh, hitbox(o)))) {
                     e.trap = false;
                     e.arm_ms = now_ms + (e.def ? e.def->delay_ms : 0);
                     e.end_ms = e.arm_ms + 300;
@@ -994,6 +1268,40 @@ void World::step_effects() {
                     if (dist2(nx / kSub, ny / kSub, so->ux(), so->uy()) <= reach * reach) e.x = nx, e.y = ny;
                 }
             if (now_ms >= e.arm_ms && e.nhit == 0 && e.next_tick_ms == 0) {
+                if (e.def && (e.def->area_entry_ms || e.def->area_shield_ms)) {
+                    const auto& d = *e.def;
+                    const auto area = shape_of(e);
+                    const auto polygon = script_poly(script_of(e));
+                    auto inside = [&](const Unit& unit) {
+                        return geo_is_poly(Geo(e.geo)) ? touches(polygon,hitbox(unit)) : touches(area,hitbox(unit));
+                    };
+                    auto* caster = find(e.owner);
+                    const bool entered = caster && caster->alive && inside(*caster);
+                    if (d.area_entry_ms && !entered) {
+                        // Until entry, maintain only a short slow on current
+                        // occupants. Expiry without entry never fires the stun.
+                        if (d.area_slow_pct)
+                            for (auto& target : units)
+                                if (target.team != e.team && target.alive && !target.ward && !target.is_structure() &&
+                                    targetable(target) && reaches(e,target) && inside(target) &&
+                                    !target.st.has_from(StatusKind::Slow,e.owner,d.area_slow_pct))
+                                    apply_cc(e.src,e.owner,target,StatusKind::Slow,100,d.area_slow_pct,e.sub,status_rule(d));
+                        continue;
+                    }
+                    if (entered && d.area_shield_ms) {
+                        const auto raw = (d.area_shield + d.area_shield_rank*e.rank_steps)*100LL +
+                            std::int64_t(std::max(0,e.src.ability_power))*d.area_shield_ap/100 +
+                            std::int64_t(caster->stats.health.total())*d.area_shield_hp_bp/10'000;
+                        const int shield = lol_given_shield(caster,sorcery::support(*this,*caster,*caster,d,
+                            int(std::clamp<std::int64_t>(raw,0,100'000'000))),caster);
+                        if (shield > 0) {
+                            caster->st.add(StatusKind::Shield,now_ms+d.area_shield_ms,shield,e.owner,status_rule(d));
+                            caster->shield_sub = std::uint8_t(e.sub);
+                            caster->stat_shielding += shield/100;
+                        }
+                    }
+                    if (d.area_entry_ms) e.end_ms = now_ms + 300;
+                }
                 e.next_tick_ms = now_ms;
                 effect_hits(e);
                 if (e.def && targeted_flip(*e.def)) continue;
@@ -1030,8 +1338,19 @@ void World::step_effects() {
                     // Keep the 125/250 ms cadence when a tick straddles the deadline.
                     e.next_tick_ms += e.tick_ms;
                     ++e.dust.pulse;
+                } else if (e.def && e.tick_ms > 0 && league_combat()) {
+                    // Align repeated pulses with the cast's time line. At a
+                    // frame boundary the overshoot is not an extra delay.
+                    if (e.def->recovery_field) {
+                        const int pulse = int(std::max<std::int64_t>(0,e.next_tick_ms-e.arm_ms) / e.tick_ms);
+                        // The native per-tick ladder is 5, 8.75, 12.5, 16.25,
+                        // 20. Distribute quarters over successive whole hits.
+                        const int quarters = 20 + 15*std::min(int(e.rank_steps),4);
+                        e.damage = (quarters * (pulse%4 + 1)+2)/4 - (quarters * (pulse%4)+2)/4;
+                    }
+                    e.next_tick_ms += e.tick_ms;
                 } else e.next_tick_ms = now_ms + e.tick_ms;
-                e.nhit = 0;  // every tick hits again
+                if (!e.def || !e.def->field_once) e.nhit = 0;
                 // [avl-b5] [U-719] an enemy zone's ally effect: at every tick the allied champions in it get its ally_cc for ally_cc_ms
                 // (strength ally_cc_val), e.g. less damage taken inside a defiant stand; it ends ally_cc_ms after they leave
                 if (e.def && !e.ally && e.def->ally_cc != StatusKind::Count) {
@@ -1053,6 +1372,25 @@ void World::step_effects() {
             e.next_tick_ms = now_ms + 500;
             e.nhit = 0;
         }
+        if (e.kind == FxKind::Wave && now_ms < e.arm_ms) continue;
+        int from_x=e.ux(), from_y=e.uy();
+        if (e.kind == FxKind::Wave && e.def && e.def->wave_catch && e.travel_left == e.travel_total) {
+            // The first sweep can pick up enemies behind the visible front.
+            from_x -= int(std::int64_t(e.dir.x)*e.def->wave_catch/kOne);
+            from_y -= int(std::int64_t(e.dir.y)*e.def->wave_catch/kOne);
+        }
+        if (!e.dash && !e.accelerated && e.def && e.def->accelerate_at && e.travel_total>0 &&
+            e.travel_total-e.travel_left >= e.def->accelerate_at*kSub) {
+            e.accelerated=true;
+            if (e.def->accelerate_speed) {
+                const auto speed=std::int64_t(e.def->accelerate_speed)*kSub/cfg.tick_hz;
+                e.vx=int(speed*e.dir.x/kOne); e.vy=int(speed*e.dir.y/kOne);
+            }
+            if (e.def->accelerate_width) {
+                e.width=e.def->accelerate_width;
+                e.radius=std::max(12,e.width/2);
+            }
+        }
         const std::int32_t step = std::int32_t(isqrt(std::int64_t(e.vx) * e.vx + std::int64_t(e.vy) * e.vy));
         if (e.kind == FxKind::Bolt && !e.dash && e.target && e.def && e.def->targeted && !e.back) {
             const Unit* locked = find(e.target);
@@ -1063,17 +1401,20 @@ void World::step_effects() {
                 continue;
             }
             e.dir = dir_of(std::int64_t(locked->x) - e.x, std::int64_t(locked->y) - e.y);
-            e.vx = e.dir.x * step / kOne;
-            e.vy = e.dir.y * step / kOne;
+            e.vx = std::int32_t(std::int64_t(e.dir.x) * step / kOne);
+            e.vy = std::int32_t(std::int64_t(e.dir.y) * step / kOne);
         }
+        const bool swept_bolt = e.def && !e.dash && e.kind == FxKind::Bolt && e.pierce &&
+            Geo(e.geo) == Geo::Auto && (e.def->recall_marks || e.def->repeat_shot_pct != 100 || e.def->repeat_minion_pct != 100);
         if (e.back) {  // [fin-kits] a returning projectile flies to its owner (wherever it walks); there it ends
             const Unit* o = find(e.owner);
             const std::int64_t dx = o ? std::int64_t(o->x) - e.x : 0, dy = o ? std::int64_t(o->y) - e.y : 0, dd = isqrt(dx * dx + dy * dy);
-            if (!o || !o->alive || dd <= std::max<std::int64_t>(step, 30 * kSub)) {
+            if (!o || !o->alive || (!swept_bolt && dd <= std::max<std::int64_t>(step, 30 * kSub))) {
+                if (o && o->alive && e.def && e.def->shield_pass) grant_travel_shield(e,*find(e.owner));
                 e.dead = true;
                 continue;
             }
-            e.dir = dir_of(dx, dy), e.vx = e.dir.x * step / kOne, e.vy = e.dir.y * step / kOne, e.travel_left = std::int32_t(dd);
+            e.dir = dir_of(dx, dy), e.vx = std::int32_t(std::int64_t(e.dir.x) * step / kOne), e.vy = std::int32_t(std::int64_t(e.dir.y) * step / kOne), e.travel_left = std::int32_t(dd);
         }
         // [U-686] a drawn skill: while its key is held (drawn_ms at most) its head follows the mouse's way (World::follow_drawn)
         bool drawn = false;
@@ -1091,8 +1432,8 @@ void World::step_effects() {
                 } else {
                     e.dir = want;
                 }
-                e.vx = e.dir.x * step / kOne;
-                e.vy = e.dir.y * step / kOne;
+                e.vx = std::int32_t(std::int64_t(e.dir.x) * step / kOne);
+                e.vy = std::int32_t(std::int64_t(e.dir.y) * step / kOne);
             }
         // [U-388] metal attracts lightning: the bolt bends towards the nearest metal wall cell within kMetalPull
         if (e.sub == SubElement::Lightning && (e.kind == FxKind::Bolt || e.kind == FxKind::Wave) && step > 0 && e.travel_left > 0) {
@@ -1115,8 +1456,8 @@ void World::step_effects() {
                     nd = dir_of((e.dir.x * c - e.dir.y * s) / kOne, (e.dir.x * s + e.dir.y * c) / kOne);
                 }
                 e.dir = nd;
-                e.vx = nd.x * step / kOne;
-                e.vy = nd.y * step / kOne;
+                e.vx = std::int32_t(std::int64_t(nd.x) * step / kOne);
+                e.vy = std::int32_t(std::int64_t(nd.y) * step / kOne);
             }
         }
         const bool glide = e.dust.slot == Slot::W && growth::channeling(*this, e.owner);
@@ -1138,12 +1479,20 @@ void World::step_effects() {
             e.travel_left = leg.remaining;
         } else if (drawn) {
             // (moved by follow_drawn)
+        } else if (swept_bolt && e.travel_left <= (glide ? step/2 : step)) {
+            // Resolve the final segment right up to the moving owner or range
+            // limit. A returning projectile stops here even if its owner moves.
+            const auto* home = e.back ? find(e.owner) : nullptr;
+            e.x = home ? home->x : e.x + int(std::int64_t(e.dir.x) * e.travel_left / kOne);
+            e.y = home ? home->y : e.y + int(std::int64_t(e.dir.y) * e.travel_left / kOne);
+            e.travel_left = 0;
         } else if (e.dash && e.landing_radius && e.travel_left <= step) {
             e.x = e.landing_x;
             e.y = e.landing_y;
             e.travel_left = 0;
-        } else if (e.dash && e.def && (e.def->innate == Innate::MartialPoise || e.dust.slot == Slot::W) &&
-                   e.travel_left <= (glide ? step / 2 : step)) {
+        } else if (e.def && e.travel_left>0 && e.travel_left <= (glide ? step/2 : step) &&
+                   ((e.dash && !pursuing) || (!e.dash && (e.def->impact_radius || e.def->shield_pass || e.def->hit_limit || e.volley_shot ||
+                     (e.kind == FxKind::Wave && Geo(e.geo) == Geo::Rect))))) {
             e.x += int(std::int64_t(e.dir.x) * e.travel_left / kOne);
             e.y += int(std::int64_t(e.dir.y) * e.travel_left / kOne);
             e.travel_left = 0;
@@ -1218,7 +1567,7 @@ void World::step_effects() {
         const std::uint8_t dash_over = e.def && e.dash ? dash_passes_terrain(*e.def) : 0;  // [U-618] walls / trees it goes over
         if (e.kind != FxKind::Lantern && !(e.def && (air_dash || e.def->through_walls))) {
             const Cell c = grid.at(cx, cy);
-            if (e.def && e.def->grapple && c.wall() != Wall::None && !c.temp_walkable()) {  // [U-524] it catches the wall
+            if (!e.dash && e.def && e.def->grapple && c.wall() != Wall::None && !c.temp_walkable()) {  // [U-524] it catches the wall
                 grapple_hit(e, nullptr, e.ux(), e.uy());
                 e.dead = true;
                 continue;
@@ -1296,6 +1645,9 @@ void World::step_effects() {
         }
         if (e.dash && e.landing_radius && e.def) {
             if (e.travel_left > 0) continue;
+            if (e.def->snapback_ms)
+                for (auto& pad : return_pads)
+                    if (pad.dash == e.id) pad.ready_ms = now_ms + e.def->snapback_delay_ms;
             // Keep the effect ID through the impact so snapshots show the same circle as collision.
             e.dash = e.dead = false;
             e.kind = FxKind::Burst;
@@ -1320,6 +1672,57 @@ void World::step_effects() {
             continue;
         }
         if (e.kind == FxKind::Lantern) continue;
+        if (e.def && e.kind == FxKind::Wave && Geo(e.geo) == Geo::Rect && !e.dash && !e.def->impact_radius) {
+            // Damage and shields share a swept strip. Expand in the travel
+            // direction only, then restore the instantaneous shape for snapshots.
+            const auto x = e.x, y = e.y, radius = e.radius;
+            const auto distance = isqrt(dist2(from_x, from_y, e.ux(), e.uy()));
+            e.x = std::int32_t((std::int64_t(x) + std::int64_t(from_x)*kSub) / 2);
+            e.y = std::int32_t((std::int64_t(y) + std::int64_t(from_y)*kSub) / 2);
+            e.radius += int((distance + 1) / 2);
+            if (e.def->shield_pass) {
+                const auto swept = script_poly(script_of(e));
+                for (auto& target : units)
+                    if (target.team == e.team && target.alive && target.kind == UnitKind::Champion &&
+                        touches(swept, hitbox(target))) grant_travel_shield(e, target);
+            } else {
+                if (owner && owner->alive && e.def->wave_heal && !already_hit(e,owner->id) &&
+                    touches(script_poly(script_of(e)), hitbox(*owner))) {
+                    mark_hit(e,owner->id);
+                    const auto amount = (e.def->wave_heal + e.def->wave_heal_rank*e.rank_steps)*100LL +
+                        (std::int64_t(e.src.attack.bonus)*e.def->wave_heal_bonus_ad +
+                         std::int64_t(e.src.ability_power)*e.def->wave_heal_ap)/100;
+                    heal(*owner, int(std::clamp<std::int64_t>(amount,0,100'000'000)), owner);
+                }
+                cond_flight(e);
+                effect_hits(e);
+            }
+            e.x = x;
+            e.y = y;
+            e.radius = radius;
+            if (!e.dead) effect_interactions(e, i);
+            if (!e.dead && !e.travel_left && e.def->wave_wall_ms) {
+                // Preserve the same rectangular effect and its facing for snapshots.
+                // Movement collision handles it from here. No repeat hit on expiry.
+                e.visual_only = true;
+                e.vx = e.vy = 0;
+                e.end_ms = now_ms + e.def->wave_wall_ms;
+            }
+            continue;
+        }
+        if (e.def && !e.dash && (e.kind==FxKind::Bolt || e.kind==FxKind::Wave) &&
+            (e.def->impact_radius || e.def->shield_pass)) {
+            if (!e.dead) projectile_contact(e,from_x,from_y);
+            if (!e.dead && !e.contact_area) effect_interactions(e,i);
+            continue;
+        }
+        if (swept_bolt) {
+            cond_flight(e);
+            if (!e.dead) projectile_contact(e, from_x, from_y);
+            if (e.travel_left <= 0) e.dead = true;
+            if (!e.dead) effect_interactions(e,i);
+            continue;
+        }
         if (e.def && !e.dash) cond_flight(e);  // [U-602] passing over my marked ground (a gate …)
         effect_hits(e);
         if (pursuing && already_hit(e, e.target)) e.dead = true;

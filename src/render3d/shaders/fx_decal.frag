@@ -169,6 +169,7 @@ void main() {
         vec2 dir = d.q.xy, side = vec2(-dir.y, dir.x);
         float u = (dot(p, dir) - d.r.z) / max(d.r.x, 1.0) * 0.5 + 0.5, v = (dot(p, side) - d.r.w) / max(d.r.y, 1.0) * 0.5 + 0.5;
         vec4 tex = texture(u_pic, vec2((clamp(u, 0.0, 1.0) + d.q.z) / max(d.q.w, 1.0), v));
+        tex = fx_art(tex, d.pad.x > .5);
         c = vec4(tex.rgb * d.fill.rgb, tex.a * d.fill.a * inside * step(0.0, u) * step(u, 1.0) * step(0.0, v) * step(v, 1.0));
     } else if (pat == 11) {  // a storm's shadow: dark, soft at its edge
         c.a = d.fill.a * clamp(-sd / (R * 0.4), 0.0, 1.0);

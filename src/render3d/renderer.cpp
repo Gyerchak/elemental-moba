@@ -341,7 +341,8 @@ bool Renderer::upload(std::initializer_list<BufferData> parts) {
 int Renderer::fx_picture(const SDL_Surface* s) {
     if (!dev_ || !s) return -1;
     SDL_Surface* rgba = SDL_ConvertSurface(const_cast<SDL_Surface*>(s), SDL_PIXELFORMAT_RGBA32);
-    const int id = fx_.picture(texture(rgba, true, false));
+    // Effect colours and the swapchain are both in display space.
+    const int id = fx_.picture(texture(rgba, false, false));
     SDL_DestroySurface(rgba);
     return id;
 }

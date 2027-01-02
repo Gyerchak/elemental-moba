@@ -11,6 +11,8 @@
 #include "game/loadout/rune_page.hpp"
 #include "game/versions.hpp"
 
+#include "game/mechanics/item_actives.hpp"
+
 namespace em {
 
 std::int64_t World::give_xp(Unit& u, std::int64_t xp) {
@@ -33,8 +35,12 @@ std::int64_t World::credit_xp(Unit& u, std::int64_t xp) {
     if (const std::int32_t cap = rule_cap > 0 ? rule_cap : trials_on() ? lol::kTrialLevelCap : 0; cap > 0) lvl = std::min(lvl, cap + u.cap_add);  // [sec-roles] … unless the rule sets one ([cmp-lol] or the trials: 18)
     if (lvl > u.level) {
         u.skill_points += lvl - u.level;
+        const int old_mana = u.res_max;
         u.level = lvl;
         recompute_stats(u);
+        // Only a level grant fills the new capacity. Equipment swaps also recompute stats.
+        if (u.stats.resource == ResourceKind::Mana && champions()[std::size_t(u.champ)].res_max_lvl > 0 && u.res_max > old_mana)
+            u.res = std::int32_t(std::min<std::int64_t>(u.res_max, std::int64_t(u.res) + u.res_max - old_mana));
         smite_evolve(u);  // [U-657]
         bot_talents(u);   // [U-732] a bot's due talent first (it costs a skill point)
         if (u.bot) bot_level_up(u);  // bots spend points at once ([U-752] in their level's order: bots.cpp)
@@ -90,7 +96,12 @@ void World::level_up(Unit& u, Slot s) {
     if (u.possession_until && s <= Slot::R) return refuse(u, "spend points after the form ends");
     AbilityRt& a = u.ab[std::size_t(s)];
     // [U-291] every skill's own rule (ultimates: 6 / 12 / 18 …; others: 2 before 6, 3 before 12 …)
-    const SkillDef* d = u.skill[std::size_t(s)];
+    // A collected active only lends its cast. Spend points on the original
+    // passive's rank curve and keep the new rank when the loan ends.
+    auto& loan = u.lent[std::size_t(s)];
+    const bool collected = loan.on && loan.once && loan.keep && loan.keep->kind == SkillKind::Passive &&
+                           loan.keep->steal_to == 9 && loan.keep->grant_ms > 0;
+    const SkillDef* d = collected ? loan.keep : u.skill[std::size_t(s)];
     if (!d || !skill_rankable(*d)) return refuse(u, "no skill here");
     if (d->rank_limit && a.rank >= d->rank_limit) return refuse(u, "Max rank");
     if (a.rank >= skill_max_rank(*d, u.level)) {
@@ -101,6 +112,7 @@ void World::level_up(Unit& u, Slot s) {
     }
     const int old_stock = skill_charges(*d,a.rank);
     ++a.rank;
+    if (collected) loan.keep_rank = a.rank;
     // A new charge slot is available immediately, even during recharge.
     // Preserve the shorter inter-cast lock and the existing recharge clock.
     if (old_stock && a.charges_used>=old_stock && skill_charges(*d,a.rank)>old_stock)
@@ -404,7 +416,8 @@ void World::buy_parts(Unit& u, int item) {
         return false;
     };
     const auto lacking = [&](const auto& self, int it) -> void {
-        std::array<int, 3> parts{-1, -1, -1};
+        std::array<int, kRecipeSlots> parts;
+        parts.fill(-1);
         for (std::size_t k = 0; k < parts.size(); ++k)
             if (!kItems[std::size_t(it)].from[k].empty()) parts[k] = item_index(kItems[std::size_t(it)].from[k]);
         std::ranges::stable_sort(parts, std::greater<>{}, [](int p) { return p < 0 ? -1 : kItems[std::size_t(p)].cost; });
@@ -508,6 +521,7 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     if (a == ItemActive::Deploy) return kWardRange;  // [fin-sections] a deployable: placed this near me
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];  // [sec-vision] a ward's own reach (a Farsight-like one: 4 000), a sweep at a point
     if (d.gift==RuneGift::Absorb) return 550;
+    if (gear::links_ally(d)) return d.prange;
     if (a == ItemActive::Use && d.use_enemy_range > 0) return d.use_enemy_range;
     if (a == ItemActive::Banner) return 1'200;       // [sec-dota] the Nation Banner
     if ((a == ItemActive::Ward || a == ItemActive::SentryWard || (a == ItemActive::Sweep && d.sweep_point)) && allows(Mech::Wards))
@@ -515,9 +529,19 @@ std::int32_t World::item_range(const Unit& u, int slot) const {
     return 0;
 }
 
+// Validate the real target both for owned items and one-use copies.
+static bool active_target(const World& world, const Unit& u, const Unit* enemy, int reach) {
+    return enemy && enemy->kind == UnitKind::Champion && world.hostile(u, *enemy) &&
+           world.targetable(*enemy) && world.visible_to(u.team, *enemy) &&
+           dist2(u.ux(), u.uy(), enemy->ux(), enemy->uy()) <= std::int64_t(reach) * reach;
+}
+
 void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t target_y, std::uint32_t target) {
     if (slot < 0 || slot >= kItemSlots) return;
-    if (slot==kBootsSlot && (u.loadout.league.era!=2 || !rune_page::has(u.loadout.league,8124))) return;
+    const bool phase_boots = slot == kBootsSlot && u.items[slot] >= 0 &&
+                             kItems[std::size_t(u.items[slot])].league_id == 223005;
+    if (slot==kBootsSlot && !phase_boots && (u.loadout.league.era!=2 || !rune_page::has(u.loadout.league,8124))) return;
+    if (phase_boots && u.phase_until > now_ms) return;
     struct Used {  // [U-740] the item was used (its cooldown, charges or the item itself changed): last_item_ms
         Unit& u;
         std::size_t s;
@@ -532,20 +556,24 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
     if (u.items[std::size_t(slot)] < 0 || u.item_cd_ms[std::size_t(slot)] > now_ms) return;
     if (in_backpack(slot)) return refuse(u, "items in the backpack cannot be used");  // [sec-dota] [U-692]
     const ItemDef& d = kItems[std::size_t(u.items[std::size_t(slot)])];
+    if (gear::links_ally(d)) {
+        const auto* ally = find(target);
+        if (!ally || ally == &u || ally->team != u.team || ally->kind != UnitKind::Champion ||
+            ally->master || !ally->alive || dist2(u.ux(), u.uy(), ally->ux(), ally->uy()) > std::int64_t(d.prange) * d.prange)
+            return refuse(u, "target another allied champion in range");
+    }
     Unit* enemy = nullptr;
-    if (d.active == ItemActive::Use && d.use_enemy_range > 0) {
+    if (d.active == ItemActive::Use && (d.use_enemy_range > 0 || gear::nemesis(d))) {
         enemy = find(target);
         // The click coordinates are only a walk-in destination. Recheck the
         // actual unit at activation, before spending cooldown, charges or undo.
-        if (!enemy || enemy->kind != UnitKind::Champion || !hostile(u, *enemy) ||
-            !targetable(*enemy) || !visible_to(u.team, *enemy) ||
-            dist2(u.ux(), u.uy(), enemy->ux(), enemy->uy()) > std::int64_t(d.use_enemy_range) * d.use_enemy_range)
+        if (!active_target(*this, u, enemy, gear::nemesis(d) ? 2*kMapUnits : d.use_enemy_range))
             return refuse(u, "target a visible enemy champion in range");
     }
     u.shop_log.clear(), u.bought_ms[std::size_t(slot)] = 0;  // [U-745] using an item ends the shop's undo (League) and its full sell-back (Dota)
     if (u.bag_ready[std::size_t(slot)] > now_ms) return refuse(u, std::format("out of the backpack: ready in {} s", (u.bag_ready[std::size_t(slot)] - now_ms + 999) / 1000));
     if (!league_inventory_item(d)) return;
-    if ((slot==kBootsSlot || d.gift!=RuneGift::None) && inspiration::use(*this,u,slot,target)) return;
+    if (((slot==kBootsSlot && !phase_boots) || d.gift!=RuneGift::None) && inspiration::use(*this,u,slot,target)) return;
     if (u.inspiration_state.drink_ready>now_ms && (d.consumed || d.refill) && (d.use_heal>0 || d.use_mana>0)) return;
     if (d.active == ItemActive::SpiritEye) return obj_use_eye(u, slot);  // [U-689] [sec-epic] (lol_objectives.cpp)
     if (d.active == ItemActive::Gate) return lol_use_gate(u, slot, target_x, target_y);  // [cmp-lol] [U-687] (lol_roles.cpp)
@@ -665,23 +693,41 @@ void World::use_item(Unit& u, int slot, std::int32_t target_x, std::int32_t targ
             break;
         case ItemActive::Use:  // [U-656][U-657] the data active (League items: Mech::ItemEffects, Smite potions: Mech::Consumables)
             if (d.mech < std::uint8_t(Mech::Count) && !allows(Mech(d.mech))) return;
-            if (enemy) {
-                const int before = enemy->hp;
-                const int drain = int(std::int64_t(enemy->stats.health.total()) * std::clamp(d.use_drain_pct, 0, 100) / 10'000);
-                const int damage = std::max(d.use_damage / 100, drain);
-                const DmgTag keep = dmg_tag_;
-                dmg_tag_ = {DmgFrom::Item, 0, u.items[std::size_t(slot)]};
-                if (damage > 0) deal_damage(&u, *enemy, damage, SubElement::Physical, !d.use_magic, false);
-                dmg_tag_ = keep;
-                if (d.use_drain_pct > 0 && enemy->hp < before) heal(u, before - std::max(0, enemy->hp), &u);
-                if (enemy->alive && d.use_slow > 0) apply_cc(u.stats, u.id, *enemy, StatusKind::Slow, d.use_ms, d.use_slow, SubElement::Physical, item_rule(d));
-                if (u.alive && d.use_haste > 0) u.st.add(StatusKind::Haste, now_ms + d.use_ms, d.use_haste, u.id, item_rule(d));
-            } else use_item_data(u, d, std::size_t(slot), target_x, target_y);
+            if (gear::stores_state(d)) {
+                auto& state = u.item_stack[slot];
+                if (d.skill == "Soul Anchor") {
+                    if (state.item == u.items[slot] && state.next_ms > 0) {
+                        item_blink(u,state.n >> 16,state.n & 0xffff,2*kMapUnits);
+                        state = {};
+                    } else {
+                        state = {u.items[slot], (u.ux()<<16) | u.uy(), now_ms + d.use_ms};
+                        ++u.item_impact[slot];
+                        return; // recast is ready until the timed return
+                    }
+                } else {
+                    if (d.skill == "Sandswipe" && enemy) {
+                        const auto dir = dir_of(std::int64_t(enemy->x)-u.x, std::int64_t(enemy->y)-u.y);
+                        item_blink(u, enemy->ux()+dir.x*100/kOne, enemy->uy()+dir.y*100/kOne, d.use_enemy_range+100);
+                        const DmgTag keep = dmg_tag_;
+                        dmg_tag_ = {DmgFrom::Item, 0, u.items[slot]};
+                        deal_damage(&u, *enemy, int(std::int64_t(enemy->stats.health.total()) * d.pv / 10000),
+                                    SubElement::Physical, true, false);
+                        dmg_tag_ = keep;
+                    }
+                    // One state per equipped slot. n holds the selected unit
+                    // for links, or the last cooldown update for mana haste.
+                    const int value = d.skill == "Mana Made Real" ? int(now_ms) : int(target);
+                    state = {u.items[slot], value, d.use_ms > 0 ? now_ms + d.use_ms : 0};
+                }
+            } else activate_item_effect(u, u.items[slot], std::size_t(slot), enemy, target_x, target_y);
             ++u.item_impact[std::size_t(slot)];
             break;
         case ItemActive::None: return;
         default: return;  // ([U-657] the Dota-like ones above)
     }
+    if ((d.active == ItemActive::Use || d.active == ItemActive::Stasis) && slot != kBootsSlot &&
+        !gear::stores_state(d) && !d.consumed && !d.refill && d.gift == RuneGift::None && d.active_cd_ms > 0)
+        lol_drop_active(u, 256u + std::uint32_t(u.items[slot]));
     u.item_cd_ms[std::size_t(slot)] = now_ms + reforged::item_ms(u,classic510::shortcut(d.active_cd_ms, u.classic_state.extras.item_cdr));
     if (u.loadout.league.era==2 && (d.league_id==3157 || d.league_id==3026 || d.league_id==3193 || d.name=="Hourglass of Ages" || d.name=="Masterforged Hourglass of Ages") &&
         rune_page::has(u.loadout.league,8313)) u.item_cd_ms[slot]=now_ms+(u.item_cd_ms[slot]-now_ms)*85/100;
@@ -699,7 +745,11 @@ namespace {
 // the stacks of a slot belong to its item: a new item there starts again (its first time stack after stack_ms)
 Unit::ItemStack& slot_stacks(Unit& u, std::size_t sl, std::int64_t now_ms) {
     Unit::ItemStack& st = u.item_stack[sl];
-    if (st.item != u.items[sl]) st = {u.items[sl], 0, now_ms + kItems[std::size_t(u.items[sl])].stack_ms};
+    if (st.item != u.items[sl]) {
+        const auto& d = kItems[std::size_t(u.items[sl])];
+        // An equipped active starts idle. Only using it arms a deadline.
+        st = {u.items[sl], 0, gear::stores_state(d) ? 0 : now_ms + d.stack_ms};
+    }
     return st;
 }
 }  // namespace
@@ -745,7 +795,12 @@ void World::items_step(Unit& u) {
     if (u.pot_res_left > 0) u.res = std::min(u.res_max, u.res + spread(u.pot_res_left, u.pot_res_until));  // [U-657]
     bool stacked = false;
     for (std::size_t sl = 0; sl < u.items.size(); ++sl) {
-        if (u.items[sl] < 0) continue;
+        if (u.items[sl] < 0) {
+            auto& previous = u.item_stack[sl];
+            if (previous.item >= 0 && std::size_t(previous.item) < kItems.size() &&
+                gear::stores_state(kItems[std::size_t(previous.item)])) previous = {};
+            continue;
+        }
         const ItemDef& d = kItems[std::size_t(u.items[sl])];
         Unit::ItemStack& st = slot_stacks(u, sl, now_ms);
         if (d.stack_on == 5 && st.n > 0 && d.stack_ms > 0 && now_ms >= st.next_ms) {  // [U-694] the on-attack stacks run out
@@ -765,16 +820,72 @@ void World::items_on_death(Unit& dead) {
     inspiration::interrupted(dead,now_ms);
     dead.inspiration_state.predator_until=0;
     dead.pot_left = dead.pot_res_left = 0;
+    for (std::size_t s = 0; s < dead.items.size(); ++s) {
+        if (dead.items[s] < 0 || dead.item_stack[s].item != dead.items[s]) continue;
+        const auto& d = kItems[std::size_t(dead.items[s])];
+        if (!gear::stores_state(d) || d.use_ms <= 0) continue;
+        if (d.skill == "Soul Anchor") dead.item_cd_ms[s] = now_ms + d.active_cd_ms;
+        dead.item_stack[s] = {};
+    }
     dead.bought_ms.fill(0);  // [U-745] (the Dota-like full sell-back ends with a death)
     for (std::size_t sl = 0; sl < dead.items.size(); ++sl)
         if (dead.items[sl] >= 0 && kItems[std::size_t(dead.items[sl])].stack_reset) dead.item_stack[sl].n = 0;
 }
 
-// ItemActive::Use (use_item checked the item's mech): on me and on the allied champions within use_radius, then the enemies there
-void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty) {
-    const std::int64_t r2 = std::int64_t(d.use_radius) * d.use_radius;
+// Resolve an active independently of spending inventory charges. A loan has
+// no bag slot. It can only activate a gear effect, never a consumable or gift.
+bool World::lol_use_active(Unit& u, std::int16_t item, std::int32_t x, std::int32_t y, std::uint32_t target) {
+    if (!league_inventory_item(item)) return false;
+    const auto& d = kItems[std::size_t(item)];
+    if (gear::stores_state(d) || d.consumed || d.refill || d.gift != RuneGift::None) return false;
+    if (d.active == ItemActive::Stasis && allows(Mech::Stasis)) {
+        apply_cc(u.stats, u.id, u, StatusKind::Stasis, 2'500, 0);
+        return true;
+    }
+    if (d.active != ItemActive::Use) return false;
+    Unit* enemy = nullptr;
+    if (d.use_enemy_range > 0) {
+        enemy = find(target);
+        if (!active_target(*this, u, enemy, d.use_enemy_range))
+            return false;
+    }
+    activate_item_effect(u, item, u.items.size(), enemy, x, y);
+    return true;
+}
+
+void World::activate_item_effect(Unit& u, std::int16_t item, std::size_t slot, Unit* enemy,
+                                 std::int32_t target_x, std::int32_t target_y) {
+    const auto& d = kItems[std::size_t(item)];
+    if (enemy) {
+        const int before = enemy->hp;
+        const int drain = int(std::int64_t(enemy->stats.health.total()) * std::clamp(d.use_drain_pct, 0, 100) / 10'000);
+        const int damage = std::max(d.use_damage / 100, drain);
+        const DmgTag keep = dmg_tag_;
+        dmg_tag_ = {DmgFrom::Item, 0, item};
+        if (damage > 0) deal_damage(&u, *enemy, damage, SubElement::Physical, !d.use_magic, false);
+        dmg_tag_ = keep;
+        if (d.use_drain_pct > 0 && enemy->hp < before) heal(u, before - std::max(0, enemy->hp), &u);
+        if (enemy->alive && d.use_slow > 0) apply_cc(u.stats, u.id, *enemy, StatusKind::Slow, d.use_ms, d.use_slow, SubElement::Physical, item_rule(d));
+        if (u.alive && d.use_haste > 0) u.st.add(StatusKind::Haste, now_ms + d.use_ms, d.use_haste, u.id, item_rule(d));
+        return;
+    }
     const DmgTag keep = dmg_tag_;
-    dmg_tag_ = {DmgFrom::Item, 0, u.items[slot]};
+    dmg_tag_ = {DmgFrom::Item, 0, item};
+    use_item_data(u, d, slot, target_x, target_y);
+    dmg_tag_ = keep;
+}
+
+// ItemActive::Use on the caster and nearby units. A copied effect has no inventory slot.
+void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int32_t tx, std::int32_t ty) {
+    if (slot == kBootsSlot && d.league_id == 223005) {
+        // The per-slot timer identifies this phase even if another ability overwrites it.
+        u.phase_until = now_ms + 6'000;
+        u.phase_layers = kCollTerrain | kCollWall;
+        u.item_stack[slot] = {u.items[slot], 0, u.phase_until};
+        u.item_state[slot] = 1;
+        return;
+    }
+    const std::int64_t r2 = std::int64_t(d.use_radius) * d.use_radius;
     if (d.use_blink > 0) item_blink(u, tx, ty, d.use_blink);
     const bool drink = d.use_ms > 0 && (d.consumed || d.refill) && !d.use_radius;
     const int alchemist = drink ? u.classic_state.extras.potion_pct : 0;
@@ -782,6 +893,7 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
     const bool tonic=drink && (d.use_heal>0 || d.use_mana>0) && rune_page::has(u.loadout.league,8352);
     if (tonic) inspiration::drink(*this,u,d.use_heal,d.use_mana,ms);
     if (u.loadout.league.era == 1 && d.league_id == 2003) classic510::consume(*this, u);
+    int champions_hit = 0;
     for (Unit& o : units) {
         if (!o.alive) continue;
         if (o.team == u.team) {  // me and the allied champions around
@@ -800,12 +912,19 @@ void World::use_item_data(Unit& u, const ItemDef& d, std::size_t slot, std::int3
             for (const ItemDef::More& m : d.use_stats)  // (the same drink again renews it, it does not stack)
                 add_timed_stat(o, m.key, m.value, m.pct, ms, 1, u.id, item_rule(d));
         } else if (d.use_radius > 0 && targetable(o) && dist2(o.ux(), o.uy(), u.ux(), u.uy()) <= r2) {  // the enemies around
+            if (d.skill == "Thirsting Slash") {
+                if (!hostile(u,o) || o.is_structure() || o.ward) continue;
+                if (o.kind == UnitKind::Champion && !o.master) ++champions_hit;
+            }
             if (const std::int64_t pts = d.use_damage / 100 + std::int64_t(u.stats.attack.total()) / 100 * d.use_dmg_atk / 10'000; pts > 0)
                 deal_damage(&u, o, std::int32_t(pts), SubElement::Physical, true, false);
             if (d.use_slow > 0 && o.alive) apply_cc(u.stats, u.id, o, StatusKind::Slow, ms, d.use_slow, SubElement::Physical, item_rule(d));
         }
     }
-    dmg_tag_ = keep;
+    if (champions_hit > 0 && u.alive) {
+        const auto missing = std::max(0, u.stats.health.total() - u.hp);
+        heal(u, int(std::int64_t(missing) * std::min(100, d.pv * champions_hit) / 100), &u);
+    }
 }
 
 // an item blink: to the farthest free spot toward the cursor, up to `range` units

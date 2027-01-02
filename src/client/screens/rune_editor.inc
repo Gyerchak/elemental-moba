@@ -99,7 +99,7 @@ float new_page(Ctx& c, float x, float y, float w, LeaguePage& p, bool secondary,
     for (int i=0;i<5;++i) {
         const bool available=!secondary || i!=p.primary;
         const auto& title=tr(rune_page::paths[i]);
-        if (button(c.r,c.ui,x+(i%ncols)*(tab+4),y+(i/ncols)*32,tab,28,fit_text(title,tab-6),i==path,available) && available && path!=i) {
+        if (button(c.r,c.ui,x+(i%ncols)*(tab+4),y+(i/ncols)*32,tab,28,fit_text(perk_icons::path(p.era,i)+title,tab-6),i==path,available) && available && path!=i) {
             if (secondary) p.minor={0,0,255};
             else {
                 if (p.secondary==i) { p.secondary=p.primary; p.minor={0,0,255}; }
@@ -120,7 +120,7 @@ float new_page(Ctx& c, float x, float y, float w, LeaguePage& p, bool secondary,
         for (int i=0;i<n;++i) {
             const float xx=x+(i%cols)*(width+6), yy=y+float(i/cols)*39;
             const bool picked=selected==i;
-            if (button(c.r,c.ui,xx,yy,width,34,fit_text(tr(row[i].name),width-10),picked) && !picked) {
+            if (button(c.r,c.ui,xx,yy,width,34,fit_text(perk_icons::tag(p.era,row[i].id)+tr(row[i].name),width-10),picked) && !picked) {
                 if (secondary) {
                     const int clicked=tier-1;
                     if (selected==255) {
@@ -144,7 +144,7 @@ float new_page(Ctx& c, float x, float y, float w, LeaguePage& p, bool secondary,
             for (int i=0;i<3;++i) {
                 const float xx=x+i*(width+6);
                 const auto& label=tr(rune_page::shard(p.era,tier,i));
-                if (button(c.r,c.ui,xx,y,width,33,fit_text(label,width-9),p.shards[tier]==i)) p.shards[tier]=std::uint8_t(i);
+                if (button(c.r,c.ui,xx,y,width,33,fit_text(perk_icons::shard(p.era,tier,i)+label,width-9),p.shards[tier]==i)) p.shards[tier]=std::uint8_t(i);
                 if (hover(c.ui,xx,y,width,33)) rune_tip(c,label,(tier<2 && i==0) ? tr("Adaptive force grants 5.4 attack damage or 9 ability power.") : tr("Stat shards"));
             }
     }

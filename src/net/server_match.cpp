@@ -364,6 +364,11 @@ void Server::send_all_cells(Player& p) {  // reconnect / late start: every cell 
     send(p.peer, w, true);
 }
 
+// Release hints have three bits for the appearance. Use the same key
+// for the copied basic's flight and hit, retaining its original slot.
+static constexpr std::uint8_t kCopiedLook = 7;
+
+
 // [U-667] one effect as the server sends it (the snapshot; em_view3d --fx-record writes the same records for the 3D effects)
 NetFx net_fx(const World& W, const Effect& e) {
     NetFx n{};
@@ -391,7 +396,7 @@ NetFx net_fx(const World& W, const Effect& e) {
     if (!n.spct && e.def && e.def->cc_sweet_only) n.spct = 1; // wire visibility only, server damage stays unchanged
     if (e.def) {  // [U-459]
         const SkillDef::Visual v = e.stage ? stage_look(*e.def, e.stage - 1u) : e.def->vis;  // [U-763] its cast's own look
-        n.vstage = e.stage;
+        n.vstage = e.copied ? kCopiedLook : e.stage;
         n.vcol = v.colour, n.vfill = v.fill, n.vglow = v.glow, n.vtrail = v.trail, n.vflash = v.flash, n.vpart = v.particles, n.vmark_ms = v.mark_ms;
         n.sfrom = e.def->sweet_from;  // [U-510]
         n.pad4 = e.heat, n.pad3 = e.sweet_heat;  // [U-523]
@@ -532,7 +537,10 @@ void Server::send_snapshot(Player& p) {
         if (u.kind == UnitKind::Champion && W.lol_silenced(u))
             sb |= std::uint64_t(1) << int(StatusKind::Silence);
         n.status = std::uint32_t(sb), n.status_hi = std::uint16_t(sb >> 32), n.status_top = std::uint16_t(sb >> 48);
-        n.casting = u.casting ? std::uint8_t(u.cast.slot + 1) : 0;
+        const bool showing_copy = !u.cast.combo && u.cast.slot == std::uint8_t(Slot::R) &&
+                                  u.delivery(u.cast.slot) != u.skill[u.cast.slot];
+        const auto motion_key = showing_copy ? u.last_basic : u.cast.slot;
+        n.casting = u.casting ? std::uint8_t(motion_key + 1) : 0;
         for (std::uint8_t k = 1; k < std::size(kMobNames); ++k)
             if (u.name == kMobNames[k]) n.name_id = k;
         n.shield = 0;
@@ -575,11 +583,15 @@ void Server::send_snapshot(Player& p) {
                 if (u.team == team && !u.clone && n.champ == u.champ && u.audio_release_ms == last)
                     n.cast_width = std::int16_t(-int(u.audio_source));
                 // cast_stage was recorded before the final recast reset its counter.
-                const int stage = u.skill[u.cast.slot]->casts > 1 ? int(u.cast_stage) + 1 : 0;
+                const auto* skill = u.skill[u.cast.slot];
+                const bool staged = skill->casts > 1 || (skill->snapback_ms && u.cast_stage);
+                const int stage = showing_copy ? kCopiedLook : staged ? int(u.cast_stage) + 1 : 0;
                 if (W.cast_time(u, Slot(u.cast.slot)) == 0)
                     n.cast_ms = InstantCast::pack(W.now_ms - last, stage);
                 else n.cast_ms = InstantCast::finished(W.now_ms - last, stage);
             }
+            if (showing_copy && n.cast_stage == (kLastAction | u.cast.slot))
+                n.cast_stage = std::uint8_t(kLastAction | motion_key);
             // Only signal a boosted gait to viewers already seeing the unit.
             if (W.homeguard_pct(u) > 0) n.cast_ms |= kHomeguard;
             const auto base = u.stats.move_speed.base;
@@ -594,9 +606,10 @@ void Server::send_snapshot(Player& p) {
             ResolvedAbility r = W.resolved(u, Slot(u.cast.slot));
             // u.cast_stage is the last completed swing. The preview needs the
             // upcoming stage, including its own range, width and blast radius.
-            const auto& skill = *u.skill[u.cast.slot];
+            const auto& skill = *u.skill[motion_key];
             const auto stage = std::size_t(n.cast_stage & ~kCastMulti);
             W.cast_sized(u, skill, stage, r);
+            if (skill.beam_length > 0) r.range = skill.beam_length;
             const auto* part = cast_stage_of(skill, stage);
             const auto geo = part && part->geo != Geo::Auto ? part->geo : skill.geo;
             if ((part ? part->kind : skill.kind) == SkillKind::Burst && geo == Geo::Circle && !skill.trap_ms) {
@@ -720,6 +733,10 @@ void Server::send_snapshot(Player& p) {
     std::vector<NetFxPoly> fpolys;  // [U-510]
     for (const Effect& e : W.fx) {
         if (e.dead || !W.visible_to(team, e)) continue;
+        if (e.visual_only && e.def && e.def->infection_ms && e.target) {
+            const auto* carrier = W.find(e.target);
+            if (!carrier || !W.visible_to(team, *carrier)) continue;
+        }
         if (e.kind == FxKind::Steam && e.radius <= 1) continue;
         const NetFx n = net_fx(W, e);
         if (e.def && e.geo == std::uint8_t(Geo::Custom)) {  // [U-510]
@@ -729,6 +746,25 @@ void Server::send_snapshot(Player& p) {
             fpolys.push_back(fp);
         }
         fs.push_back(n);
+    }
+    // Return indicators are cosmetic. Keep them out of the hit, block and collision lists.
+    for (const ReturnPad& p : W.return_pads) {
+        const Unit* owner = W.find(p.owner);
+        if (!owner || !owner->alive || W.now_ms >= p.until_ms) continue;
+        Effect indicator{};
+        indicator.owner = p.owner;
+        indicator.team = owner->team;
+        indicator.id = indicator.seed = p.id;
+        indicator.def = p.def;
+        indicator.kind = FxKind::Field;
+        indicator.geo = std::uint8_t(Geo::Circle);
+        indicator.x = p.x;
+        indicator.y = p.y;
+        indicator.radius = indicator.base_radius = 100;
+        indicator.stage = p.copied ? 6 : 5;
+        indicator.born_ms = p.until_ms - p.def->snapback_ms;
+        indicator.end_ms = p.until_ms;
+        if (W.visible_to(team, indicator)) fs.push_back(net_fx(W, indicator));
     }
     w.put<std::uint16_t>(std::uint16_t(fs.size()));
     for (const NetFx& n : fs) w.put(n);
@@ -854,7 +890,7 @@ void Server::send_snapshot(Player& p) {
             if (!seen || sg.size() >= 300 || s.until_ms + 1'000 < W.now_ms || s.cells.empty()) continue;
             if (W.grid.at(int(s.cells[0] % kGridSize), int(s.cells[0] / kGridSize)).wall() == Wall::None) continue;  // fallen
             sg.push_back({s.x, s.y, std::int16_t(s.along.x), std::int16_t(s.along.y), std::int16_t(kWallSegLen), s.thick, s.level, s.kind,
-                          std::uint8_t(std::clamp(s.hp * 100 / std::max(1, s.max), 0, 100)), 0});
+                          std::uint8_t(std::clamp(s.hp * 100 / std::max(1, s.max), 0, 100)), std::uint8_t(s.drawn)});
         }
         sp[3].put<std::uint16_t>(std::uint16_t(sg.size()));
         for (const NetWallSeg& n : sg) sp[3].put(n);
@@ -932,6 +968,20 @@ void Server::send_snapshot(Player& p) {
             const bool mine = o && o->team == team;
             if (!mine && !vm.cell(c.x / kCellUnits, c.y / kCellUnits)) continue;
             if (cs.size() < 40) cs.push_back({c.owner, c.x, c.y, std::uint8_t(c.kind), std::uint8_t(c.carrying), {}});
+        }
+        for (const auto& owner : W.units) {
+            if (owner.kind != UnitKind::Champion || !owner.alive || !owner.skill[0] ||
+                !owner.skill[0]->companion_shot || !W.visible_to(team, owner) || cs.size() >= 40) continue;
+            const auto* host = W.now_ms < owner.companion_until ? W.find(owner.companion_host) : nullptr;
+            if (!host || !host->alive) host = &owner;
+            if (!W.visible_to(team, *host)) continue;
+            const auto dx = host->face.x || host->face.y ? -host->face.y : 0;
+            const auto dy = host->face.x || host->face.y ? host->face.x : kOne;
+            const auto attacking = std::ranges::any_of(W.fx, [&](const Effect& shot) {
+                return !shot.dead && shot.owner == owner.id && shot.def == owner.skill[0] && shot.kind == FxKind::Bolt;
+            });
+            cs.push_back({owner.id | kCompanionSource, host->ux()+(dx*40-dy*92)/kOne, host->uy()+(dy*40+dx*92)/kOne,
+                          kSkillCompanion, 0, {std::uint8_t(attacking), 0}});
         }
         sp[4].put<std::uint8_t>(std::uint8_t(cs.size()));  // [U-748] part 4
         for (const NetCompanion& c : cs) sp[4].put(c);
@@ -1028,6 +1078,22 @@ void Server::send_snapshot(Player& p) {
         } else if (md && md->casts > 1 && a.mc.casts_used > 0 && W.now_ms > a.mc.window_end_ms) {
             m.recast[i] = 0;  // (the window ran out: the skill now only waits for its cooldown)
         }
+        if (const auto* md = me->skill[i]; md && md->volley_rounds && md->volley_cancel_ms) {
+            if (const auto* v = W.active_volley(*me, *md)) {
+                m.recast[i] = 1;
+                m.recast_left_ms[i] = std::int32_t(v->end - W.now_ms);
+                m.recast_total_ms[i] = std::int32_t(v->end - v->start);
+                m.cd_left_ms[i] = std::int32_t(std::max<std::int64_t>(0, v->start + md->volley_cancel_ms - W.now_ms));
+            }
+        }
+        if (const SkillDef* d = me->skill[i]; d && d->recovery_field) {
+            if (const auto* field = W.active_recovery(*me,*d); field && !field->discharge && W.now_ms < field->end_ms) {
+                m.recast[i] = 1;
+                m.recast_left_ms[i] = std::int32_t(field->end_ms-W.now_ms);
+                m.recast_total_ms[i] = std::int32_t(field->end_ms-field->arm_ms);
+                m.cd_left_ms[i] = std::int32_t(std::max<std::int64_t>(0,field->arm_ms+500-W.now_ms));
+            }
+        }
         if (i == 0 && me->skill[0] && me->skill[0]->proc && me->skill[0]->proc_cd_ms > 0) {  // [U-457] the passive's own cooldown
             m.cd_left_ms[0] = std::int32_t(std::max<std::int64_t>(0, me->proc_ready_ms - W.now_ms));
             m.cd_total_ms[0] = me->skill[0]->proc_cd_ms;
@@ -1050,6 +1116,20 @@ void Server::send_snapshot(Player& p) {
             m.s_cast_ms[i] = std::int32_t(ra.cast_time_ms);
             m.s_speed[i] = std::int32_t(ra.speed);
             m.s_length[i] = std::int32_t(ra.length);
+            if (const auto* decoy = W.directed_decoy(*me, *me->skill[std::size_t(i)])) {
+                m.recast[i] = 1;
+                m.recast_total_ms[i] = decoy->summon_def->summon_ms;
+                m.recast_left_ms[i] = int(decoy->expire_ms - W.now_ms);
+                m.cd_left_ms[i] = m.s_cost[i] = m.s_cast_ms[i] = 0;
+            }
+            if (const auto* pad = W.return_pad(*me, Slot(i)); pad && pad->ready_ms) {
+                m.recast[i] = 1;
+                m.recast_total_ms[i] = pad->def->snapback_ms;
+                m.recast_left_ms[i] = int(pad->until_ms - W.now_ms);
+                m.cd_left_ms[i] = int(std::max<std::int64_t>(0, pad->ready_ms - W.now_ms));
+                m.s_range[i] = m.s_width[i] = m.s_radius[i] = m.s_length[i] = 0;
+                m.s_cost[i] = m.s_cast_ms[i] = m.s_dmg[i] = m.s_speed[i] = 0;
+            }
         }
     }
     m.res = me->res;
@@ -1158,7 +1238,13 @@ void Server::send_snapshot(Player& p) {
     }
     m.coins = me->coins;  // [U-614]
     for (int i = 0; i < kSkillSlots; ++i) {  // [U-614] a skill that is not mine on this key: borrowed (League) or stolen (skill stealing)
-        const SkillDef* on = me->skill[std::size_t(i)];
+        const auto* pad = W.return_pad(*me, Slot(i));
+        const SkillDef* on = pad ? pad->def : me->delivery(std::size_t(i));
+        if (on != me->skill[std::size_t(i)]) {
+            // GameView::skill_of uses this reference for aiming and target selection.
+            m.lent[i] = std::int16_t(1 + skill_ref(on));
+            continue;
+        }
         // [final-net2] my evolved skill with my aspects on it is a kept copy that skill_ref finds by its name only (an evolved skill named
         // like the key's own one went as that one): the evolved skill itself goes, the client puts my aspects on it again (GameView::skill_of)
         if (W.evolve_step(*me, std::size_t(i)) == 1 && on && on == W.own_skill(*me, std::size_t(i)))  // ([U-734] a later evolution goes as it is)

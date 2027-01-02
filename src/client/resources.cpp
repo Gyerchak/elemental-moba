@@ -117,6 +117,22 @@ static std::vector<std::string> import_skins(const std::vector<std::string>& pac
 void Resources::init(SDL_Renderer* r, std::string packs) {
     r_ = r;
     order_ = split_packs(packs);
+    // A game can split its assets across more packs after a player has
+    // saved the old defaults. Only upgrade that exact order, in memory.
+    // Keep explicit overrides, custom orders and unrelated games intact.
+    if (const auto& game = games::active(); game.enabled() && !order_.empty() &&
+        !game.version.packs.empty() && game.version.packs != "none") {
+        constexpr auto legacy = "legacy-packs.txt";
+        std::error_code ec;
+        if (fs::is_regular_file(fs::symlink_status(legacy, ec)) && fs::file_size(legacy, ec) <= 4096) {
+            std::ifstream in(legacy);
+            std::string line;
+            if (std::getline(in, line)) {
+                if (line.ends_with('\r')) line.pop_back();
+                if (order_ == split_packs(line)) order_ = split_packs(game.version.packs);
+            }
+        }
+    }
     bank_.reset();
     refresh_packs_ = 0;
     imported_.clear();

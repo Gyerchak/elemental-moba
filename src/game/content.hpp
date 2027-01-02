@@ -261,6 +261,9 @@ struct SkillDef {
     // [U-456] a chain / tether: a hit unit that is STILL within tether_radius of the hit point after tether_ms is pulled
     // there (pull units at most) and gets cc2 for cc2_ms
     std::int32_t tether_ms = 0, tether_radius = 0, pull = 0;
+    bool tether_follow = false;  // Break continuously at the distance from the caster.
+    std::uint8_t tether_pulses = 0;  // Split a single total across this many hits, including impact.
+    std::int32_t cc2_ms_rank = 0;    // Growth per additional rank for the tether's completion status.
     StatusKind cc2 = StatusKind::Count;
     std::int32_t cc2_ms = 0;
     bool free_cast = false;        // [U-456] can be cast DURING another cast (it does not stop it), e.g. a dash inside a swing
@@ -272,6 +275,9 @@ struct SkillDef {
     // Explicit base values are sparse. A missing entry retains the linear formula.
     using Ranks = std::array<std::int32_t, 6>;
     Ranks exact_cost{-1,-1,-1,-1,-1,-1}, exact_dmg{-1,-1,-1,-1,-1,-1}, exact_cd{-1,-1,-1,-1,-1,-1};
+    Ranks exact_ad_bp{-1,-1,-1,-1,-1,-1}, exact_bonus_ad_bp{-1,-1,-1,-1,-1,-1}, exact_ap_bp{-1,-1,-1,-1,-1,-1};
+    CasterScale caster{};
+    bool recovery_field = false;  // A second cast discharges damage stored during a mobile field.
     std::int32_t charge_ms_rank = 0, charges_rank = 0;
     bool charge_haste = false;           // scale timed refills, leave the fixed gap alone
     bool empower_refresh_on_use = false; // renew remaining charges on an empowered attack
@@ -365,6 +371,9 @@ struct SkillDef {
     std::uint16_t kill_skill_mana = 0;
     std::uint16_t kill_skill_mana_growth = 0;
     std::uint16_t kill_mana_once = 0;
+    std::uint16_t kill_mana_once_rank = 0;  // added per rank after rank one
+    std::uint16_t hit_stack_epic_pct = 0;   // stack spender damage vs epic targets (0 keeps full damage)
+    std::uint16_t slow_per_100_ap = 0;      // extra slow in percentage points per 100 ability power
     std::uint16_t practice_slot = 0;
     std::uint16_t practice_ratio = 0;
     std::uint16_t practice_crit_ratio = 0;
@@ -397,6 +406,21 @@ struct SkillDef {
     std::uint16_t charge_auto_cost = 0;
     std::uint16_t cooldown_attack_period = 0;
     std::uint16_t dash_landing = 0;
+    std::uint16_t snapback_ms = 0, snapback_delay_ms = 0, snapback_queue_ms = 0;
+    // The basic supplies its shape. Copy and follow-up curves use the rank of the key that paid.
+    struct SpellDamage {
+        std::int16_t base = 0, per_rank = 0, ap = 0;
+        [[nodiscard]] constexpr bool active() const { return base || per_rank || ap; }
+        [[nodiscard]] constexpr Scaling scaling() const { return {.base = base, .per_rank = per_rank, .ap_pct = ap}; }
+    } copy_hit{}, follow_hit{}, copy_follow_hit{};
+    std::uint16_t minion_bonus = 0, minion_bonus_growth = 0;
+    std::uint16_t kill_mana_pct = 0;
+    // Attach a delayed hit to each enemy struck once. Healing uses the pre-mitigation hit.
+    std::uint16_t infection_ms = 0, infection_amp_pct = 0;
+    std::uint16_t infection_heal_pct = 0, infection_extra_pct = 0;
+    // A directed decoy runs from the caster to the aimed point. Its passive counts the owner's attacks.
+    std::uint16_t decoy_arm_ms = 0, decoy_every = 0, decoy_monster = 0;
+    std::uint16_t decoy_haste_bp = 0, decoy_haste_rank_bp = 0, decoy_haste_ms = 0;
     std::uint16_t dash_target_only = 0;
     std::uint16_t dash_pursuit = 0;  // follow one enemy, within the original range and time budget
     std::uint16_t mark_recast_protection = 0;  // recheck targetability and protection zones for marked dash recasts
@@ -429,6 +453,17 @@ struct SkillDef {
     }
     std::uint8_t proc = 0;
     std::int32_t proc_cd_ms = 0, proc_dmg = 0;
+    // Optional on-hit and shield scaling. Growth adds the full increment by level 18.
+    // _bp is 100 per percent, _pct is 1 per percent, and growth100 is hundredths of HP.
+    std::uint16_t proc_dmg_growth = 0, proc_ad_pct = 0, proc_ad_growth = 0;
+    std::uint16_t proc_bonus_ad_pct = 0, proc_ap_pct = 0, proc_hp_growth_bp = 0;
+    std::uint16_t proc_hp_ap_bp = 0, proc_current_hp_bp = 0, proc_nonchamp_cap = 0;
+    std::uint16_t proc_minion_pct = 0, proc_monster_pct = 0, proc_tower_pct = 0;
+    std::uint16_t proc_new_target = 0, proc_behind = 0, proc_per_target = 0;
+    std::uint16_t proc_cc_growth_ms = 0, proc_heal_below = 0, proc_heal_low_pct = 0;
+    std::uint16_t proc_heal_low_below = 0, proc_heal_hp_growth_bp = 0, proc_shield_growth100 = 0;
+    std::uint16_t proc_shield_ap_pct = 0, proc_shield_hp_pct = 0, proc_shield_bonus_hp_pct = 0;
+    std::uint16_t proc_shield_mana_pct = 0, proc_shield_ms = 0;
     std::int16_t proc_pct_max_hp = 0, proc_heal_pct = 0, proc_heal_max_hp = 0, proc_hp_pct = 30;
     std::int32_t proc_shield = 0;
     StatusKind proc_cc = StatusKind::Count;
@@ -859,6 +894,9 @@ struct SkillDef {
     std::int8_t target_side = -1;
     StatusKind ally_cc = StatusKind::Count;
     std::int32_t ally_cc_ms = 0, ally_cc_val = 0;
+    // Opt-in ally payloads. Mobility shield 1 applies on release, 2 at channel start.
+    std::uint8_t ally_mobility_shield = 0, ally_shield_amp_pct = 0, ally_shield_threshold_pct = 0;
+    std::uint8_t ally_hit_charges = 0, ally_hit_slow_ap = 0, ball_defence = 0;
     // ---- [sec-roles] [U-614] the Zaahen-like kit mechanics (core, everywhere: mechanics/kit.cpp)
     // champion stacks (a passive): every enemy champion my autoattack or skill damages gives a stack (a skill: one per champion it hits),
     // up to champ_stacks; each new one refreshes champ_stack_ms, after that they fall 1, 2, 3 … every 0.5 s. Each stack + champ_stack_lo
@@ -903,6 +941,13 @@ struct SkillDef {
     bool applies_on_attack = false;
     std::uint8_t on_attack_pct = 100;
     std::uint8_t attack_bolts = 0;
+    // A companion follows the last recipient for a limited time. Passive
+    // bolts inherit the attacker's target and the companion owner's power.
+    std::uint16_t companion_ally_ms = 0, companion_enemy_ms = 0;
+    bool companion_shot = false;
+    std::uint16_t slow_step_ms = 0;
+    std::int16_t slow_step = 0, slow_step_rank = 0, ally_cc_ms_rank = 0;
+    std::uint16_t slow_attack_pct = 0, ally_attack_bp = 0, ally_attack_rank_bp = 0, ally_haste_ap = 0;
     // ---- [U-719] the Avatar Legends pack (core): a passive's proc also heals the ally champion nearest to me (within 700) for
     // proc_heal_ally of ITS max health (100 = 1 %; Katara's Hope)
     std::int16_t proc_heal_ally = 0;
@@ -1004,6 +1049,59 @@ struct SkillDef {
     std::int32_t fixed_recast_gap_ms = 0;  // nonzero also anchors the window to the first cast
     bool parts_on_recast = false;
     std::uint8_t part_targets = 0;  // targeted bolt part: up to N distinct nearby enemies
+    // Optional transport and contact rules. The travel body and area of
+    // effect have independent sizes. When a polygon is present the burst
+    // uses that footprint, rotated by the projectile direction.
+    bool impact_field = false;
+    std::uint8_t volley_per_rank = 0;
+    std::int32_t lob_ms = 0;
+    std::int32_t impact_radius = 0, impact_cc_delay_ms = 0;
+    bool impact_hit_only = false, impact_champions = false, impact_primary_cc = false;
+    std::int32_t impact_sight = 0, impact_sight_ms = 0;
+    // A recall starts a return leg at each marked target. An armed curse
+    // defers its control and monster-only damage until a later attack.
+    bool recall_marks = false;
+    // Return damage increases linearly with missing health. Simultaneous shots
+    // of one cast may have a separate multiplier after the first connection.
+    std::uint8_t return_missing_pct = 0, return_minion_pct = 100;
+    std::uint8_t repeat_shot_pct = 100, repeat_minion_pct = 100;
+    std::int32_t return_speed = 0, mark_arm_ms = 0, mark_slow_ms = 0, mark_stat_rank = 0, mark_monster_ms = 0;
+    std::int32_t mark_haste = 0, mark_haste_rank = 0, mark_haste_ms = 0;
+    std::uint8_t hit_limit = 0;
+    bool shield_pass = false, direct_hit = false, field_once = false;
+    // Rectangular fronts start behind the caster, retain their forward reach,
+    // and may persist at the endpoint as a wall only enemies must walk around.
+    std::uint16_t wave_behind = 0, wave_catch = 0, wave_wall_ms = 0, wave_sight = 0;
+    std::uint16_t wave_heal = 0, wave_heal_rank = 0, wave_heal_bonus_ad = 0, wave_heal_ap = 0;
+    std::uint16_t wave_minion_pct = 0;
+    // Two hits against a champion within this window earn a permanent stack.
+    std::uint16_t stack_mark_ms = 0, stack_lock_ms = 0, shield_per_stack = 0;
+    // A delayed burst can shield its caster on contact. An entry window
+    // defers detonation and slows enemies until the caster steps inside.
+    std::uint16_t area_shield = 0, area_shield_rank = 0, area_shield_ap = 0, area_shield_hp_bp = 0, area_shield_ms = 0;
+    std::uint16_t area_entry_ms = 0, area_slow_pct = 0, area_hidden_ms = 0, area_sight_delay_ms = 0;
+
+    std::int32_t trap_trigger_radius = 0, lob_speed = 0;
+    // Timed lob payloads. 1 catches a nearby unit after landing and chains
+    // with an earlier fuse. 2 latches onto the first enemy champion in flight.
+    std::uint8_t fuse_attach = 0;
+    // Passive flat prevention before mitigation, capped at half each hit.
+    std::uint16_t damage_block = 0, monster_block = 0, damage_block_ap = 0;
+    std::uint16_t path_sight_step = 0, path_sight_ms = 0;
+    struct FuseTier {
+        std::uint16_t distance = 0, radius = 0, damage_pct = 100, knock = 0, slow = 0;
+    };
+    std::array<FuseTier, 2> fuse_tiers{};
+    std::int32_t recoil_distance = 0, recoil_speed = 0;
+    std::int32_t accelerate_at = 0, accelerate_speed = 0, accelerate_width = 0;
+    bool part_follow_target = false;
+    std::int32_t beam_length = 0;  // Extension through a selected target. Lock range is unchanged.
+    std::uint8_t volley_rounds = 0;
+    bool volley_crit = false;
+    std::int32_t volley_cancel_ms = 0;
+    std::int32_t extra_shot_ms = 0, extra_shot_refund_ms = 0, extra_shot_champ_ms = 0;
+    bool part_after_dash = false;  // wait until the parent dash ends before placing this part
+    std::uint8_t part_round_robin = 0;  // distribute all shots evenly, repeat hits deal this percentage
     [[nodiscard]] constexpr std::int64_t proc_healing(int level, std::int32_t ap) const {
         return proc_heal_base * 100 + proc_heal_growth * 100 * (std::clamp(level, 1, 18) - 1) / 17 +
                std::int64_t(std::max(0, ap)) * proc_heal_ap / 100;
@@ -1368,6 +1466,7 @@ constexpr bool health_available(const SkillDef& d,int hp,int maximum) {
         .light_radius = {.base = s.light},
         .light_ms = {.base = s.light_ms},
         .changes_water_state = s.sub == SubElement::Ice || s.sub == SubElement::Steam,  // [U-28]
+        .caster = s.caster,
     };
 }
 
@@ -1388,6 +1487,14 @@ constexpr AbilityDef at_rank(const SkillDef& d, Slot slot, int rank, unsigned st
     a.damage.ad_pct = ratio(a.damage.ad_pct, d.ad_rank);
     a.damage.bonus_ad_pct = ratio(a.damage.bonus_ad_pct, d.bonus_ad_rank);
     a.damage.ap_pct = ratio(a.damage.ap_pct, d.ap_rank);
+    const auto exact_ratio = [&](const SkillDef::Ranks& values, std::int16_t& pct, std::int8_t& remainder) {
+        if (rank <= 0 || rank > int(values.size()) || values[rank-1] < 0) return;
+        pct = std::int16_t(values[rank-1] / 100);
+        remainder = std::int8_t(values[rank-1] % 100);
+    };
+    exact_ratio(d.exact_ad_bp, a.damage.ad_pct, a.damage.ad_bp);
+    exact_ratio(d.exact_bonus_ad_bp, a.damage.bonus_ad_pct, a.damage.bonus_ad_bp);
+    exact_ratio(d.exact_ap_bp, a.damage.ap_pct, a.damage.ap_bp);
     choose(a.damage,d.exact_dmg);
     choose(a.cooldown_ms,d.exact_cd);
     choose(a.cost,d.exact_cost);
@@ -1449,6 +1556,10 @@ struct ChampionDef {
     std::int32_t ms = 33'500;                           // units/s × 100
     std::int32_t attack_range = 140;                    // EDGE to edge [U-133] ([U-762] melee +30 % + 20: was 40; [U-766] melee × 2: was 70)
     std::int32_t res_max = 0, res_regen = 0;            // per second, hundredths
+    // Optional authored growth. Regeneration is in hundredths per second.
+    std::int32_t stat_curve = 0;                         // 0 linear, 1 ramp over levels 1–18
+    std::int32_t base_hp_regen = -1, hp_regen_lvl = 0;   // -1 keeps the default regeneration rule
+    std::int32_t res_max_lvl = 0, res_regen_lvl = 0;
     // Q is NOT here: Q options belong to the element (game/skills/q_options.hpp) [U-11][U-183]
     SkillDef w, e, r, t, y;                             // [U-70][U-289] y = the sixth skill (key Y)
     SkillDef p;                                         // [U-104]

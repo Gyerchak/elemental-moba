@@ -118,7 +118,7 @@ std::string lower(std::string_view s) { return fold(s); }  // [fin-lang] Polish 
 struct Meta {
     ItemTier tier = ItemTier::Basic;
     bool starter = false;                            // item_starter (League's Starter tier)
-    std::array<std::int16_t, 3> parts{-1, -1, -1};
+    std::array<std::int16_t, kRecipeSlots> parts{-1, -1, -1, -1};
     std::vector<std::int16_t> into;                  // the items it is a part of ("Builds into")
 };
 const std::vector<Meta>& metas();
@@ -159,6 +159,7 @@ std::vector<std::string> item_lines(const ItemDef& d) {
     add(StatKey::Defence, d.defence, "defence", "defence");
     add(StatKey::ElementalDefence, d.elemental_defence, "elemental defence", "elemental defence");
     add(StatKey::MoveSpeed, d.move_speed, "move speed", "move speed");
+    add(StatKey::ManaRegen, d.mana_regen_base_pct, "base mana regeneration", "base mana regeneration %", true);
     add(StatKey::MoveSpeedPct, d.move_speed_pct, "move speed", "move speed %", true);
     add(StatIcon::WallDamage, d.wall_damage, "damage to walls", "", true);  // [U-288]
     add(StatIcon::WallDamageStone, d.wall_damage_stone, "damage to stone walls", "", true);
@@ -402,6 +403,7 @@ constexpr std::uint16_t ic(StatIcon k) { return std::uint16_t(k); }
 constexpr ItemStat kItemStats[] = {
     {"health", &ItemDef::health, ic(StatKey::Health)}, {"attack", &ItemDef::attack, ic(StatKey::Attack)}, {"elemental power", &ItemDef::elemental_power, ic(StatKey::ElementalPower)},
     {"defence", &ItemDef::defence, ic(StatKey::Defence)}, {"elemental defence", &ItemDef::elemental_defence, ic(StatKey::ElementalDefence)},
+    {"base mana regeneration %", &ItemDef::mana_regen_base_pct, ic(StatKey::ManaRegen)},
     {"attack speed", &ItemDef::attack_speed, ic(StatKey::AttackSpeed)}, {"move speed", &ItemDef::move_speed, ic(StatKey::MoveSpeed)}, {"move speed %", &ItemDef::move_speed_pct, ic(StatKey::MoveSpeedPct)},
     {"elemental haste", &ItemDef::elemental_haste, ic(StatKey::ElementalHaste)}, {"non-elemental haste", &ItemDef::non_elemental_haste, ic(StatKey::NonElementalHaste)},
     {"cast speed", &ItemDef::cast_speed, ic(StatKey::CastSpeed)}, {"skill speed", &ItemDef::skill_speed, ic(StatKey::SkillSpeed)}, {"skill width", &ItemDef::skill_width, ic(StatKey::SkillWidth)},

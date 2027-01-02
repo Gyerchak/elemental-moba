@@ -128,7 +128,17 @@ void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
         for (const auto& c : chips) w += text_w(c.first) + 16;
         float x = W / 2 - w / 2;
         fill_rect(r_, x - 4, y, w + 8, 20, {12, 14, 22, 200});
-        for (const auto& [s, col] : chips) text(r_, x + 4, y + 4, s, col), x += text_w(s) + 16;
+        for (int t = 0; t < teams; ++t) {
+            const auto& [s, col] = chips[std::size_t(t)];
+            if (pools) {
+                if (auto* crest = res_.texture(std::format("icons/bouts/team_{}.png", t + 1))) {
+                    const SDL_FRect dst{x - 3, y + 3, 14, 14};
+                    SDL_RenderTexture(r_, crest, nullptr, &dst);
+                    text(r_, x + 12, y + 4, s, col);
+                } else text(r_, x + 4, y + 4, s, col);
+            } else text(r_, x + 4, y + 4, s, col);
+            x += text_w(s) + 16;
+        }
         y += 22;
     }
     // ---- the bout, the omen, the capture points
@@ -143,6 +153,16 @@ void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
         const float w = text_w(line) + 20;
         fill_rect(r_, W / 2 - w / 2, y, w, 20, {12, 14, 22, 200});
         text(r_, W / 2 - w / 2 + 10, y + 4, line, {255, 225, 160});
+        if (pools) {
+            const char* stage = m.phase == 2 ? "combat" : m.phase != 1 ? nullptr
+                              : m.offer_kind == 1 ? "augmentsselection" : m.offer_kind == 2 ? "statanvil" : "itempurchase";
+            if (stage && w + 40 <= W) {
+                if (auto* icon = res_.texture(std::format("icons/bouts/{}.png", stage))) {
+                    const SDL_FRect dst{(W - w) / 2 - 20, y, 20, 20};
+                    SDL_RenderTexture(r_, icon, nullptr, &dst);
+                }
+            }
+        }
         y += 22;
     }
     if (m.phase == 1 && !net.spectator) {  // the shop phase: ready (it ends sooner when everyone is)
@@ -232,7 +252,15 @@ void GameView::draw_mode_hud(NetClient& net, Ui& ui) {
         const bool hov = hover(ui, x, y0, cw, ch);
         fill_rect(r_, x, y0, cw, ch, hov ? Rgba{40, 38, 30, 255} : Rgba{22, 22, 32, 255});
         rect(r_, x, y0, cw, ch, col);
-        text(r_, x + 8, y0 + 8, fit_text(name, cw - 16, 1.25f), col, 1.25f);
+        float titleInset = 8;
+        if (pools && m.offer_kind == 2 && what >= 0 && std::size_t(what) < forge_stats().size()) {
+            if (auto* icon = res_.texture(std::format("icons/bouts/forge_{}.png", what))) {
+                const SDL_FRect dst{x + 5, y0 + 3, 24, 24};
+                SDL_RenderTexture(r_, icon, nullptr, &dst);
+                titleInset = 33;
+            }
+        }
+        text(r_, x + titleInset, y0 + 8, fit_text(name, cw - titleInset - 8, 1.25f), col, 1.25f);
         float ly = y0 + 30;
         for (const std::string& l : wrap_lines(desc, cw - 16)) {
             if (ly > y0 + ch - 14) break;

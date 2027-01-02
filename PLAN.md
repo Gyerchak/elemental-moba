@@ -554,3 +554,11 @@ The first wave now uses the selected body system before a player joins. Optional
 ## Imported models and skill overrides [U-841–842]
 
 The loader retains 16-bit joint indices, sorts imported animation keys and supports direct aliases for embedded clips. Selectable abilities are refreshed after version overrides. The shop and the HUD agree on credit. The tests in check_model_placement and check_own_games cover key ordering and ability registration. Private profiles and personal settings remain separate from engine installers.
+
+## 2 January 2027 · Skill flights, passives and active items [U-843–848]
+
+Flights resolve first contact, returns, attachments and repeated hits from the supplied records. Aurora Q returns to the caster, Xayah R shares one hit across its feathers, Fizz R follows its carrier, Zilean Q chains two bombs, and LeBlanc Q/R, Vladimir R, Neeko W and Master Yi Q keep separate marks, copies and strikes. Fast waves sweep between simulation steps, delayed parts keep their release timestamp, and transformed bodies use their own rigs. See [skill effects](docs/skill-effects.md).
+
+Passive checks cover the full roster: Janna's directed haste, Kassadin's magic reduction, Dr. Mundo's guard and regeneration, Kalista's spears, Twitch's venom, Neeko's disguise, Zaahen's revival and Seraphine's echo are among the verified entries. Single-use summoner pickups, Zoe W's volley and thirteen active items use the existing equipment path. Camille Q and the W controls keep their charge and timing rules.
+
+Champion data, growth curves, shops and field catalogues were corrected against the supplied records. The model loader resolves base textures, facing and lighting with the local packs; alternate forms, companions and secondary casts bind their own motion and media. The public engine carries no private game data or personal settings.

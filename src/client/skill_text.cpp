@@ -1,4 +1,5 @@
 // Readable skill / champion numbers. See skill_text.hpp.
+#include "client/perk_icons.hpp"
 #include "client/skill_text.hpp"
 #include "game/match/pipeline.hpp"  // [U-698] tooltip.stats
 
@@ -570,8 +571,8 @@ std::vector<std::string> loadout_stat_lines(const Loadout& lo) {
     if (rune_page::reforged(lo.league.era)) {
         const auto p = rune_page::canonical(lo.league, lo.league.era);
         std::vector<std::string> lines;
-        for (const auto& choice : rune_page::picks(p)) lines.push_back(tr(choice.name));
-        for (int i=0; i<3; ++i) lines.push_back(tr(rune_page::shard(p.era,i,p.shards[i])));
+        for (const auto& choice : rune_page::picks(p)) lines.push_back(perk_icons::tag(p.era,choice.id) + tr(choice.name));
+        for (int i=0; i<3; ++i) lines.push_back(perk_icons::shard(p.era,i,p.shards[i]) + tr(rune_page::shard(p.era,i,p.shards[i])));
         return lines;
     }
     std::array<std::int32_t, std::size_t(StatKey::Count) * 2> sum{};  // [U-483] flat + "% of" per stat

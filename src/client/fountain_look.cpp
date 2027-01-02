@@ -11,6 +11,7 @@
 #include "client/game_view.hpp"
 #include "game/match/game_rules.hpp"
 #include "game/match/maps.hpp"
+#include "game/match/fountain_cell.hpp"
 #include "game/world.hpp"
 
 namespace em {
@@ -55,7 +56,7 @@ void GameView::sleeping_spirits3d(NetClient& net, double now_s) {
     const float k = float(rule_value(RuleKey::SizeMinion)) / 10'000.f * 0.15f;  // (asleep: tiny, 15 % of its size, as its unit [U-728])
     for (int t = 0; t < 2; ++t) {
         if (std::ranges::any_of(draw_, [&](const DrawUnit& d) { return spirit_unit(d.u) && d.u.team == t; })) continue;
-        const CellPt c = t == 0 ? cur_map().fountain : mirror(cur_map().fountain);
+        const CellPt c = t == 0 ? cur_map().fountain : away_fountain(cur_map());
         const float x = float(c.first * kCellUnits + kCellUnits / 2), y = float(c.second * kCellUnits + kCellUnits / 2);
         stand3d(model3d(spirit_model(t)), Ph::Crystal, {2.f, 1.f, 2.f}, x, y, 0, float(kMapUnits / 2) - x, float(kMapUnits / 2) - y, k, spirit_tint(t), "idle", now_s);
     }
@@ -163,7 +164,7 @@ void GameView::fountain_fx3d(NetClient& net, double now_s) {
         const auto to = u3d_.find(lh.h.dst);
         const auto dd = std::ranges::find_if(draw_, [&](const DrawUnit& d) { return d.u.id == lh.h.dst; });
         if (age < 0 || age > 0.4f || to == u3d_.end() || to->second.drawn != frame3d_ || dd == draw_.end() || dd->u.team > 1) continue;
-        const CellPt c = dd->u.team == 1 ? cur_map().fountain : mirror(cur_map().fountain);
+        const CellPt c = dd->u.team == 1 ? cur_map().fountain : away_fountain(cur_map());
         const float fx0 = float(c.first * kCellUnits + kCellUnits / 2), fy0 = float(c.second * kCellUnits + kCellUnits / 2);
         const r3d::Vec3 at = (to->second.foot + to->second.top) * 0.5f, top{fx0, r3d_->terrain().height(fx0, fy0) + 160.f, fy0};
         const float k = 1.f - age / 0.4f;

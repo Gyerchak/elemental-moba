@@ -14,6 +14,7 @@
 #include "game/own_games.hpp"
 #include "client/presentation.hpp"
 #include "client/locale.hpp"
+#include "client/perk_icons.hpp"
 #include "client/skill_text.hpp"
 #include "game/match/pipeline.hpp"
 #include "game/loadout/aspects.hpp"  // [U-680] [fin-aspects]

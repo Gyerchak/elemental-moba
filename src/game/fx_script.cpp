@@ -96,6 +96,10 @@ bool script_sweet_at(const FxScript& s, std::int32_t ux, std::int32_t uy) {
     const std::int64_t rx = std::int64_t(ux) - s.x, ry = std::int64_t(uy) - s.y;
     const bool caster = from_caster(s.kind, s.geo);
     const std::int64_t along = (rx * s.dir.x + ry * s.dir.y) / kOne;
+    // A wave hits at its leading edge. Its centre strip is measured across
+    // the direction of travel, independently of first-contact distance.
+    if (s.kind == FxKind::Wave && (s.geo == Geo::Auto || s.geo == Geo::Rect) && z == SweetZone::Centre)
+        return std::abs(rx * s.dir.y - ry * s.dir.x) / kOne <= std::int64_t(s.width) * sz / 200;
     const std::int64_t r = s.geo == Geo::Rect ? std::abs(along) : isqrt(rx * rx + ry * ry);
     switch (z) {
         case SweetZone::Centre: return caster ? std::abs(along - s.length / 2) <= s.length * sz / 200 : r <= s.radius * sz / 100;

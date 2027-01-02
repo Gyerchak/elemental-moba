@@ -2,10 +2,10 @@
 
 ### What’s new
 
-- **[Models and animation](@SOURCE@/docs/RENDER3D.md#imported-skin-and-clip-controls)**. Skinned models support up to 1,024 joints. Imported animation tracks keep the last sample at equal times. Packs can give an embedded clip a second name without duplicating it.
-- **[Custom game profiles](@SOURCE@/docs/own-games.md)**. The selected version now updates personal Q and special abilities when players join or change presets. Consecutive casts can change the next cost, damage and cooldown.
-- **Collection and draft**. Skin names can use the champion’s own language entry. Summoner spells have their own icon directory, so an ability with the same name can use different artwork.
-- **In a match**. The HUD uses the shop’s credit limit for component purchases. Maps without portals hide the action and reject its shortcut.
+- **Skill flights and waves**. Projectiles stop at first contact, return to the caster, attach to a carrier or share one hit as their kits describe. Aurora Q, Xayah R, Fizz R, Zilean Q, LeBlanc Q/R, Vladimir R and Neeko W keep their marks, copies and timing. Fast waves sweep between simulation steps and delayed parts keep their release timestamp. See [skill effects](@SOURCE@/docs/skill-effects.md).
+- **Passives and active items**. Passive checks cover the full local roster, including directed haste, magic reduction, recovery drops, disguise, marks and revival paths. Single-use summoner pickups, Zoe W’s volley and thirteen active equipment profiles use their own actions. See [champion format](@SOURCE@/docs/champion-file.md) and [custom games](@SOURCE@/docs/own-games.md).
+- **Champion data and models**. Champion definitions, growth curves and shops follow the supplied records. The renderer resolves base textures, facing, forms, companions and secondary casts from the local packs.
+- **Fields and media**. The six field games use updated map models, objective icons and the current item catalogue. Desktop packages and the private installers carry the matching media updates.
 
 The network version remains **protocol 47**. Update clients and servers together. This public download includes the shared engine and public content. Private game data and player settings stay separate.
 
